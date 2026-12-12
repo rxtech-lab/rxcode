@@ -3,6 +3,37 @@ import RxCodeCore
 @testable import RxCode
 
 extension CodingPlanTests {
+    func testSavedAntigravityDebateResolvesAGYToTheInstalledClient() async throws {
+        state.acpClients.append(.init(
+            id: "antigravity", displayName: "Google Antigravity",
+            launch: .binary(path: "/usr/local/bin/agy", args: ["acp"], env: [:]), models: ["gemini-pro"]
+        ))
+        state.selectedACPClientId = "test"
+        let agyPlanner = AgentModel(provider: .acp, id: "agy", displayName: "Antigravity Default")
+        let agyReviewer = AgentModel(provider: .acp, id: "agy::gemini-pro", displayName: "Gemini Pro")
+        XCTAssertTrue(state.codingModelsAvailable([agyPlanner, agyReviewer]))
+        var plan = CodingPlan(id: UUID(), goal: "Plan backups", source: "",
+                              configuration: .init(planner: agyPlanner, reviewers: [.init(model: agyReviewer, prompt: "Check verification")]))
+        plan.finish(.draft, text: "Save a backup.")
+        plan.finish(.moderate, text: "Review the backup.")
+        let session = ChatSession(id: plan.id.uuidString, projectId: project.id, threadLabel: ChatSession.codingPlanLabel)
+        state.threadStore.upsert(session.summary)
+        try state.threadStore.saveCodingPlan(plan)
+        let speaker = backend(.acp)
+        await answer("Verify the backup.", using: speaker)
+        await answer("Save and verify a backup.", using: speaker)
+
+        let room = try XCTUnwrap(state.codingPlanRoom(for: session.id))
+        state.resumeCodingPlan(room, cwd: repo.path)
+        await room.task?.value
+
+        XCTAssertNil(room.plan.lastError)
+        XCTAssertEqual(room.plan.versions.last?.markdown, "Save and verify a backup.")
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.map { $0.acpSpec?.id }, ["antigravity", "antigravity"])
+        XCTAssertEqual(requests.map(\.model), ["gemini-pro", nil])
+    }
+
     func testProjectPlanRestoresInterruptedReviewBeforeLoadingGoalTranscript() async throws {
         let config = CodingPlan.Configuration(planner: planner, reviewers: [.init(model: reviewer, prompt: "Check backups")])
         var plan = CodingPlan(id: UUID(), goal: "Plan backups", source: "", configuration: config)

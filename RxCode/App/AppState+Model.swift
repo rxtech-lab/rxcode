@@ -429,21 +429,13 @@ extension AppState {
     func acpSelectionParts(for model: String?) -> (clientId: String, model: String)? {
         guard let model, !model.isEmpty else { return nil }
         if let parts = Self.splitACPModelKey(model) {
-            if parts.clientId.lowercased() == "antigravity-acp",
-               !acpClients.contains(where: { $0.id == parts.clientId }) {
-                return (Self.antigravityCanonicalClientID, parts.model)
-            }
-            return parts
+            return (resolvedACPClientID(parts.clientId) ?? parts.clientId, parts.model)
         }
-        if model.lowercased() == "antigravity-acp",
-           !acpClients.contains(where: { $0.id == model }) {
-            return (Self.antigravityCanonicalClientID, "")
-        }
-        if acpClients.contains(where: { $0.id == model }) {
-            return (model, "")
+        if let clientID = resolvedACPClientID(model) {
+            return (clientID, "")
         }
         if !selectedACPClientId.isEmpty {
-            return (selectedACPClientId, model)
+            return (resolvedACPClientID(selectedACPClientId) ?? selectedACPClientId, model)
         }
         if let client = acpClients.first(where: { $0.enabled && ($0.modelOptions?.contains(where: { $0.value == model }) ?? false) }) {
             return (client.id, model)
@@ -452,6 +444,12 @@ extension AppState {
             return (client.id, model)
         }
         return nil
+    }
+
+    private func resolvedACPClientID(_ id: String) -> String? {
+        if acpClients.contains(where: { $0.id == id }) { return id }
+        guard Self.isAntigravityClientID(id) else { return nil }
+        return primaryAntigravityClient?.id ?? Self.antigravityCanonicalClientID
     }
 
     func acpModelDisplayName(client: ACPClientSpec, model: String) -> String {

@@ -242,6 +242,46 @@ struct AgentHubModelTests {
         #expect(!subagent.contains("# How you write"))
     }
 
+    @Test("voice replies use agent tools without text delivery instructions")
+    func voiceTools() {
+        for provider in [AgentProvider.codex, .claudeCode, .localAgent] {
+            let voice = AgentPromptBuilder.context(
+                agent: AgentProfile(name: "Atlas"), role: .conversation, memory: [], jobs: [], schedules: [],
+                provider: provider, model: nil, hasIDETools: true, hasPairedPhone: true, canCallPhone: true,
+                forVoiceCall: true
+            )
+            let prefix = provider == .claudeCode ? "mcp__rxcode-ide__" : ""
+            #expect(voice.contains("\(prefix)ide__agent_schedule with action=create"))
+            #expect(voice.contains("run_at") && voice.contains("cron"))
+            #expect(voice.contains("\(prefix)ide__agent_memory with action=add"))
+            #expect(voice.contains("kind=note"))
+            #expect(!voice.contains("ide__agent_send_text"))
+            #expect(voice.contains("\(prefix)ide__call_user once"))
+            #expect(voice.contains("queued callback"))
+            #expect(voice.contains("later callback"))
+            #expect(!voice.contains("plain reply text is private"))
+        }
+    }
+
+    @Test("scheduled calls are the only helper exception to reporting through the main agent")
+    func scheduledCallTool() {
+        let job = AgentJob(agentId: UUID(), kind: .scheduled, title: "Callback", prompt: "Call me")
+        let delivery = AgentJob.Delivery(kind: .assignment, text: job.prompt)
+        for available in [true, false] {
+            let prompt = AgentPromptBuilder.assignmentContext(
+                agentName: "Atlas", job: job, delivery: delivery, provider: .claudeCode, canCallPhone: available
+            )
+            #expect(prompt.contains("`mcp__rxcode-ide__ide__call_user`") == available)
+            #expect(prompt.contains("Don't contact the user yourself.") != available)
+            let voice = AgentPromptBuilder.context(
+                agent: AgentProfile(name: "Atlas"), role: .conversation, memory: [], jobs: [], schedules: [],
+                provider: .codex, model: nil, hasIDETools: true, hasPairedPhone: true, canCallPhone: available,
+                forVoiceCall: true
+            )
+            #expect(voice.contains("ide__call_user") == available)
+        }
+    }
+
     @Test("the call tool is described only when the conversation can ring a phone")
     func callTool() {
         let agent = AgentProfile(name: "Atlas")

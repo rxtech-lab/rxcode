@@ -111,7 +111,7 @@ extension AppState {
         cwd: String,
         cliSessionId: String?,
         sessionKey: String,
-        ideAllocationKey: String? = nil,
+        voiceCallKey: String? = nil,
         agentProvider: AgentProvider,
         model: String?,
         effort: String?,
@@ -241,12 +241,15 @@ extension AppState {
                 minScore: memoryMinScore
             )
             : []
+        let callTools = voiceCallKey != nil && toolRole == .mainAgent
+            ? AgentVoiceTools(app: self, agentID: projectId) : nil
+        let handler: (any IDEToolHandling)? = if let groupTools { groupTools } else { callTools }
         async let idePortAsync: UInt16? = useGroupBridge || (shouldIncludeIDEMCP && agentProvider != .localAgent)
             ? ideMCPServer.allocate(
-                sessionKey: ideAllocationKey ?? capturedSessionKey,
+                sessionKey: voiceCallKey ?? capturedSessionKey,
                 capabilities: agentProvider.staticCapabilities,
-                handler: groupTools,
-                toolSessionKey: ideAllocationKey == nil ? nil : capturedSessionKey
+                handler: handler,
+                toolSessionKey: voiceCallKey == nil ? nil : capturedSessionKey
             )
             : nil
         async let skillContextAsync = shouldIncludeIDEMCP ? marketplace.promptContext(for: agentProvider) : ""
@@ -279,7 +282,8 @@ extension AppState {
             model: model, hasIDETools: shouldIncludeIDEMCP,
             // A thread whose model or provider changed starts a fresh native
             // session; the agent then gets the recent messages replayed.
-            resumesNativeSession: cliSessionId != nil || agentProvider == .flowcy
+            resumesNativeSession: cliSessionId != nil || agentProvider == .flowcy,
+            forVoiceCall: voiceCallKey != nil
         )
 
         // The IDE-MCP port is provider-agnostic at allocation time — the
@@ -322,18 +326,30 @@ extension AppState {
         let mcpClaudeConfigPath = agentProvider == .claudeCode
             ? await mcp.writeClaudeConfig(projectPath: cwd, bridgeCommand: bridge, role: toolRole)
             : nil
-        let taskProgressContext = isGroupTurn ? "" : Self.taskProgressPromptContext(
+        var taskProgressContext = isGroupTurn ? "" : Self.taskProgressPromptContext(
             for: agentProvider,
             hasIDEBridge: bridge != nil && (agentProvider != .claudeCode || mcpClaudeConfigPath != nil),
             planMode: permissionMode == .plan
         )
+        if !isGroupTurn, let messageID = sessionStates[sessionKey]?.messages.last(where: { $0.role == .user })?.id {
+            let path = ThreadTemporaryFiles().workspace(for: messageID).path
+            taskProgressContext += """
+
+
+            For disposable build, test and scratch files, create `\(path)` only if needed and use it instead of loose /tmp paths. \
+            RxCode can move this folder to Trash after the turn. Keep deliverables and persistent files elsewhere.
+            """
+        }
         let extensionContext = bridge != nil && extensionDevelopmentWorkspaces[streamId] != nil
             ? "For a native RxCode workspace service extension, use ide__create_extension, edit the generated Swift source, then use ide__reload_extension and ide__test_extension to check its response. Repeat reload and test after each source change."
             : ""
         let scope = managedMCPScope(sessionKey: sessionKey)
         let records = if let scope { await mcp.agentRecords(agentID: scope.agentID, projectPath: scope.projectPath) } else { [MCPServerRecord]() }
         let toolPolicy = BackendToolPolicy(role: toolRole)
-        let assignmentContext = isGroupTurn ? "" : assignmentPromptContext(turnID: streamId, provider: agentProvider)
+        let assignmentContext = isGroupTurn ? "" : assignmentPromptContext(
+            turnID: streamId, provider: agentProvider, sessionKey: sessionKey,
+            hasIDETools: bridge != nil || (agentProvider == .localAgent && shouldIncludeIDEMCP)
+        )
         let mentionNames = records.map(\.name) + (bridge == nil ? [] : ["rxcode-ide"])
         let mentionContext = agentProvider == .codex && !shouldIncludeIDEMCP
             ? "" : Self.mcpMentionContext(in: prompt, names: mentionNames)
@@ -471,7 +487,7 @@ extension AppState {
             ideBridgeCommand: bridge.map { MCPBridgeCommand(command: $0.command, args: $0.args) },
             toolPolicy: toolPolicy,
             inProcessTools: groupTools == nil && agentProvider == .localAgent && shouldIncludeIDEMCP
-                ? await inProcessAgentTools(sessionKey: sessionKey, role: toolRole) : groupTools?.inProcess
+                ? await inProcessAgentTools(sessionKey: sessionKey, role: toolRole, handler: callTools) : groupTools?.inProcess
         )
     }
 }

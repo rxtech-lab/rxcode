@@ -520,10 +520,12 @@ extension AppState {
                 isEnabled: $0.isEnabled, nextRun: $0.nextRunDate()
             )
         }
+        // A resumed primary cannot see replies generated in another provider's session.
+        let needsRecap = agent.fallbackModels?.isEmpty == false && providerSessionIdMap(for: sessionKey).count > 1
         let continuity = owner.role == .conversation
-            ? agentContinuity(sessionKey: sessionKey, resumesNativeSession: resumesNativeSession)
+            ? agentContinuity(sessionKey: sessionKey, resumesNativeSession: resumesNativeSession && !needsRecap)
             : nil
-        return AgentPromptBuilder.context(
+        var context = AgentPromptBuilder.context(
             agent: agent,
             role: owner.role,
             memory: agentMemory(agent.id),
@@ -535,12 +537,19 @@ extension AppState {
             model: model,
             hasIDETools: hasIDETools,
             hasPairedPhone: canDeliverAgentMessages,
-            canCallPhone: !forVoiceCall && hasIDETools && !voiceCallTools(forSession: sessionKey).isEmpty,
+            canCallPhone: hasIDETools && !voiceCallTools(forSession: sessionKey).isEmpty,
             toolRole: agentToolRole(forSession: sessionKey),
-            // Teammate requests have no continuity; their reply goes to another
-            // agent. A voice call is spoken, not texted.
-            chatsWithUser: continuity != nil && !forVoiceCall
+            // Teammate requests have no continuity and go to another agent.
+            chatsWithUser: continuity != nil,
+            forVoiceCall: forVoiceCall
         )
+        // A schedule or a previous voice session may have made this call.
+        // Its message is absent from the conversation's text history.
+        if forVoiceCall, let target = DesktopThreadCall.shared.target(for: sessionKey, app: self),
+           let reason = MobileSyncService.shared.voiceCalls.messageForAnsweredCall(target.conversation) {
+            context = "You called the user and they answered. Convey this quoted message as background. Only act on new requests from the user.\n\(reason.debugDescription)\n\n" + context
+        }
+        return context
     }
 
     /// When the user last wrote in the thread and, for a turn that starts a
@@ -629,8 +638,8 @@ extension AppState {
         guard !replies.isEmpty else { return }
         let id = resolveCurrentSessionId(sessionID)
         NotificationService.shared.postAgentReplies(
-            title: owner.agent.displayName, replies: replies,
-            projectId: owner.agent.id, sessionId: id, workspaceID: activeWorkspace.id,
+            from: owner.agent, replies: replies,
+            sessionId: id, workspaceID: activeWorkspace.id,
             shouldDeliver: { [weak self] in self?.isViewingChat(id) == false }
         )
     }
@@ -658,16 +667,19 @@ extension AppState {
             title: String(payloadTitle.prefix(120)),
             body: body,
             projectId: agent.id,
-            sessionId: sessionId.map(resolveCurrentSessionId)
+            sessionId: sessionId.map(resolveCurrentSessionId),
+            agent: agent
         )
     }
 
     /// Delivers an agent-sent message to the platforms chosen for agent messages.
-    func postAgentMessageNotification(title: String, body: String, projectId: UUID?, sessionId: String?) {
+    func postAgentMessageNotification(
+        title: String, body: String, projectId: UUID?, sessionId: String?, agent: AgentProfile? = nil
+    ) {
         Task {
             await NotificationService.shared.postAgentMessage(
                 title: title, body: body, projectId: projectId, sessionId: sessionId,
-                workspaceID: activeWorkspace.id
+                workspaceID: activeWorkspace.id, agent: agent
             )
         }
     }

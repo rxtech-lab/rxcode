@@ -752,6 +752,9 @@
         }
       }
     },
+    "%@ is now using this Live2D avatar." : {
+
+    },
     "%@ is pushed but has no pull request. Create one with an agent-drafted title and description." : {
 
     },
@@ -827,9 +830,6 @@
           }
         }
       }
-    },
-    "%@ only" : {
-
     },
     "%@ Original notification text will be used until it is available." : {
 
@@ -1021,6 +1021,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的任务和故事将与 Flowcy 项目的看板合并，并同步到登录你账户的所有设备。"
+          }
+        }
+      }
+    },
+    "%@@%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@@%2$@"
           }
         }
       }
@@ -1590,6 +1600,9 @@
         }
       }
     },
+    "%lld of 11 layers saved" : {
+
+    },
     "%lld open comments" : {
       "localizations" : {
         "en" : {
@@ -1696,6 +1709,9 @@
         }
       }
     },
+    "%lld selected" : {
+
+    },
     "%lld staged" : {
 
     },
@@ -1725,6 +1741,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已测量 %lld 个任务"
+          }
+        }
+      }
+    },
+    "%lld threads · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld threads · %2$@"
           }
         }
       }
@@ -2145,6 +2171,9 @@
           }
         }
       }
+    },
+    "1 thread · %@" : {
+
     },
     "1 turn" : {
       "localizations" : {
@@ -3675,10 +3704,10 @@
     "Adding worktree…" : {
 
     },
-    "Address" : {
+    "Address name" : {
 
     },
-    "Address name" : {
+    "Address preview" : {
 
     },
     "Affects %lld agents following the default: %@" : {
@@ -4076,9 +4105,6 @@
     "All metrics" : {
 
     },
-    "All poses · 8" : {
-
-    },
     "All project cards are hidden. Restore them from Project Cards." : {
 
     },
@@ -4268,9 +4294,6 @@
     "Allow the agent to control your Mac for the rest of this session?" : {
 
     },
-    "Allow this agent to use the server" : {
-
-    },
     "Allow this agent to use your Flowcy account for actions including sending email, updating tasks and managing GitHub work." : {
 
     },
@@ -4312,6 +4335,9 @@
 
     },
     "Also delete local branch “%@”" : {
+
+    },
+    "Also delete worktree" : {
 
     },
     "Also delete worktree for %@" : {
@@ -4381,6 +4407,9 @@
 
     },
     "An agent gives the pet its name, model and personality. Each agent picks its pet look in the Agents tab." : {
+
+    },
+    "An agent is using this worktree. Wait for it to finish before deleting." : {
 
     },
     "An agent is working on this story's tasks" : {
@@ -4527,9 +4556,6 @@
           }
         }
       }
-    },
-    "API key" : {
-
     },
     "API Key" : {
       "localizations" : {
@@ -4826,6 +4852,9 @@
         }
       }
     },
+    "Archive %@?" : {
+
+    },
     "Archive after" : {
       "localizations" : {
         "ko" : {
@@ -4841,6 +4870,15 @@
           }
         }
       }
+    },
+    "Archive Agent" : {
+
+    },
+    "Archive Agent?" : {
+
+    },
+    "Archive Agent…" : {
+
     },
     "Archive Chat" : {
       "localizations" : {
@@ -5564,6 +5602,9 @@
     "Available to Claude, Codex, ACP clients, and local chat agents through IDE media tools. Codex and downloaded image models can refine attached images. Flowcy currently generates images from text." : {
 
     },
+    "Avatar" : {
+
+    },
     "Avatar Studio…" : {
 
     },
@@ -5772,9 +5813,6 @@
           }
         }
       }
-    },
-    "Bearer token" : {
-
     },
     "Before Session Start" : {
       "extractionState" : "stale",
@@ -6271,6 +6309,9 @@
         }
       }
     },
+    "Build with" : {
+
+    },
     "Build your own project, thread, and briefing-card menu items in Settings → Context Menus. They sync to your phone automatically." : {
       "localizations" : {
         "ko" : {
@@ -6467,6 +6508,9 @@
     "Cancel this download?" : {
 
     },
+    "Cancel Upload" : {
+
+    },
     "Cancelled" : {
 
     },
@@ -6557,9 +6601,6 @@
         }
       }
     },
-    "Changes are applied on top of the current avatar." : {
-
-    },
     "Changes since %@" : {
 
     },
@@ -6572,6 +6613,9 @@
           }
         }
       }
+    },
+    "Character description" : {
+
     },
     "Chat" : {
       "localizations" : {
@@ -6747,7 +6791,13 @@
     "Checking setup…" : {
 
     },
+    "Checking threads…" : {
+
+    },
     "Checking which device runs this task…" : {
+
+    },
+    "Checking worktree…" : {
 
     },
     "Checking..." : {
@@ -6813,6 +6863,9 @@
     "Choose a client" : {
 
     },
+    "Choose a cloud agent" : {
+
+    },
     "Choose a collection to inspect." : {
 
     },
@@ -6826,7 +6879,7 @@
         }
       }
     },
-    "Choose a look, or ask your pet to create one in chat." : {
+    "Choose a look or design a Live2D avatar." : {
 
     },
     "Choose a model from the list to see its files and download one." : {
@@ -6975,6 +7028,9 @@
     "Choose General Agent…" : {
 
     },
+    "Choose how people and services can reach this agent." : {
+
+    },
     "Choose how RxCode reviews ACP actions in Auto mode. Thread Model reviews actions in RxCode. Apple Intelligence and decision models are used when the client has no native Auto mode." : {
 
     },
@@ -7043,9 +7099,6 @@
           }
         }
       }
-    },
-    "Choose the events %@ follows" : {
-
     },
     "Choose the model for Design Studio" : {
 
@@ -7279,6 +7332,9 @@
         }
       }
     },
+    "Claim Address" : {
+
+    },
     "Claim Address…" : {
 
     },
@@ -7310,6 +7366,9 @@
           }
         }
       }
+    },
+    "Clean Up…" : {
+
     },
     "Clear" : {
       "localizations" : {
@@ -7352,6 +7411,9 @@
       }
     },
     "Clear All Messages…" : {
+
+    },
+    "Clear All…" : {
 
     },
     "Clear Cached Data" : {
@@ -7490,7 +7552,16 @@
     "Clear Task" : {
 
     },
+    "Clear temporary files for %@" : {
+
+    },
+    "Clear temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in RxCode." : {
+
+    },
     "Clear Terminal" : {
+
+    },
+    "Clear…" : {
 
     },
     "Click + in the toolbar to add one." : {
@@ -8587,9 +8658,6 @@
     "Confirmed" : {
 
     },
-    "Connect" : {
-
-    },
     "Connect any MCP server to give every agent extra tools. You can also skip this and add servers later in Settings → MCP." : {
       "localizations" : {
         "ko" : {
@@ -8691,9 +8759,6 @@
           }
         }
       }
-    },
-    "Connect Server" : {
-
     },
     "Connect the mobile companion" : {
       "localizations" : {
@@ -8819,9 +8884,6 @@
     "Connection failed" : {
 
     },
-    "Connection label" : {
-
-    },
     "connection lost" : {
       "comment" : "Fallback MCP disconnect detail when no error message is available.",
       "localizations" : {
@@ -8843,9 +8905,6 @@
 
     },
     "Connection settings…" : {
-
-    },
-    "Connection status" : {
 
     },
     "Connections (%lld)" : {
@@ -9134,9 +9193,6 @@
     "Copy the selected text" : {
 
     },
-    "Core poses · 4" : {
-
-    },
     "Could Not Change Event" : {
 
     },
@@ -9264,6 +9320,9 @@
           }
         }
       }
+    },
+    "Couldn’t Delete Worktree" : {
+
     },
     "Couldn’t initialize Git" : {
 
@@ -9397,10 +9456,16 @@
         }
       }
     },
+    "Create a branch first to keep commits that only exist in this detached checkout." : {
+
+    },
     "Create a branch from HEAD" : {
 
     },
     "Create a design" : {
+
+    },
+    "Create a Flowcy agent before publishing a look." : {
 
     },
     "Create a new thread or continue an existing one with a templated message." : {
@@ -9455,9 +9520,6 @@
 
     },
     "Create a token on Hugging Face…" : {
-
-    },
-    "Create an agent in the Agents tab to choose the events it follows." : {
 
     },
     "Create an agent in the Agents tab to give it a memory database." : {
@@ -9565,9 +9627,6 @@
           }
         }
       }
-    },
-    "Create New Pet…" : {
-
     },
     "Create new thread" : {
       "localizations" : {
@@ -9823,9 +9882,6 @@
     "Create tracking reference" : {
 
     },
-    "Create with Prompt…" : {
-
-    },
     "Create Workspace" : {
       "localizations" : {
         "ko" : {
@@ -10038,6 +10094,9 @@
           }
         }
       }
+    },
+    "Current avatar" : {
+
     },
     "Current branch" : {
       "localizations" : {
@@ -10763,9 +10822,6 @@
     "Delete %@" : {
 
     },
-    "Delete %@?" : {
-
-    },
     "Delete %lld Branches…" : {
 
     },
@@ -10785,13 +10841,7 @@
         }
       }
     },
-    "Delete Agent" : {
-
-    },
     "Delete agent and its schedules, memory, and jobs?" : {
-
-    },
-    "Delete Agent…" : {
 
     },
     "Delete All" : {
@@ -11276,6 +11326,9 @@
     "Delete Worktree" : {
 
     },
+    "Delete worktree for %@" : {
+
+    },
     "Delete Worktree…" : {
 
     },
@@ -11374,9 +11427,6 @@
       }
     },
     "Describe the character, outfit and style" : {
-
-    },
-    "Describe the look on the right, then generate to animate this pose." : {
 
     },
     "Describe the refinement" : {
@@ -11488,7 +11538,7 @@
         }
       }
     },
-    "Describe your changes" : {
+    "Describe your character to preview a front view." : {
 
     },
     "Description" : {
@@ -11502,6 +11552,9 @@
       }
     },
     "Design" : {
+
+    },
+    "Design Models" : {
 
     },
     "Design needs attention" : {
@@ -11578,6 +11631,9 @@
 
     },
     "Detached at %@" : {
+
+    },
+    "Detached HEAD" : {
 
     },
     "Details" : {
@@ -11972,9 +12028,6 @@
       }
     },
     "Documents saved by this agent will appear here." : {
-
-    },
-    "Domain" : {
 
     },
     "Don't notify" : {
@@ -12999,9 +13052,6 @@
         }
       }
     },
-    "Email…" : {
-
-    },
     "Empty Bash Configuration" : {
       "localizations" : {
         "ko" : {
@@ -13340,7 +13390,13 @@
     "Enter a whole number from 0 to 2147483647." : {
 
     },
+    "Enter an address name" : {
+
+    },
     "Enter one pattern per line. Rules apply to untracked files." : {
+
+    },
+    "Enter only the part before the @ sign. The domain is fixed." : {
 
     },
     "Enter the client ID registered with this provider." : {
@@ -14513,6 +14569,9 @@
     "Flowcy Catalog" : {
 
     },
+    "Flowcy Cloud" : {
+
+    },
     "Flowcy Default" : {
 
     },
@@ -14533,9 +14592,6 @@
       }
     },
     "Flowcy Speech Voice" : {
-
-    },
-    "Flowcy Tools" : {
 
     },
     "Flowcy voice" : {
@@ -14734,6 +14790,15 @@
           }
         }
       }
+    },
+    "Force Delete" : {
+
+    },
+    "Force delete worktree" : {
+
+    },
+    "Force deletion permanently discards uncommitted changes, untracked files and ignored files in this worktree." : {
+
     },
     "Force off" : {
       "localizations" : {
@@ -14988,16 +15053,13 @@
         }
       }
     },
-    "Generate a Live2D-style portrait" : {
+    "Generate a Live2D avatar" : {
 
     },
     "Generate a workspace daily report summarizing completed tasks, active threads, briefings, scheduled runs, and CI health from the past 24 hours." : {
 
     },
     "Generate and Create" : {
-
-    },
-    "Generate Avatar" : {
 
     },
     "Generate condition with AI" : {
@@ -15061,9 +15123,6 @@
 
     },
     "Generating message…" : {
-
-    },
-    "Generating portrait" : {
 
     },
     "Generating portrait…" : {
@@ -15434,6 +15493,9 @@
 
     },
     "Group" : {
+
+    },
+    "Group actions" : {
 
     },
     "Groups" : {
@@ -16089,9 +16151,6 @@
     "Idle" : {
 
     },
-    "Idle, working, thinking and wave" : {
-
-    },
     "If active, the pet returns to RxBuddy. Your conversation continues." : {
 
     },
@@ -16360,6 +16419,9 @@
           }
         }
       }
+    },
+    "Incoming and sent messages will appear here." : {
+
     },
     "Incoming Call Settings…" : {
 
@@ -16944,6 +17006,9 @@
     "Interact with the website, or click elements to comment on them" : {
 
     },
+    "Interactive overview" : {
+
+    },
     "Interactive Rebase" : {
 
     },
@@ -17070,6 +17135,9 @@
           }
         }
       }
+    },
+    "Items skipped: %lld. They may have changed, be in use, or be inaccessible." : {
+
     },
     "Its %lld task(s) move to “%@”, and triggers that point here point there instead." : {
       "localizations" : {
@@ -17863,6 +17931,9 @@
         }
       }
     },
+    "Live Generation" : {
+
+    },
     "Live preview" : {
 
     },
@@ -17972,6 +18043,9 @@
     "Loading Categories…" : {
 
     },
+    "Loading cloud agents…" : {
+
+    },
     "Loading Cloud Agents…" : {
 
     },
@@ -18037,6 +18111,9 @@
 
     },
     "Loading history…" : {
+
+    },
+    "Loading mailbox…" : {
 
     },
     "Loading model card…" : {
@@ -18214,6 +18291,9 @@
         }
       }
     },
+    "Local agent" : {
+
+    },
     "Local Agent" : {
 
     },
@@ -18227,6 +18307,9 @@
 
     },
     "Local development build." : {
+
+    },
+    "Local files and changes" : {
 
     },
     "Local Models" : {
@@ -18340,7 +18423,7 @@
     "macOS System Voice" : {
 
     },
-    "Mailbox" : {
+    "Mailbox unavailable" : {
 
     },
     "main" : {
@@ -18753,6 +18836,9 @@
         }
       }
     },
+    "Manage Temporary Files…" : {
+
+    },
     "Manage the Auto Review Model…" : {
       "localizations" : {
         "ko" : {
@@ -18768,6 +18854,9 @@
           }
         }
       }
+    },
+    "Manage this agent’s address and messages." : {
+
     },
     "Manage Types…" : {
       "localizations" : {
@@ -19004,9 +19093,6 @@
     "MCP Authentication" : {
 
     },
-    "MCP Connections" : {
-
-    },
     "MCP error" : {
       "localizations" : {
         "ko" : {
@@ -19146,15 +19232,6 @@
       }
     },
     "Memory Type" : {
-
-    },
-    "Memory…" : {
-
-    },
-    "Mention" : {
-
-    },
-    "Mention species, colors, outfit and art style for the best results." : {
 
     },
     "Menu bar" : {
@@ -19394,9 +19471,6 @@
         }
       }
     },
-    "Mode" : {
-
-    },
     "Model" : {
       "localizations" : {
         "ko" : {
@@ -19606,6 +19680,9 @@
     "Mouth" : {
 
     },
+    "Move selected items to Trash?" : {
+
+    },
     "Move tasks to" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19615,6 +19692,9 @@
           }
         }
       }
+    },
+    "Move temporary files to Trash?" : {
+
     },
     "Move this task to In Progress when every linked task reaches Pending Review or Done" : {
       "localizations" : {
@@ -19656,6 +19736,12 @@
         }
       }
     },
+    "Move to Trash" : {
+
+    },
+    "Move to Trash…" : {
+
+    },
     "Moved this task from Pending Review to done" : {
       "localizations" : {
         "ko" : {
@@ -19679,6 +19765,9 @@
 
     },
     "Moves the branch to %@. Later commits’ changes stay staged." : {
+
+    },
+    "Moving to Trash…" : {
 
     },
     "Mute" : {
@@ -20009,7 +20098,7 @@
         }
       }
     },
-    "New Look…" : {
+    "New Live2D avatar" : {
 
     },
     "New Memory" : {
@@ -20623,6 +20712,9 @@
         }
       }
     },
+    "No Cloud Agents" : {
+
+    },
     "No comments yet" : {
 
     },
@@ -20861,6 +20953,9 @@
         }
       }
     },
+    "No email address" : {
+
+    },
     "No email is sent when a run finishes." : {
       "localizations" : {
         "zh-Hans" : {
@@ -20940,6 +21035,9 @@
     "No file changes" : {
 
     },
+    "No files were found for inactive threads." : {
+
+    },
     "No Flowcy Projects" : {
 
     },
@@ -20982,6 +21080,9 @@
       }
     },
     "No ignored files" : {
+
+    },
+    "No items selected" : {
 
     },
     "No local branches" : {
@@ -21099,9 +21200,6 @@
 
     },
     "No Matching Voices" : {
-
-    },
-    "No MCP connections" : {
 
     },
     "No MCP Servers" : {
@@ -21695,6 +21793,9 @@
     "No servers available" : {
 
     },
+    "No setup steps" : {
+
+    },
     "No Speech Models" : {
 
     },
@@ -21927,6 +22028,9 @@
           }
         }
       }
+    },
+    "No Temporary Files" : {
+
     },
     "No textual changes" : {
 
@@ -22280,9 +22384,6 @@
           }
         }
       }
-    },
-    "Notebook…" : {
-
     },
     "Nothing Here Yet" : {
 
@@ -22746,6 +22847,9 @@
 
     },
     "Open Implementation" : {
+
+    },
+    "Open in Avatar Studio…" : {
 
     },
     "Open in Default App" : {
@@ -24223,13 +24327,7 @@
     "Portrait" : {
 
     },
-    "Portrait prompt" : {
-
-    },
     "Pose" : {
-
-    },
-    "Poses" : {
 
     },
     "PR #%lld" : {
@@ -24411,6 +24509,9 @@
 
     },
     "Preview Comment" : {
+
+    },
+    "Preview Front View" : {
 
     },
     "Preview mode" : {
@@ -24859,7 +24960,25 @@
     "Publish this branch to its remote" : {
 
     },
+    "Publish to %@" : {
+
+    },
+    "Publish to Flowcy" : {
+
+    },
+    "Publish to Flowcy…" : {
+
+    },
+    "Publish…" : {
+
+    },
+    "Published to Flowcy" : {
+
+    },
     "Published v%lld." : {
+
+    },
+    "Publishes the model, 11 textures and 8 motions. Reference images and your design conversation stay out of the upload." : {
 
     },
     "Publishing branch…" : {
@@ -24869,6 +24988,9 @@
 
     },
     "Pull" : {
+
+    },
+    "Pull (Fast-forward Only)" : {
 
     },
     "Pull %lld commits from %@" : {
@@ -24900,6 +25022,9 @@
 
     },
     "Pull…" : {
+
+    },
+    "Pulling %@…" : {
 
     },
     "Pulling…" : {
@@ -25490,10 +25615,10 @@
         }
       }
     },
-    "Refine" : {
+    "Referenced in /tmp" : {
 
     },
-    "Refine Avatar" : {
+    "Refine" : {
 
     },
     "Refine the affected design" : {
@@ -25608,6 +25733,9 @@
           }
         }
       }
+    },
+    "Refresh setup" : {
+
     },
     "Refresh usage" : {
       "localizations" : {
@@ -25966,6 +26094,9 @@
     "Remotes" : {
 
     },
+    "Removal options" : {
+
+    },
     "Remove" : {
       "localizations" : {
         "en" : {
@@ -26183,6 +26314,9 @@
           }
         }
       }
+    },
+    "Remove the @ sign and domain." : {
+
     },
     "Remove the Auto Review Model?" : {
       "localizations" : {
@@ -26521,6 +26655,9 @@
           }
         }
       }
+    },
+    "Replace the cloud agent’s avatar?" : {
+
     },
     "Replace the latest commit using the current staged changes." : {
 
@@ -27038,6 +27175,9 @@
     "Review comments that will be sent with your message" : {
 
     },
+    "Review each item before moving it to Trash. Folders may contain screenshots or files shared with other threads." : {
+
+    },
     "Review instructions" : {
 
     },
@@ -27066,6 +27206,9 @@
     "Review queued comments" : {
 
     },
+    "Review temporary files for this thread" : {
+
+    },
     "Review the CLI setup check" : {
       "localizations" : {
         "ko" : {
@@ -27083,6 +27226,9 @@
       }
     },
     "Review the staged changes, then continue." : {
+
+    },
+    "Review this worktree again before deleting it." : {
 
     },
     "Review working tree changes" : {
@@ -27144,9 +27290,6 @@
       }
     },
     "Revise Plan" : {
-
-    },
-    "Revise with Prompt…" : {
 
     },
     "Revise…" : {
@@ -27266,6 +27409,7 @@
 
     },
     "Run commands automatically at session lifecycle points. Hooks are configured per project." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -27280,6 +27424,9 @@
           }
         }
       }
+    },
+    "Run commands or built-in actions when a session starts or stops. Hooks are configured per project." : {
+
     },
     "Run Destination: %@" : {
 
@@ -28013,6 +28160,9 @@
     "Saving…" : {
 
     },
+    "Scan again" : {
+
+    },
     "Scan frequency" : {
       "localizations" : {
         "ko" : {
@@ -28220,12 +28370,6 @@
           }
         }
       }
-    },
-    "Schedules" : {
-
-    },
-    "Schedules…" : {
-
     },
     "Scheme" : {
       "localizations" : {
@@ -28900,9 +29044,6 @@
         }
       }
     },
-    "Select a server" : {
-
-    },
     "Select a simulator, Mac window, SwiftUI view, or document." : {
 
     },
@@ -29416,9 +29557,6 @@
         }
       }
     },
-    "Server" : {
-
-    },
     "Server details" : {
 
     },
@@ -29676,9 +29814,6 @@
         }
       }
     },
-    "Set up this agent" : {
-
-    },
     "Set up your first MCP server" : {
       "localizations" : {
         "ko" : {
@@ -29718,9 +29853,6 @@
 
     },
     "Settings from README" : {
-
-    },
-    "Setup" : {
 
     },
     "Setup agent" : {
@@ -30212,6 +30344,9 @@
       }
     },
     "Show linked chats (%lld)" : {
+
+    },
+    "Show Live2D Model in Finder" : {
 
     },
     "Show menu bar icon" : {
@@ -30728,6 +30863,9 @@
           }
         }
       }
+    },
+    "Sign in to your Flowcy account in RxCode to publish this model." : {
+
     },
     "Sign in with %@" : {
 
@@ -31272,6 +31410,12 @@
     "Some features may not work in RxCode:" : {
 
     },
+    "Some items could not be moved" : {
+
+    },
+    "Some items couldn’t be moved" : {
+
+    },
     "Something Went Wrong" : {
 
     },
@@ -31645,9 +31789,6 @@
     "Stop Debate" : {
 
     },
-    "Stop Exchange" : {
-
-    },
     "Stop Listening" : {
 
     },
@@ -31682,9 +31823,6 @@
     "Stop Speaking" : {
 
     },
-    "Stop the agent exchange" : {
-
-    },
     "Stop Voice" : {
 
     },
@@ -31711,9 +31849,6 @@
 
     },
     "Stopping current response…" : {
-
-    },
-    "Stopping exchange…" : {
 
     },
     "Storage and Cache" : {
@@ -31841,9 +31976,6 @@
 
     },
     "Subagent thread working for %@" : {
-
-    },
-    "Subagents" : {
 
     },
     "Subject" : {
@@ -32590,6 +32722,9 @@
         }
       }
     },
+    "Temporary Files" : {
+
+    },
     "Terminal" : {
       "localizations" : {
         "zh-Hans" : {
@@ -32998,6 +33133,9 @@
     "The file is not a valid Chrome extension (.crx) or ZIP archive." : {
 
     },
+    "The finished Live2D model will become the avatar for @%@ on all devices. The local look will stay on this Mac." : {
+
+    },
     "The first line of the instructions tells teammates what this agent is good at, so they know when to ask it for help." : {
 
     },
@@ -33026,6 +33164,9 @@
           }
         }
       }
+    },
+    "The Git branch and its commits will stay in the repository. This agent’s chat will become read-only. Other agents can continue working." : {
+
     },
     "The Git repair agent couldn't start." : {
 
@@ -33086,6 +33227,9 @@
           }
         }
       }
+    },
+    "The local branch and its commits will be kept." : {
+
     },
     "The milestone is cleared from every story and task that uses it." : {
       "localizations" : {
@@ -33849,6 +33993,9 @@
         }
       }
     },
+    "This includes all contents of selected folders. Empty Trash in Finder to reclaim disk space." : {
+
+    },
     "This instruction is still queued." : {
 
     },
@@ -33944,6 +34091,9 @@
       }
     },
     "This month" : {
+
+    },
+    "This moves the listed files and entire folders for %@ to Trash. Other threads may use these files. Empty Trash in Finder to reclaim disk space." : {
 
     },
     "This passage was added." : {
@@ -34199,6 +34349,9 @@
         }
       }
     },
+    "This worktree is in use. Wait for the current operation to finish and try again." : {
+
+    },
     "Thread" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -34282,6 +34435,9 @@
 
     },
     "Thread Usage" : {
+
+    },
+    "Thread workspace" : {
 
     },
     "Threads" : {
@@ -34397,6 +34553,9 @@
     "To" : {
 
     },
+    "To %@" : {
+
+    },
     "To:" : {
 
     },
@@ -34503,9 +34662,6 @@
     "Tool details" : {
 
     },
-    "Tools & MCP…" : {
-
-    },
     "Tools to Expose" : {
       "localizations" : {
         "zh-Hans" : {
@@ -34515,9 +34671,6 @@
           }
         }
       }
-    },
-    "Tools unavailable" : {
-
     },
     "Top provider: %@ (%@)" : {
       "localizations" : {
@@ -34553,9 +34706,6 @@
 
     },
     "Transcription Model" : {
-
-    },
-    "Transparent background" : {
 
     },
     "Transport" : {
@@ -34718,6 +34868,9 @@
     "Type a message below or use Call in the toolbar to talk with your general agent. Choose your model in Pet Settings → General Agent." : {
 
     },
+    "Type a message..." : {
+
+    },
     "Type your answer…" : {
       "localizations" : {
         "ko" : {
@@ -34751,6 +34904,9 @@
 
     },
     "Unable to Load Media Models" : {
+
+    },
+    "Unable to Publish" : {
 
     },
     "Unable to Save" : {
@@ -34887,6 +35043,9 @@
 
     },
     "Unstage All" : {
+
+    },
+    "Unstage Files" : {
 
     },
     "Unstage Selected" : {
@@ -35080,6 +35239,9 @@
     "Updating integration…" : {
 
     },
+    "Updating setup…" : {
+
+    },
     "Updating task model…" : {
 
     },
@@ -35095,6 +35257,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上传"
+          }
+        }
+      }
+    },
+    "Uploading %lld of %lld files…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uploading %1$lld of %2$lld files…"
           }
         }
       }
@@ -35777,6 +35949,9 @@
         }
       }
     },
+    "Verifying and publishing the model…" : {
+
+    },
     "Verifying completion" : {
       "localizations" : {
         "ko" : {
@@ -36044,6 +36219,9 @@
 
     },
     "Voice Calls" : {
+
+    },
+    "Voice Chat" : {
 
     },
     "Voice Companion Notice" : {
@@ -36712,7 +36890,16 @@
     "Worktree for %@" : {
 
     },
+    "Worktree in use" : {
+
+    },
     "Worktree path" : {
+
+    },
+    "Worktree removed" : {
+
+    },
+    "Worktree removed. This agent’s history is read-only." : {
 
     },
     "Worktrees" : {

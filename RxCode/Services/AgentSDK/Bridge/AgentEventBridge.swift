@@ -162,7 +162,9 @@ nonisolated final class AgentEventBridge {
             // but the turn still has to be closed out, so it ends as a
             // non-error result.
             let isError = error != .cancelled
-            return [.result(makeResult(isError: isError, durationMS: nil, isBackgroundFollowUp: false))]
+            let result = StreamEvent.result(makeResult(isError: isError, durationMS: nil, isBackgroundFollowUp: false))
+            if let failure = acpFailureEvent(error) { return [failure, result] }
+            return [result]
 
         // Structural and diagnostic events with no RxCode equivalent.
         case .turnStarted, .messageStarted, .blockStarted, .blockEnded, .diagnostic:
@@ -185,6 +187,22 @@ nonisolated final class AgentEventBridge {
     }
 
     // MARK: - Private
+
+    private func acpFailureEvent(_ error: AgentError) -> StreamEvent? {
+        guard let clientID = acpClientID else { return nil }
+        switch error {
+        case .acpSessionRestoreFailed(let sessionID, let message):
+            return .acpRestoreFailed(.init(sessionId: sessionID, clientId: clientID, message: message))
+        case .acpManualModeSwitchFailed(let modeID, let message):
+            let mode = modeID.flatMap(RxCodeCore.PermissionMode.init(rawValue:))
+            return .acpModeStateChanged(.init(
+                clientId: clientID, availableModes: [], confirmedMode: mode, hasNativeAuto: mode == .auto,
+                isAntigravity: AppState.isAntigravityClientID(clientID), modeSwitchFailed: true,
+                failureMessage: message, holdNextPromptForManualConfirmation: true
+            ))
+        default: return nil
+        }
+    }
 
     private func makeResult(isError: Bool, durationMS: Int?, isBackgroundFollowUp: Bool) -> ResultEvent {
         ResultEvent(

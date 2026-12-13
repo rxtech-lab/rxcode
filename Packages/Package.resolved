@@ -1,5 +1,5 @@
 {
-  "originHash" : "da2829cfac23c5943d40e8289205d0992719e8fb8f4c38b805b52647a4208e81",
+  "originHash" : "591a0001cece709ecd1588b00e7ebc839bcc8cce2a6f4cce8c3803a1854daf77",
   "pins" : [
     {
       "identity" : "h",
@@ -24,8 +24,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
-        "revision" : "c32ca7a5edcac5efb16b2694a62ec844be40da02",
-        "version" : "1.9.0"
+        "revision" : "e21c54f0b826a73db2c5008ccb1b84945e19fbc0"
       }
     },
     {

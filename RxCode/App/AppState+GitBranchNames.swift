@@ -33,11 +33,7 @@ extension AppState {
         case .claudeCode:
             reply = await claude.generateRawResponse(prompt: prompt, model: selected.model, textOnly: true)
         case .codex:
-            let overrides = await mcp.codexConfigOverrides(projectPath: root, disableAllServers: true)
-            reply = await codex.generateCodexPlainSummary(
-                prompt: prompt, model: selected.model, readOnly: true,
-                configOverrides: overrides + CodexAppServer.toolRoleOverrides(.mainAgent)
-            )
+            reply = await codex.generateCodexPlainSummary(prompt: prompt, model: selected.model, readOnly: true)
         case .acp:
             guard let parts = acpSelectionParts(for: selected.model),
                   let client = acpClients.first(where: { $0.id == parts.clientId && $0.enabled })

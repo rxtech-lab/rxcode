@@ -1,10 +1,10 @@
+import RxAgentClients
 import Foundation
 import RxCodeCore
 import os
 
 extension CodexAppServer {
     func generateSessionTitle(firstUserMessage: String, model: String?) async -> String? {
-        guard let binary = await findCodexBinary() else { return nil }
         let trimmedUser = String(firstUserMessage.prefix(500))
         let prompt = """
         Summarize the following user message as a 3-6 word chat title. Reply with ONLY the title, no quotes, no markdown, no punctuation at the end.
@@ -12,67 +12,11 @@ extension CodexAppServer {
         \(trimmedUser)
         """
 
-        let streamId = UUID()
-        var title = ""
-
-        do {
-            let cwd = FileManager.default.homeDirectoryForCurrentUser.path
-            let handles = try await spawnAppServer(binary: binary, streamId: streamId, cwd: cwd)
-            defer { finalize(streamId: streamId) }
-
-            try Self.writeJSONLine(Self.request(id: 1, method: "initialize", params: initializeParams()), to: handles.stdin)
-
-            var activeThreadId: String?
-            var turnStarted = false
-
-            for await line in handles.stdout.fileHandleForReading.lineStream() {
-                guard let object = Self.decodeObject(line) else { continue }
-
-                if let id = Self.idString(object["id"]), object["method"] == nil {
-                    switch id {
-                    case "1":
-                        try Self.writeJSONLine(Self.notification(method: "initialized", params: [:]), to: handles.stdin)
-                        try Self.writeJSONLine(Self.request(id: 2, method: "thread/start", params: threadParams(threadId: nil, cwd: cwd)), to: handles.stdin)
-                    case "2":
-                        if let result = object["result"] {
-                            activeThreadId = Self.threadId(from: result) ?? UUID().uuidString
-                        }
-                        if let activeThreadId, !turnStarted {
-                            try Self.writeJSONLine(Self.request(id: 3, method: "turn/start", params: turnParams(threadId: activeThreadId, prompt: prompt, cwd: cwd, model: model, permissionMode: .default, planMode: false)), to: handles.stdin)
-                            turnStarted = true
-                        }
-                    default:
-                        break
-                    }
-                    continue
-                }
-
-                guard let method = object["method"]?.stringValue else { continue }
-                if let requestId = Self.idString(object["id"]) {
-                    try Self.writeJSONLine(Self.response(id: requestId, result: [:]), to: handles.stdin)
-                    continue
-                }
-
-                let params = object["params"]?.objectValue ?? [:]
-                switch method {
-                case "item/agentMessage/delta", "item/agent_message/delta":
-                    title += Self.firstString(in: params, keys: ["delta", "text", "content"]) ?? ""
-                case "turn/completed":
-                    return cleanTitle(title)
-                case "turn/failed", "error":
-                    return nil
-                default:
-                    break
-                }
-            }
-        } catch {
-            logger.warning("Codex title generation failed: \(error.localizedDescription)")
-        }
-        return cleanTitle(title)
+        guard let raw = await generateCodexPlainSummary(prompt: prompt, model: model) else { return nil }
+        return cleanTitle(raw)
     }
 
     func generateResponseNotificationSummary(responseText: String, model: String?) async -> String? {
-        guard let binary = await findCodexBinary() else { return nil }
         let trimmedResponse = String(responseText.prefix(4000))
         let prompt = """
         Summarize the following assistant response for a macOS notification. Reply with one concise sentence under 180 characters. Mention the outcome and the most important result. No markdown.
@@ -80,63 +24,8 @@ extension CodexAppServer {
         \(trimmedResponse)
         """
 
-        let streamId = UUID()
-        var summary = ""
-
-        do {
-            let cwd = FileManager.default.homeDirectoryForCurrentUser.path
-            let handles = try await spawnAppServer(binary: binary, streamId: streamId, cwd: cwd)
-            defer { finalize(streamId: streamId) }
-
-            try Self.writeJSONLine(Self.request(id: 1, method: "initialize", params: initializeParams()), to: handles.stdin)
-
-            var activeThreadId: String?
-            var turnStarted = false
-
-            for await line in handles.stdout.fileHandleForReading.lineStream() {
-                guard let object = Self.decodeObject(line) else { continue }
-
-                if let id = Self.idString(object["id"]), object["method"] == nil {
-                    switch id {
-                    case "1":
-                        try Self.writeJSONLine(Self.notification(method: "initialized", params: [:]), to: handles.stdin)
-                        try Self.writeJSONLine(Self.request(id: 2, method: "thread/start", params: threadParams(threadId: nil, cwd: cwd)), to: handles.stdin)
-                    case "2":
-                        if let result = object["result"] {
-                            activeThreadId = Self.threadId(from: result) ?? UUID().uuidString
-                        }
-                        if let activeThreadId, !turnStarted {
-                            try Self.writeJSONLine(Self.request(id: 3, method: "turn/start", params: turnParams(threadId: activeThreadId, prompt: prompt, cwd: cwd, model: model, permissionMode: .default, planMode: false)), to: handles.stdin)
-                            turnStarted = true
-                        }
-                    default:
-                        break
-                    }
-                    continue
-                }
-
-                guard let method = object["method"]?.stringValue else { continue }
-                if let requestId = Self.idString(object["id"]) {
-                    try Self.writeJSONLine(Self.response(id: requestId, result: [:]), to: handles.stdin)
-                    continue
-                }
-
-                let params = object["params"]?.objectValue ?? [:]
-                switch method {
-                case "item/agentMessage/delta", "item/agent_message/delta":
-                    summary += Self.firstString(in: params, keys: ["delta", "text", "content"]) ?? ""
-                case "turn/completed":
-                    return cleanNotificationSummary(summary)
-                case "turn/failed", "error":
-                    return nil
-                default:
-                    break
-                }
-            }
-        } catch {
-            logger.warning("Codex notification summary generation failed: \(error.localizedDescription)")
-        }
-        return cleanNotificationSummary(summary)
+        guard let raw = await generateCodexPlainSummary(prompt: prompt, model: model) else { return nil }
+        return cleanNotificationSummary(raw)
     }
 
     func generateThreadSummary(
@@ -186,73 +75,15 @@ extension CodexAppServer {
     }
 
     func generateCodexPlainSummary(
-        prompt: String, model: String?, readOnly: Bool = false, configOverrides: [String] = []
+        prompt: String, model: String?, readOnly: Bool = false
     ) async -> String? {
         guard let binary = await findCodexBinary() else { return nil }
-        let streamId = UUID()
-        var summary = ""
-
-        do {
-            let cwd = FileManager.default.homeDirectoryForCurrentUser.path
-            let handles = try await spawnAppServer(binary: binary, streamId: streamId, cwd: cwd, configOverrides: configOverrides)
-            defer { finalize(streamId: streamId) }
-
-            try Self.writeJSONLine(Self.request(id: 1, method: "initialize", params: initializeParams()), to: handles.stdin)
-
-            var activeThreadId: String?
-            var turnStarted = false
-
-            for await line in handles.stdout.fileHandleForReading.lineStream() {
-                guard let object = Self.decodeObject(line) else { continue }
-
-                if let id = Self.idString(object["id"]), object["method"] == nil {
-                    switch id {
-                    case "1":
-                        try Self.writeJSONLine(Self.notification(method: "initialized", params: [:]), to: handles.stdin)
-                        let params = readOnly
-                            ? threadStartParams(threadId: nil, cwd: cwd, permissionMode: .default, planMode: true,
-                                                ideInstructions: nil, isEphemeral: true)
-                            : threadParams(threadId: nil, cwd: cwd)
-                        try Self.writeJSONLine(Self.request(id: 2, method: "thread/start", params: params), to: handles.stdin)
-                    case "2":
-                        if let result = object["result"] {
-                            activeThreadId = Self.threadId(from: result) ?? UUID().uuidString
-                        }
-                        if let activeThreadId, !turnStarted {
-                            var params = turnParams(threadId: activeThreadId, prompt: prompt, cwd: cwd, model: model,
-                                                    permissionMode: .default, planMode: readOnly)
-                            if readOnly { params["approvalPolicy"] = .string("never") }
-                            try Self.writeJSONLine(Self.request(id: 3, method: "turn/start", params: params), to: handles.stdin)
-                            turnStarted = true
-                        }
-                    default:
-                        break
-                    }
-                    continue
-                }
-
-                guard let method = object["method"]?.stringValue else { continue }
-                if let requestId = Self.idString(object["id"]) {
-                    try Self.writeJSONLine(Self.response(id: requestId, result: [:]), to: handles.stdin)
-                    continue
-                }
-
-                let params = object["params"]?.objectValue ?? [:]
-                switch method {
-                case "item/agentMessage/delta", "item/agent_message/delta":
-                    summary += Self.firstString(in: params, keys: ["delta", "text", "content"]) ?? ""
-                case "turn/completed":
-                    return summary
-                case "turn/failed", "error":
-                    return nil
-                default:
-                    break
-                }
-            }
-        } catch {
-            logger.warning("Codex summary generation failed: \(error.localizedDescription)")
-        }
-        return summary
+        let policy = CodexMCPVerificationPolicy(
+            requiredBridgeName: nil, allowsComputerUsePlugin: false, disableRemoteFeatures: true,
+            computerUsePluginOnly: false
+        )
+        let client = CodexClient(binaryPath: binary, mcpVerification: policy)
+        return await SDKTextResponse.run(client, prompt: prompt, model: model, timeout: readOnly ? 30 : 90)
     }
 
     func cleanTitle(_ raw: String) -> String? {

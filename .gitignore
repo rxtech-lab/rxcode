@@ -54,3 +54,4 @@ android/.idea
 .toolchains/
 *.pyc
 /undefined/
+/.build/

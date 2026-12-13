@@ -91,6 +91,7 @@ public final class ChatBridge {
 
     public var computerUseDecisionHandler: ((PermissionRequest, PermissionDecision) async -> Void)?
     public var mcpMentionNamesHandler: ((String?) async -> [String])?
+    public var threadMentionCandidatesHandler: (() -> [ChatSession.Summary])?
     public var projectMentionCandidatesHandler: (() -> [ProjectMentionCandidate])?
     public var sendHandler: (() async -> Void)?
     /// Attaches transcript text the user selected to a composer. `nil` hides

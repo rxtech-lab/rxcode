@@ -1,6 +1,15 @@
 {
-  "originHash" : "8c20ffd7bb7bee7824ee72ab6c8c81a2c6b91ffbe2dc7f56a36d7bce0308c27a",
+  "originHash" : "f52595f4bdb0f5cc9eefeaa39c451907283d9d30f8bc06e6575fac7e3fa4daf6",
   "pins" : [
+    {
+      "identity" : "h",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/rarestype/h",
+      "state" : {
+        "revision" : "aa3626829160917d4378330617971977cbd78f5b",
+        "version" : "1.0.1"
+      }
+    },
     {
       "identity" : "libwebp-xcode",
       "kind" : "remoteSourceControl",
@@ -15,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
-        "revision" : "632f6be0333febe322a5efa1ed2a7e47be60137e",
-        "version" : "1.5.0"
+        "revision" : "c32ca7a5edcac5efb16b2694a62ec844be40da02",
+        "version" : "1.9.0"
       }
     },
     {
@@ -26,6 +35,33 @@
       "state" : {
         "revision" : "ffddf10eba1a8c7295bcfbf8dcd03588aac666ba",
         "version" : "0.1.1"
+      }
+    },
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
+      }
+    },
+    {
+      "identity" : "swift-png",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tayloraswift/swift-png",
+      "state" : {
+        "revision" : "2d17c6c51c098628574c0383f1119892655a73a2",
+        "version" : "4.5.2"
+      }
+    },
+    {
+      "identity" : "swiftterm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/migueldeicaza/SwiftTerm.git",
+      "state" : {
+        "revision" : "2ac12e98beadedc67cd56e622285a38f369075b8",
+        "version" : "1.99.6"
       }
     }
   ],

@@ -173,7 +173,7 @@ struct ProjectWindowView: View {
                     }, inputAccessory: {
                         EmptyView()
                     }, bottomAccessory: {
-                        RecentChatsSuggestionList()
+                        PromptSuggestionStrip()
                     }, aboveInputAccessory: {
                         VStack(spacing: 8) {
                             AgentConfirmationBanner()
@@ -181,7 +181,6 @@ struct ProjectWindowView: View {
                             ComputerUsePreviewBanner()
                             ThreadComposerBanner()
                             HookBannerHost(surface: .newProject, position: .aboveInputBox)
-                            PromptSuggestionStrip()
                         }
                     }, composerFooter: {
                         ComposerContextFooter()

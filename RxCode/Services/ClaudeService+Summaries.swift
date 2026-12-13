@@ -1,3 +1,4 @@
+import RxAgentClients
 import Foundation
 import RxCodeCore
 import os
@@ -7,11 +8,8 @@ import os
 extension ClaudeCodeServer {
 
     /// Generate a short 3–6 word title for a chat from the first user message.
-    /// Uses a one-shot `claude -p` invocation with Haiku — runs outside of the streaming
-    /// pipeline and does NOT hit the PermissionServer hook (no `--settings` passed).
     /// Returns nil on any failure; callers should keep the placeholder title in that case.
     func generateSessionTitle(firstUserMessage: String, model: String = "claude-haiku-4-5-20251001") async -> String? {
-        guard let binary = await findClaudeBinary() else { return nil }
         let trimmedUser = String(firstUserMessage.prefix(500))
         let prompt = """
         Summarize the following user message as a 3-6 word chat title. \
@@ -19,37 +17,10 @@ extension ClaudeCodeServer {
 
         \(trimmedUser)
         """
-        // Title generation is pure text — no tools needed. Strip MCP servers so a
-        // user's broken tool schema (e.g. an MCP server returning invalid JSON schema)
-        // can't blow up the title call with "API Error: 400 tools.NN.custom.input_schema".
-        let emptyMCPConfigPath = writeEmptyMCPConfig()
-        var args: [String] = ["-p", prompt, "--output-format", "text", "--model", model]
-        if let emptyMCPConfigPath {
-            args.append(contentsOf: ["--strict-mcp-config", "--mcp-config", emptyMCPConfigPath])
-        }
-        do {
-            let output = try await runShellCommand(binary, arguments: args)
-            let cleaned = output
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'`"))
-            guard !cleaned.isEmpty else { return nil }
-            // `claude -p` prints API/CLI failures to stdout (e.g. "API Error: 400 ...").
-            // Don't promote those to the sidebar title — keep the placeholder instead.
-            let lower = cleaned.lowercased()
-            let errorPrefixes = ["api error", "error:", "execution error", "request failed", "claude error"]
-            if errorPrefixes.contains(where: { lower.hasPrefix($0) }) {
-                logger.warning("Title generation produced an error string; ignoring: \(cleaned.prefix(120))")
-                return nil
-            }
-            return String(cleaned.prefix(80))
-        } catch {
-            logger.warning("Title generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        return await generatePlainSummary(prompt: prompt, model: model, limit: 80)
     }
 
     func generateResponseNotificationSummary(responseText: String, model: String = "claude-haiku-4-5-20251001") async -> String? {
-        guard let binary = await findClaudeBinary() else { return nil }
         let trimmedResponse = String(responseText.prefix(4000))
         let prompt = """
         Summarize the following assistant response for a macOS notification. \
@@ -58,28 +29,7 @@ extension ClaudeCodeServer {
 
         \(trimmedResponse)
         """
-        let emptyMCPConfigPath = writeEmptyMCPConfig()
-        var args: [String] = ["-p", prompt, "--output-format", "text", "--model", model]
-        if let emptyMCPConfigPath {
-            args.append(contentsOf: ["--strict-mcp-config", "--mcp-config", emptyMCPConfigPath])
-        }
-        do {
-            let output = try await runShellCommand(binary, arguments: args)
-            let cleaned = output
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'`"))
-            guard !cleaned.isEmpty else { return nil }
-            let lower = cleaned.lowercased()
-            let errorPrefixes = ["api error", "error:", "execution error", "request failed", "claude error"]
-            if errorPrefixes.contains(where: { lower.hasPrefix($0) }) {
-                logger.warning("Notification summary produced an error string; ignoring: \(cleaned.prefix(120))")
-                return nil
-            }
-            return String(cleaned.prefix(180))
-        } catch {
-            logger.warning("Notification summary generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        return await generatePlainSummary(prompt: prompt, model: model, limit: 180)
     }
 
     func generateThreadSummary(
@@ -199,37 +149,14 @@ extension ClaudeCodeServer {
     /// sanitizer — so generated code keeps its formatting.
     func generateRawResponse(prompt: String, model: String, textOnly: Bool = false) async -> String? {
         guard let binary = await findClaudeBinary() else { return nil }
-        let emptyMCPConfigPath = writeEmptyMCPConfig()
-        var args: [String] = ["-p", prompt, "--output-format", "text", "--model", model]
-        if textOnly {
-            guard emptyMCPConfigPath != nil else { return nil }
-            args += ["--no-session-persistence", "--tools", "", "--disallowedTools", "mcp__*"]
-        }
-        if let emptyMCPConfigPath {
-            args.append(contentsOf: ["--strict-mcp-config", "--mcp-config", emptyMCPConfigPath])
-        }
-        do {
-            return try await runShellCommand(binary, arguments: args)
-        } catch {
-            logger.warning("Raw response generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        return await SDKTextResponse.run(
+            ClaudeCodeClient(binaryPath: binary), prompt: prompt, model: model, timeout: textOnly ? 30 : 90
+        )
     }
 
     func generatePlainSummary(prompt: String, model: String, limit: Int) async -> String? {
-        guard let binary = await findClaudeBinary() else { return nil }
-        let emptyMCPConfigPath = writeEmptyMCPConfig()
-        var args: [String] = ["-p", prompt, "--output-format", "text", "--model", model]
-        if let emptyMCPConfigPath {
-            args.append(contentsOf: ["--strict-mcp-config", "--mcp-config", emptyMCPConfigPath])
-        }
-        do {
-            let output = try await runShellCommand(binary, arguments: args)
-            return cleanGeneratedSummary(output, limit: limit)
-        } catch {
-            logger.warning("Summary generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        guard let raw = await generateRawResponse(prompt: prompt, model: model) else { return nil }
+        return cleanGeneratedSummary(raw, limit: limit)
     }
 
     func cleanGeneratedSummary(_ raw: String, limit: Int) -> String? {
@@ -237,19 +164,4 @@ extension ClaudeCodeServer {
         return GeneratedTextSanitizer.cleanSummary(raw, limit: limit, errorPrefixes: errorPrefixes)
     }
 
-    /// Write a one-off MCP config file (with no servers) used by the title-generation
-    /// call so it doesn't inherit user-level MCP servers. Returns nil on I/O failure;
-    /// caller falls back to the default config.
-    func writeEmptyMCPConfig() -> String? {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("RxCode", isDirectory: true)
-        let path = dir.appendingPathComponent("empty-mcp.json")
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try Data("{\"mcpServers\":{}}".utf8).write(to: path, options: .atomic)
-            return path.path
-        } catch {
-            logger.warning("Failed to write empty MCP config: \(error.localizedDescription)")
-            return nil
-        }
-    }
 }

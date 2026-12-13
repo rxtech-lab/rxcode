@@ -86,79 +86,6 @@ final class AntigravitySupportTests: XCTestCase {
 
     // MARK: - Permission Modes & Capabilities
 
-    func testOfficialAntigravityModeSelectorHidesUnsupportedBypassAndExposesNativeAuto() throws {
-        let result = try decode("""
-        {"sessionId":"s-official","modes":{"currentModeId":"default","availableModes":[
-          {"id":"default","name":"Default"},
-          {"id":"accept-edits","name":"Accept Edits"},
-          {"id":"auto","name":"Auto"},
-          {"id":"plan","name":"Plan"}
-        ]}}
-        """)
-        let selector = try XCTUnwrap(ACPService.parseModeSelector(from: result))
-        XCTAssertEqual(selector.baselineModeId, "default")
-        XCTAssertEqual(selector.acceptEditsModeId, "accept-edits")
-        XCTAssertEqual(selector.autoModeId, "auto")
-        XCTAssertEqual(selector.planModeId, "plan")
-        XCTAssertNil(selector.bypassModeId)
-        XCTAssertEqual(selector.supportedPermissionModes, [.default, .acceptEdits, .auto])
-        XCTAssertFalse(selector.supportedPermissionModes.contains(.bypassPermissions))
-        XCTAssertEqual(selector.permissionMode(forModeId: "auto"), .auto)
-        XCTAssertEqual(selector.permissionMode(forModeId: "accept-edits"), .acceptEdits)
-        XCTAssertEqual(selector.permissionMode(forModeId: "plan"), .plan)
-        XCTAssertEqual(selector.permissionMode(forModeId: "default"), .default)
-        XCTAssertEqual(ACPService.targetModeId(for: .auto, selector: selector), "auto")
-        XCTAssertEqual(ACPService.targetModeId(for: .acceptEdits, selector: selector), "accept-edits")
-        XCTAssertEqual(ACPService.targetModeId(for: .plan, selector: selector), "plan")
-    }
-
-    func testCatalogAntigravityModeSelectorUsesBaselineForRxCodeAutoReviewAndSupportsBypass() throws {
-        let result = try decode("""
-        {"sessionId":"s-catalog","modes":{"currentModeId":"default","availableModes":[
-          {"id":"default","name":"Default"},
-          {"id":"auto_edit","name":"Auto Edit"},
-          {"id":"yolo","name":"YOLO"}
-        ]}}
-        """)
-        let selector = try XCTUnwrap(ACPService.parseModeSelector(from: result))
-        XCTAssertEqual(selector.baselineModeId, "default")
-        XCTAssertEqual(selector.acceptEditsModeId, "auto_edit")
-        XCTAssertNil(selector.autoModeId)
-        XCTAssertNil(selector.planModeId)
-        XCTAssertEqual(selector.bypassModeId, "yolo")
-        XCTAssertEqual(selector.supportedPermissionModes, [.default, .acceptEdits, .auto, .bypassPermissions])
-        XCTAssertEqual(ACPService.targetModeId(for: .auto, selector: selector), "default")
-        XCTAssertEqual(ACPService.targetModeId(for: .acceptEdits, selector: selector), "auto_edit")
-        XCTAssertEqual(ACPService.targetModeId(for: .bypassPermissions, selector: selector), "yolo")
-    }
-
-    func testSessionCapabilityDetectionSupportsObjectAndBooleanForms() throws {
-        let objectResume = try decode("""
-        {"agentCapabilities":{"loadSession":false,"sessionCapabilities":{"resume":{},"list":{}}}}
-        """)
-        XCTAssertTrue(ACPService.agentSupportsResumeSession(objectResume))
-        XCTAssertFalse(ACPService.agentSupportsLoadSession(objectResume))
-
-        let boolLoad = try decode("""
-        {"agentCapabilities":{"loadSession":true}}
-        """)
-        XCTAssertFalse(ACPService.agentSupportsResumeSession(boolLoad))
-        XCTAssertTrue(ACPService.agentSupportsLoadSession(boolLoad))
-
-        let nestedLoad = try decode("""
-        {"agentCapabilities":{"sessionCapabilities":{"load":{}}}}
-        """)
-        XCTAssertTrue(ACPService.agentSupportsLoadSession(nestedLoad))
-
-        let none = try decode("""
-        {"agentCapabilities":{"loadSession":false,"sessionCapabilities":{}}}
-        """)
-        XCTAssertFalse(ACPService.agentSupportsResumeSession(none))
-        XCTAssertFalse(ACPService.agentSupportsLoadSession(none))
-    }
-
-    // MARK: - CLI Usage Conversion
-
     func testAntigravityCLIMetricsSortWindowsAndFeedQuotaWindows() {
         let resetDate = Date(timeIntervalSince1970: 1_900_000_000)
         let cliSnapshot = AntigravityUsageSnapshot(
@@ -274,13 +201,14 @@ final class AntigravitySupportTests: XCTestCase {
 
     // MARK: - Protocol: Verified Resume, Replay-Suppressed Load, Restore Failure, Fail-Closed Mode
 
-    func testMainAgentCanStartAntigravityThroughBothBackends() async throws {
-        let (native, spec, cwd) = try makeMockAntigravityFixture(behavior: "main_agent")
+    func testMainAgentCanStartAntigravityThroughSDK() async throws {
+        let (_, spec, cwd) = try makeMockAntigravityFixture(behavior: "main_agent")
         let backends = SDKBackendFactory.makeBackends(
             permissionServer: PermissionServer(), manager: nil, claudeBinary: { nil }, codexBinary: { nil }
         )
         let sdk = try XCTUnwrap(backends[.acp])
-        for backend in [native as any AgentBackend, sdk] {
+        do {
+            let backend = sdk
             let id = UUID()
             let stream = await backend.send(BackendSendRequest(
                 streamId: id, prompt: "Hello", cwd: cwd.path, sessionId: nil, model: nil,
@@ -451,9 +379,8 @@ final class AntigravitySupportTests: XCTestCase {
     }
 
     func testAntigravityAutoPermitsIDEToolsAndPromptsForExternalMCPTools() async throws {
-        let (service, spec, cwd) = try makeMockAntigravityFixture(behavior: "ide_mcp_permissions")
         let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
+        let (service, spec, cwd) = try makeMockAntigravityFixture(behavior: "ide_mcp_permissions", permissions: permissions)
         let subscription = await permissions.subscribe()
         let promptedTools = Task { () -> [String] in
             var tools: [String] = []
@@ -507,7 +434,7 @@ final class AntigravitySupportTests: XCTestCase {
         try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 
-    private func makeMockAntigravityFixture(behavior: String) throws -> (ACPService, ACPClientSpec, URL) {
+    private func makeMockAntigravityFixture(behavior: String, permissions: PermissionServer = PermissionServer()) throws -> (any AgentBackend, ACPClientSpec, URL) {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("antigravity-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -666,7 +593,7 @@ final class AntigravitySupportTests: XCTestCase {
                 env: ["MOCK_BEHAVIOR": behavior]
             )
         )
-        let service = ACPService()
+        let service = try XCTUnwrap(SDKBackendFactory.makeBackends(permissionServer: permissions, claudeBinary: { nil }, codexBinary: { nil })[.acp])
         return (service, spec, dir)
     }
 }

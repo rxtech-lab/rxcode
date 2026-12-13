@@ -569,12 +569,7 @@ extension AppState {
         let state = stateForSession(sessionID)
         let ready: Bool
         if state.isStreaming {
-            ready = await cancelStreaming(in: window, fireStopHooks: false, waitForACPResponse: true)
-        } else if let service = backend(for: .acp) as? ACPService {
-            ready = await service.prepareQueuedFollowUp(
-                cancelling: nil, sessionKey: sessionID,
-                requiresSession: state.providerSessionIds[AgentProvider.acp.rawValue] != nil
-            )
+            ready = await cancelStreaming(in: window, fireStopHooks: false)
         } else {
             ready = true
         }

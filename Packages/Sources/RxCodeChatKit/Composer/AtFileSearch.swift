@@ -48,31 +48,47 @@ nonisolated struct AtFileEntry: Sendable {
 }
 
 @MainActor
-enum AtFileSearch {
+struct AtFileSearch {
     private nonisolated static let ignoredNames: Set<String> = [
         ".git", ".build", ".swiftpm", "DerivedData",
         "node_modules", ".DS_Store", "Pods",
         "xcuserdata", ".xcodeproj", ".xcworkspace",
     ]
 
-    // Prefetch and searches share one background scan per checkout.
-    private static var indexes: [String: Task<[AtFileEntry], Never>] = [:]
+    // Share one scan across keystrokes, then refresh on the next popup.
+    let directory: String
+    private let index: Task<[AtFileEntry], Never>
 
-    static func prefetch(projectPath: String) {
-        guard indexes[projectPath] == nil else { return }
-        indexes[projectPath] = Task.detached(priority: .utility) {
+    init(directory: String) {
+        self.directory = directory
+        index = Task.detached(priority: .utility) {
+            if let paths = await GitHelper.run(
+                ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], at: directory
+            ) {
+                return paths.split(separator: "\0").compactMap { path -> AtFileEntry? in
+                    let parts = path.split(separator: "/")
+                    guard let name = parts.last,
+                          !parts.contains(where: { $0.hasPrefix(".") || Self.ignoredNames.contains(String($0)) })
+                    else { return nil }
+                    let relativePath = String(path)
+                    var isDirectory: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: directory + "/" + relativePath, isDirectory: &isDirectory),
+                          !isDirectory.boolValue else { return nil }
+                    return AtFileEntry(name: String(name), relativePath: relativePath)
+                }.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+            }
             var files: [AtFileEntry] = []
-            collectFiles(in: URL(fileURLWithPath: projectPath, isDirectory: true),
-                         relativeDirectory: "", depth: 0, into: &files)
+            Self.collectFiles(in: URL(fileURLWithPath: directory, isDirectory: true),
+                              relativeDirectory: "", depth: 0, into: &files)
             return files
         }
     }
 
-    static func search(query: String, projectPath: String, maxResults: Int = 20) async -> [AtFileEntry] {
+    func search(query: String, maxResults: Int = 20) async -> [AtFileEntry] {
         guard maxResults > 0 else { return [] }
-        prefetch(projectPath: projectPath)
-        guard let files = await indexes[projectPath]?.value, !Task.isCancelled else { return [] }
-        return await matches(in: files, query: query.lowercased(), limit: maxResults)
+        let files = await index.value
+        guard !Task.isCancelled else { return [] }
+        return await Self.matches(in: files, query: query.lowercased(), limit: maxResults)
     }
 
     @concurrent

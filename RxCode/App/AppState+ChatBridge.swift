@@ -40,6 +40,9 @@ extension AppState {
         bridge.mcpMentionNamesHandler = { [mcp] cwd in
             await mcp.mentionNames(projectPath: cwd)
         }
+        bridge.threadMentionCandidatesHandler = { [weak self] in
+            self?.allSessionSummaries ?? []
+        }
         bridge.projectMentionCandidatesHandler = { [weak self] in
             ProjectMentionCandidate.from(projects: self?.projects ?? [])
         }

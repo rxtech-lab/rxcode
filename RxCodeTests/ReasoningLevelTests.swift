@@ -1,3 +1,4 @@
+import struct RxAgentCore.AgentModelOption
 import RxCodeCore
 import XCTest
 @testable import RxCode
@@ -39,15 +40,13 @@ final class ReasoningLevelTests: XCTestCase {
     // MARK: - Vocabularies
 
     func testClientReportedLevels() throws {
-        let help = "--effort <level>  Effort level\n    (low, future)\n  --other <value>"
-        XCTAssertEqual(ClaudeService.reasoningLevels(fromHelp: help).map(\.id), ["low", "future"])
         let json = #"{"models":[{"slug":"model","supported_reasoning_levels":[{"effort":"new","description":"Client description"}]}]}"#
         let catalog = try XCTUnwrap(CodexAppServer.decodeJSONValue(json))
         XCTAssertEqual(CodexAppServer.reasoningLevels(fromCatalog: catalog).first?.1,
                        [ReasoningLevel(id: "new", displayName: "New", levelDescription: "Client description")])
     }
 
-    func testFastModeUsesAdvertisedTiersAndDoesNotChangeTheCodexThread() throws {
+    func testFastModeUsesAdvertisedTiers() throws {
         let json = """
         {"models":[
           {"slug":"standard","service_tiers":[]},
@@ -59,29 +58,31 @@ final class ReasoningLevelTests: XCTestCase {
         let catalog = try XCTUnwrap(CodexAppServer.decodeJSONValue(json))
         XCTAssertEqual(CodexAppServer.fastModeDefaults(fromCatalog: catalog),
                        ["supported": false, "fast": true, "legacy": false])
-        for fast in [nil, true, false] as [Bool?] {
-            let params = appState.codex.turnParams(threadId: "test", prompt: "hello", cwd: "/",
-                                                   model: "supported", permissionMode: .default,
-                                                   planMode: false, fastMode: fast)
-            XCTAssertEqual(params["serviceTierForTurn"]?.stringValue, fast.map { $0 ? "priority" : "default" })
-            XCTAssertNil(params["serviceTier"])
-        }
     }
 
-    func testClaudeFastModePreservesHookSettings() throws {
+    func testClaudeFastModeCatalog() throws {
         let reply = #"{"type":"control_response","response":{"request_id":"rxcode-models","response":{"models":[{"value":"a","supportsFastMode":true},{"value":"b"}]}}}"#
         let catalog = try XCTUnwrap(ClaudeCodeServer.ModelCatalog(line: reply))
         XCTAssertEqual(catalog.fastModeDefaults, ["a": false])
-        let original = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let hooks = Data(#"{"hooks":{"PreToolUse":[]}}"#.utf8)
-        try hooks.write(to: original)
-        defer { try? FileManager.default.removeItem(at: original) }
-        let url = try ClaudeCodeServer.settingsForTurn(fastMode: true, hookSettingsPath: original.path)
-        defer { try? FileManager.default.removeItem(at: url) }
-        let result = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
-        XCTAssertEqual(result["fastMode"], .bool(true))
-        XCTAssertEqual(result["hooks"]?["PreToolUse"], .array([]))
-        XCTAssertEqual(try Data(contentsOf: original), hooks)
+    }
+
+    func testCodexSDKDiscoveryPreservesModelLevelsAndReplacesAccountCatalog() async {
+        let ids = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+        appState.applyCodexCatalog([
+            AgentModelOption(id: "astra", displayName: "Astra", reasoningLevels: .levels(ids), fastModeDefault: false),
+            AgentModelOption(id: "other", displayName: "Other", reasoningLevels: .levels("high")),
+            AgentModelOption(id: "off", displayName: "Off", reasoningLevels: [])
+        ])
+        XCTAssertEqual(appState.reasoningLevels(for: .codex).map(\.id), ids)
+        XCTAssertEqual(appState.reasoningLevels(for: .codex, model: "astra").map(\.id), ids)
+        XCTAssertEqual(appState.fastModeDefaults[.codex]?["astra"], false)
+        XCTAssertTrue(appState.reasoningLevels(for: .codex, model: "off").isEmpty)
+        let accepted = await appState.sanitizedEffort("persistent", for: .codex, model: "astra")
+        XCTAssertEqual(accepted, "persistent")
+        appState.applyCodexCatalog([AgentModelOption(id: "other", displayName: "Other", reasoningLevels: .levels("high"))])
+        XCTAssertTrue(appState.reasoningLevels(for: .codex, model: "astra").isEmpty)
+        XCTAssertNil(appState.fastModeDefaults[.codex]?["astra"])
+        XCTAssertEqual(appState.reasoningLevels(for: .codex).map(\.id), ["high"])
     }
 
     func testCodexEffortIsValidatedForTheSelectedModel() async {
@@ -231,23 +232,5 @@ final class ReasoningLevelTests: XCTestCase {
         appState.reconcileSessionEffort(in: window, provider: .codex)
 
         XCTAssertEqual(window.sessionEffort, "xhigh")
-    }
-
-    // MARK: - Codex wire format
-
-    func testCodexEffortBecomesAConfigOverride() {
-        XCTAssertEqual(
-            CodexAppServer.effortOverrides("high"),
-            ["-c", "model_reasoning_effort=\"high\""]
-        )
-    }
-
-    /// "Auto" means "leave whatever ~/.codex/config.toml says".
-    func testCodexEmitsNoOverrideForAuto() {
-        XCTAssertTrue(CodexAppServer.effortOverrides(nil).isEmpty)
-    }
-
-    func testCodexForwardsNewlyReportedLevel() {
-        XCTAssertEqual(CodexAppServer.effortOverrides("ultra"), ["-c", "model_reasoning_effort=\"ultra\""])
     }
 }

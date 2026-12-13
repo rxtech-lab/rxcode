@@ -553,9 +553,6 @@ extension CodingPlanTests {
         }
         executionTimeAllowance = 1200
         let modelID = try XCTUnwrap(env["RXCODE_TEST_DESIGN_MODEL"])
-        await state.codex.setPermissionServer(state.permission)
-        await state.claude.setPermissionServer(state.permission)
-        await state.acp.setPermissionServer(state.permission)
         if provider == .acp {
             let path = try XCTUnwrap(env["RXCODE_TEST_DESIGN_ACP"])
             state.acpClients = [.init(id: "live", displayName: "Live ACP", launch: .binary(path: path, args: ["acp"], env: [:]), models: [])]

@@ -2,26 +2,6 @@ import RxCodeCore
 import SwiftTerm
 import SwiftUI
 
-extension CodexAppServer {
-    func idleInspectorRoots() -> [pid_t: String] {
-        var roots = [pid_t: String]()
-        for (key, entry) in idleAgents where entry.handles.process.isRunning {
-            roots[entry.handles.process.processIdentifier] = key
-        }
-        return roots
-    }
-}
-
-extension ACPService {
-    func idleInspectorRoots() -> [pid_t: String] {
-        var roots = [pid_t: String]()
-        for (key, entry) in sessions where entry.process.isRunning {
-            roots[entry.process.processIdentifier] = entry.agentSessionId ?? key
-        }
-        return roots
-    }
-}
-
 struct ProcessInspectorView: View {
     @Environment(AppState.self) private var app
     @Environment(WindowState.self) private var window
@@ -39,16 +19,6 @@ struct ProcessInspectorView: View {
             let session = app.resolveCurrentSessionId(key)
             let title = app.allSessionSummaries.first { $0.id == session }?.title ?? source
             result[pid] = .init(session: session, title: title, source: source)
-        }
-        for (pid, key) in await app.codex.idleInspectorRoots() { assign(pid, key, "Codex") }
-        for (pid, key) in await app.acp.idleInspectorRoots() { assign(pid, key, "ACP") }
-        let streams = app.sessionStates.compactMap { key, state in
-            state.activeStreamId.map { (key, $0, state.agentProvider ?? app.selectedAgentProvider) }
-        }
-        for (key, stream, provider) in streams {
-            if let pid = await app.streamRootPid(provider: provider, streamId: stream) {
-                assign(pid, key, String(localized: provider.displayName))
-            }
         }
         for (key, session) in InspectorTerminalStore.liveStores.allObjects.flatMap({ $0.sessions }) {
             for terminal in session.terminals {

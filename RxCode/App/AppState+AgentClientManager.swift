@@ -119,14 +119,12 @@ extension AppState {
         lastSyncedAgentManagerRevision = agentClientManager.revision
 
         if changedProviders.contains(.codex) {
-            await codex.invalidateAgentConnections()
-            codexModels = []
+            applyCodexCatalog([])
             let gen = accountGenerationByClient["codex", default: 0]
             Task { [weak self] in
                 guard let self else { return }
-                let models = await self.discoverSDKModelsIfCurrent(for: .codex, clientKey: "codex", generation: gen)
+                await self.loadCodexCatalog()
                 guard self.accountGenerationByClient["codex", default: 0] == gen else { return }
-                if !models.isEmpty { self.codexModels = models }
                 await self.refreshCodexRateLimitUsage()
             }
         }
@@ -146,7 +144,7 @@ extension AppState {
 
         // Refresh SDK backend registrations if manager revision changed.
         if !changedProviders.isEmpty || !changedACPClientIDs.isEmpty {
-            installSDKBackendsIfEnabled()
+            sdkBackends = makeSDKBackends()
             scheduleMobileSnapshotBroadcast()
         }
     }
@@ -157,18 +155,32 @@ extension AppState {
         await refreshAntigravityInstallation()
     }
 
-    private func discoverSDKModelsIfCurrent(
-        for clientID: AgentClientID,
-        clientKey: String,
-        generation: Int
-    ) async -> [AgentModel] {
-        guard let client = try? agentClientManager.client(for: clientID) else { return [] }
-        let options = await client.availableModels()
-        guard accountGenerationByClient[clientKey, default: 0] == generation else { return [] }
-        let provider: RxCodeCore.AgentProvider = clientID == .claudeCode ? .claudeCode : .codex
-        return options.map {
-            AgentModel(provider: provider, id: $0.id, displayName: $0.displayName, description: $0.modelDescription ?? "")
+    func loadCodexCatalog() async {
+        let generation = accountGenerationByClient["codex", default: 0]
+        let directory = agentClientManager.activeAccountDirectory(for: .codex)
+        let options = await codex.fetchModelOptions(accountDirectory: directory)
+        guard generation == accountGenerationByClient["codex", default: 0] else { return }
+        applyCodexCatalog(options)
+    }
+
+    func applyCodexCatalog(_ options: [AgentModelOption]) {
+        var levels: [String: [ReasoningLevel]] = [:]
+        var defaults: [String: Bool] = [:]
+        var seen = Set<String>()
+        var union: [ReasoningLevel] = []
+        codexModels = options.map { option in
+            if let supported = option.reasoningLevels {
+                let mapped = supported.map(ReasoningLevel.init)
+                levels[option.id] = mapped
+                union += mapped.filter { seen.insert($0.id).inserted }
+            }
+            defaults[option.id] = option.fastModeDefault
+            return AgentModel(provider: .codex, id: option.id, displayName: option.displayName,
+                              description: option.modelDescription ?? "")
         }
+        codexLevelsByModel = levels
+        fastModeDefaults[.codex] = defaults
+        reasoningLevelsByProvider[.codex] = levels.isEmpty ? nil : union
     }
 
     // MARK: - Account Scope & Continuity Helpers

@@ -17,16 +17,15 @@ enum PromptSuggestionSettings {
     )
 }
 
-/// Apple Intelligence prompt suggestions docked above the composer, in the
-/// style of Xcode's coding assistant. A new thread gets conversation starters
-/// drawn from the project's recent work; an open thread gets follow-ups once
-/// the agent finishes a turn. Clicking a suggestion puts it in the composer.
+/// New threads show conversation starters below the composer. After a turn,
+/// follow-ups appear above it. Clicking a suggestion puts it in the composer.
 struct PromptSuggestionStrip: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     @Environment(RepositoryStatus.self) private var repository
     @Environment(ChatBridge.self) private var chatBridge
     @AppStorage(PromptSuggestionSettings.enabledKey) private var isEnabled = true
+    @State private var starterHeight: CGFloat = 0
 
     private enum Request: Equatable {
         case starters(key: String, context: PromptSuggestionService.ProjectContext)
@@ -42,9 +41,12 @@ struct PromptSuggestionStrip: View {
     }
 
     var body: some View {
-        let request = isComposerIdle ? currentRequest : nil
+        let idle = isComposerIdle
+        let request = idle ? currentRequest : nil
+        let hidingStarters = windowState.currentSessionId == nil && !idle
         let store = appState.promptSuggestions
-        Group {
+        // Keep the task mounted even before there is a loading row or a result.
+        VStack(alignment: .leading, spacing: 0) {
             if let request, !store.isDismissed(request.key) {
                 if let prompts = store.suggestions[request.key], !prompts.isEmpty {
                     suggestionList(prompts, key: request.key)
@@ -54,6 +56,15 @@ struct PromptSuggestionStrip: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The new-thread stack is centered. Keep its footprint while the draft is edited.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if !hidingStarters { starterHeight = height }
+        }
+        .frame(height: hidingStarters ? starterHeight : nil, alignment: .top)
+        .opacity(hidingStarters ? 0 : 1)
+        .allowsHitTesting(idle)
+        .accessibilityHidden(!idle)
+        .animation(.easeOut(duration: 0.18), value: hidingStarters)
         .animation(.smooth(duration: 0.25), value: request?.key)
         .animation(.smooth(duration: 0.25), value: request.flatMap { store.suggestions[$0.key] })
         .task(id: request?.key) {
@@ -142,7 +153,7 @@ struct PromptSuggestionStrip: View {
     /// Suggestions only make sense while the user has nothing typed and the
     /// agent is not busy or waiting on an approval.
     private var isComposerIdle: Bool {
-        windowState.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        windowState.inputText.isEmpty
             && windowState.attachments.isEmpty
             && windowState.messageQueue.isEmpty
             && !windowState.pendingPermissions.contains { $0.isShown(inSession: windowState.currentSessionId) }

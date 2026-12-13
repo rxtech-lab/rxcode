@@ -1,8 +1,12 @@
 import Foundation
+import RxAgentCore
 import RxCodeCore
-import os
 
 actor OpenAISummarizationService {
+    private let session: URLSession
+
+    init(session: URLSession = .shared) { self.session = session }
+
     enum OpenAIError: LocalizedError {
         case invalidEndpoint
         case requestFailed(Int, String)
@@ -19,11 +23,6 @@ actor OpenAISummarizationService {
             }
         }
     }
-
-    private let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "com.claudework",
-        category: "OpenAISummarizationService"
-    )
 
     func fetchModels(endpoint: String, apiKey: String) async throws -> [String] {
         var request = try makeRequest(endpoint: endpoint, path: "/models", apiKey: apiKey)
@@ -53,37 +52,11 @@ actor OpenAISummarizationService {
         \(trimmedUser)
         """
 
-        let body: JSONValue = .object([
-            "model": .string(model),
-            "messages": .array([
-                .object([
-                    "role": .string("system"),
-                    "content": .string("You generate concise chat titles.")
-                ]),
-                .object([
-                    "role": .string("user"),
-                    "content": .string(prompt)
-                ])
-            ]),
-            "temperature": .number(0.2),
-            "max_tokens": .number(32)
-        ])
-
-        do {
-            var request = try makeRequest(endpoint: endpoint, path: "/chat/completions", apiKey: apiKey)
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
-
-            let value = try await send(request)
-            let content = value.objectValue?["choices"]?.arrayValue?.first?
-                .objectValue?["message"]?.objectValue?["content"]?.stringValue
-                ?? value.objectValue?["choices"]?.arrayValue?.first?
-                    .objectValue?["text"]?.stringValue
-            return cleanTitle(content)
-        } catch {
-            logger.warning("OpenAI title generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        let content = await completion(
+            prompt: prompt, system: "You generate concise chat titles.",
+            endpoint: endpoint, apiKey: apiKey, model: model, maxTokens: 32
+        )
+        return cleanTitle(content)
     }
 
     func generateResponseNotificationSummary(responseText: String, endpoint: String, apiKey: String, model: String) async -> String? {
@@ -94,37 +67,11 @@ actor OpenAISummarizationService {
         \(trimmedResponse)
         """
 
-        let body: JSONValue = .object([
-            "model": .string(model),
-            "messages": .array([
-                .object([
-                    "role": .string("system"),
-                    "content": .string("You write concise notification summaries.")
-                ]),
-                .object([
-                    "role": .string("user"),
-                    "content": .string(prompt)
-                ])
-            ]),
-            "temperature": .number(0.2),
-            "max_tokens": .number(64)
-        ])
-
-        do {
-            var request = try makeRequest(endpoint: endpoint, path: "/chat/completions", apiKey: apiKey)
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
-
-            let value = try await send(request)
-            let content = value.objectValue?["choices"]?.arrayValue?.first?
-                .objectValue?["message"]?.objectValue?["content"]?.stringValue
-                ?? value.objectValue?["choices"]?.arrayValue?.first?
-                    .objectValue?["text"]?.stringValue
-            return cleanNotificationSummary(content)
-        } catch {
-            logger.warning("OpenAI notification summary generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        let content = await completion(
+            prompt: prompt, system: "You write concise notification summaries.",
+            endpoint: endpoint, apiKey: apiKey, model: model, maxTokens: 64
+        )
+        return cleanNotificationSummary(content)
     }
 
     func generateThreadSummary(
@@ -211,37 +158,11 @@ actor OpenAISummarizationService {
         model: String
     ) async -> String? {
         let prompt = Self.commitMessagePrompt(diff: diff, fileSummary: fileSummary)
-        let body: JSONValue = .object([
-            "model": .string(model),
-            "messages": .array([
-                .object([
-                    "role": .string("system"),
-                    "content": .string("You write Conventional Commits commit messages. Output only the message, never explanations or markdown headings.")
-                ]),
-                .object([
-                    "role": .string("user"),
-                    "content": .string(prompt)
-                ])
-            ]),
-            "temperature": .number(0.2),
-            "max_tokens": .number(384)
-        ])
-
-        do {
-            var request = try makeRequest(endpoint: endpoint, path: "/chat/completions", apiKey: apiKey)
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
-
-            let value = try await send(request)
-            let content = value.objectValue?["choices"]?.arrayValue?.first?
-                .objectValue?["message"]?.objectValue?["content"]?.stringValue
-                ?? value.objectValue?["choices"]?.arrayValue?.first?
-                    .objectValue?["text"]?.stringValue
-            return cleanSummary(content, limit: 1000)
-        } catch {
-            logger.warning("OpenAI commit message generation failed: \(error.localizedDescription)")
-            return nil
-        }
+        let content = await completion(
+            prompt: prompt, system: "You write Conventional Commits commit messages. Output only the message, never explanations or markdown headings.",
+            endpoint: endpoint, apiKey: apiKey, model: model, maxTokens: 384
+        )
+        return cleanSummary(content, limit: 1000)
     }
 
     func generatePullRequestContent(
@@ -376,37 +297,42 @@ actor OpenAISummarizationService {
     }
 
     private func generateSummary(prompt: String, endpoint: String, apiKey: String, model: String, maxTokens: Double) async -> String? {
-        let body: JSONValue = .object([
+        let content = await completion(
+            prompt: prompt, system: "You maintain concise local project summaries.",
+            endpoint: endpoint, apiKey: apiKey, model: model, maxTokens: maxTokens
+        )
+        return cleanSummary(content, limit: 1800)
+    }
+
+    private func completion(prompt: String, system: String, endpoint: String, apiKey: String,
+                            model: String, maxTokens: Double) async -> String? {
+        let client = HTTPAgentClient(id: .openAICompatible, displayName: "OpenAI-compatible") { [self] turn, output in
+            let text = try await chatCompletion(prompt: turn.prompt, system: system, endpoint: endpoint,
+                                                apiKey: apiKey, model: turn.model ?? model, maxTokens: maxTokens)
+            output.yield(.textDelta(text))
+        }
+        return await SDKTextResponse.run(client, prompt: prompt, model: model)
+    }
+
+    private func chatCompletion(prompt: String, system: String, endpoint: String, apiKey: String,
+                                model: String, maxTokens: Double) async throws -> String {
+        var request = try makeRequest(endpoint: endpoint, path: "/chat/completions", apiKey: apiKey)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(AppJSON.object([
             "model": .string(model),
             "messages": .array([
-                .object([
-                    "role": .string("system"),
-                    "content": .string("You maintain concise local project summaries.")
-                ]),
-                .object([
-                    "role": .string("user"),
-                    "content": .string(prompt)
-                ])
+                .object(["role": .string("system"), "content": .string(system)]),
+                .object(["role": .string("user"), "content": .string(prompt)])
             ]),
             "temperature": .number(0.2),
             "max_tokens": .number(maxTokens)
-        ])
-
-        do {
-            var request = try makeRequest(endpoint: endpoint, path: "/chat/completions", apiKey: apiKey)
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
-
-            let value = try await send(request)
-            let content = value.objectValue?["choices"]?.arrayValue?.first?
-                .objectValue?["message"]?.objectValue?["content"]?.stringValue
-                ?? value.objectValue?["choices"]?.arrayValue?.first?
-                    .objectValue?["text"]?.stringValue
-            return cleanSummary(content, limit: 1800)
-        } catch {
-            logger.warning("OpenAI summary generation failed: \(error.localizedDescription)")
-            return nil
+        ]))
+        let value = try await send(request)
+        let choice = value["choices"]?.arrayValue?.first
+        guard let text = choice?["message"]?["content"]?.stringValue ?? choice?["text"]?.stringValue else {
+            throw OpenAIError.emptyResponse
         }
+        return text
     }
 
     private func makeRequest(endpoint: String, path: String, apiKey: String) throws -> URLRequest {
@@ -445,15 +371,15 @@ actor OpenAISummarizationService {
         return URL(string: base + path)
     }
 
-    private func send(_ request: URLRequest) async throws -> JSONValue {
-        let (data, response) = try await URLSession.shared.data(for: request)
+    private func send(_ request: URLRequest) async throws -> AppJSON {
+        let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = String(data: data, encoding: .utf8) ?? HTTPURLResponse.localizedString(forStatusCode: status)
             throw OpenAIError.requestFailed(status, message)
         }
         guard !data.isEmpty else { throw OpenAIError.emptyResponse }
-        return try JSONDecoder().decode(JSONValue.self, from: data)
+        return try JSONDecoder().decode(AppJSON.self, from: data)
     }
 
     private func cleanTitle(_ raw: String?) -> String? {

@@ -187,7 +187,7 @@ actor SDKAgentBackend: AgentBackend {
             return
         }
 
-        let bridge = AgentEventBridge(acpClientID: resolved.acpClientID)
+        let bridge = AgentEventBridge(acpClientID: resolved.acpClientID, countAssistantRounds: provider == .flowcy)
         let tracksLivePermissions = !request.isEphemeral && provider != .localAgent
         turns[request.streamId] = Turn(bridge: bridge, client: resolved.client, tracksLivePermissions: tracksLivePermissions)
         let mode = tracksLivePermissions

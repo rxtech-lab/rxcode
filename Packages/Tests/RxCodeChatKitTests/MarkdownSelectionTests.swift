@@ -1,11 +1,43 @@
 #if os(macOS)
 import AppKit
+import RxCodeCore
 import SwiftUI
 import Testing
 @testable import RxCodeChatKit
 
 @MainActor
 struct MarkdownSelectionTests {
+    @Test("Assistant screenshot links open relative to the thread checkout")
+    func screenshotLinks() throws {
+        _ = NSApplication.shared
+        let bridge = ChatBridge()
+        bridge.workingDirectory = "/Users/test/Feature Worktree"
+        let message = ChatMessage(role: .assistant, content: """
+        Screenshots
+
+        [Before typing](output/composer/starters.png) · [Docs](https://example.org/guide)
+        """)
+        var opened: [URL] = []
+        let host = NSHostingView(rootView: MessageBubble(message: message)
+            .environment(bridge)
+            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
+        host.layoutSubtreeIfNeeded()
+
+        let view = try #require(markdownView(in: host))
+        let storage = try #require(view.textStorage)
+        for label in ["Before typing", "Docs"] {
+            let index = (storage.string as NSString).range(of: label).location
+            try #require(index != NSNotFound)
+            let link = try #require(storage.attribute(.link, at: index, effectiveRange: nil))
+            #expect(view.textView(view, clickedOnLink: link, at: index))
+        }
+        #expect(opened == [
+            URL(fileURLWithPath: "/Users/test/Feature Worktree/output/composer/starters.png"),
+            URL(string: "https://example.org/guide")!
+        ])
+    }
+
     @Test("Markdown blocks share one native selection range")
     func selectAcrossBlocks() throws {
         _ = NSApplication.shared

@@ -382,18 +382,12 @@ extension AppState {
             + submission.feedback(in: room)
         room.designIsSteering = true
         room.designSteerTask = Task {
-            let outcome: ACPService.SteeringOutcome
-            if let acp = backend as? ACPService {
-                outcome = await acp.steer(streamId: streamID, prompt: prompt,
-                    message: ChatMessage(id: submission.id, role: .user, content: submission.message.text))
-            } else {
-                outcome = await backend.steer(streamId: streamID, prompt: prompt) ? .injected : .declined
-            }
+            let delivered = await backend.steer(streamId: streamID, prompt: prompt)
             room.designIsSteering = false
             room.designSteerTask = nil
-            guard outcome != .declined else { return }
+            guard delivered else { return }
 
-            if outcome == .injected, room.designRunID == run {
+            if room.designRunID == run {
                 room.designSteeredSubmissions.append(submission)
                 let current = room.lastDesignReworkRequest
                 room.lastDesignReworkRequest = .init(
@@ -406,10 +400,7 @@ extension AppState {
                     comments: (current?.comments ?? []) + (submission.comments ?? [])
                 )
             }
-            var updated = designPlanAfterDelivery(submission, in: room)
-            if outcome == .unconfirmed {
-                updated.designChat?.append(.init(isUser: false, text: String(localized: "The ACP client didn’t confirm delivery. Check the response before sending this instruction again.")))
-            }
+            let updated = designPlanAfterDelivery(submission, in: room)
             do { try saveDesignConversation(updated, room: room) }
             catch {
                 room.replacePlanKeepingRevision(updated)

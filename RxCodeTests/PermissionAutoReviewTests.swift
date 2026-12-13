@@ -191,24 +191,6 @@ final class PermissionAutoReviewTests: XCTestCase {
 
     // MARK: - ACP flow
 
-    func testThreadModelReviewUsesTheActiveModelWithNativeAutoAvailable() async throws {
-        let (service, spec, cwd) = try fixture(modes: true)
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let answered = Task {
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-                return request.reviewNote
-            }
-            return nil as String?
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto, model: "thread-model", useThreadModel: true)
-        let note = await answered.value
-        XCTAssertEqual(note, "Reviewed by thread-model.")
-        XCTAssertTrue(output.contains("selected:reject mode:default"), output)
-    }
-
     func testThreadModelRequiresAValidVerdict() {
         let reviewer = ThreadModelPermissionReviewer(displayName: "Model")
         XCTAssertEqual(reviewer.verdict(from: #"{"risk":"low","reason":"Routine edit."}"#).risk, .low)
@@ -217,9 +199,8 @@ final class PermissionAutoReviewTests: XCTestCase {
     }
 
     func testBypassApprovesWithoutConsultingAReviewer() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
         let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
+        let (service, spec, cwd) = try fixture(modes: false, permissions: permissions)
         let subscription = await permissions.subscribe()
         let unexpectedPrompt = Task {
             for await request in subscription.stream {
@@ -234,9 +215,8 @@ final class PermissionAutoReviewTests: XCTestCase {
     }
 
     func testSwitchingToBypassApprovesAnAlreadyPendingRequest() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
         let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
+        let (service, spec, cwd) = try fixture(modes: false, permissions: permissions)
         let subscription = await permissions.subscribe()
         let streamId = UUID()
         let answered = Task {
@@ -275,210 +255,28 @@ final class PermissionAutoReviewTests: XCTestCase {
         XCTAssertEqual(decision, .allow)
     }
 
-    func testSwitchingToAskWhileReviewIsRunningDiscardsAutoApproval() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let streamId = UUID()
-        await service.setAutoReview { _ in
-            _ = await service.updatePermissionMode(streamId: streamId, mode: .default)
-            return PermissionReview(risk: .low, reason: "Routine.", lowRiskProbability: 1, reviewer: "Fake")
-        }
-        let answered = Task {
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-                return
-            }
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto, streamId: streamId)
-        await answered.value
-        XCTAssertTrue(output.contains("selected:reject"), output)
-    }
-
-    func testResumingInterruptedACPThreadRestoresAskFromNativeAuto() async throws {
-        let (service, spec, cwd) = try fixture(modes: true)
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let thread = "thread-\(UUID().uuidString)"
-        let streamId = UUID()
-        let answered = Task {
-            var interrupted = false
-            for await request in subscription.stream {
-                if interrupted {
-                    await permissions.respond(toolUseId: request.id, decision: .deny)
-                    return
-                }
-                interrupted = true
-                await service.cancel(streamId: streamId)
-            }
-        }
-        _ = await run(service, spec: spec, cwd: cwd, mode: .auto, streamId: streamId, thread: thread)
-        let output = await run(service, spec: spec, cwd: cwd, mode: .default, thread: thread)
-        await answered.value
-        XCTAssertTrue(output.contains("selected:reject mode:default"), output)
-    }
-
-    func testAutoApprovesLowRiskWithoutAsking() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
-        let reviewed = Counter()
-        await service.setAutoReview { request in
-            await reviewed.increment()
-            return PermissionReview(risk: .low, reason: "Routine.", lowRiskProbability: 0.95, reviewer: "Fake")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto)
-        XCTAssertTrue(output.contains("selected:allow"), "\(output)")
-        let count = await reviewed.value
-        XCTAssertEqual(count, 1)
-    }
-
-    func testAutoApprovesEscapedRipgrepSearchWithoutShowingPermissionSheet() async throws {
-        let (service, spec, cwd) = try fixture(modes: false, command: Self.mobileViewsSearch, commandKey: "CommandLine")
-        await service.setAutoReview { request in
-            AppleIntelligencePermissionReviewer.preflight(request)
-                ?? PermissionReview(risk: .high, reason: "The search reached the reviewer.", lowRiskProbability: nil, reviewer: "Fixture")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let unexpectedPrompt = Task {
-            for await request in subscription.stream {
-                XCTFail("Auto asked for approval for a read-only search")
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-            }
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto)
-        await permissions.unsubscribe(token: subscription.token)
-        await unexpectedPrompt.value
-        XCTAssertTrue(output.contains("selected:allow"), output)
-    }
-
-    func testAutoSendsRiskyActionToTheUserWithTheReason() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
-        await service.setAutoReview { _ in
-            PermissionReview(risk: .high, reason: "Deletes the build folder.", lowRiskProbability: 0.2, reviewer: "Fake")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let answered = Task { () -> String? in
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-                return request.reviewNote
-            }
-            return nil
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto)
-        let note = await answered.value
-        XCTAssertEqual(note, "Deletes the build folder.")
-        XCTAssertTrue(output.contains("selected:reject"), "\(output)")
-    }
-
-    func testAutoDoesNotApplyReadOnlyShortcutAfterAppleIntelligenceAsksForApproval() async throws {
-        let (service, spec, cwd) = try fixture(modes: false, command: "defaults write -g Example -bool true", title: "Bash")
-        await service.setAutoReview {
-            AppleIntelligencePermissionReviewer.preflight($0)
-                ?? PermissionReview(risk: .low, reason: "Approved by the model.", lowRiskProbability: nil, reviewer: "Fixture")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let answered = Task {
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-                return request.reviewNote
-            }
-            return nil as String?
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto)
-        await permissions.unsubscribe(token: subscription.token)
-        let note = await answered.value
-        XCTAssertNotNil(note)
-        XCTAssertTrue(output.contains("selected:reject"), output)
-    }
-
-    func testAskModeNeverConsultsTheReviewer() async throws {
-        let (service, spec, cwd) = try fixture(modes: false)
-        let reviewed = Counter()
-        await service.setAutoReview { _ in
-            await reviewed.increment()
-            return PermissionReview(risk: .low, reason: "", lowRiskProbability: 1, reviewer: "Fake")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let answered = Task {
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .allow)
-                return
-            }
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .default)
-        await answered.value
-        XCTAssertTrue(output.contains("selected:allow"), "\(output)")
-        let count = await reviewed.value
-        XCTAssertEqual(count, 0)
-    }
-
-    func testNativeAutoModeIsUsedInsteadOfTheReviewer() async throws {
-        let (service, spec, cwd) = try fixture(modes: true)
-        let reviewed = Counter()
-        await service.setAutoReview { _ in
-            await reviewed.increment()
-            return PermissionReview(risk: .low, reason: "", lowRiskProbability: 1, reviewer: "Fake")
-        }
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
-        let subscription = await permissions.subscribe()
-        let answered = Task { () -> String? in
-            for await request in subscription.stream {
-                await permissions.respond(toolUseId: request.id, decision: .allow)
-                return request.reviewNote
-            }
-            return nil
-        }
-        let output = await run(service, spec: spec, cwd: cwd, mode: .auto)
-        let note = await answered.value
-        XCTAssertTrue(output.contains("mode:auto"), "\(output)")
-        XCTAssertTrue(output.contains("selected:allow"), "\(output)")
-        XCTAssertNil(note)
-        let count = await reviewed.value
-        XCTAssertEqual(count, 0)
-    }
-
-    // MARK: - Helpers
-
-    private actor Counter {
-        private(set) var value = 0
-        func increment() { value += 1 }
-    }
-
     private func request(kind: String, input: [String: JSONValue] = [:]) -> PermissionReviewRequest {
         PermissionReviewRequest(agentName: "Agent", projectPath: "/tmp/project", toolTitle: "Edit file",
                                 toolKind: kind, toolInput: input)
     }
 
-    private func run(_ service: ACPService, spec: ACPClientSpec, cwd: URL, mode: PermissionMode, model: String? = nil,
-                     useThreadModel: Bool = false, streamId: UUID = UUID(), thread: String = UUID().uuidString) async -> String {
-        let stream = await service.send(
+    private func run(_ service: any AgentBackend, spec: ACPClientSpec, cwd: URL, mode: PermissionMode, model: String? = nil,
+                     streamId: UUID = UUID(), thread: String = UUID().uuidString) async -> String {
+        let stream = await service.send(BackendSendRequest(
             streamId: streamId, prompt: "go", cwd: cwd.path, sessionId: nil,
-            model: model, spec: spec, permissionMode: mode, clientSessionKey: thread,
-            useThreadModelForAutoReview: useThreadModel
+            model: model, permissionMode: mode, acpSpec: spec, clientSessionKey: thread)
         )
         var frames: [String] = []
         for await event in stream {
-            if case .unknown(let frame) = event { frames.append(frame) }
+            if case .textDelta(let frame) = event { frames.append(frame) }
         }
         return frames.joined(separator: "\n")
     }
 
     /// A fake ACP agent that requests a shell command, then reports the option
     /// RxCode picked and the mode it is in as a message chunk.
-    private func fixture(modes: Bool, command: String = "rm -rf build", title: String? = nil,
-                         commandKey: String = "command") throws -> (ACPService, ACPClientSpec, URL) {
+    private func fixture(modes: Bool, permissions: PermissionServer, command: String = "rm -rf build", title: String? = nil,
+                         commandKey: String = "command") throws -> (any AgentBackend, ACPClientSpec, URL) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "acp-auto-review-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let script = directory.appending(path: "agent.py")
@@ -539,6 +337,7 @@ final class PermissionAutoReviewTests: XCTestCase {
                             args: ["-u", script.path, modes ? "modes" : "plain", command, title ?? command, commandKey], env: [:]),
             modelEnvVar: "TEST_ACP_MODEL"
         )
-        return (ACPService(), spec, directory)
+        let backend = try XCTUnwrap(SDKBackendFactory.makeBackends(permissionServer: permissions, claudeBinary: { nil }, codexBinary: { nil })[.acp])
+        return (backend, spec, directory)
     }
 }

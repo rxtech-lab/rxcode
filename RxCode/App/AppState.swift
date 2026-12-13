@@ -852,6 +852,7 @@ final class AppState: IDEToolHandling {
     /// the production `claude` / `codex` / `acp` services. `backend(for:)`
     /// returns the override if one is registered, otherwise falls through to
     /// the real service. Production code never writes to this dictionary.
+    @ObservationIgnored lazy var sdkBackends = makeSDKBackends()
     var agentBackendOverrides: [AgentProvider: any AgentBackend] = [:]
     /// Providers clean up asynchronously. Each fallback needs its own process identity
     /// even though the job, transcript and completion keep the original turn ID.

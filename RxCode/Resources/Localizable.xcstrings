@@ -7430,9 +7430,6 @@
         }
       }
     },
-    "Clean Up…" : {
-
-    },
     "Clear" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15854,6 +15851,9 @@
         }
       }
     },
+    "Hide until this thread's temporary files change" : {
+
+    },
     "Hide up to 50 threads" : {
 
     },
@@ -22475,6 +22475,9 @@
     "Not installed in /Applications" : {
 
     },
+    "Not now" : {
+
+    },
     "Not Now" : {
 
     },
@@ -27374,6 +27377,9 @@
     "Review each item before moving it to Trash. Folders may contain screenshots or files shared with other threads." : {
 
     },
+    "Review Files…" : {
+
+    },
     "Review instructions" : {
 
     },
@@ -32260,9 +32266,6 @@
         }
       }
     },
-    "Suggested to start" : {
-
-    },
     "Suggests prompts to start a new thread and follow-ups after the agent finishes a turn." : {
 
     },
@@ -33037,9 +33040,6 @@
 
     },
     "That display is not connected." : {
-
-    },
-    "The ACP client didn’t confirm delivery. Check the response before sending this instruction again." : {
 
     },
     "The agent didn't return a valid branch name. Try again or enter a name manually." : {

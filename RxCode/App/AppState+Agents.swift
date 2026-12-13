@@ -19,11 +19,11 @@ extension AppState {
     func backend(for provider: AgentProvider) -> any AgentBackend {
         if let override = agentBackendOverrides[provider] { return override }
         switch provider {
-        case .claudeCode: return claude
-        case .codex: return codex
-        case .acp: return acp
+        case .claudeCode, .codex, .acp:
+            guard let backend = sdkBackends[provider] else { preconditionFailure("Missing SDK backend") }
+            return backend
         case .localAgent: return localAgentBackend
-        case .flowcy: return flowcyCloudBackend
+        case .flowcy: return flowcyCloudBackend.sdkBackend
         }
     }
 

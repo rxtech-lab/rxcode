@@ -7,39 +7,14 @@ import XCTest
 @testable import RxCode
 
 final class SDKExecutionMigrationTests: XCTestCase {
-    func testIndependentPerProviderRolloutAndRollbackControls() {
-        let suiteName = "test.sdk.rollout.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        // Default: all three CLI providers run on RxAgentSDK 1.8.0.
-        XCTAssertTrue(AppState.isAgentSDKEnabled(for: .claudeCode, defaults: defaults, environment: [:]))
-        XCTAssertTrue(AppState.isAgentSDKEnabled(for: .acp, defaults: defaults, environment: [:]))
-        XCTAssertTrue(AppState.isAgentSDKEnabled(for: .codex, defaults: defaults, environment: [:]))
-
-        // Roll back only Codex while keeping Claude Code and ACP on SDK.
-        defaults.set(false, forKey: AppState.useAgentSDKProviderDefaultsKey(for: .codex))
-        XCTAssertTrue(AppState.isAgentSDKEnabled(for: .claudeCode, defaults: defaults, environment: [:]))
-        XCTAssertTrue(AppState.isAgentSDKEnabled(for: .acp, defaults: defaults, environment: [:]))
-        XCTAssertFalse(AppState.isAgentSDKEnabled(for: .codex, defaults: defaults, environment: [:]))
-
-        // Global rollback disables all providers unless overridden per provider.
-        defaults.removeObject(forKey: AppState.useAgentSDKProviderDefaultsKey(for: .codex))
-        defaults.set(false, forKey: AppState.useAgentSDKDefaultsKey)
-        XCTAssertFalse(AppState.isAgentSDKEnabled(for: .claudeCode, defaults: defaults, environment: [:]))
-        XCTAssertFalse(AppState.isAgentSDKEnabled(for: .acp, defaults: defaults, environment: [:]))
-        XCTAssertFalse(AppState.isAgentSDKEnabled(for: .codex, defaults: defaults, environment: [:]))
-
-        // Environment variable overrides defaults cleanly.
-        XCTAssertTrue(AppState.isAgentSDKEnabled(
-            for: .claudeCode, defaults: defaults, environment: ["RXCODE_AGENT_SDK_PROVIDER": "claudeCode"]
-        ))
-        XCTAssertFalse(AppState.isAgentSDKEnabled(
-            for: .acp, defaults: defaults, environment: ["RXCODE_AGENT_SDK_PROVIDER": "claudeCode"]
-        ))
-        XCTAssertFalse(AppState.isAgentSDKEnabled(
-            for: .claudeCode, defaults: defaults, environment: ["RXCODE_AGENT_SDK_PROVIDER": "none"]
-        ))
+    @MainActor
+    func testProvidersUseSDKBackends() {
+        let state = AppState(startBackgroundServices: false)
+        for provider in [RxCodeCore.AgentProvider.claudeCode, .codex, .acp, .flowcy] {
+            let backend = state.backend(for: provider)
+            XCTAssertTrue(backend is SDKAgentBackend)
+            XCTAssertEqual(backend.supportsSteering, provider == .claudeCode || provider == .codex)
+        }
     }
 
     @MainActor
@@ -80,11 +55,11 @@ final class SDKExecutionMigrationTests: XCTestCase {
             effort: nil,
             permissionMode: .default,
             planMode: false,
-            clientSessionKey: "thread-1",
-            acpSpec: nil
+            acpSpec: nil,
+            clientSessionKey: "thread-1"
         )
         var missingResult: ResultEvent?
-        for await event in acpBackend.send(missingReq) {
+        for await event in await acpBackend.send(missingReq) {
             if case .result(let r) = event { missingResult = r }
         }
         XCTAssertEqual(missingResult?.isError, true)
@@ -109,11 +84,11 @@ final class SDKExecutionMigrationTests: XCTestCase {
             effort: nil,
             permissionMode: .default,
             planMode: false,
-            clientSessionKey: "thread-2",
-            acpSpec: disabledSpec
+            acpSpec: disabledSpec,
+            clientSessionKey: "thread-2"
         )
         var disabledResult: ResultEvent?
-        for await event in acpBackend.send(disabledReq) {
+        for await event in await acpBackend.send(disabledReq) {
             if case .result(let r) = event { disabledResult = r }
         }
         XCTAssertEqual(disabledResult?.isError, true)
@@ -129,7 +104,7 @@ final class SDKExecutionMigrationTests: XCTestCase {
             var sendCount = 0
 
             func isAvailable() async -> Bool { true }
-            func send(_ request: AgentSendRequest) -> AsyncStream<AgentEvent> {
+            nonisolated func send(_ request: AgentSendRequest) -> AsyncStream<AgentEvent> {
                 AsyncStream { continuation in
                     Task {
                         await self.increment()

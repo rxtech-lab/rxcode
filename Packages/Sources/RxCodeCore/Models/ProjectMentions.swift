@@ -188,7 +188,8 @@ public enum ProjectMentionMatcher {
         candidates: [ProjectMentionCandidate] = [],
         selectedMentions: [ProjectMentionSelection] = [],
         allowSpaceInQuery: Bool = true,
-        searchesRemotely: Bool = false
+        searchesRemotely: Bool = false,
+        matchesAdditionalQuery: (String) -> Bool = { _ in false }
     ) -> ActiveAtMention? {
         let clampedOffset = max(0, min(cursorUTF16Offset, text.utf16.count))
         guard let cursorIndex = stringIndex(forUTF16Offset: clampedOffset, in: text) else { return nil }
@@ -243,7 +244,7 @@ public enum ProjectMentionMatcher {
                 }
                 if !hasLongerCandidate { return nil }
             }
-            guard !matching.isEmpty else { return nil }
+            guard !matching.isEmpty || matchesAdditionalQuery(query) else { return nil }
         }
 
         return ActiveAtMention(range: range, utf16Range: utf16Range, query: query)

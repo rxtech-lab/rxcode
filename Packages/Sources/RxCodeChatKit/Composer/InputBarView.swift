@@ -88,6 +88,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     @State var atSelectedID: AtMentionSuggestion.ID?
     @State var activeAtMention: ActiveAtMention?
     @State var completedMentionDraft: String?
+    @State private var fileSearch: AtFileSearch?
     @State var fileMatches: (lookup: FileMentionLookup, entries: [AtFileEntry])?
     @State var loadedServers: (directory: String, names: [String])?
     @State var shortcuts: [ChatShortcut] = []
@@ -254,6 +255,8 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
                     return true
                 }
             } else {
+                fileMatches = nil
+                fileSearch = nil
                 inputEditor.stopMentionArrowNavigation()
             }
         }
@@ -285,14 +288,12 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             }
             shortcuts = ChatShortcutRegistry.currentShortcuts
         }
-        .task(id: fileMentionDirectory) {
-            if let directory = fileMentionDirectory {
-                AtFileSearch.prefetch(projectPath: directory)
-            }
-        }
         .task(id: fileLookup) {
             guard let fileLookup, fileMatches?.lookup != fileLookup else { return }
-            let entries = await AtFileSearch.search(query: fileLookup.query, projectPath: fileLookup.directory)
+            if fileSearch?.directory != fileLookup.directory {
+                fileSearch = AtFileSearch(directory: fileLookup.directory)
+            }
+            let entries = await fileSearch?.search(query: fileLookup.query) ?? []
             guard !Task.isCancelled else { return }
             fileMatches = (fileLookup, entries)
         }

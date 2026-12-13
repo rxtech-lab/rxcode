@@ -118,9 +118,9 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
                 emptyStateLayout
             } else {
                 messageScrollView
-
-                composer
+                // Follow-ups sit above the input so they don't move it when they appear.
                 bottomAccessory
+                composer
             }
 
             if showsStatusLine { StatusLineView(accessory: statusAccessory) }

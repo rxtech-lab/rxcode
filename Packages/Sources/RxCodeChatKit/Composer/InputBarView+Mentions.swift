@@ -57,7 +57,7 @@ extension InputBarView {
         }
 
         // Keep shortcuts first in All so an existing shortcut stays the first selection.
-        let categories: [AtMentionCategory] = [.shortcuts, .mcp, .files, .projects]
+        let categories: [AtMentionCategory] = [.shortcuts, .mcp, .files, .threads, .projects]
         return categories.filter { atCategory.includes($0) }.compactMap { category in
             let suggestions: [AtMentionSuggestion]
             switch category {
@@ -73,6 +73,12 @@ extension InputBarView {
             case .files:
                 guard let fileMatches, fileMatches.lookup == fileMentionLookup else { return nil }
                 suggestions = fileMatches.entries.map(AtMentionSuggestion.file)
+            case .threads:
+                let projects = Dictionary(projectMentionCandidates.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+                suggestions = matchingThreads(query).map { thread in
+                    let project = projects[thread.projectId.uuidString] ?? "General"
+                    return .thread(thread, detail: "\(project) · \(thread.agentProvider.displayNameText) · \(thread.id.suffix(8))")
+                }
             case .projects:
                 let candidates = projectMentionCandidates
                 let details = ProjectMentionCandidate.displayDetails(for: candidates)
@@ -139,6 +145,13 @@ extension InputBarView {
             insertMentionToken(name, in: text, active: active)
         case .file(let file):
             insertMentionToken(file.relativePath, in: text, active: active)
+        case .thread(let thread, _):
+            let link = ThreadDeepLink(sessionID: thread.id, projectID: thread.projectId)
+            let title = thread.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "[", with: "\\[")
+                .replacingOccurrences(of: "]", with: "\\]")
+            insertMentionToken("[\(title)](\(link.url.absoluteString))", in: text, active: active)
         case .project(let project, _):
             let result = ProjectMentionMatcher.applySelection(
                 project, in: text, activeMention: active, existingSelections: windowState.selectedProjectMentions
@@ -168,13 +181,36 @@ extension InputBarView {
             )
             let replacement = (updated as NSString).substring(with: replacementRange)
             editor.insertText(replacement, replacementRange: active.utf16Range)
-            editor.setSelectedRange(NSRange(location: cursor, length: 0))
+            let selection = NSRange(location: cursor, length: 0)
+            editor.setSelectedRange(selection)
+            // AppKit may finish synchronizing a wrapped replacement after the Tab command.
+            if cursor < updated.utf16.count {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor, editor.string == updated, !editor.hasMarkedText(),
+                          editor.selectedRange() == NSRange(location: updated.utf16.count, length: 0) else { return }
+                    editor.setSelectedRange(selection)
+                }
+            }
         }
         if windowState.inputText != updated { windowState.inputText = updated }
     }
 
     private var projectMentionCandidates: [ProjectMentionCandidate] {
         chatBridge.projectMentionCandidatesHandler?() ?? []
+    }
+
+    private func matchingThreads(_ query: String) -> [ChatSession.Summary] {
+        let projectID = windowState.selectedProject?.id
+        let currentID = windowState.currentSessionId
+        let threads = chatBridge.threadMentionCandidatesHandler?() ?? []
+        let matches = threads.filter {
+            !$0.isArchived && !$0.isSideChat && $0.id != currentID &&
+                (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query))
+        }
+        return Array(matches.sorted { lhs, rhs in
+            if (lhs.projectId == projectID) != (rhs.projectId == projectID) { return lhs.projectId == projectID }
+            return lhs.updatedAt > rhs.updatedAt
+        }.prefix(20))
     }
 
     func currentAtMention(in text: String) -> ActiveAtMention? {
@@ -190,7 +226,8 @@ extension InputBarView {
         }
         return ProjectMentionMatcher.activeMention(
             in: text, cursorUTF16Offset: offset, candidates: projectMentionCandidates,
-            selectedMentions: windowState.selectedProjectMentions
+            selectedMentions: windowState.selectedProjectMentions,
+            matchesAdditionalQuery: { !matchingThreads($0).isEmpty }
         )
     }
 }

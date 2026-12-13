@@ -37,6 +37,10 @@ struct InputBarMCPMentionTests {
         try Data().write(to: checkout.appendingPathComponent("CategoryFixture.swift"))
         bridge.workingDirectory = checkout.path
         bridge.mcpMentionNamesHandler = { _ in ["CategoryFixture Worker"] }
+        let projectID = UUID()
+        bridge.threadMentionCandidatesHandler = {
+            [.init(id: "saved-123", projectId: projectID, title: "Review login", createdAt: .now, updatedAt: .now, isPinned: false)]
+        }
         bridge.projectMentionCandidatesHandler = {
             [.init(id: "fixture-project", name: "CategoryFixture Workspace", scope: .macWorkspace)]
         }
@@ -93,6 +97,35 @@ struct InputBarMCPMentionTests {
         try await edit("@CategoryFixture")
         editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
         #expect(state.inputText == "@CategoryFixture Worker ")
+
+        try await edit("Ask @Review log tomorrow", at: "Ask @Review log".utf16.count)
+        for _ in 0..<3 { try arrow(right: true) } // All → MCP → Files → Threads
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        let url = ThreadDeepLink(sessionID: "saved-123", projectID: projectID).url.absoluteString
+        #expect(state.inputText == "Ask @[Review login](\(url)) tomorrow")
+        try await Task.sleep(for: .milliseconds(75))
+        #expect(editor.string == state.inputText)
+        #expect(editor.selectedRange().location == "Ask @[Review login](\(url)) ".utf16.count)
+        #expect(state.selectedProjectMentions.isEmpty)
+    }
+
+    @Test func fileMentionsRespectNestedGitIgnoresAndRefreshWhenReopened() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Sources")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await GitHelper.readOutput(["init", "-q"], at: root.path)
+        try Data("*.log\n!keep.log\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+        try Data("private*\n".utf8).write(to: folder.appendingPathComponent(".gitignore"))
+        for name in ["tracked.swift", "local file.swift", "private.swift", "debug.log", "keep.log"] {
+            try Data().write(to: folder.appendingPathComponent(name))
+        }
+        _ = try await GitHelper.readOutput(["add", "tracked.swift"], at: folder.path)
+        let first = await AtFileSearch(directory: folder.path).search(query: "")
+        #expect(first.map(\.relativePath) == ["keep.log", "local file.swift", "tracked.swift"])
+        try Data("private*\nlocal*\n".utf8).write(to: folder.appendingPathComponent(".gitignore"))
+        let refreshed = await AtFileSearch(directory: folder.path).search(query: "swift")
+        #expect(refreshed.map(\.relativePath) == ["tracked.swift"])
     }
 
     @Test func restoredAndEditedMentionsDrawInlineChips() async throws {

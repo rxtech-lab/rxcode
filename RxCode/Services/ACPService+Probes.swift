@@ -109,7 +109,7 @@ extension ACPService {
         let (process, stdin, stdout, stderr) = try await spawn(spec: spec, model: model.flatMap { $0.isEmpty ? nil : $0 }, cwd: cwd)
         logger.info("[ACP] \(label, privacy: .public) spawned pid=\(process.processIdentifier) for \(spec.displayName, privacy: .public)")
 
-        var entry = SessionEntry(
+        let entry = SessionEntry(
             process: process,
             stdin: stdin,
             spec: spec,
@@ -117,9 +117,7 @@ extension ACPService {
             canonicalKey: key,
             isEphemeral: true
         )
-        entry.currentStreamId = streamId
         sessions[key] = entry
-        streamToKey[streamId] = key
 
         let generation = entry.generation
         startStderrReader(key: key, generation: generation, stderr: stderr)
@@ -132,7 +130,6 @@ extension ACPService {
         defer {
             readerTask.cancel()
             killSession(key: key)
-            streamToKey.removeValue(forKey: streamId)
         }
         do {
             return try await withThrowingTaskGroup(of: T.self) { group in
@@ -193,5 +190,44 @@ extension ACPService {
             throw ACPError.protocolMismatch("session/new returned no sessionId")
         }
         return (sessionId, config, Self.parseThinkingSelector(from: newResult), hasConfigOptions)
+    }
+}
+
+extension ACPService {
+    private func sendAuthenticatedSessionRequest(
+        key: String,
+        method: String,
+        spec: ACPClientSpec,
+        initialized: JSONValue,
+        params: [String: JSONValue]
+    ) async throws -> JSONValue {
+        do {
+            return try await sendRequest(key: key, method: method, params: params)
+        } catch ACPError.agentError(let code, _) where code == ACPError.authRequiredCode {
+            guard let methodId = spec.authMethodId,
+                  ACPAuthMethod.parse(initializeResult: initialized).contains(where: { $0.id == methodId })
+            else { throw ACPError.authRequired(clientName: spec.displayName) }
+            _ = try await sendRequest(key: key, method: "authenticate", params: ["methodId": .string(methodId)])
+            do {
+                return try await sendRequest(key: key, method: method, params: params)
+            } catch ACPError.agentError(let code, _) where code == ACPError.authRequiredCode {
+                throw ACPError.authRequired(clientName: spec.displayName)
+            }
+        }
+    }
+    func createSession(key: String, spec: ACPClientSpec, initialized: JSONValue, params: [String: JSONValue]) async throws -> JSONValue {
+        try await sendAuthenticatedSessionRequest(
+            key: key,
+            method: "session/new",
+            spec: spec,
+            initialized: initialized,
+            params: params
+        )
+    }
+
+    func setConfigOption(key: String, sessionId: String, id: String, value: String) async throws -> JSONValue {
+        try await sendRequest(key: key, method: "session/set_config_option", params: [
+            "sessionId": .string(sessionId), "configId": .string(id), "value": .string(value)
+        ])
     }
 }

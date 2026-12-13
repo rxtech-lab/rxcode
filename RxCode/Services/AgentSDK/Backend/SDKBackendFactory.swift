@@ -20,6 +20,7 @@ enum SDKBackendFactory {
             .claudeCode: SDKAgentBackend(
                 provider: .claudeCode,
                 capabilities: RxCodeCore.AgentProvider.claudeCode.staticCapabilities,
+                supportsSteering: AgentCapabilities.claudeCodeDefaults.contains(.steering),
                 permissionServer: permissionServer,
                 resolveClient: { _ in
                     let accountDir: URL?
@@ -39,6 +40,7 @@ enum SDKBackendFactory {
             .codex: SDKAgentBackend(
                 provider: .codex,
                 capabilities: RxCodeCore.AgentProvider.codex.staticCapabilities,
+                supportsSteering: AgentCapabilities.codexDefaults.contains(.steering),
                 permissionServer: permissionServer,
                 resolveClient: { request in
                     let accountDir: URL?

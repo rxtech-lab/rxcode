@@ -72,36 +72,6 @@ extension CodexTokenUsageTests {
         XCTAssertNil(sanitized["aggregatedOutput"])
     }
 
-    func testBundledComputerUseEmitsWindowsFromAccessibilityState() async {
-        // Real Codex output puts app instructions before the header.
-        let item = computerUseItem(surface: [
-            "kind": .string("computerUse"),
-            "app": .object(["kind": .string("appId"), "appId": .string("com.google.Chrome")]),
-        ], content: [
-            .object(["type": .string("text"), "text": .string("<app_specific_instructions>\n## Browser Computer Use\n</app_specific_instructions>\nWindow: \"Who's using Chrome?\", App: Google Chrome.\n0 standard window")]),
-        ])
-        var unrelated = item
-        unrelated.removeValue(forKey: "pluginId")
-        var failed = item
-        failed["status"] = .string("failed")
-
-        let (events, continuation) = AsyncStream<StreamEvent>.makeStream()
-        let server = CodexAppServer()
-        await server.emitToolCompletion(item: unrelated, continuation: continuation)
-        await server.emitToolCompletion(item: failed, continuation: continuation)
-        await server.emitToolCompletion(item: item, continuation: continuation)
-        continuation.finish()
-
-        var windows: [ComputerUseMonitorWindow] = []
-        for await event in events {
-            if case .computerUseWindows(let observed) = event { windows += observed }
-        }
-        XCTAssertEqual(windows.map(\.id), [.native(appID: "com.google.Chrome")])
-        XCTAssertEqual(windows.first?.title, "Who's using Chrome?")
-        XCTAssertEqual(windows.first?.appName, "Google Chrome")
-        XCTAssertEqual(windows.first?.nativeTarget, ComputerUseNativeWindowTarget(appID: "com.google.Chrome", windowTitle: "Who's using Chrome?"))
-    }
-
     func testComputerUseDiffAndNestedResultsKeepTheKnownAppName() throws {
         let surface: [String: JSONValue] = [
             "kind": .string("computerUse"),

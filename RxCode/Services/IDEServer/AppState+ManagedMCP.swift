@@ -22,7 +22,6 @@ extension AppState {
     }
 
     func managedMCPToolsDidChange() async {
-        await acp.managedMCPToolsDidChange()
         await ideMCPServer.notifyToolsChanged()
     }
 

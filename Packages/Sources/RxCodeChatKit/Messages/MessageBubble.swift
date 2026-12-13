@@ -18,6 +18,10 @@ struct MessageBubble: View {
     @State private var isHoveringUserBubble = false
     @State private var previewImagePath: String?
 
+    private var markdownBaseURL: URL? {
+        chatBridge.workingDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
     /// Threshold (character count) for collapsing long text
     private static let longTextThreshold = 500
 
@@ -269,6 +273,7 @@ struct MessageBubble: View {
                     } else {
                         MarkdownContentView(
                             text: markdownUserText(displayText),
+                            baseURL: markdownBaseURL,
                             style: .rxCodeChatUser,
                             expandsHorizontally: false
                         ) { url in
@@ -344,6 +349,7 @@ struct MessageBubble: View {
                     text: part,
                     showsTrailingCursor: showsCursor && text.hasSuffix(part),
                     isCursorVisible: cursorVisible,
+                    baseURL: markdownBaseURL,
                     fadeNewText: message.isStreaming
                 )
             )

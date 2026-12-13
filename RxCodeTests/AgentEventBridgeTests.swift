@@ -16,6 +16,18 @@ final class AgentEventBridgeTests: XCTestCase {
         return events.flatMap { bridge.translate($0) }
     }
 
+    func testClaudeInputAcknowledgementsPreserveReplayOrder() {
+        let events = translate([.userInputAccepted(text: "initial"), .userInputAccepted(text: "follow-up")])
+        XCTAssertEqual(events.count, 2)
+        for (event, expected) in zip(events, ["initial", "follow-up"]) {
+            guard case .user(let message) = event else { return XCTFail("Expected user replay") }
+            XCTAssertTrue(message.isReplay)
+            XCTAssertEqual(message.content, expected)
+            XCTAssertNil(message.toolUseId)
+            XCTAssertFalse(message.isError)
+        }
+    }
+
     // MARK: - Session
 
     func testSessionStartedBecomesInitSystemEvent() {

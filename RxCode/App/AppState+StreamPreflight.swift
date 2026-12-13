@@ -365,6 +365,13 @@ extension AppState {
         if !records.isEmpty && !isGroupTurn && (bridge != nil || agentProvider == .localAgent) {
             taskProgressContext += "\nFor external integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names."
         }
+        if shouldIncludeIDEMCP && prompt.contains("](rxcode://thread/open?") {
+            taskProgressContext += """
+
+            RxCode thread mentions link to existing conversations. Use the link's sessionId as thread_id for \
+            ide__get_thread_messages to read context or ide__send_to_thread when the user asks to contact that thread.
+            """
+        }
         let mentionNames = records.map(\.name) + (bridge == nil ? [] : ["rxcode-ide"])
         let mentionContext = agentProvider == .codex && !shouldIncludeIDEMCP
             ? "" : Self.mcpMentionContext(in: prompt, names: mentionNames)

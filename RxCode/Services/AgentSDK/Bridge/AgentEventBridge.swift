@@ -27,11 +27,14 @@ nonisolated final class AgentEventBridge {
     private let acpClientID: String?
     private let startedAt = Date()
 
+    // Only clients that emit one assistant message per model round opt in.
+    private var assistantRounds: Int?
     private var sessionID: String?
     private var contextWindow: RxAgentCore.ContextWindowInfo?
     private var latestUsage: RxAgentCore.UsageInfo?
 
-    init(acpClientID: String? = nil) {
+    init(acpClientID: String? = nil, countAssistantRounds: Bool = false) {
+        assistantRounds = countAssistantRounds ? 0 : nil
         self.acpClientID = acpClientID
     }
 
@@ -58,6 +61,9 @@ nonisolated final class AgentEventBridge {
                 claudeCodeVersion: nil
             ))]
 
+        case .userInputAccepted(let text):
+            return [.user(UserMessage(toolUseId: nil, content: text, isError: false, isReplay: true))]
+
         case .textDelta(let text):
             return [.textDelta(text)]
 
@@ -74,6 +80,7 @@ nonisolated final class AgentEventBridge {
             return [.user(UserMessage(toolUseId: id, content: content, isError: isError))]
 
         case .messageEnded(let id, let usage):
+            assistantRounds? += 1
             guard let usage else { return [] }
             latestUsage = usage
             // Delivered as an `.assistant` with no content because that is the
@@ -184,7 +191,7 @@ nonisolated final class AgentEventBridge {
             totalCostUsd: latestUsage?.totalCostUSD,
             sessionId: sessionID ?? "",
             isError: isError,
-            totalTurns: nil,
+            totalTurns: isError ? nil : assistantRounds,
             usage: latestUsage.map(RxCodeCore.UsageInfo.init),
             contextWindow: contextWindow.map(RxCodeCore.ContextWindowInfo.init),
             originKind: isBackgroundFollowUp ? "task-notification" : nil

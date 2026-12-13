@@ -71,6 +71,7 @@ final class FlowcyAgentState {
     var cloudConnection: FlowcyCloudConnection = .idle
     var cloudStoppedConversations: Set<String> = []
     var cloudTypingConversations: Set<String> = []
+    var cloudAgentPoses: [String: String] = [:]
     @ObservationIgnored var cloudCache: CloudAgentCache = .shared
     private var restoredConversationIDs: Set<UUID> = []
 
@@ -85,6 +86,12 @@ final class FlowcyAgentState {
         self.outcomeTransport = outcomeTransport ?? FlowcyAPIOutcomeTransport(api: resolvedAPI)
         self.storageDirectory = storageDirectory
         self.makeCloudTransport = cloudTransport
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uitest-cloud"),
+           let cacheID = ProcessInfo.processInfo.environment["RXCODE_CLOUD_UI_TEST_CACHE_ID"].flatMap(UUID.init(uuidString:)) {
+            cloudCache = CloudAgentCache(rootURL: FileManager.default.temporaryDirectory.appending(path: cacheID.uuidString))
+        }
+        #endif
     }
 
     @ObservationIgnored private var runsByConversation: [UUID: Task<Void, Never>] = [:]

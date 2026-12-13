@@ -12,6 +12,10 @@ extension AppState {
     static let antigravityCanonicalClientID = "antigravity"
     static let antigravitySetupSentinelID = "__antigravity_setup__"
 
+    nonisolated static func isAntigravityClientID(_ id: String) -> Bool {
+        ["antigravity", "antigravity-acp", "agy"].contains(id.lowercased())
+    }
+
     nonisolated static func isLegacyCatalogAntigravityClient(_ spec: ACPClientSpec) -> Bool {
         if spec.id.lowercased() == "antigravity-acp" { return true }
         if spec.registryId?.lowercased() == "antigravity-acp" { return true }
@@ -89,8 +93,7 @@ extension AppState {
             if let spec = acpClients.first(where: { $0.id == resolvedID }) {
                 return Self.isAntigravityClient(spec)
             }
-            let lower = resolvedID.lowercased()
-            return lower == Self.antigravityCanonicalClientID || lower == "antigravity-acp"
+            return Self.isAntigravityClientID(resolvedID)
         }
         return sessionIsAntigravity
     }

@@ -88,10 +88,14 @@ final class MobileAgentComposerUITests: XCTestCase {
             let clipboard = UIPasteboard.general
             defer { clipboard.items = [] }
             clipboard.image = clipboardPhoto()
-            tapPaste(in: input, app: app)
+            focusComposer(input, app: app)
+            input.typeKey("v", modifierFlags: .command)
+            let allowPaste = app.buttons["Allow Paste"].firstMatch
+            if allowPaste.waitForExistence(timeout: 2) { allowPaste.tap() }
             let preview = app.images["agent-attachment-preview"].firstMatch
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
             XCTAssertEqual(input.value as? String, mention)
+            capture("First Agent Message with Pasted Photo")
             app.buttons["remove-attachment-preview"].firstMatch.tap()
             XCTAssertTrue(preview.waitForNonExistence(timeout: 5))
         }

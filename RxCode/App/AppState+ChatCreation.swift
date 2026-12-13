@@ -86,4 +86,16 @@ extension AppState {
             return AgentModelSection(id: section.id, title: section.title, provider: section.provider, iconURL: section.iconURL, models: models)
         }
     }
+
+    func codingModelsAvailable(_ models: [AgentModel]) -> Bool {
+        let catalog = Set(codingModelSections.flatMap(\.models).map(\.key))
+        return models.allSatisfy { model in
+            if catalog.contains(model.key) { return true }
+            // Saved Antigravity selections can use an older client ID or the CLI default.
+            guard model.provider == .acp, let parts = acpSelectionParts(for: model.id),
+                  let client = primaryAntigravityClient, client.enabled, parts.clientId == client.id
+            else { return false }
+            return parts.model.isEmpty || catalog.contains(AgentModel.key(for: "\(client.id)::\(parts.model)", provider: .acp))
+        }
+    }
 }

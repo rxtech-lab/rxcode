@@ -23,9 +23,8 @@ extension AppState {
                 throw MobileRemoteConfigError.invalidRequest("This debate is already being created.")
             }
             defer { creatingMobileDebates.remove(id) }
-            let catalog = Set(codingModelSections.flatMap(\.models).map(\.key))
             let choices = [planner, host ?? planner] + reviewers.map(\.model)
-            guard choices.allSatisfy({ catalog.contains($0.key) }) else {
+            guard codingModelsAvailable(choices) else {
                 throw MobileRemoteConfigError.invalidRequest("A selected model is no longer available on the Mac.")
             }
             let config = CodingPlan.Configuration(planner: planner, hostOverride: host, reviewers: reviewers)
@@ -74,14 +73,14 @@ extension AppState {
             }.value
         case let .updateHost(sessionID, host):
             let room = try mobileDebateRoom(sessionID)
-            if let host, !codingModelSections.flatMap(\.models).contains(where: { $0.key == host.key }) {
+            if let host, !codingModelsAvailable([host]) {
                 throw MobileRemoteConfigError.invalidRequest("The selected model is no longer available on the Mac.")
             }
             try updateCodingPlanHost(host, in: room, cwd: try mobileDebateDirectory(sessionID))
             return try encoder.encode(true)
         case let .updateReviewer(sessionID, reviewer):
             let room = try mobileDebateRoom(sessionID)
-            guard codingModelSections.flatMap(\.models).contains(where: { $0.key == reviewer.model.key }) else {
+            guard codingModelsAvailable([reviewer.model]) else {
                 throw MobileRemoteConfigError.invalidRequest("The selected model is no longer available on the Mac.")
             }
             try updateCodingPlanReviewer(reviewer, in: room, cwd: try mobileDebateDirectory(sessionID))

@@ -117,8 +117,7 @@ extension AppState {
             }
             let planner = AgentModel(provider: provider, id: model, displayName: modelDisplayLabel(model, provider: provider))
             let configuration = PlanConfiguration(planner: planner, hostOverride: task.agent.planHost, reviewers: reviewers)
-            let catalog = Set(codingModelSections.flatMap(\.models).map(\.key))
-            guard ([planner, configuration.host] + reviewers.map(\.model)).allSatisfy({ catalog.contains($0.key) }) else {
+            guard codingModelsAvailable([planner, configuration.host] + reviewers.map(\.model)) else {
                 updateTaskAttention(task.id, reason: String(localized: "A planning model is unavailable on this Mac. Update the planner or reviewers."))
                 return
             }

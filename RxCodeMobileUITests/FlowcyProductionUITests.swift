@@ -70,6 +70,7 @@ final class FlowcyProductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
         app.launch()
         let tab = app.buttons["Agent"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 15))

@@ -12,10 +12,15 @@ nonisolated struct DesignTarget: Identifiable, Hashable, Codable, Sendable {
 
 /// Commands take argument arrays. Binary captures and diagnostics use separate files.
 nonisolated enum DesignCommand {
-    static func run(_ executable: String, _ arguments: [String], timeout seconds: Int = 25) async throws -> Data {
+    static func run(
+        _ executable: String, _ arguments: [String],
+        environment: [String: String]? = nil, timeout seconds: Int = 25
+    ) async throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.environment = environment
+        process.standardInput = FileHandle.nullDevice
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -36,21 +41,31 @@ nonisolated enum DesignCommand {
         try process.run()
         let timeout = Task.detached {
             try await Task.sleep(for: .seconds(seconds))
-            if process.isRunning { process.terminate() }
+            stop(process)
             completion.finish()
         }
         defer { timeout.cancel() }
         let exitCode = await withTaskCancellationHandler {
             var iterator = exits.makeAsyncIterator()
             return await iterator.next()
-        } onCancel: { if process.isRunning { process.terminate() } }
+        } onCancel: { stop(process) }
         try Task.checkCancellation()
-        guard let exitCode else { throw IDEToolError.handlerFailed("The device command timed out after \(seconds) seconds.") }
+        guard let exitCode else { throw IDEToolError.handlerFailed("The command timed out after \(seconds) seconds.") }
         guard exitCode == 0 else {
-            let log = (try? String(contentsOf: errors, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw IDEToolError.handlerFailed(log.flatMap { $0.isEmpty ? nil : String($0.suffix(1800)) } ?? "The device command failed or timed out.")
+            let details = [errors, output].lazy.compactMap {
+                (try? String(contentsOf: $0, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.first { !$0.isEmpty }
+            throw IDEToolError.handlerFailed(details.map { String($0.suffix(1800)) } ?? "The command failed.")
         }
         return try Data(contentsOf: output)
+    }
+
+    private static func stop(_ process: Process) {
+        guard process.isRunning else { return }
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(500)) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 
     static func binary(_ name: String, additional: [String] = []) -> String? {

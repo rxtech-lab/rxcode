@@ -41,7 +41,8 @@ struct HookConfigurationsView: View {
                     detailPane
                         .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .safeAreaPadding(.top)
+                // The native split view extends behind the sheet's title on macOS 27.
+                .padding(.top, 52)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

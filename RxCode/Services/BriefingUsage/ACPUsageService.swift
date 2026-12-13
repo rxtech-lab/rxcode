@@ -112,20 +112,20 @@ actor ACPUsageService {
         client: ACPClientSpec,
         environment: [String: String]
     ) async throws -> AntigravityUsageSnapshot {
-        guard let binaryPath = await resolveAntigravityExecutablePath(for: client, environment: environment) else {
+        guard let binaryPath = await resolveAntigravityExecutablePath(for: client, environment: environment),
+              FileManager.default.isExecutableFile(atPath: binaryPath) else {
             throw ACPUsageError.unavailable
         }
         do {
-            return try await AntigravityRuntime.shared.fetchCLIUsage(
-                executablePath: binaryPath,
-                environment: environment
-            )
-        } catch AntigravityRuntime.RuntimeError.executableMissing {
-            throw ACPUsageError.unavailable
-        } catch AntigravityRuntime.RuntimeError.commandFailed(let detail) {
+            // The SDK's synchronous exit wait can hang after a short-lived child exits.
+            let output = try await DesignCommand.run(binaryPath, ["usage", "--json"], environment: environment, timeout: 15)
+            return try AntigravityRuntime.decodeUsageJSON(output)
+        } catch IDEToolError.handlerFailed(let detail) {
             if Self.isAntigravityAuthError(detail) {
                 throw ACPUsageFetchError.signIn(ACPUsageProvider.antigravity.title)
             }
+            throw UsagePluginError.invalidResponse
+        } catch AntigravityRuntime.RuntimeError.commandFailed {
             throw UsagePluginError.invalidResponse
         }
     }

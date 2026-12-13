@@ -35,6 +35,12 @@ extension ACPService {
         let title = toolCall["title"]?.stringValue ?? ""
         let label = stripMCPTitlePrefix(title)
 
+        let rawInput = toolCall["rawInput"]?.objectValue
+        let rawServer = rawInput?["ServerName"]?.stringValue
+            ?? rawInput?["serverName"]?.stringValue
+            ?? rawInput?["server_name"]?.stringValue
+        if let rawServer, rawServer != "rxcode-ide" { return nil }
+
         if let server = toolCall["serverName"]?.stringValue {
             guard server == "rxcode-ide" else { return nil }
             return label.isEmpty ? nil : label
@@ -49,10 +55,7 @@ extension ACPService {
         // `call_mcp_tool` wrapper, titling the permission request
         // `MCP Tool <ToolName>` (or `call_mcp_tool`) and carrying
         // `ServerName` and `ToolName` in `rawInput`.
-        if let rawInput = toolCall["rawInput"]?.objectValue {
-            let rawServer = rawInput["ServerName"]?.stringValue
-                ?? rawInput["serverName"]?.stringValue
-                ?? rawInput["server_name"]?.stringValue
+        if let rawInput {
             let rawTool = rawInput["ToolName"]?.stringValue
                 ?? rawInput["toolName"]?.stringValue
                 ?? rawInput["tool_name"]?.stringValue

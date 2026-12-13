@@ -270,7 +270,7 @@ actor SDKAgentBackend: AgentBackend {
             permissionMode: RxAgentCore.PermissionMode(mode),
             planMode: request.planMode,
             contextText: request.extraSystemPrompt ?? "",
-            mcpServers: request.sdkMCPServers,
+            mcpServers: request.sdkMCPServers(for: provider),
             permissions: permissions,
             localTools: localTools,
             allowedTools: request.isEphemeral

@@ -516,9 +516,6 @@
         }
       }
     },
-    "%@ · Signed in" : {
-
-    },
     "%@ · Subagents" : {
 
     },
@@ -8638,9 +8635,6 @@
           }
         }
       }
-    },
-    "Configure Model Context Protocol servers used by Claude Code, Codex, and ACP clients." : {
-
     },
     "Configure org access →" : {
       "extractionState" : "stale",
@@ -34030,6 +34024,9 @@
           }
         }
       }
+    },
+    "These settings control tools shared through the IDE. Claude Code, Codex, and ACP clients keep their own MCP settings." : {
+
     },
     "These tasks start after this one reaches Pending Review or Done." : {
       "localizations" : {

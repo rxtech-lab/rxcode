@@ -363,6 +363,8 @@ final class MobileAppState: ObservableObject {
     @Published var activeSessionID: String?
     /// Consumed by the root navigation when it opens the linked thread.
     @Published var pendingDeepLink: MobileDeepLink?
+    /// Retained across cold launch until the signed-in dashboard can navigate.
+    @Published var pendingPush: MobilePushDestination?
     @Published var pendingPermission: PermissionRequestPayload?
     /// Every `AskUserQuestion` call the desktop currently has awaiting an
     /// answer, across all sessions. Mirrored from the desktop's queue; the chat

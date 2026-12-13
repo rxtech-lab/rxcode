@@ -9,7 +9,7 @@ struct ThreadCleanupSheet: View {
     let items: [Item]
     let move: ([Item]) async -> ThreadCleanupMoveResult
 
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @State private var selected = Set<String>()
     @State private var sizes: [String: Int64] = [:]
     @State private var measured = Set<String>()
@@ -68,7 +68,7 @@ struct ThreadCleanupSheet: View {
             .navigationTitle("Temporary Files")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(moving)
+                    Button("Cancel", action: close).disabled(moving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Move to Trash…") { confirming = true }.disabled(selected.isEmpty || moving)
@@ -97,10 +97,10 @@ struct ThreadCleanupSheet: View {
         } message: {
             Text("This includes all contents of selected folders. Empty Trash in Finder to reclaim disk space.")
         }
-        .alert("Some items could not be moved", isPresented: Binding(get: { !failed.isEmpty }, set: { if !$0 { failed = []; dismiss() } })) {
+        .alert("Some items could not be moved", isPresented: Binding(get: { !failed.isEmpty }, set: { if !$0 { failed = []; close() } })) {
             Button("Done") {
                 failed = []
-                dismiss()
+                close()
             }
         } message: {
             Text("These items changed, are in use, or are inaccessible.\n" + failed.map(\.url.lastPathComponent).joined(separator: "\n"))
@@ -153,10 +153,10 @@ struct ThreadCleanupSheet: View {
             case .threadBusy:
                 busyMessage = Self.busyThreadMessage
             case .threadChanged:
-                dismiss()
+                close()
             case .moved(let moved):
                 failed = requested.filter { !moved.contains($0) }
-                if failed.isEmpty { dismiss() }
+                if failed.isEmpty { close() }
             }
         }
     }

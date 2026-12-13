@@ -96,14 +96,14 @@ final class SDKSteeringTests: XCTestCase {
         XCTAssertFalse(steered)
     }
 
-    func testFactoryDisablesSteeringForSDKClients() {
+    func testFactoryMatchesSDKSteeringCapabilities() {
         let backends = SDKBackendFactory.makeBackends(
             permissionServer: PermissionServer(),
             claudeBinary: { nil },
             codexBinary: { nil }
         )
-        XCTAssertEqual(backends[.claudeCode]?.supportsSteering, false)
-        XCTAssertEqual(backends[.codex]?.supportsSteering, false)
+        XCTAssertEqual(backends[.claudeCode]?.supportsSteering, true)
+        XCTAssertEqual(backends[.codex]?.supportsSteering, true)
         XCTAssertEqual(backends[.acp]?.supportsSteering, false)
     }
 }

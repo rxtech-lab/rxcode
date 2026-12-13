@@ -277,6 +277,13 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
     @State private var hasAppeared = false
     #else
     @State private var initialHistoryPlaced = false
+    @State private var previousAgentHistory: AgentHistory?
+
+    private struct AgentHistory: Equatable {
+        let firstID: String?
+        let latestID: String
+        let latestIndex: Int
+    }
     #endif
     #if os(iOS)
     @State private var tapbackSelection: AgentTapbackSelection?
@@ -338,21 +345,31 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         let sliderPinned = !isAgentConversation && !readingHistory
             && (isStreaming || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
             && navigation.surface.hasReservedTail
-        let placingAttachment = false
+        let placingAgentRows = false
         let placingInitialRows = isAgentConversation && !hasAppeared
         #else
         let bottomInset = readingPosition?.reservedTailHeight ?? 0
         let sliderPinned = false
         // Keep initial placement unanimated while UIKit replaces estimated
         // heights with measured heights, before enabling animated inserts.
-        let latestContent = items.last(where: { !$0.isMessageListAccessory })
+        let latestIndex = items.lastIndex(where: { !$0.isMessageListAccessory })
+        let latestContent = latestIndex.map { items[$0] }
         let latestContentID = latestContent?.id
+        let history = isAgentConversation ? latestIndex.map { index in
+            AgentHistory(firstID: items.first(where: { !$0.isMessageListAccessory })?.id,
+                         latestID: items[index].id, latestIndex: index)
+        } : nil
+        // Loading earlier pages moves the same last bubble to a different row.
+        // Use the native list's immediate placement for those updates, so it
+        // never animates through the inserted history to get back to that bubble.
+        let placingHistory = history != previousAgentHistory && history?.latestID == previousAgentHistory?.latestID
+        let visibleMessage = placingHistory && (readingHistory || !isAtBottom) ? navigation.surface.visibleMessage : nil
         // Sending a photo collapses the composer in the same layout pass.
         // Keep the measured photo anchored across that viewport change.
-        let placingAttachment = isAgentConversation && isAtBottom && latestContent?.isPendingAttachment == true
+        let placingAgentRows = isAgentConversation && isAtBottom && (placingHistory || latestContent?.isPendingAttachment == true)
         let placingInitialRows = isAgentConversation && !initialHistoryPlaced && isAtBottom
         #endif
-        let followsAgentLayout = isAgentConversation && !placingInitialRows && !placingAttachment && !readingHistory && isAtBottom
+        let followsAgentLayout = isAgentConversation && !placingInitialRows && !placingAgentRows && !readingHistory && isAtBottom
         let releasesPin = !isAgentConversation && readingHistory && (readingPosition?.releasesPin == true
             || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
         MessageList(
@@ -360,7 +377,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
             // Agent conversations use the native insertion animation and follow
             // changes in measured row height separately. The native streaming
             // mode otherwise jumps to the end as soon as a row is inserted.
-            isStreaming: (placingInitialRows || placingAttachment || (!isAgentConversation && isStreaming)) && !readingHistory,
+            isStreaming: (placingInitialRows || placingAgentRows || (!isAgentConversation && isStreaming)) && !readingHistory,
             shouldScrollToBottom: placingInitialRows || shouldScrollToBottom,
             scrollToBottomAnimated: scrollToBottomAnimated && !reduceMotion,
             // A conversation with an agent reads like a messaging app: new
@@ -407,6 +424,10 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
             isAtBottom = navigation.surface.scroll(toRow: row)
         }
         #if os(iOS)
+        .onChange(of: history, initial: true) { _, current in
+            if let visibleMessage { navigation.surface.restore(visibleMessage) }
+            previousAgentHistory = current
+        }
         .task(id: latestContentID) {
             guard isAgentConversation, latestContentID != nil, !initialHistoryPlaced else { return }
             await Task.yield()

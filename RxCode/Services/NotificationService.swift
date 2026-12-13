@@ -385,7 +385,7 @@ final class NotificationService: NSObject {
             for reply in replies {
                 let payload = NotificationPayload(
                     kind: .responseComplete, title: agent.displayName, body: reply.text, sessionID: sessionId,
-                    projectID: agent.id, notificationID: UUID(), agentAvatar: avatar
+                    projectID: agent.id, notificationID: UUID(), agentID: agent.id, agentAvatar: avatar
                 )
                 let isUnread = { @MainActor in
                     shouldDeliver() && !self.hasReadAssistantReply(reply.receipt) && !self.hasReadAssistantReply(reply.messageReceipt)
@@ -446,7 +446,7 @@ final class NotificationService: NSObject {
         let avatar: NotificationAgentAvatar? = if let agent { await notificationAvatar(for: agent) } else { nil }
         let payload = NotificationPayload(
             kind: .generic, title: title, body: cleanBody, sessionID: sessionId,
-            projectID: projectId, agentAvatar: avatar
+            projectID: projectId, agentID: agent?.id, agentAvatar: avatar
         )
         await fanoutToMobile(for: .agentMessage, payload)
         if postToDesktop {

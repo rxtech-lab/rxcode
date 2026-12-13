@@ -22,17 +22,25 @@ enum SDKBackendFactory {
                 capabilities: RxCodeCore.AgentProvider.claudeCode.staticCapabilities,
                 supportsSteering: AgentCapabilities.claudeCodeDefaults.contains(.steering),
                 permissionServer: permissionServer,
-                resolveClient: { _ in
+                resolveClient: { request in
                     let accountDir: URL?
                     if let manager {
                         accountDir = await MainActor.run { manager.activeAccountDirectory(for: .claude) }
                     } else {
                         accountDir = nil
                     }
+                    let arguments: [String]
+                    if let request, request.isolatesClientMCP {
+                        // The SDK supplies strict mode itself when it renders a bridge.
+                        arguments = request.ideBridgeCommand == nil ? ["--strict-mcp-config"] : []
+                    } else {
+                        arguments = request?.ideBridgeCommand?.claudeArguments ?? []
+                    }
                     return .init(
                         ClaudeCodeClient(
                             binaryPath: await claudeBinary(),
-                            accountDirectory: accountDir
+                            accountDirectory: accountDir,
+                            extraArguments: arguments
                         )
                     )
                 }
@@ -50,7 +58,11 @@ enum SDKBackendFactory {
                         accountDir = nil
                     }
                     let policy: CodexMCPVerificationPolicy?
-                    if let request {
+                    let overrides: [String]
+                    // The SDK verifier replaces the entire MCP table and rejects other servers.
+                    // In normal chats, require just our bridge through Codex's per-server option.
+                    if let request, request.isolatesClientMCP {
+                        overrides = []
                         let requiresBridge = request.ideBridgeCommand != nil
                         policy = CodexMCPVerificationPolicy(
                             requiredBridgeName: requiresBridge ? "rxcode-ide" : nil,
@@ -60,11 +72,16 @@ enum SDKBackendFactory {
                         )
                     } else {
                         policy = nil
+                        overrides = request.map {
+                            codexClientOverrides(hasBridge: $0.ideBridgeCommand != nil,
+                                                 allowsComputerUse: $0.toolPolicy.role == .direct && !$0.planMode)
+                        } ?? []
                     }
                     return .init(
                         CodexClient(
                             binaryPath: await codexBinary(),
                             accountDirectory: accountDir,
+                            configOverrides: overrides,
                             mcpVerification: policy
                         )
                     )
@@ -99,6 +116,16 @@ enum SDKBackendFactory {
                 }
             ),
         ]
+    }
+
+    /// Preserve the dedicated Computer Use approval policy without replacing other plugins.
+    nonisolated static func codexClientOverrides(hasBridge: Bool, allowsComputerUse: Bool) -> [String] {
+        let plugin = CodexMCPVerificationPolicy.computerUsePluginID
+        let server = CodexMCPVerificationPolicy.computerUseServerName
+        let rule = allowsComputerUse ? #"default_tools_approval_mode="prompt""# : "enabled=false"
+        var overrides = ["plugins.\(plugin).mcp_servers.\(server).\(rule)"]
+        if hasBridge { overrides.append("mcp_servers.rxcode-ide.required=true") }
+        return overrides
     }
 
     /// Translate a user-installed ACP agent into an SDK client.

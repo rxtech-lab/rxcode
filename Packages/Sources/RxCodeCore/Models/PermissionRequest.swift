@@ -11,9 +11,8 @@ public struct PermissionRequest: Identifiable, Sendable {
     public let runToken: String
     /// Snapshotted at hook receipt so the modal isn't affected by later picker changes.
     public let streamPermissionMode: PermissionMode?
-    /// CLI session this hook belongs to. Used by the UI to decide whether to auto-present
-    /// (only when the user is viewing this session) versus simply queueing for later.
-    public let sessionId: String?
+    /// The originating session. Queued copies follow the thread when its ID changes.
+    public private(set) var sessionId: String?
     /// Why Auto review sent this request to the user instead of approving it.
     public let reviewNote: String?
     /// The main agent conversation that also shows this request, when a
@@ -36,6 +35,14 @@ public struct PermissionRequest: Identifiable, Sendable {
         self.streamPermissionMode = streamPermissionMode
         self.sessionId = sessionId
         self.reviewNote = reviewNote
+    }
+
+    /// Keep the original prompt ID so the server can match a decision or withdrawal.
+    public func resolvingSessionIDs(_ resolve: (String) -> String) -> Self {
+        var copy = self
+        copy.sessionId = sessionId.map(resolve)
+        copy.relaySessionId = relaySessionId.map(resolve)
+        return copy
     }
 
     /// Whether the chat showing `sessionId` should offer this request: the

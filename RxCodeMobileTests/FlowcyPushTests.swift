@@ -1,5 +1,6 @@
 import Foundation
 import RxCodeCore
+import RxCodeSync
 import XCTest
 @testable import RxCodeMobile
 
@@ -91,6 +92,40 @@ final class FlowcyPushLifecycleTests: XCTestCase {
 }
 
 final class FlowcyPushRoutingTests: XCTestCase {
+    @MainActor
+    func testAgentNotificationRoutesBeforeTheHubLoadsWithOrWithoutASession() {
+        let id = UUID()
+        for session in [nil, "previous-session"] as [String?] {
+            let alert = AlertPlaintext(title: "Nova", body: "Done", sessionID: session, projectID: id, agentID: id)
+            let info = alert.preparedUserInfo(["enc": "preserved"])
+            XCTAssertEqual(info["enc"] as? String, "preserved")
+            XCTAssertEqual(MobilePushDestination(userInfo: info, hub: .init()), .pairedAgent(id))
+        }
+    }
+
+    @MainActor
+    func testLegacyAvatarAndKnownAgentProjectOpenTheAgent() {
+        let profile = AgentProfile(name: "Nova")
+        let hub = AgentHubSnapshot(agents: [.init(profile: profile, modelLabel: "Codex", primarySessionId: "current")])
+        let alert = AlertPlaintext(title: "Nova", body: "Done", projectID: profile.id,
+                                   agentAvatar: .init(name: "Nova", webP: Data()))
+        XCTAssertEqual(MobilePushDestination(userInfo: alert.preparedUserInfo([:]), hub: .init()), .pairedAgent(profile.id))
+        let info = ["projectId": profile.id.uuidString, "sessionId": "old", "kind": "generic"]
+        XCTAssertEqual(MobilePushDestination(userInfo: info, hub: hub), .pairedAgent(profile.id))
+        XCTAssertNil(MobilePushDestination(userInfo: [:], hub: hub))
+    }
+
+    @MainActor
+    func testOrdinaryThreadAndCloudPushDestinationsStaySeparate() {
+        let projectID = UUID()
+        let info = ["sessionId": "thread", "projectId": projectID.uuidString, "kind": "responseComplete"]
+        XCTAssertEqual(MobilePushDestination(userInfo: info, hub: .init()), .thread("thread", projectID))
+        let cloud: [AnyHashable: Any] = ["source": "flowcy", "sessionId": "ignored", "agentAvatar": ["id": "scout"]]
+        XCTAssertEqual(MobilePushDestination(userInfo: cloud, hub: .init()), .cloudAgent("scout"))
+        guard case .flowcy = MobilePushDestination(userInfo: ["source": "flowcy", "sessionId": "ignored"], hub: .init())
+        else { return XCTFail("Expected the Flowcy inbox") }
+    }
+
     func testPlainBackendPushOpensInboxInsteadOfRemoteThread() throws {
         let route = try XCTUnwrap(FlowcyPushDestination(userInfo: ["source": "flowcy", "sessionId": "untrusted-remote-thread"]))
         XCTAssertNil(route.projectID)

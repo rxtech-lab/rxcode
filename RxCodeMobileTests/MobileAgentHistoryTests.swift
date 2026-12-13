@@ -103,7 +103,9 @@ final class MobileAgentHistoryTests: XCTestCase {
         let tool = MessageBlock.toolCall(ToolCall(id: "read", name: "Read", input: [:]))
         let question = ChatMessage(role: .user, content: "How is it going?")
         let hidden = ChatMessage(role: .assistant, blocks: [tool], isStreaming: true)
-        let reply = ChatMessage(role: .assistant, blocks: [.text("Nearly done"), tool])
+        let send = ToolCall(id: "send", name: AgentMessagingTool.Kind.text.rawValue,
+                            input: ["text": .string("Nearly done")], result: "Sent.")
+        let reply = ChatMessage(role: .assistant, blocks: [.text("Private notes"), .toolCall(send)])
         let rows = ChatTranscriptListItem.items(for: [question, hidden, reply], agentConversation: true)
         XCTAssertEqual(rows.count, 2)
         guard case .message(let visible) = rows.last?.kind else { return XCTFail("Missing reply") }

@@ -145,7 +145,9 @@ nonisolated final class AgentEventBridge {
                 model: nil,
                 claudeCodeVersion: nil,
                 taskId: task.taskID,
-                taskStatus: task.status == .started ? nil : task.status.rawValue
+                // `detail` is the CLI's own status (e.g. "killed"), which the
+                // stream loop checks for a terminal `task_updated`.
+                taskStatus: task.status == .started ? nil : (task.detail ?? task.status.rawValue)
             ))]
 
         case .turnEnded(let result):

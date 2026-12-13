@@ -198,6 +198,9 @@ extension AppState {
         // this turn's own prompt; every later one is a steer being taken.
         var sawPromptReplay = false
         var retryAllowed = canRetry
+        // A `result` that kept the turn open for live background tasks. If the
+        // stream closes before a follow-up result, it completes the turn.
+        var deferredResult: ResultEvent?
         logger.info("[Stream:UI] entering for-await session=\(sessionKey, privacy: .public) stream=\(streamId) cwd=\(cwd, privacy: .public)")
 
         do {
@@ -537,6 +540,9 @@ extension AppState {
                         projectId: projectId, cwd: cwd, eventCount: eventCount, reportedError: reportedError,
                         turnMode: permissionMode, includeIDEMCP: includeIDEMCP, in: window
                     )
+                    let turnStillOpen = stateForSession(sessionKey).activeStreamId == streamId
+                        && stateForSession(sessionKey).isStreaming
+                    deferredResult = turnStillOpen ? resultEvent : nil
 
                 case .rateLimitEvent(let info):
                     logger.warning("[Stream:UI] event #\(eventCount) .rateLimitEvent (retrySec=\(info.retrySec ?? 0))")
@@ -648,6 +654,28 @@ extension AppState {
             // Consume any remaining stderr — used as error message content below.
             // If already consumed at result.isError time, this returns nil.
             let stderrOutput = await consumeAgentStderr(agentProvider: agentProvider, streamId: streamId)
+
+            // The turn already got its result but stayed open for background
+            // tasks. The stream has closed, so those tasks can't report back.
+            // Finish the turn with that result instead of marking it
+            // interrupted. Its usage was already added when it first arrived.
+            if let deferred = deferredResult, !Task.isCancelled,
+               stateForSession(sessionKey).activeStreamId == streamId,
+               stateForSession(sessionKey).isStreaming {
+                let stale = stateForSession(sessionKey).liveBackgroundTaskIds.count
+                logger.info("[Stream:UI] stream ended with \(stale) unreported background task(s); completing turn with its deferred result")
+                updateState(sessionKey) { $0.liveBackgroundTaskIds.removeAll() }
+                sessionKey = await handleStreamResult(
+                    ResultEvent(
+                        durationMs: nil, totalCostUsd: deferred.totalCostUsd, sessionId: deferred.sessionId,
+                        isError: deferred.isError, totalTurns: nil, usage: nil,
+                        contextWindow: deferred.contextWindow, originKind: deferred.originKind
+                    ),
+                    sessionKey: sessionKey, streamId: streamId, agentProvider: agentProvider,
+                    projectId: projectId, cwd: cwd, eventCount: eventCount, reportedError: reportedError ?? stderrOutput,
+                    turnMode: permissionMode, includeIDEMCP: includeIDEMCP, in: window
+                )
+            }
 
             let stillOwnsTurn = stateForSession(sessionKey).activeStreamId == streamId
             let interrupted = stillOwnsTurn && stateForSession(sessionKey).isStreaming && !Task.isCancelled

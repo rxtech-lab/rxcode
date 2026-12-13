@@ -21,9 +21,15 @@ private enum MCPAppToolCache {
 
 extension AppState {
     func loadMCPApp(for toolCall: ToolCall, projectPath: String?, sessionKey: String) async throws -> MCPAppResource? {
-        let records = try await mcp.globalRecords()
         let route = toolCall.name.hasPrefix("mcp__rxcode-ide__")
             ? String(toolCall.name.dropFirst("mcp__rxcode-ide__".count)) : toolCall.name
+        // Client-owned servers can share a name with a Settings entry. Never open
+        // that entry with RxCode credentials for a direct call from a client.
+        let provider = sessionStates[resolveCurrentSessionId(sessionKey)]?.agentProvider
+        if provider == .codex || provider == .claudeCode || provider == .acp {
+            guard route == MCPRouter.use || route.hasPrefix("mcp_route_") else { return nil }
+        }
+        let records = try await mcp.globalRecords()
         let origin: (MCPServerRecord, String)? = if route == MCPRouter.use,
             let server = records.first(where: { $0.name == toolCall.input["server"]?.stringValue }),
             let name = toolCall.input["tool"]?.stringValue {

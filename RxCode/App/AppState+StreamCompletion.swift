@@ -219,33 +219,42 @@ extension AppState {
     func resumeSessionId(for provider: AgentProvider, threadId: String) -> String? {
         guard !threadId.hasPrefix("pending-") else { return nil }
         let map = providerSessionIdMap(for: threadId)
-        let scoped = threadStore.scopedSessions(forLocalId: threadId)
-        let state = sessionStates[threadId]
-        let summary = allSessionSummaries.first { $0.id == threadId }
-        let cwd = state?.worktreePath
-            ?? summary?.worktreePath
-            ?? projects.first(where: { $0.id == summary?.projectId })?.path
-            ?? ""
-        let acpClientID = provider == .acp
-            ? (state?.acpClientId ?? acpSelectionParts(for: state?.model ?? summary?.model)?.clientId)
-            : nil
+        // When a test or caller substitutes a custom backend override (e.g. MockAgentBackend),
+        // there is no SDK account manager session to verify; resume using the recorded map directly.
+        if agentBackendOverrides[provider] == nil {
+            let scoped = threadStore.scopedSessions(forLocalId: threadId)
+            let state = sessionStates[threadId]
+            let summary = allSessionSummaries.first { $0.id == threadId }
+            let summaryProjectPath: String? = summary.flatMap { summary in
+                if summary.projectId == Project.globalChatID { return globalChatProject.path }
+                return projects.first(where: { $0.id == summary.projectId })?.path
+                    ?? agentVirtualProject(id: summary.projectId)?.path
+            }
+            let cwd = state?.worktreePath
+                ?? summary?.worktreePath
+                ?? summaryProjectPath
+                ?? ""
+            let acpClientID = provider == .acp
+                ? (state?.acpClientId ?? acpSelectionParts(for: state?.model ?? summary?.model)?.clientId)
+                : nil
 
-        // When scoped references exist or a named SDK account is active, enforce
-        // account-scope and account-identity continuity so sessions never cross accounts.
-        let activeScope = activeSessionScope(for: provider, acpClientID: acpClientID)
-        if !scoped.isEmpty || activeScope != nil {
-            let ctx = executionContext(for: provider, acpClientID: acpClientID, cwd: cwd)
-            switch SessionContinuityEvaluator.evaluate(
-                threadID: threadId,
-                scopedSessions: scoped,
-                legacyProviderSessionIDs: map,
-                recordedACPClientID: state?.acpClientId,
-                context: ctx
-            ) {
-            case .resume(let nativeSessionID):
-                return nativeSessionID
-            case .startFresh, .requiresSignIn, .accountMismatch, .unverifiedLegacyOwnership, .missingACPClient:
-                return nil
+            // When scoped references exist or a named SDK account is active, enforce
+            // account-scope and account-identity continuity so sessions never cross accounts.
+            let activeScope = activeSessionScope(for: provider, acpClientID: acpClientID)
+            if !scoped.isEmpty || activeScope != nil {
+                let ctx = executionContext(for: provider, acpClientID: acpClientID, cwd: cwd)
+                switch SessionContinuityEvaluator.evaluate(
+                    threadID: threadId,
+                    scopedSessions: scoped,
+                    legacyProviderSessionIDs: map,
+                    recordedACPClientID: state?.acpClientId,
+                    context: ctx
+                ) {
+                case .resume(let nativeSessionID):
+                    return nativeSessionID
+                case .startFresh, .requiresSignIn, .accountMismatch, .unverifiedLegacyOwnership, .missingACPClient:
+                    return nil
+                }
             }
         }
 

@@ -317,6 +317,21 @@ private final class MCPFormFixture {
 }
 
 extension MCPAppConnectionTests {
+    func testClientServerNameCollisionDoesNotOpenSettingsConnection() async throws {
+        let fixture = try await MCPFormFixture()
+        defer { fixture.finish() }
+        for provider in [AgentProvider.codex, .claudeCode, .acp] {
+            fixture.app.sessionStates[fixture.thread] = SessionStreamState()
+            fixture.app.sessionStates[fixture.thread]?.agentProvider = provider
+            let resource = try await fixture.app.loadMCPApp(for: fixture.call, projectPath: fixture.project, sessionKey: fixture.thread)
+            XCTAssertNil(resource)
+        }
+        let routed = ToolCall(id: "ide", name: "mcp__rxcode-ide__mcp_use_tool",
+                              input: ["server": "weather", "tool": "dashboard", "arguments": [:]])
+        let resource = try await fixture.app.loadMCPApp(for: routed, projectPath: fixture.project, sessionKey: fixture.thread)
+        XCTAssertNotNil(resource)
+    }
+
     func testApprovedNativeSubmissionRefreshesOAuthOnceAndReplaysExactCall() async throws {
         let fixture = try await MCPFormFixture()
         defer { fixture.finish() }

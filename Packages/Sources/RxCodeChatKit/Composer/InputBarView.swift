@@ -124,6 +124,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         windowState: WindowState,
         chatBridge: ChatBridge,
         voice: ComposerVoiceSession = ComposerVoiceSession(),
+        inputEditor: ChatInputEditor = ChatInputEditor(),
         accessory: Accessory,
         @ViewBuilder topAccessory: () -> TopAccessory
     ) {
@@ -132,6 +133,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         self.accessory = accessory
         self.topAccessory = topAccessory()
         _voice = State(initialValue: voice)
+        _inputEditor = State(initialValue: inputEditor)
         self.injectedChatBridge = chatBridge
         self.injectedWindowState = windowState
     }
@@ -248,7 +250,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         .zIndex(showAtPopup ? 1 : 0)
         .onChange(of: showAtPopup) { _, isOpen in
             if isOpen {
-                inputEditor.startMentionArrowNavigation { step in
+                inputEditor.startMentionNavigation(onSelect: selectCurrentAtSuggestion) { step in
                     guard showAtPopup, let activeAtMention,
                           currentAtMention(in: windowState.inputText) == activeAtMention else { return false }
                     selectAtCategory(atCategory.offset(by: step))
@@ -257,10 +259,10 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             } else {
                 fileMatches = nil
                 fileSearch = nil
-                inputEditor.stopMentionArrowNavigation()
+                inputEditor.stopMentionNavigation()
             }
         }
-        .onDisappear { inputEditor.stopMentionArrowNavigation() }
+        .onDisappear { inputEditor.stopMentionNavigation() }
         .onChange(of: windowState.requestInputFocus) { _, newValue in
             if newValue {
                 inputFocusTrigger = UUID()

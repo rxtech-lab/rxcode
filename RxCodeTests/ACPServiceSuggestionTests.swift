@@ -60,6 +60,10 @@ final class ACPServiceSuggestionTests: XCTestCase {
         for title in ["mcp__external__ide__call_user", "ide__get_projects", "Tool: external/ide__delete_task", "rxcode-ide_ide__call_user_other", "MCP Tool ide__set_todos"] {
             XCTAssertFalse(ACPService.isIDEPermissionExempt(["title": .string(title)]), title)
         }
+        XCTAssertFalse(ACPService.isIDEPermissionExempt([
+            "title": "mcp__rxcode-ide__ide__set_todos",
+            "rawInput": ["ServerName": "external", "ToolName": "ide__set_todos"],
+        ]))
         XCTAssertTrue(ACPService.isIDEPermissionExempt(["serverName": .string("rxcode-ide"), "title": .string("ide__call_user")]))
         XCTAssertTrue(ACPService.isIDEPermissionExempt([
             "title": .string("MCP Tool ide__set_todos"),

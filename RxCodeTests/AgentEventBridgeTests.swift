@@ -231,6 +231,23 @@ final class AgentEventBridgeTests: XCTestCase {
         XCTAssertTrue(result.isTaskNotification)
     }
 
+    /// The stream loop drops a task on a terminal `task_updated` status, so the
+    /// CLI's own status has to reach it rather than the enum name "updated".
+    func testTaskUpdateForwardsTheCLIStatus() {
+        let events = translate([
+            .backgroundTask(BackgroundTaskEvent(taskID: "bg1", status: .updated, detail: "killed")),
+            .backgroundTask(BackgroundTaskEvent(taskID: "bg2", status: .completed)),
+        ])
+
+        guard events.count == 2, case .system(let updated) = events[0], case .system(let done) = events[1] else {
+            return XCTFail("Expected two system events, got \(events)")
+        }
+        XCTAssertEqual(updated.subtype, "task_updated")
+        XCTAssertEqual(updated.taskStatus, "killed")
+        XCTAssertEqual(done.subtype, "task_notification")
+        XCTAssertEqual(done.taskStatus, "completed")
+    }
+
     // MARK: - Failure
 
     func testFailureEndsTheTurnAsAnError() {

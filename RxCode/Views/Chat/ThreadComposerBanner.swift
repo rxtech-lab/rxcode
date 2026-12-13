@@ -142,6 +142,8 @@ struct ThreadComposerBanner: View {
                     for: review.threadID,
                     currentSessionID: windowState.currentSessionId
                 )
+            } close: {
+                if presentedCleanupReview?.id == review.id { presentedCleanupReview = nil }
             }
         }
         .onChange(of: canonicalThreadID) { _, newThreadID in

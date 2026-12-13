@@ -54,125 +54,123 @@ struct ComposerAccountSection: View {
             if manager.hasLoaded || readiness.state != .notInstalled {
                 Group {
                     if readiness.state == .ready {
-                        readyRow(readiness, clientID: clientID)
+                        readyChip(readiness, clientID: clientID)
                     } else {
-                        attentionRow(readiness, clientID: clientID)
+                        attentionChip(readiness, clientID: clientID)
                     }
                 }
-                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
+                .padding(.horizontal, 12)
             }
         }
     }
 
+    /// Shared capsule look for the account chip. Sized to its content so it
+    /// never widens the popover and stays a small, deliberate click target.
+    private func chip<Content: View>(tint: Color? = nil, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 5) { content() }
+            .font(.caption.weight(.medium))
+            .padding(.leading, 3)
+            .padding(.trailing, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule().fill((tint ?? .primary).opacity(hovering ? 0.16 : (tint == nil ? 0.07 : 0.12)))
+            )
+            .contentShape(Capsule())
+    }
+
     // MARK: - Ready
 
-    @ViewBuilder
-    private func readyRow(_ readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {
+    private func readyChip(_ readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {
         let accountName = readiness.activeAccountName ?? String(localized: "Default")
-        let subtitle = readiness.activeAccountIdentity
-            ?? (readiness.isSignedIn ? String(localized: "\(clientName) · Signed in") : clientName)
+        let identity = readiness.activeAccountIdentity.flatMap { $0.contains("@") ? $0 : nil }
+        let detail = [clientName, identity ?? (readiness.isSignedIn ? String(localized: "Signed in") : nil)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
         let supportsAccounts = clientID != .antigravity
 
-        let label = HStack(spacing: 10) {
-            AgentAccountAvatar(name: accountName, size: 28)
-                .overlay(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(ClaudeTheme.statusSuccess)
-                        .frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-                        .offset(x: 1, y: 1)
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: accountName)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(verbatim: subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 4)
+        let label = chip {
+            AgentAccountAvatar(name: accountName, size: 16)
+            Text(verbatim: accountName)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 160)
+                .fixedSize(horizontal: true, vertical: false)
             if supportsAccounts {
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.primary.opacity(hovering && supportsAccounts ? 0.09 : 0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 10))
 
-        if supportsAccounts {
-            Menu {
-                AgentAccountMenuContent(
-                    clientID: clientID, clientName: clientName,
-                    onReconnect: { present(.signIn(clientID, account: $0)) },
-                    onAdd: { present(.addAccount(clientID)) },
-                    onManage: { present(.accounts(clientID)) },
-                    onError: onError
-                )
-            } label: {
+        return Group {
+            if supportsAccounts {
+                Menu {
+                    Section(detail) {
+                        AgentAccountMenuContent(
+                            clientID: clientID, clientName: clientName,
+                            onReconnect: { present(.signIn(clientID, account: $0)) },
+                            onAdd: { present(.addAccount(clientID)) },
+                            onManage: { present(.accounts(clientID)) },
+                            onError: onError
+                        )
+                    }
+                } label: {
+                    label
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .help("Switch \(clientName) account")
+                .accessibilityLabel("\(clientName) account")
+                .accessibilityValue(accountName)
+                .accessibilityIdentifier("composer-account-menu")
+            } else {
                 label
+                    .fixedSize()
+                    .help(detail)
+                    .accessibilityElement(children: .combine)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .help("Switch \(clientName) account")
-            .accessibilityLabel("\(clientName) account")
-            .accessibilityValue(accountName)
-            .accessibilityIdentifier("composer-account-menu")
-        } else {
-            label
-                .accessibilityElement(children: .combine)
         }
     }
 
     // MARK: - Needs Attention
 
-    private func attentionRow(_ readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {
+    private func attentionChip(_ readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {
         let info = attentionInfo(readiness.state)
-        return HStack(spacing: 10) {
-            Image(systemName: info.icon)
-                .font(.system(size: 12, weight: .semibold))
+        return Button {
+            perform(readiness.state, clientID: clientID)
+        } label: {
+            chip(tint: info.tint) {
+                Group {
+                    if readiness.state == .authenticating {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: info.icon)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                }
                 .foregroundStyle(info.tint)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(info.tint.opacity(0.15)))
-            VStack(alignment: .leading, spacing: 1) {
+                .frame(width: 16, height: 16)
                 Text(verbatim: info.title)
-                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text(verbatim: clientName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(info.action)
+                    .foregroundStyle(info.tint)
                     .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if readiness.state == .authenticating {
-                ProgressView().controlSize(.small)
-            } else {
-                Button(info.action) { perform(readiness.state, clientID: clientID) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("composer-account-action")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(info.tint.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(info.tint.opacity(0.22), lineWidth: 1))
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help(clientName)
+        .accessibilityIdentifier("composer-account-action")
     }
 
     private func attentionInfo(_ state: AgentClientReadiness.State) -> (icon: String, title: String, action: LocalizedStringKey, tint: Color) {

@@ -265,3 +265,114 @@ final class SDKExecutionMigrationTests: XCTestCase {
         XCTAssertTrue(missing.isError)
     }
 }
+
+@MainActor
+final class ClientMCPTests: XCTestCase {
+    func testClientConfigurationSurvivesNewAndResumedChats() async throws {
+        for provider in [RxCodeCore.AgentProvider.codex, .claudeCode, .acp] {
+            for resume in [false, true] {
+                let trace = try await launch(provider, resume: resume)
+                let args = try XCTUnwrap(trace["args"]?.arrayValue?.compactMap(\.stringValue))
+                XCTAssertFalse(trace.rawJSONString.contains("settings-only"))
+                switch provider {
+                case .codex:
+                    XCTAssertEqual(trace["method"]?.stringValue, resume ? "thread/resume" : "thread/start")
+                    XCTAssertNil(trace["params"]?["config"]?["mcp_servers"])
+                    XCTAssertNil(trace["params"]?["config"]?["plugins"])
+                    XCTAssertTrue(args.contains("mcp_servers.rxcode-ide.required=true"))
+                    XCTAssertEqual(args.filter { $0.hasPrefix("mcp_servers.rxcode-ide=") }.count, 1)
+                    XCTAssertFalse(args.contains { $0.hasPrefix("mcp_servers=") || $0.hasPrefix("plugins=")
+                        || $0 == "features.apps=false" || $0 == "features.remote_plugin=false" })
+                case .claudeCode:
+                    XCTAssertFalse(args.contains("--strict-mcp-config"))
+                    XCTAssertEqual(args.contains("--resume"), resume)
+                    let index = try XCTUnwrap(args.firstIndex(of: "--mcp-config"))
+                    let config = try RxCodeCore.JSONValue(jsonData: Data(XCTUnwrap(args.dropFirst(index + 1).first).utf8))
+                    XCTAssertEqual(config["mcpServers"]?.objectValue?.keys.sorted(), ["rxcode-ide"])
+                case .acp:
+                    XCTAssertEqual(trace["method"]?.stringValue, resume ? "session/load" : "session/new")
+                    XCTAssertEqual(trace["params"]?["mcpServers"]?.arrayValue?.compactMap { $0["name"]?.stringValue }, ["rxcode-ide"])
+                    XCTAssertTrue(args.contains("--client-settings"))
+                default: XCTFail("Unexpected provider")
+                }
+            }
+        }
+    }
+
+    func testOmittingIDEBridgeDoesNotDisableClientMCP() async throws {
+        for provider in [RxCodeCore.AgentProvider.codex, .claudeCode, .acp] {
+            let trace = try await launch(provider, resume: false, hasBridge: false)
+            XCTAssertFalse(trace.rawJSONString.contains("rxcode-ide"))
+            XCTAssertFalse(trace.rawJSONString.contains("settings-only"))
+            let args = try XCTUnwrap(trace["args"]?.arrayValue?.compactMap(\.stringValue))
+            XCTAssertFalse(args.contains("--strict-mcp-config"))
+            XCTAssertFalse(args.contains("features.apps=false"))
+            XCTAssertFalse(args.contains("features.remote_plugin=false"))
+        }
+    }
+
+    func testRestrictedTurnsKeepTheirDedicatedToolSurface() {
+        XCTAssertTrue(BackendToolPolicy(role: .mainAgent).isolatesClientMCP)
+        XCTAssertTrue(BackendToolPolicy(role: .helper, isGroupTurn: true).isolatesClientMCP)
+        XCTAssertFalse(BackendToolPolicy(role: .helper).isolatesClientMCP)
+        let request = BackendSendRequest(streamId: UUID(), prompt: "plan", cwd: "/", sessionId: nil, model: nil,
+                                         permissionMode: .plan, isEphemeral: true, clientSessionKey: "planning",
+                                         ideBridgeCommand: .init(command: "/usr/bin/true", args: []))
+        XCTAssertTrue(request.isolatesClientMCP)
+        XCTAssertEqual(request.sdkMCPServers(for: .claudeCode).map(\.name), ["rxcode-ide"])
+    }
+
+    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true) async throws -> RxCodeCore.JSONValue {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let binary = dir.appendingPathComponent("client")
+        let script = """
+        #!/usr/bin/python3
+        import json, pathlib, sys
+        def send(data):
+            print(json.dumps(data), flush=True)
+        def record(req):
+            pathlib.Path(__file__).with_name("trace").write_text(json.dumps(dict(req, args=sys.argv[1:])))
+        for line in sys.stdin:
+            req = json.loads(line)
+            if req.get("type") == "user":
+                record({})
+                send({"type":"result", "subtype":"success", "session_id":"session", "is_error":False})
+                break
+            if "id" not in req:
+                continue
+            method = req["method"]
+            result = {}
+            if method == "initialize":
+                result = {"protocolVersion":1, "agentCapabilities":{"loadSession":True}}
+            elif method in ("thread/start", "thread/resume", "session/new", "session/load"):
+                record(req)
+                result = {"thread":{"id":"session"}, "sessionId":"session"}
+            elif method == "session/prompt":
+                result = {"stopReason":"end_turn"}
+            send({"jsonrpc":"2.0", "id":req["id"], "result":result})
+            if method == "turn/start":
+                send({"method":"turn/completed", "params":{"turn":{"status":"completed"}}})
+        """
+        try script.write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        let backends = SDKBackendFactory.makeBackends(permissionServer: PermissionServer(),
+                                                      claudeBinary: { binary.path }, codexBinary: { binary.path })
+        let backend = try XCTUnwrap(backends[provider])
+        let spec = ACPClientSpec(displayName: "Fixture", launch: .binary(path: binary.path, args: ["--client-settings"], env: [:]))
+        let request = BackendSendRequest(
+            streamId: UUID(), prompt: "hello", cwd: dir.path, sessionId: resume ? "session" : nil,
+            model: nil, permissionMode: .default, acpSpec: spec, clientSessionKey: UUID().uuidString,
+            mcpServers: [.init(name: "settings-only", transport: .stdio, command: "/usr/bin/false")],
+            ideBridgeCommand: hasBridge ? .init(command: "/usr/bin/true", args: ["bridge"]) : nil
+        )
+        var success = false
+        for await event in await backend.send(request) {
+            if case .result(let result) = event { success = !result.isError }
+        }
+        await backend.finalize(streamId: request.streamId)
+        XCTAssertTrue(success, "\(provider) resume=\(resume)")
+        return try RxCodeCore.JSONValue(jsonData: Data(contentsOf: dir.appendingPathComponent("trace")))
+    }
+}

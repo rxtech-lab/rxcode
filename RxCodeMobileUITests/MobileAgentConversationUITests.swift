@@ -6,6 +6,45 @@ import XCTest
 
 final class MobileAgentConversationUITests: XCTestCase {
     @MainActor
+    func testCloudAgentNotificationOpensDirectChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-notification",
+                               #"{"source":"flowcy","agentAvatar":{"id":"nova"}}"#]
+        app.launch()
+        XCTAssertTrue(app.textViews["flowcy-agent-composer"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["agent-actions-menu"].waitForExistence(timeout: 5))
+        keepScreenshot("Cloud agent notification conversation", in: app)
+    }
+
+    @MainActor
+    func testColdLaunchAgentNotificationOpensCurrentConversation() throws {
+        continueAfterFailure = false
+        let agent = AgentProfile(name: "Nova")
+        let sessionID = UUID().uuidString
+        let session = SessionSummary(id: sessionID, projectId: agent.id, title: agent.name, updatedAt: .now,
+                                     isPinned: false, isArchived: false)
+        let reply = ChatMessage(role: .assistant, content: "The build passed.", isResponseComplete: true)
+        let fixtures = MockFixtures(projects: [], sessions: [session], branchBriefings: [], briefingPlans: [],
+                                    briefingDocuments: [], threadSummaries: [], messagesBySession: [sessionID: [reply]],
+                                    agentHub: .init(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: sessionID)]))
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-uitest-notification",
+                               #"{"agentId":"\#(agent.id.uuidString)","sessionId":"previous-session"}"#]
+        app.launch()
+        let incoming = app.descendants(matching: .any).matching(identifier: "agent-bubble-incoming")
+        XCTAssertTrue(incoming.matching(NSPredicate(format: "label CONTAINS %@", reply.content)).firstMatch
+            .waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["agent-actions-menu"].firstMatch.exists)
+        keepScreenshot("Agent notification conversation", in: app)
+    }
+
+    @MainActor
     func testLongPressDeletesOnlyTheSelectedAgentBubble() throws {
         try verifyDeletion(multiple: false)
     }

@@ -45,8 +45,9 @@ struct InputBarMCPMentionTests {
             [.init(id: "fixture-project", name: "CategoryFixture Workspace", scope: .macWorkspace)]
         }
 
+        let inputEditor = ChatInputEditor()
         let host = NSHostingView(rootView: InputBarView(
-            windowState: state, chatBridge: bridge, accessory: EmptyView()
+            windowState: state, chatBridge: bridge, inputEditor: inputEditor, accessory: EmptyView()
         ) { EmptyView() })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
                               styleMask: .titled, backing: .buffered, defer: false)
@@ -58,12 +59,23 @@ struct InputBarMCPMentionTests {
         let editor = try #require(chipBackground(in: host)?.editor)
         try #require(window.makeFirstResponder(editor))
 
+        func waitUntil(_ condition: () -> Bool, _ comment: Comment) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            } while ContinuousClock.now < deadline
+            try #require(condition(), comment)
+        }
+
         func edit(_ text: String, at cursor: Int? = nil) async throws {
+            try await waitUntil({ !inputEditor.isNavigatingMentions }, "The previous mention picker closed")
+            try #require(window.makeFirstResponder(editor))
             let previous = NSRange(location: 0, length: editor.string.utf16.count)
             editor.insertText(text, replacementRange: previous)
             if let cursor { editor.setSelectedRange(NSRange(location: cursor, length: 0)) }
-            try await Task.sleep(for: .milliseconds(75))
-            host.layoutSubtreeIfNeeded()
+            try await waitUntil({ inputEditor.isNavigatingMentions }, "The mention picker opened")
         }
 
         func arrow(right: Bool) throws {
@@ -82,30 +94,30 @@ struct InputBarMCPMentionTests {
         try await edit("@CategoryFixture")
         try arrow(right: true) // All → MCP
         try arrow(right: true) // MCP → Files
-        try await Task.sleep(for: .milliseconds(75))
-        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        try await waitUntil({ inputEditor.completeMention() }, "The file suggestion is ready")
         #expect(state.inputText == "@CategoryFixture.swift ")
 
         try await edit("Check @CategoryFixture Wor tomorrow", at: "Check @CategoryFixture Wor".utf16.count)
         try arrow(right: false) // All → Shortcuts
         try arrow(right: false) // Shortcuts → Projects
-        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        try await waitUntil({ inputEditor.completeMention() }, "The project suggestion is ready")
         #expect(state.inputText == "Check @CategoryFixture Workspace tomorrow")
         #expect(state.selectedProjectMentions.map(\.id) == ["fixture-project"])
         #expect(editor.selectedRange().location == "Check @CategoryFixture Workspace ".utf16.count)
 
         try await edit("@CategoryFixture")
-        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        try await waitUntil({ inputEditor.completeMention() }, "The MCP suggestion is ready in All")
         #expect(state.inputText == "@CategoryFixture Worker ")
 
         try await edit("Ask @Review log tomorrow", at: "Ask @Review log".utf16.count)
         for _ in 0..<3 { try arrow(right: true) } // All → MCP → Files → Threads
-        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        try await waitUntil({ inputEditor.completeMention() }, "The thread suggestion is ready")
         let url = ThreadDeepLink(sessionID: "saved-123", projectID: projectID).url.absoluteString
         #expect(state.inputText == "Ask @[Review login](\(url)) tomorrow")
-        try await Task.sleep(for: .milliseconds(75))
-        #expect(editor.string == state.inputText)
-        #expect(editor.selectedRange().location == "Ask @[Review login](\(url)) ".utf16.count)
+        let expectedCursor = "Ask @[Review login](\(url)) ".utf16.count
+        try await waitUntil({
+            editor.string == state.inputText && editor.selectedRange().location == expectedCursor
+        }, "The insertion point follows the completed thread mention")
         #expect(state.selectedProjectMentions.isEmpty)
     }
 

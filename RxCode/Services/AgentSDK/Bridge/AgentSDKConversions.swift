@@ -1,4 +1,5 @@
 import Foundation
+import enum RxAgentBridge.MCPConfigRenderer
 import RxAgentCore
 import RxCodeCore
 
@@ -142,14 +143,21 @@ extension RxAgentCore.MCPServerSpec {
     }
 }
 
+extension MCPBridgeCommand {
+    /// RxAgentSDK 1.9 adds --strict-mcp-config for a nonempty Claude server list.
+    /// Pass our bridge as an additive CLI argument so Claude loads its own servers too.
+    nonisolated var claudeArguments: [String] {
+        ["--mcp-config", MCPConfigRenderer.claudeConfigJSON(servers: [.ideBridge(self)], toolServer: nil)]
+    }
+}
+
 extension BackendSendRequest {
-    /// Every MCP server this turn should expose, in the SDK's vocabulary.
-    nonisolated var sdkMCPServers: [RxAgentCore.MCPServerSpec] {
-        var specs: [RxAgentCore.MCPServerSpec] = []
-        if let ideBridgeCommand {
-            specs.append(.ideBridge(ideBridgeCommand))
-        }
-        return specs
+    nonisolated var isolatesClientMCP: Bool { isEphemeral || toolPolicy.isolatesClientMCP }
+
+    /// Settings servers stay behind the bridge. Claude's additive path supplies it separately.
+    nonisolated func sdkMCPServers(for provider: RxCodeCore.AgentProvider) -> [RxAgentCore.MCPServerSpec] {
+        guard let ideBridgeCommand, provider != .claudeCode || isolatesClientMCP else { return [] }
+        return [.ideBridge(ideBridgeCommand)]
     }
 }
 

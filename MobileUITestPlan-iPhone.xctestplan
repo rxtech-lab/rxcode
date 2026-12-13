@@ -23,6 +23,8 @@
         "MobileAgentComposerUITests/testNativePhotoAndTextPasteUseTheAgentComposer()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerInCompactLandscape()",
+        "MobileAgentConversationUITests/testCloudAgentNotificationOpensDirectChat()",
+        "MobileAgentConversationUITests/testColdLaunchAgentNotificationOpensCurrentConversation()",
         "MobileAgentConversationUITests/testSelectAndDeleteMultipleAgentMessages()",
         "MobileAgentConversationUITests/testImageStackSwipesWithoutOpeningPhoto()",
         "MobileAgentConversationUITests/testLongPressDeletesOnlyTheSelectedAgentBubble()",

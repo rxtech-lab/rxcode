@@ -278,7 +278,7 @@ final class AntigravitySupportTests: XCTestCase {
         var result: ResultEvent?
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             default: break
             }
@@ -379,50 +379,57 @@ final class AntigravitySupportTests: XCTestCase {
     }
 
     func testAntigravityAutoPermitsIDEToolsAndPromptsForExternalMCPTools() async throws {
-        let permissions = PermissionServer()
+        let app = AppState(startBackgroundServices: false)
+        let permissions = app.permission
         let (service, spec, cwd) = try makeMockAntigravityFixture(behavior: "ide_mcp_permissions", permissions: permissions)
+        let turn = UUID()
+        let pendingID = "pending-\(turn.uuidString)"
+        let window = WindowState()
+        window.currentSessionId = pendingID
+        app.registerLiveWindow(window)
         let subscription = await permissions.subscribe()
-        let promptedTools = Task { () -> [String] in
-            var tools: [String] = []
-            for await request in subscription.stream {
-                tools.append(request.toolName)
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-            }
-            return tools
-        }
-
-        let ideBridge: JSONValue = .object([
-            "name": .string("rxcode-ide"),
-            "command": .string("/usr/bin/true"),
-            "args": .array([]),
-            "env": .array([]),
-        ])
         let stream = await service.send(BackendSendRequest(
-            streamId: UUID(),
+            streamId: turn,
             prompt: "update todos",
             cwd: cwd.path,
             sessionId: nil,
             model: nil,
-            effort: nil,
-            permissionMode: .default,
-            acpMCPServers: [ideBridge],
+            permissionMode: .auto,
             acpSpec: spec,
-            clientSessionKey: "antigravity-ide-mcp-permissions"
+            clientSessionKey: pendingID,
+            ideBridgeCommand: MCPBridgeCommand(command: "/usr/bin/true", args: [])
         ))
 
+        var promptedTools: Task<[String], Never>?
         var chunks: [String] = []
         var result: ResultEvent?
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .system(let started):
+                guard let sessionID = started.sessionId, promptedTools == nil else { continue }
+                app.promoteStreamingThread(from: pendingID, to: sessionID, cwd: cwd.path, in: window)
+                promptedTools = Task {
+                    var tools: [String] = []
+                    for await request in subscription.stream {
+                        app.queuePermissionRequest(request)
+                        let visible = window.pendingPermissions.filter { $0.isShown(inSession: window.currentSessionId) }
+                        XCTAssertEqual(visible.map(\.promptID), [request.promptID])
+                        tools.append(contentsOf: visible.map(\.toolName))
+                        await app.respondToPermission(visible.first ?? request, decision: .deny, in: window)
+                    }
+                    return tools
+                }
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             default: break
             }
         }
         await permissions.unsubscribe(token: subscription.token)
-        let prompted = await promptedTools.value
+        let prompted = await promptedTools?.value
 
         XCTAssertEqual(result?.isError, false)
+        XCTAssertEqual(window.currentSessionId, "new-sess-1")
+        XCTAssertTrue(window.pendingPermissions.isEmpty)
         XCTAssertEqual(prompted, ["MCP Tool mcp_route_1234_external", "MCP Tool ide__set_todos"])
         XCTAssertTrue(chunks.contains(where: { $0.contains("DECISIONS:allow_once,reject_once,reject_once") }),
                       "Expected IDE tool auto-allowed and routed/external MCP tools rejected; got \(chunks)")

@@ -3,6 +3,7 @@ import Foundation
 import os
 import RxAgentClients
 import RxAgentCore
+import RxAuthSwift
 import RxCodeCore
 
 extension AppState {
@@ -275,11 +276,18 @@ extension AppState {
             isClientAvailable = true
         }
 
+        let accountIdentity: String? = switch provider {
+        case .flowcy:
+            rxUser?.email ?? rxUser?.id
+        default:
+            agentClientManager.activeAccountIdentity(for: sdkID)
+        }
+
         return SessionExecutionContext(
             provider: provider,
             clientID: canonicalClientID,
             sessionScope: activeSessionScope(for: provider, acpClientID: acpClientID),
-            accountIdentity: agentClientManager.activeAccountIdentity(for: sdkID),
+            accountIdentity: accountIdentity,
             workingDirectory: cwd,
             requiresAuthentication: requiresAuth,
             isSignedIn: isSignedIn,
@@ -294,7 +302,7 @@ extension AppState {
         nativeSessionID: String,
         cwd: String
     ) {
-        guard !threadID.isEmpty, !nativeSessionID.isEmpty else { return }
+        guard agentBackendOverrides[provider] == nil, !threadID.isEmpty, !nativeSessionID.isEmpty else { return }
         let ctx = executionContext(for: provider, acpClientID: acpClientID, cwd: cwd)
         let ref = ScopedSessionReference(
             provider: provider,

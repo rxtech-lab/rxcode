@@ -74,7 +74,7 @@ struct MCPSettingsTab: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("MCP Servers")
                     .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                Text("Configure Model Context Protocol servers used by Claude Code, Codex, and ACP clients.")
+                Text("These settings control tools shared through the IDE. Claude Code, Codex, and ACP clients keep their own MCP settings.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
             }

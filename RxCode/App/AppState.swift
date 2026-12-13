@@ -69,6 +69,7 @@ final class AppState: IDEToolHandling {
     /// id after the swap that happens mid-stream in `processStream`.
     var sessionIdRedirect: [String: String] = [:] {
         didSet {
+            refreshPendingPermissionSessions()
             attentionSessionIDsByProject = nil
             cachedTaskLinkedSessions = nil
             taskSessionIndexes.removeAll(keepingCapacity: true)

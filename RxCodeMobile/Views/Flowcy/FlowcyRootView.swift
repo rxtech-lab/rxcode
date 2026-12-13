@@ -274,6 +274,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
 
 private enum FlowcySetting: String, CaseIterable, Identifiable {
     case integrations = "Integrations", automation = "Automation", usage = "Usage", account = "Account"
+    case sandboxes = "Sandboxes"
     var id: Self { self }
 
     var symbol: String {
@@ -281,6 +282,7 @@ private enum FlowcySetting: String, CaseIterable, Identifiable {
         case .integrations: "point.3.connected.trianglepath.dotted"
         case .automation: "bolt"
         case .usage: "chart.bar.xaxis"
+        case .sandboxes: "shippingbox"
         case .account: "person.crop.circle"
         }
     }
@@ -289,8 +291,27 @@ private enum FlowcySetting: String, CaseIterable, Identifiable {
         switch self {
         case .integrations: FlowcyIntegrationsView()
         case .usage: FlowcyUsageView()
+        case .sandboxes: MobileFlowcySandboxesView()
         case .automation: MobileAutomationView()
         case .account: FlowcyAccountView()
+        }
+    }
+}
+
+private struct MobileFlowcySandboxesView: View {
+    @Environment(MobileCloudState.self) private var cloud
+
+    var body: some View {
+        if let accountID = cloud.accountID {
+            FlowcySandboxesView(
+                api: FlowcyAgentState.accountCloudTransport(accountID),
+                tap: { MobileHaptics.buttonTap() },
+                outcome: { success in
+                    if success { MobileHaptics.connected() }
+                    else { MobileHaptics.connectionError() }
+                }
+            )
+            .id(accountID)
         }
     }
 }

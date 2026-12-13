@@ -37,6 +37,7 @@
         "iPadNavigationUITests\/testSettingsDismissesBackToTasksWorkspace()",
         "iPadNavigationUITests\/testProjectsSplitKeepsThreadListVisible()",
         "FlowcyProductionUITests/testCIAndReleaseProjectNavigation()",
+        "FlowcyProductionUITests/testProjectDashboardLayoutAndTaskCreationSheet()",
         "FlowcyProductionUITests/testProjectCardsDragHideRestoreAndPersist()",
         "MobileNativeReorderingUITests/testNativeBoardReordersColumnsAndCards()"
       ],

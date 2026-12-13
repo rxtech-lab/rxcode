@@ -104,7 +104,7 @@ struct FlowcyCloudPendingSend: Identifiable {
 }
 
 extension FlowcyAgentState {
-    static func accountCloudTransport(_ accountID: String) -> any FlowcyCloudTransport {
+    static func accountCloudTransport(_ accountID: String) -> CloudAgentClient {
         #if DEBUG
         if accountID == CloudUITestProtocol.userID, ProcessInfo.processInfo.arguments.contains("-uitest-cloud") {
             let configuration = URLSessionConfiguration.ephemeral

@@ -321,8 +321,12 @@ public struct CloudAgentClient: Sendable {
     }
 
     public func downloadAttachment(id: String) async throws -> Data {
+        try await storageData(url: attachmentDownloadURL(id: id), operation: "File download")
+    }
+
+    public func attachmentDownloadURL(id: String) async throws -> URL {
         let download = try await request(["attachments", id, "download"], as: DownloadResponse.self)
-        return try await storageData(url: download.url, operation: "File download")
+        return try validateStorageURL(download.url)
     }
 
     /// Use the signed portrait URL when available. The authenticated endpoint also
@@ -376,24 +380,7 @@ public struct CloudAgentClient: Sendable {
         body: [String: JSONValue?]? = nil,
         timeout: TimeInterval = 30
     ) async throws -> Data {
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            throw CloudAgentClientError.invalidResponse
-        }
-        let segments = cloudPath ? ["api", "v1", "agent", "cloud"] + path : path
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        components.percentEncodedPath = "/" + segments.compactMap {
-            $0.addingPercentEncoding(withAllowedCharacters: allowed)
-        }.joined(separator: "/")
-        components.queryItems = query.isEmpty ? nil : query
-        guard let url = components.url else { throw CloudAgentClientError.invalidResponse }
-
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-        request.httpMethod = method
-        if let body {
-            request.httpBody = try JSONEncoder().encode(body.compactMapValues { $0 })
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-
+        let request = try makeRequest(path, cloudPath: cloudPath, method: method, query: query, body: body, timeout: timeout)
         let initial = try await authenticatedRequest(request, refresh: false)
         if (initial.1 as? HTTPURLResponse)?.statusCode == 401 {
             let refreshed = try await authenticatedRequest(request, refresh: true)
@@ -405,16 +392,52 @@ public struct CloudAgentClient: Sendable {
         return initial.0
     }
 
-    private func authenticatedRequest(_ request: URLRequest, refresh: Bool) async throws -> (Data, URLResponse) {
+    func makeRequest(
+        _ path: [String],
+        cloudPath: Bool,
+        method: String = "GET",
+        query: [URLQueryItem],
+        body: [String: JSONValue?]? = nil,
+        timeout: TimeInterval = 30
+    ) throws -> URLRequest {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw CloudAgentClientError.invalidResponse
+        }
+        let segments = cloudPath ? ["api", "v1", "agent", "cloud"] + path : path
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        components.percentEncodedPath = "/" + segments.compactMap {
+            $0.addingPercentEncoding(withAllowedCharacters: allowed)
+        }.joined(separator: "/")
+        components.queryItems = query.isEmpty ? nil : query
+        // Flowcy parses query parameters as form data, where a bare plus means a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = components.url else { throw CloudAgentClientError.invalidResponse }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = method
+        if let body {
+            request.httpBody = try JSONEncoder().encode(body.compactMapValues { $0 })
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        return request
+    }
+
+    func authorizedRequest(_ request: URLRequest, refresh: Bool) async throws -> URLRequest {
         try Task.checkCancellation()
         guard let bearer = await token(refresh), !bearer.isEmpty else { throw CloudAgentClientError.signInRequired }
         try Task.checkCancellation()
         var authorized = request
         authorized.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        return authorized
+    }
+
+    private func authenticatedRequest(_ request: URLRequest, refresh: Bool) async throws -> (Data, URLResponse) {
+        let authorized = try await authorizedRequest(request, refresh: refresh)
         return try await session.data(for: authorized)
     }
 
-    private static func validate(
+    static func validate(
         _ response: URLResponse,
         data: Data? = nil,
         operation: String = "Flowcy request"

@@ -10,6 +10,7 @@ import app.rxlab.rxcode.proto.ReleaseRepo
 import app.rxlab.rxcode.proto.SecretsEnvironment
 import app.rxlab.rxcode.proto.WatchedRepo
 import app.rxlab.rxcode.state.MobileAppState
+import app.rxlab.rxcode.state.FlowcySandboxClient
 
 /**
  * Destinations inside the Autopilot feature. Modeled as a tiny in-memory back
@@ -18,6 +19,8 @@ import app.rxlab.rxcode.state.MobileAppState
  */
 sealed interface AutopilotRoute {
     data object Hub : AutopilotRoute
+    data object Sandboxes : AutopilotRoute
+    data class Sandbox(val id: String) : AutopilotRoute
     data object Automation : AutopilotRoute
     data object RepoSetup : AutopilotRoute
     data object Secrets : AutopilotRoute
@@ -58,11 +61,14 @@ fun AutopilotNavHost(
     val stack = remember { mutableStateListOf<AutopilotRoute>(AutopilotRoute.Hub) }
     val nav = remember(stack) { AutopilotNav(stack, onExit) }
     val service = app.autopilot
+    val sandboxAPI = remember(app) { FlowcySandboxClient(app.flowcyGroups) }
 
     BackHandler { nav.pop() }
 
     when (val route = stack.last()) {
         AutopilotRoute.Hub -> AutopilotHubScreen(service, online, nav)
+        AutopilotRoute.Sandboxes -> SandboxListScreen(app.flowcyGroups, sandboxAPI, nav)
+        is AutopilotRoute.Sandbox -> SandboxDetailScreen(sandboxAPI, route.id, nav::pop)
         AutopilotRoute.Automation -> AutomationScreen(service, online, nav::pop)
         AutopilotRoute.RepoSetup -> RepoSetupScreen(service, online, nav::pop)
 

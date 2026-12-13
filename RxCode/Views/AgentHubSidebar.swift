@@ -86,6 +86,8 @@ struct AgentHubSidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     navigationRow(.team, title: "Team", systemImage: "person.3.sequence.fill", badge: activeCollaborations)
 
+                    navigationRow(.sandboxes, title: "Sandboxes", systemImage: "shippingbox", badge: 0)
+
                     sectionHeader("Agents")
                     if state.agentProfiles.isEmpty && cloudContacts.isEmpty && unmatchedCloudDirect.isEmpty {
                         Button(action: onNew) {

@@ -62,6 +62,7 @@
         "CloudWorkspaceUITests/testDroppedTaskRefreshKeepsProjectsUsable()",
         "FlowcyProductionUITests/testSelectingPairedAgentsLoadsAndRetriesTheirConversations()",
         "FlowcyProductionUITests/testAgentApprovalLinkOpensTheThreadInThePairedWorkspace()",
+        "FlowcyProductionUITests/testProjectDashboardLayoutAndTaskCreationSheet()",
         "FlowcyProductionUITests/testProjectCardsDragHideRestoreAndPersist()",
         "RxCodeMobileUITests\/testLaunchesPastPairingIntoMainUI()",
         "iPhoneNavigationUITests\/testBriefingFlowReturnsToDetailAfterBack()",

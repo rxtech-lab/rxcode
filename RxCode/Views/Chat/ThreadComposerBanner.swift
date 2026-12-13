@@ -137,7 +137,7 @@ struct ThreadComposerBanner: View {
         }
         .sheet(item: $presentedCleanupReview, onDismiss: { reviewEndNonce += 1 }) { review in
             ThreadCleanupSheet(items: review.items) { selection in
-                await appState.confirmThreadCleanupMove(
+                await appState.confirmThreadCleanupDeletion(
                     selection,
                     for: review.threadID,
                     currentSessionID: windowState.currentSessionId

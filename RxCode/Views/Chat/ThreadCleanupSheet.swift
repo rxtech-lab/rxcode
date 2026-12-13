@@ -7,23 +7,23 @@ struct ThreadCleanupSheet: View {
 
     typealias Item = ThreadTemporaryFiles.Item
     let items: [Item]
-    let move: ([Item]) async -> ThreadCleanupMoveResult
+    let delete: ([Item]) async -> ThreadCleanupDeleteResult
 
     let close: () -> Void
     @State private var selected = Set<String>()
     @State private var sizes: [String: Int64] = [:]
     @State private var measured = Set<String>()
+    @State private var presentationAnchor = NSView()
     @State private var confirming = false
-    @State private var moving = false
+    @State private var deleting = false
     @State private var busyMessage: String?
-    @State private var failed = [Item]()
 
     private var selection: [Item] { items.filter { selected.contains($0.id) } }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Review each item before moving it to Trash. Folders may contain screenshots or files shared with other threads.")
+                Text("Select the temporary files and folders you want to permanently delete.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -52,15 +52,21 @@ struct ThreadCleanupSheet: View {
                     .accessibilityIdentifier("thread-cleanup-busy-message")
                     Divider()
                 }
-                HStack {
+                HStack(spacing: 12) {
+                    Button("Select All") {
+                        selected = Set(items.map(\.id))
+                    }
+                    .keyboardShortcut("a", modifiers: .command)
+                    .disabled(selected.count == items.count)
                     Text(selected.isEmpty ? "No items selected" : "\(selected.count) selected")
+                        .foregroundStyle(.secondary)
                     Spacer()
                     if !selected.isEmpty, selected.allSatisfy({ sizes[$0] != nil }) {
                         Text(bytes(selected.reduce(0) { $0 + (sizes[$1] ?? 0) }))
                             .monospacedDigit().bold()
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             }
@@ -68,22 +74,24 @@ struct ThreadCleanupSheet: View {
             .navigationTitle("Temporary Files")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: close).disabled(moving)
+                    Button("Cancel", action: close).disabled(deleting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Move to Trash…") { confirming = true }.disabled(selected.isEmpty || moving)
+                    Button("Delete Permanently…", action: confirmDeletion)
+                        .disabled(selected.isEmpty || confirming || deleting)
                 }
             }
-            .disabled(moving)
+            .disabled(deleting)
             .overlay {
-                if moving {
-                    ProgressView("Moving to Trash…")
+                if deleting {
+                    ProgressView("Deleting temporary files…")
                         .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
         }
         .frame(width: 590, height: 420)
-        .interactiveDismissDisabled(moving)
+        .background(PresentationAnchor(view: presentationAnchor))
+        .interactiveDismissDisabled(deleting)
         .task {
             for item in items {
                 guard !Task.isCancelled else { return }
@@ -91,20 +99,13 @@ struct ThreadCleanupSheet: View {
                 measured.insert(item.id)
             }
         }
-        .alert("Move selected items to Trash?", isPresented: $confirming) {
-            Button("Cancel", role: .cancel) {}
-            Button("Move to Trash", role: .destructive) { moveSelection() }
-        } message: {
-            Text("This includes all contents of selected folders. Empty Trash in Finder to reclaim disk space.")
-        }
-        .alert("Some items could not be moved", isPresented: Binding(get: { !failed.isEmpty }, set: { if !$0 { failed = []; close() } })) {
-            Button("Done") {
-                failed = []
-                close()
-            }
-        } message: {
-            Text("These items changed, are in use, or are inaccessible.\n" + failed.map(\.url.lastPathComponent).joined(separator: "\n"))
-        }
+    }
+
+    private struct PresentationAnchor: NSViewRepresentable {
+        let view: NSView
+
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
     }
 
     private func row(_ item: Item) -> some View {
@@ -141,23 +142,66 @@ struct ThreadCleanupSheet: View {
         ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
     }
 
-    private func moveSelection() {
+    private func confirmDeletion() {
         let requested = selection
-        guard !requested.isEmpty else { return }
-        busyMessage = nil
-        moving = true
+        guard let window = presentationAnchor.window, !requested.isEmpty, !confirming, !deleting else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Permanently delete selected items?")
+        alert.informativeText = String(localized: "This deletes all contents of selected folders, including any files shared with other threads. This cannot be undone.")
+        alert.addButton(withTitle: String(localized: "Delete Permanently")).hasDestructiveAction = true
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+
+        confirming = true
         Task {
-            let result = await move(requested)
-            moving = false
-            switch result {
-            case .threadBusy:
-                busyMessage = Self.busyThreadMessage
-            case .threadChanged:
-                close()
-            case .moved(let moved):
-                failed = requested.filter { !moved.contains($0) }
-                if failed.isEmpty { close() }
+            let response = await present(alert, in: window)
+            confirming = false
+            guard response == .alertFirstButtonReturn else { return }
+            await deleteSelection(requested, in: window)
+        }
+    }
+
+    private func present(_ alert: NSAlert, in window: NSWindow) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: window) { response in
+                // Hide the native alert before releasing the SwiftUI sheet beneath it.
+                alert.window.orderOut(nil)
+                continuation.resume(returning: response)
             }
         }
+    }
+
+    private func deleteSelection(_ requested: [Item], in window: NSWindow) async {
+        busyMessage = nil
+        deleting = true
+        let result = await delete(requested)
+        deleting = false
+        switch result {
+        case .threadBusy:
+            busyMessage = Self.busyThreadMessage
+        case .threadChanged:
+            closeReview(in: window)
+        case .deleted(let deleted):
+            let failed = requested.filter { !deleted.contains($0) }
+            if !failed.isEmpty, presentationAnchor.window === window {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "Some items could not be deleted")
+                alert.informativeText = String(localized: "These items changed, are in use, or are inaccessible.")
+                    + "\n" + failed.map(\.url.lastPathComponent).joined(separator: "\n")
+                alert.addButton(withTitle: String(localized: "Done"))
+                _ = await present(alert, in: window)
+            }
+            closeReview(in: window)
+        }
+    }
+
+    private func closeReview(in window: NSWindow) {
+        // End the native sheet after the confirmation returns. SwiftUI can
+        // leave it attached when the cleanup update removes the banner.
+        window.sheetParent?.endSheet(window)
+        close()
     }
 }

@@ -92,10 +92,24 @@ extension AppState {
         return models.allSatisfy { model in
             if catalog.contains(model.key) { return true }
             // Saved Antigravity selections can use an older client ID or the CLI default.
-            guard model.provider == .acp, let parts = acpSelectionParts(for: model.id),
+            guard let parts = planningACPSelectionParts(for: model),
                   let client = primaryAntigravityClient, client.enabled, parts.clientId == client.id
             else { return false }
             return parts.model.isEmpty || catalog.contains(AgentModel.key(for: "\(client.id)::\(parts.model)", provider: .acp))
         }
+    }
+
+    func planningACPSelectionParts(for model: AgentModel) -> (clientId: String, model: String)? {
+        guard model.provider == .acp, let parts = acpSelectionParts(for: model.id) else { return nil }
+        // Older debates saved a generated ACP client ID and the Antigravity picker description.
+        guard let saved = Self.splitACPModelKey(model.id), UUID(uuidString: saved.clientId) != nil,
+              !acpClients.contains(where: { $0.id == parts.clientId }),
+              model.description == "Google Antigravity" || model.description.hasPrefix("Google Antigravity · ")
+                  || model.description == "ACP client Google Antigravity",
+              let client = primaryAntigravityClient, client.enabled,
+              parts.model.isEmpty || client.models.contains(parts.model)
+                  || client.modelOptions?.contains(where: { $0.value == parts.model }) == true
+        else { return parts }
+        return (client.id, parts.model)
     }
 }

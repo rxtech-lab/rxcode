@@ -1,8 +1,8 @@
 import Foundation
 import RxCodeCore
 
-enum ThreadCleanupMoveResult: Equatable {
-    case moved([ThreadTemporaryFiles.Item])
+enum ThreadCleanupDeleteResult: Equatable {
+    case deleted([ThreadTemporaryFiles.Item])
     case threadBusy
     case threadChanged
 }
@@ -37,19 +37,20 @@ extension AppState {
             )
         }
 
-        func trash(
-            _ items: [ThreadTemporaryFiles.Item],
-            canMove: (@MainActor @Sendable () -> Bool)? = nil
-        ) async -> [ThreadTemporaryFiles.Item] {
+        func trash(_ items: [ThreadTemporaryFiles.Item]) async -> [ThreadTemporaryFiles.Item] {
             await ThreadTemporaryFiles().moveToTrash(
                 items, messages: messages, through: end, protectedPaths: protectedPaths,
-                activeThreads: activeThreads, canMove: canMove
+                activeThreads: activeThreads
             )
         }
 
-        func delete(_ items: [ThreadTemporaryFiles.Item]) async -> [ThreadTemporaryFiles.Item] {
+        func delete(
+            _ items: [ThreadTemporaryFiles.Item],
+            canDelete: (@MainActor @Sendable () -> Bool)? = nil
+        ) async -> [ThreadTemporaryFiles.Item] {
             await ThreadTemporaryFiles().delete(
-                items, messages: messages, through: end, protectedPaths: protectedPaths, activeThreads: activeThreads
+                items, messages: messages, through: end, protectedPaths: protectedPaths,
+                activeThreads: activeThreads, canDelete: canDelete
             )
         }
     }
@@ -98,13 +99,12 @@ extension AppState {
     }
 
     /// Re-verifies that the window still shows the reviewed thread and that the
-    /// thread is still eligible before moving any selected items to Trash.
-    func confirmThreadCleanupMove(
+    /// thread is still eligible before permanently deleting selected items.
+    func confirmThreadCleanupDeletion(
         _ selection: [ThreadTemporaryFiles.Item],
         for reviewedThreadID: String,
-        currentSessionID: String?,
-        trash: ((CleanupScope, [ThreadTemporaryFiles.Item]) async -> [ThreadTemporaryFiles.Item])? = nil
-    ) async -> ThreadCleanupMoveResult {
+        currentSessionID: String?
+    ) async -> ThreadCleanupDeleteResult {
         let reviewed = resolveCurrentSessionId(reviewedThreadID)
         guard let currentSessionID, resolveCurrentSessionId(currentSessionID) == reviewed else {
             return .threadChanged
@@ -112,16 +112,11 @@ extension AppState {
         guard let scope = cleanupScope(for: reviewed) else {
             return .threadBusy
         }
-        let moved: [ThreadTemporaryFiles.Item]
-        if let trash {
-            moved = await trash(scope, selection)
-        } else {
-            moved = await scope.trash(selection) { [weak self] in
-                guard let self else { return false }
-                return self.cleanupScope(for: reviewed) != nil
-            }
+        let deleted = await scope.delete(selection) { [weak self] in
+            guard let self else { return false }
+            return self.cleanupScope(for: reviewed) != nil
         }
         notifyThreadCleanupChanged(for: reviewed)
-        return .moved(moved)
+        return .deleted(deleted)
     }
 }

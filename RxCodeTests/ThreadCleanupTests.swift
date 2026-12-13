@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -172,7 +173,7 @@ extension ThreadCleanupTests {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[2].path))
     }
 
-    func testConfirmThreadCleanupMoveReturnsBusyWhenBackgroundWorkStarts() async throws {
+    func testConfirmThreadCleanupDeletionReturnsBusyWhenBackgroundWorkStarts() async throws {
         let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         let threadID = "thread-busy-recheck"
         let users = (0..<2).map { _ in ChatMessage(role: .user, content: "Run build") }
@@ -192,18 +193,13 @@ extension ThreadCleanupTests {
         state.updateState(threadID) { $0.liveBackgroundTaskIds = ["bg-task-1"] }
         XCTAssertEqual(state.sessionActivity[threadID]?.hasBackgroundTasks, true)
 
-        var trashCalled = false
-        let result = await state.confirmThreadCleanupMove(
+        let result = await state.confirmThreadCleanupDeletion(
             captured,
             for: threadID,
             currentSessionID: threadID
-        ) { scope, items in
-            trashCalled = true
-            return await scope.trash(items)
-        }
+        )
 
         XCTAssertEqual(result, .threadBusy)
-        XCTAssertFalse(trashCalled)
         XCTAssertTrue(folders.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 
         // Finishing background work flips SessionActivity back without adding a new message.
@@ -214,7 +210,7 @@ extension ThreadCleanupTests {
         XCTAssertNotNil(state.cleanupScope(for: threadID))
     }
 
-    func testConfirmThreadCleanupMoveReturnsThreadChangedOnSwitch() async throws {
+    func testConfirmThreadCleanupDeletionReturnsThreadChangedOnSwitch() async throws {
         let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         let threadID = "thread-a"
         let user = ChatMessage(role: .user, content: "Build")
@@ -226,27 +222,19 @@ extension ThreadCleanupTests {
         let captured = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
         XCTAssertEqual(captured.count, 1)
 
-        var trashCalled = false
-        let switched = await state.confirmThreadCleanupMove(
+        let switched = await state.confirmThreadCleanupDeletion(
             captured,
             for: threadID,
             currentSessionID: "thread-b"
-        ) { scope, items in
-            trashCalled = true
-            return await scope.trash(items)
-        }
-        let cleared = await state.confirmThreadCleanupMove(
+        )
+        let cleared = await state.confirmThreadCleanupDeletion(
             captured,
             for: threadID,
             currentSessionID: nil
-        ) { scope, items in
-            trashCalled = true
-            return await scope.trash(items)
-        }
+        )
 
         XCTAssertEqual(switched, .threadChanged)
         XCTAssertEqual(cleared, .threadChanged)
-        XCTAssertFalse(trashCalled)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
     }
 
@@ -289,15 +277,19 @@ extension ThreadCleanupTests {
         XCTAssertFalse(relaunched.isThreadCleanupDismissed(for: threadID, items: initial))
     }
 
-    func testConfirmThreadCleanupMovePartialAndFullCleanupNotifiesRevision() async throws {
+    func testConfirmThreadCleanupDeletionPartialAndFullCleanupNotifiesRevision() async throws {
         let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
-        let threadID = "thread-move-revision"
+        let threadID = "thread-delete-revision"
         let users = (0..<2).map { _ in ChatMessage(role: .user, content: "Scratch") }
         let folders = users.map { ThreadTemporaryFiles().workspace(for: $0.id) }
         defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
         for folder in folders {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         }
+        let output = folders[0].appending(component: "output.txt")
+        try Data("scratch output".utf8).write(to: output)
+        let handle = try FileHandle(forReadingFrom: output)
+        defer { try? handle.close() }
         state.updateState(threadID) { $0.messages = users }
 
         let initial = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
@@ -310,19 +302,23 @@ extension ThreadCleanupTests {
         try FileManager.default.removeItem(at: folders[1])
         try FileManager.default.createDirectory(at: folders[1], withIntermediateDirectories: false)
 
-        let partial = await state.confirmThreadCleanupMove(initial, for: threadID, currentSessionID: threadID)
-        XCTAssertEqual(partial, .moved([intactItem]))
+        let partial = await state.confirmThreadCleanupDeletion(initial, for: threadID, currentSessionID: threadID)
+        XCTAssertEqual(partial, .deleted([intactItem]))
+        // A file moved with its parent folder to Trash would still have a directory entry.
+        var info = stat()
+        XCTAssertEqual(fstat(handle.fileDescriptor, &info), 0)
+        XCTAssertEqual(info.st_nlink, 0)
         XCTAssertGreaterThan(state.threadCleanupRevision(for: threadID), firstRevision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[0].path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[1].path))
         XCTAssertNotEqual(replacedItem.id, "")
 
-        // Refresh and move the remaining eligible item (full cleanup).
+        // Refresh and delete the remaining eligible item (full cleanup).
         let remaining = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
         XCTAssertEqual(remaining.count, 1)
         let secondRevision = state.threadCleanupRevision(for: threadID)
-        let full = await state.confirmThreadCleanupMove(remaining, for: threadID, currentSessionID: threadID)
-        XCTAssertEqual(full, .moved(remaining))
+        let full = await state.confirmThreadCleanupDeletion(remaining, for: threadID, currentSessionID: threadID)
+        XCTAssertEqual(full, .deleted(remaining))
         XCTAssertGreaterThan(state.threadCleanupRevision(for: threadID), secondRevision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[1].path))
         let afterFull = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
@@ -546,7 +542,7 @@ extension ThreadCleanupTests {
         try await Task.sleep(for: .milliseconds(350))
         try await capture(sheet, name: "thread-cleanup-review-sheet")
 
-        // Cancel in sheet toolbar without moving files.
+        // Cancel in sheet toolbar without deleting files.
         let cancelSheetButton = try await waitForButton(exactTitle: "Cancel", in: sheet)
         XCTAssertTrue(press(cancelSheetButton))
         try await waitForNoAttachedSheet(in: window)
@@ -557,11 +553,8 @@ extension ThreadCleanupTests {
         XCTAssertTrue(press(reopenButton))
         let sheet2 = try await waitForAttachedSheet(in: window)
         sheet2.makeKey()
-        let checkboxes2 = try await waitForCheckboxes(count: 2, in: sheet2)
-        XCTAssertEqual(checkboxes2.count, 2)
-        for checkbox in checkboxes2 {
-            XCTAssertTrue(press(checkbox))
-        }
+        let selectAll = try await waitForButton(exactTitle: "Select All", in: sheet2)
+        XCTAssertTrue(press(selectAll))
         _ = try await waitForStaticText(containing: "2 selected", in: sheet2)
 
         // Background work starts while review is open: banner hides, sheet stays open.
@@ -569,12 +562,12 @@ extension ThreadCleanupTests {
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertNotNil(window.attachedSheet, "Review sheet must stay open when the thread becomes busy")
 
-        // Confirm Move to Trash while busy -> busy message shown, selection preserved, files untouched.
-        let moveTrigger = try await waitForButton(exactTitle: "Move to Trash…", in: sheet2)
-        XCTAssertTrue(press(moveTrigger))
+        // Confirm permanent deletion while busy -> busy message shown, selection preserved, files untouched.
+        let deleteTrigger = try await waitForButton(exactTitle: "Delete Permanently…", in: sheet2)
+        XCTAssertTrue(press(deleteTrigger))
         let alert1 = try await waitForAttachedSheet(in: sheet2)
-        let confirmMove1 = try await waitForButton(exactTitle: "Move to Trash", in: alert1)
-        _ = press(confirmMove1)
+        let confirmDelete1 = try await waitForButton(exactTitle: "Delete Permanently", in: alert1)
+        _ = press(confirmDelete1)
         try await waitForNoAttachedSheet(in: sheet2)
 
         let busyBanner = try await waitForElement(identifier: "thread-cleanup-busy-message", in: sheet2)
@@ -584,19 +577,21 @@ extension ThreadCleanupTests {
 
         // Finish background work -> retry requires a fresh confirmation alert.
         state.updateState(threadID) { $0.liveBackgroundTaskIds = [] }
-        let moveRetry = try await waitForButton(exactTitle: "Move to Trash…", in: sheet2)
-        XCTAssertTrue(press(moveRetry))
+        let deleteRetry = try await waitForButton(exactTitle: "Delete Permanently…", in: sheet2)
+        XCTAssertTrue(press(deleteRetry))
         let alert2 = try await waitForAttachedSheet(in: sheet2)
         let cancelAlert = try await waitForButton(exactTitle: "Cancel", in: alert2)
         _ = press(cancelAlert)
         try await waitForNoAttachedSheet(in: sheet2)
         XCTAssertTrue(folders.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 
-        // Confirm fresh retry -> moves both folders to Trash, dismisses sheet, removes accessory action.
-        XCTAssertTrue(press(moveRetry))
+        // Confirm again after cancellation, then verify both folders disappear.
+        // Reacquire the button after the native alert dismisses and the toolbar updates.
+        let deleteAfterCancel = try await waitForButton(exactTitle: "Delete Permanently…", in: sheet2)
+        XCTAssertTrue(press(deleteAfterCancel))
         let alert3 = try await waitForAttachedSheet(in: sheet2)
-        let confirmMove2 = try await waitForButton(exactTitle: "Move to Trash", in: alert3)
-        _ = press(confirmMove2)
+        let confirmDelete2 = try await waitForButton(exactTitle: "Delete Permanently", in: alert3)
+        _ = press(confirmDelete2)
         try await waitForNoAttachedSheet(in: window)
         XCTAssertTrue(folders.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
         try await waitForElementToDisappear(identifier: "thread-cleanup-review", in: window)
@@ -695,7 +690,7 @@ extension ThreadCleanupTests {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
             if let found = allAccessibilityElements(in: window).first(where: {
-                $0.accessibilityRole?() == .button &&
+                $0.accessibilityRole?() == .button && $0.isAccessibilityEnabled?() != false &&
                 ($0.accessibilityTitle?() == exactTitle || $0.accessibilityLabel?() == exactTitle)
             }) {
                 return found
@@ -760,12 +755,14 @@ extension ThreadCleanupTests {
         return try XCTUnwrap(window.attachedSheet, "Expected attached sheet")
     }
 
-    private func waitForNoAttachedSheet(in window: NSWindow) async throws {
+    private func waitForNoAttachedSheet(
+        in window: NSWindow, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while window.attachedSheet != nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
-        XCTAssertNil(window.attachedSheet, "Expected attached sheet to dismiss")
+        XCTAssertNil(window.attachedSheet, "Expected attached sheet to dismiss", file: file, line: line)
     }
 
     private func capture(_ window: NSWindow, name: String) async throws {

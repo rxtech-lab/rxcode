@@ -180,7 +180,6 @@ struct MobileChatView: View {
                 guard !Task.isCancelled else { return }
                 await state.reportAssistantRepliesRead(reply.receipts, to: reply.peer)
             }
-            .animation(.easeInOut(duration: 0.25), value: shouldShowThreadLoading)
             .onDisappear {
                 packageScrollRequestTask?.cancel()
                 packageScrollRequestTask = nil
@@ -643,13 +642,9 @@ struct MobileChatView: View {
                 // Neither placeholder may cover a message that is still sending.
                 EmptyView()
             } else if shouldShowThreadLoading {
+                // Remove the animated placeholder as soon as the transcript is available.
                 MobileThreadLoadingOverlay()
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.98)),
-                            removal: .opacity.combined(with: .move(edge: .bottom))
-                        )
-                    )
+                    .transition(.identity)
                     .zIndex(3)
             } else if !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {

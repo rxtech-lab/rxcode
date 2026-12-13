@@ -459,11 +459,15 @@ final class MobileAgentConversationUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         let finalAgent = try XCTUnwrap(agents.last)
         let last = app.buttons[finalAgent.profile.displayName]
+        let tabBarTop = app.tabBars.firstMatch.frame.minY
+        func canTapLastAgent() -> Bool {
+            last.exists && last.isHittable && last.frame.midY < tabBarTop
+        }
         for _ in 0..<16 {
-            if last.exists, last.isHittable { break }
+            if canTapLastAgent() { break }
             list.swipeUp()
         }
-        XCTAssertTrue(last.isHittable)
+        XCTAssertTrue(canTapLastAgent(), "Scroll the agent row above the tab bar before tapping it.")
         let scrolledFrame = last.frame
 
         var updated = AgentHubSnapshot(agents: agents)

@@ -1,3 +1,6 @@
+import AgentManagementUI
+import RxAgentClients
+import RxAgentCore
 import RxCodeCore
 import SwiftUI
 import TipKit
@@ -12,184 +15,116 @@ struct ACPVersionSelection: Identifiable {
     }
 }
 
+/// Sheets presented from Settings → Agent and its catalog.
+enum AgentSettingsSheet: Identifiable {
+    case install(AgentClientInstallTarget, installedVersion: String?, initialVersion: String?)
+    case signIn(AgentClientID, account: ClientAccount?)
+    case signOut(AgentClientID)
+    case addAccount(AgentClientID)
+    case accounts(AgentClientID)
+    case edit(ACPClientProfile?)
+    case catalog
+
+    var id: String {
+        switch self {
+        case .install(let target, _, _): "install-\(target.id)"
+        case .signIn(let id, let account): "sign-in-\(id.rawValue)-\(account?.id.uuidString ?? "")"
+        case .signOut(let id): "sign-out-\(id.rawValue)"
+        case .addAccount(let id): "add-account-\(id.rawValue)"
+        case .accounts(let id): "accounts-\(id.rawValue)"
+        case .edit(let profile): "edit-\(profile?.id ?? "new")"
+        case .catalog: "catalog"
+        }
+    }
+}
+
+/// Settings → Agent: one list with the RxCode Agent, Claude Code, Codex,
+/// Google Antigravity and installed ACP clients. New clients are added from
+/// the Install Client sheet; downloads run in the Downloads window.
 struct AgentSettingsTab: View {
     @Environment(AppState.self) private var appState
 
-    let catalog: Bool
-
-    init(catalog: Bool = false) {
-        self.catalog = catalog
-    }
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var showInstall = false
-    @State private var pendingRemoval: ACPClientSpec?
-    @State private var pendingAntigravityUninstall: String?
-    @State private var antigravityUninstallError: String?
-    @State private var editingClient: ACPClientSpec?
-    @State private var registrySearch: String = ""
-    @State private var installingAgentId: String?
-    @State private var versionSelection: ACPVersionSelection?
-    @State private var signInClient: ACPClientSpec?
-    @State private var signedInClientIDs: Set<String> = []
-    @State private var logoutClientIDs: Set<String> = []
-    @State private var signingOutClientID: String?
+    @State private var sheet: AgentSettingsSheet?
+    @State private var pendingRemoval: AgentSettingsRemoval?
+    @State private var busyMessage: String?
     @State private var statusMessage: String?
-    @State private var signOutError: String?
-    @State private var cursorLogout: InteractiveTerminalState?
-    @State private var cursorLogoutClientID: String?
+    @State private var errorMessage: String?
+
+    private var manager: AgentClientManager { appState.agentClientManager }
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    if catalog {
-                        registrySection(availableHeight: max(0, geometry.size.height - 150))
-                    } else {
-                        // The RxCode Agent needs nothing installed outside
-                        // RxCode, so the installed list is never empty.
-                        installedSection
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                if !appState.incompleteMigratedClients.isEmpty {
+                    incompleteMigrationBanner
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if signingOutClientID != nil || appState.antigravityUninstallInProgress || statusMessage != nil {
-                HStack(spacing: 8) {
-                    if appState.antigravityUninstallInProgress {
-                        ProgressView().controlSize(.small)
-                        Text("Uninstalling Antigravity CLI…")
-                    } else if signingOutClientID != nil {
-                        ProgressView().controlSize(.small)
-                        Text("Signing out…")
-                    } else if let statusMessage {
-                        Text(statusMessage)
-                        Button("Dismiss") { self.statusMessage = nil }
-                    }
+                if let issue = manager.lastStorageError {
+                    Label(issue, systemImage: "exclamationmark.triangle")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.statusWarning)
                 }
-                .padding(12)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                .padding()
+                installedSection
             }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .alert("Sign-out Failed", isPresented: Binding(
-            get: { signOutError != nil }, set: { if !$0 { signOutError = nil } },
-        )) {
-            Button("OK", role: .cancel) { signOutError = nil }
-        } message: {
-            Text(signOutError ?? "")
-        }
-        .task { await appState.refreshAgentInstallations() }
-        .task {
-            if appState.acpRegistry == nil, !appState.acpRegistryLoading {
-                await appState.refreshACPRegistry()
-            }
-        }
-        .task { await refreshSignInStatuses() }
-        .onChange(of: appState.acpClients) { _, _ in
-            Task { await refreshSignInStatuses() }
-        }
-        .onChange(of: signInClient) { _, client in
-            if client == nil { Task { await refreshSignInStatuses() } }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshSignInStatuses() }
-        }
-        .sheet(isPresented: $showInstall) {
-            AgentSettingsTab(catalog: true)
-                .frame(width: 620, height: 560)
-        }
-        .sheet(item: $cursorLogout, onDismiss: { cursorLogoutClientID = nil }) { state in
-            ACPTerminalSignInSheet(state: state) {
-                guard let clientID = cursorLogoutClientID else { return }
-                cursorLogout = nil
-                signingOutClientID = clientID
-                Task {
-                    defer { signingOutClientID = nil }
-                    await appState.completeACPTerminalLogout(id: clientID)
-                    await refreshSignInStatuses()
-                    statusMessage = "Signed out of Cursor."
-                }
-            }
-        }
-        .sheet(item: $editingClient) { client in
-            ACPClientEditorSheet(
-                client: client,
-                refreshModels: { id in
-                    await appState.refreshACPClientModels(id: id)
-                    return appState.acpClients.first { $0.id == id }
-                },
-                onSave: { updated in
-                    appState.updateACPClient(updated)
-                    editingClient = nil
-                    statusMessage = "Client updated."
-                },
-                onCancel: { editingClient = nil },
-            )
-        }
-        .sheet(item: $versionSelection) { selection in
-            ACPVersionSheet(selection: selection) { version, progress in
-                try await install(selection, version: version, progress: progress)
-            }
-        }
-        .sheet(item: $signInClient) { client in
-            ACPSignInSheet(client: client, isSignedIn: signedInClientIDs.contains(client.id))
-        }
-        .alert("Remove ACP client?", isPresented: removalBinding, presenting: pendingRemoval) { client in
-            Button("Cancel", role: .cancel) { pendingRemoval = nil }
-            Button("Remove", role: .destructive) {
-                appState.removeACPClient(id: client.id)
-                pendingRemoval = nil
-                statusMessage = "Client removed."
-            }
-        } message: { client in
-            Text(verbatim: "“\(client.displayName)” will be removed from RxCode.")
-        }
-        .alert("Uninstall Antigravity CLI?", isPresented: Binding(
-            get: { pendingAntigravityUninstall != nil },
-            set: { if !$0 { pendingAntigravityUninstall = nil } }
-        ), presenting: pendingAntigravityUninstall) { path in
+        .overlay(alignment: .bottom) { statusOverlay }
+        .agentSettingsSheets(sheet: $sheet, onMessage: { statusMessage = $0 }, onError: { errorMessage = $0 })
+        .alert(
+            Text("Remove \(pendingRemoval?.name ?? "")?"),
+            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+            presenting: pendingRemoval
+        ) { removal in
             Button("Cancel", role: .cancel) {}
-            Button("Uninstall", role: .destructive) { uninstallAntigravityCLI(at: path) }
-        } message: { path in
-            Text("This removes the `agy` executable at \(path). Your Google sign-in and chat history are kept.")
+            Button("Remove", role: .destructive) { remove(removal) }
+        } message: { removal in
+            Text(verbatim: removal.message)
         }
-        .alert("Antigravity CLI Uninstall Failed", isPresented: Binding(
-            get: { antigravityUninstallError != nil },
-            set: { if !$0 { antigravityUninstallError = nil } }
+        .alert("Agent Error", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) { antigravityUninstallError = nil }
+            Button("OK", role: .cancel) {}
         } message: {
-            Text(antigravityUninstallError ?? "")
+            Text(errorMessage ?? "")
+        }
+        .onChange(of: manager.revision) { _, _ in
+            Task { await appState.handleAgentClientManagerRevisionChange() }
+        }
+        .task {
+            await manager.refresh()
+            await appState.handleAgentClientManagerRevisionChange()
         }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack {
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(catalog ? "Install Client" : "Agent")
+                Text("Agent")
                     .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                Text(catalog ? "Choose Claude Code, Codex, Google Antigravity, or an ACP registry client." : "Manage your installed agent runtimes and accounts.")
+                Text("Manage your installed agent runtimes and accounts.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if catalog {
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-            } else {
-                Button {
-                    Task { await appState.refreshAgentInstallations() }
-                } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Refresh installation status")
-                Button("Install Client…") { showInstall = true }
-                    .buttonStyle(.borderedProminent)
-                    .popoverTip(RxCodeTips.ACPTip(), arrowEdge: .top)
+            Button {
+                checkForUpdates()
+            } label: {
+                if manager.isRefreshing {
+                    ProgressView().controlSize(.small).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: "arrow.clockwise").frame(width: 16, height: 16)
+                }
             }
+            .disabled(manager.isRefreshing)
+            .help("Refresh agents and check for updates")
+            .accessibilityLabel("Check for Updates")
+            Button("Install Client…") { sheet = .catalog }
+                .buttonStyle(.borderedProminent)
+                .popoverTip(RxCodeTips.ACPTip(), arrowEdge: .top)
         }
     }
 
@@ -198,392 +133,524 @@ struct AgentSettingsTab: View {
     private var installedSection: some View {
         VStack(spacing: 8) {
             LocalAgentSettingsRow()
-            if appState.claudeInstalled {
-                AgentRuntimeSettingsView(runtime: .claude, catalog: false)
+            ForEach([AgentRuntimeInstaller.Runtime.claude, .codex]) { runtime in
+                if manager.nativeInstallation(for: runtime) != nil {
+                    nativeRow(runtime)
+                }
             }
-            if appState.codexInstalled {
-                AgentRuntimeSettingsView(runtime: .codex, catalog: false)
+            if manager.antigravity != nil {
+                antigravityRow
             }
-            if appState.antigravityInstalled {
-                AntigravitySettingsRow(catalog: false) { pendingAntigravityUninstall = $0 }
+            ForEach(manager.profiles) { profile in
+                acpRow(profile)
             }
-            ForEach(appState.acpClients.filter { !AppState.isAntigravityClient($0) && !AppState.isLegacyCatalogAntigravityClient($0) }) { client in
-                installedRow(client)
+            if !manager.hasLoaded && manager.isRefreshing {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking installed agents…")
+                }
+                .font(.system(size: ClaudeTheme.size(11)))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            } else if missingBuiltInClients {
+                Button {
+                    sheet = .catalog
+                } label: {
+                    Label("Add Claude Code, Codex, Antigravity or an ACP client…", systemImage: "plus.circle")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                }
+                .buttonStyle(.link)
+                .padding(.top, 4)
             }
         }
     }
 
-    private func installedRow(_ client: ACPClientSpec) -> some View {
-        let isSignedIn = signedInClientIDs.contains(client.id)
-        return HStack(alignment: .top, spacing: 12) {
-            ACPIconView(url: client.iconURL, size: 24)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(client.displayName)
-                        .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                    Text(client.launch.displayKind)
-                        .font(.system(size: ClaudeTheme.size(10), weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(ClaudeTheme.surfacePrimary)
-                        .clipShape(Capsule())
+    private var missingBuiltInClients: Bool {
+        manager.nativeInstallation(for: .claude) == nil
+            || manager.nativeInstallation(for: .codex) == nil
+            || manager.antigravity == nil
+    }
+
+    // MARK: - Native Rows
+
+    private func nativeRow(_ runtime: AgentRuntimeInstaller.Runtime) -> some View {
+        let clientID: AgentClientID = runtime == .claude ? .claudeCode : .codex
+        let installation = manager.nativeInstallation(for: runtime)
+        let readiness = manager.readiness(for: clientID)
+        let target = AgentClientInstallTarget.client(clientID, name: runtime.displayName)
+        return AgentSettingsCard {
+            AgentClientIconTile(glyph: AgentClientIconTile.glyph(for: clientID))
+        } content: {
+            titleLine(runtime.displayName, version: installation?.version, tags: installation?.isManaged == true ? ["Managed"] : [])
+            HStack(spacing: 6) {
+                status(for: readiness, clientID: clientID)
+                if let identity = readiness.activeAccountIdentity {
+                    Text(verbatim: "· \(identity)")
+                        .font(.system(size: ClaudeTheme.size(11)))
                         .foregroundStyle(.secondary)
-                    if isSignedIn {
-                        Text("Signed In")
-                            .font(.system(size: ClaudeTheme.size(10), weight: .medium))
-                            .foregroundStyle(ClaudeTheme.statusSuccess)
-                    }
-                    Spacer(minLength: 0)
+                        .lineLimit(1)
                 }
-                Text(modelSummary(for: client))
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    if let version = client.installedVersion {
-                        Text(ACPPackageVersion.isPinned(client.launch, to: version)
-                            ? "Version \(version)" : "Version \(version) (not pinned)")
-                            .foregroundStyle(.secondary)
-                    }
-                    if let agent = registryAgent(for: client), hasUpdate(client, agent: agent) {
-                        Text("Update available: \(agent.version)")
-                            .foregroundStyle(ClaudeTheme.statusSuccess)
-                    }
-                }
-                .font(.system(size: ClaudeTheme.size(10)))
             }
-
-            if let agent = registryAgent(for: client), installingAgentId == agent.id {
-                ProgressView().controlSize(.small)
+            if let path = installation?.executablePath {
+                pathText(path)
             }
-            managementMenu(client)
-        }
-        .padding(10)
-        .background(ClaudeTheme.surfacePrimary)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(ClaudeTheme.border, lineWidth: 1),
-        )
-    }
-
-    private func managementMenu(_ client: ACPClientSpec) -> some View {
-        let isSignedIn = signedInClientIDs.contains(client.id)
-        return Menu("Manage…") {
-            Toggle("Enabled", isOn: Binding(
-                get: { client.enabled },
-                set: { newValue in
-                    var updated = client
-                    updated.enabled = newValue
-                    appState.updateACPClient(updated)
-                    statusMessage = newValue ? "Client enabled." : "Client disabled."
-                },
-            ))
-
-            if let agent = registryAgent(for: client) {
-                Button("Install Version…") {
-                    versionSelection = ACPVersionSelection(agent: agent, client: client)
+        } trailing: {
+            accountChip(clientID, name: runtime.displayName)
+            if let update = readiness.updateVersion {
+                AgentUpdateButton(version: update) {
+                    sheet = .install(target, installedVersion: installation?.version, initialVersion: update)
                 }
-                if hasUpdate(client, agent: agent) {
-                    Button("Update to \(agent.version)…") {
-                        versionSelection = ACPVersionSelection(
-                            agent: agent,
-                            client: client,
-                            initialVersion: agent.version,
+            } else if readiness.state == .authRequired || readiness.state == .authExpired {
+                signInButton(clientID)
+            }
+            Menu("Manage…") {
+                updateItems(target, clientID: clientID, installedVersion: installation?.version, update: readiness.updateVersion)
+                Divider()
+                accountItems(clientID, signedIn: readiness.isSignedIn, supportsAccounts: true, canSignOut: readiness.isSignedIn)
+                if installation?.isManaged == true {
+                    Divider()
+                    Button("Remove…", role: .destructive) {
+                        pendingRemoval = AgentSettingsRemoval(
+                            kind: .client(clientID), name: runtime.displayName,
+                            message: String(localized: "RxCode’s managed copy will be removed. Separately installed copies are managed outside RxCode.")
                         )
                     }
                 }
-                Divider()
             }
-            Button(isSignedIn ? LocalizedStringKey("Re-sign In…") : LocalizedStringKey("Sign In…")) {
-                signInClient = client
-            }
-            if logoutClientIDs.contains(client.id) {
-                Button("Sign Out") { signOut(client) }
-                    .disabled(signingOutClientID != nil)
-            }
-            Button("Edit…") { editingClient = client }
-            Divider()
-            Button("Remove", role: .destructive) { pendingRemoval = client }
-        }
-        .fixedSize()
-        .controlSize(.small)
-        .disabled(installingAgentId != nil || signingOutClientID != nil)
-    }
-
-    // MARK: - Registry
-
-    private func registrySection(availableHeight: CGFloat) -> some View {
-        let agents = (appState.acpRegistry?.agents ?? []).filter { $0.id != "antigravity-acp" }
-        let filtered = filteredAgents(agents)
-        let runtimes = filteredRuntimes
-        let showAntigravityInCatalog = matchesAntigravitySearch
-        let totalCount = agents.count + 3
-        let filteredCount = filtered.count + runtimes.count + (showAntigravityInCatalog ? 1 : 0)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Registry")
-                    .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                Spacer()
-                Button {
-                    Task { await appState.refreshACPRegistry(forceRefresh: true) }
-                } label: {
-                    if appState.acpRegistryLoading {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-                .buttonStyle(.borderless)
-                .disabled(appState.acpRegistryLoading)
-                .help("Refresh registry")
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: ClaudeTheme.size(11)))
-                TextField("Search agents", text: $registrySearch)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: ClaudeTheme.size(12)))
-                if !registrySearch.isEmpty {
-                    Button {
-                        registrySearch = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(ClaudeTheme.surfacePrimary)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(ClaudeTheme.border, lineWidth: 1),
-            )
-
-            Text(registrySearch.isEmpty
-                ? "\(totalCount) agents available"
-                : "\(filteredCount) of \(totalCount) agents")
-                .font(.system(size: ClaudeTheme.size(11)))
-                .foregroundStyle(.secondary)
-
-            if filteredCount == 0 {
-                ContentUnavailableView.search(text: registrySearch)
-                    .frame(maxWidth: .infinity, minHeight: availableHeight)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(runtimes, id: \.rawValue) { runtime in
-                        AgentRuntimeSettingsView(runtime: runtime, catalog: true)
-                    }
-                    if showAntigravityInCatalog {
-                        AntigravitySettingsRow(catalog: true)
-                    }
-                    ForEach(filtered) { agent in
-                        registryRow(agent)
-                    }
-                }
-            }
-            if appState.acpRegistryLoading {
-                Text("Loading registry…")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-            } else if appState.acpRegistry == nil {
-                ContentUnavailableView("Registry Unavailable", systemImage: "network",
-                    description: Text("Check your network connection and refresh the registry."))
-                    .frame(maxWidth: .infinity, minHeight: availableHeight)
-            }
+            .fixedSize()
+            .controlSize(.small)
         }
     }
 
-    private func registryRow(_ agent: ACPRegistryAgent) -> some View {
-        let alreadyInstalled = appState.acpClients.contains { $0.registryId == agent.id }
-        let isInstalling = installingAgentId == agent.id
-        return HStack(alignment: .top, spacing: 12) {
-            ACPIconView(url: agent.icon, size: 24)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(agent.name)
-                        .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                    Text("v\(agent.version)")
-                        .font(.system(size: ClaudeTheme.size(10)))
+    // MARK: - Antigravity Row
+
+    private var antigravityRow: some View {
+        let clientID = AgentClientID.antigravity
+        let installation = manager.antigravity
+        let readiness = manager.readiness(for: clientID)
+        return AgentSettingsCard {
+            AgentClientIconTile(glyph: .remote(appState.antigravityIconURL))
+        } content: {
+            titleLine("Google Antigravity", version: installation?.version, tags: ["agy"])
+            HStack(spacing: 6) {
+                if manager.isAntigravityEnvironmentOnly {
+                    AgentClientStatusLabel(text: String(localized: "Environment credentials"), color: ClaudeTheme.statusWarning)
+                } else {
+                    status(for: readiness, clientID: clientID)
+                }
+                if let identity = readiness.activeAccountIdentity {
+                    Text(verbatim: "· \(identity)")
+                        .font(.system(size: ClaudeTheme.size(11)))
                         .foregroundStyle(.secondary)
-                    if let license = agent.license {
-                        Text(license)
-                            .font(.system(size: ClaudeTheme.size(10)))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
+                        .lineLimit(1)
                 }
-                Text(agent.description)
+            }
+            if let path = installation?.executablePath {
+                pathText(path)
+            }
+        } trailing: {
+            if appState.antigravityUpdateInProgress || appState.antigravityUninstallInProgress {
+                ProgressView().controlSize(.small)
+            }
+            if let update = readiness.updateVersion {
+                AgentUpdateButton(version: update) {
+                    sheet = .install(.antigravity, installedVersion: installation?.version, initialVersion: update)
+                }
+            } else if !readiness.isSignedIn && !manager.isAntigravityEnvironmentOnly {
+                signInButton(clientID)
+            }
+            Menu("Manage…") {
+                updateItems(.antigravity, clientID: clientID, installedVersion: installation?.version,
+                            update: readiness.updateVersion, allowsVersionChoice: false)
+                Divider()
+                accountItems(clientID, signedIn: readiness.isSignedIn, supportsAccounts: false, canSignOut: readiness.isSignedIn)
+                if let path = appState.uninstallableAntigravityCLIPath {
+                    Divider()
+                    Button("Uninstall CLI…", role: .destructive) {
+                        pendingRemoval = AgentSettingsRemoval(
+                            kind: .antigravity(path: path), name: "Antigravity CLI",
+                            message: String(localized: "This removes the `agy` executable at \(path). Your Google sign-in and chat history are kept.")
+                        )
+                    }
+                }
+            }
+            .fixedSize()
+            .controlSize(.small)
+            .disabled(appState.antigravityUpdateInProgress || appState.antigravityUninstallInProgress)
+        }
+    }
+
+    // MARK: - ACP Rows
+
+    private func acpRow(_ profile: ACPClientProfile) -> some View {
+        let item = profile.installation
+        let clientID = AgentClientID.acp(item.registryID ?? profile.id)
+        let readiness = manager.readiness(for: clientID)
+        let entry = item.registryID.flatMap { id in manager.catalog.first { $0.id == id } }
+        let spec = appState.acpClients.first { $0.id == profile.id }
+        return AgentSettingsCard {
+            AgentClientIconTile(glyph: .remote(item.icon ?? spec?.iconURL ?? entry?.icon))
+                .opacity(profile.enabled ? 1 : 0.5)
+        } content: {
+            titleLine(item.name, version: item.version, tags: [launchKind(item.launch)])
+            HStack(spacing: 6) {
+                if profile.hasCredentials && profile.enabled {
+                    AgentClientStatusLabel(text: String(localized: "Credentials saved"), color: ClaudeTheme.statusSuccess)
+                } else {
+                    status(for: readiness, clientID: clientID)
+                }
+                Text(verbatim: "· \(modelSummary(spec))")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                Text(distributionSummary(agent.distribution))
-                    .font(.system(size: ClaudeTheme.size(10), design: .monospaced))
-                    .foregroundStyle(ClaudeTheme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-
-            if alreadyInstalled {
-                Text("Installed")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(ClaudeTheme.statusSuccess)
-                    .padding(.top, 2)
-            } else if isInstalling {
-                ProgressView()
-                    .controlSize(.small)
-                    .padding(.top, 2)
-            } else {
-                Button("Add…") {
-                    versionSelection = ACPVersionSelection(agent: agent, client: nil)
+        } trailing: {
+            if profile.enabled {
+                accountChip(clientID, name: item.name)
+            }
+            if let update = readiness.updateVersion, let entry {
+                AgentUpdateButton(version: update) {
+                    sheet = .install(.registry(entry, replacingProfileID: profile.id),
+                                     installedVersion: item.version, initialVersion: update)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(installingAgentId != nil)
             }
+            Menu("Manage…") {
+                Toggle("Enabled", isOn: Binding(
+                    get: { profile.enabled },
+                    set: { setEnabled($0, profile: profile) }
+                ))
+                if let entry {
+                    let target = AgentClientInstallTarget.registry(entry, replacingProfileID: profile.id)
+                    Divider()
+                    updateItems(target, clientID: clientID, installedVersion: item.version, update: readiness.updateVersion)
+                }
+                Divider()
+                accountItems(clientID, signedIn: profile.hasAccount, supportsAccounts: true,
+                             canSignOut: profile.hasCredentials || profile.supportsLogout)
+                Button("Edit…") { sheet = .edit(profile) }
+                Divider()
+                Button("Remove…", role: .destructive) {
+                    pendingRemoval = AgentSettingsRemoval(
+                        kind: .client(clientID), name: item.name,
+                        message: String(localized: "“\(item.name)” will be removed from RxCode.")
+                    )
+                }
+            }
+            .fixedSize()
+            .controlSize(.small)
         }
-        .padding(10)
-        .background(ClaudeTheme.surfacePrimary)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(ClaudeTheme.border, lineWidth: 1),
+    }
+
+    // MARK: - Row Pieces
+
+    private func titleLine(_ name: String, version: String?, tags: [String]) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: name)
+                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                .lineLimit(1)
+            if let version, !version.isEmpty {
+                AgentClientTag(text: version.hasPrefix("v") ? version : "v\(version)", monospaced: true)
+            }
+            ForEach(tags, id: \.self) { AgentClientTag(text: $0) }
+        }
+    }
+
+    private func pathText(_ path: String) -> some View {
+        Text(verbatim: path)
+            .font(.system(size: ClaudeTheme.size(10), design: .monospaced))
+            .foregroundStyle(ClaudeTheme.textTertiary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func status(for readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {
+        let isACP = clientID != .claudeCode && clientID != .codex && clientID != .antigravity
+        switch readiness.state {
+        case .ready:
+            AgentClientStatusLabel(text: isACP && !readiness.isSignedIn ? String(localized: "Ready") : String(localized: "Signed in"),
+                                   color: ClaudeTheme.statusSuccess)
+        case .authRequired:
+            AgentClientStatusLabel(text: String(localized: "Signed out"), color: ClaudeTheme.statusWarning)
+        case .authExpired:
+            AgentClientStatusLabel(text: String(localized: "Session expired"), color: ClaudeTheme.statusWarning)
+        case .authenticating:
+            AgentClientStatusLabel(text: String(localized: "Signing in…"), color: ClaudeTheme.statusRunning)
+        case .incompleteConfiguration:
+            AgentClientStatusLabel(text: String(localized: "Needs configuration"), color: ClaudeTheme.statusWarning)
+        case .disabled:
+            AgentClientStatusLabel(text: String(localized: "Disabled"), color: .gray)
+        case .notInstalled:
+            AgentClientStatusLabel(text: String(localized: "Not installed"), color: ClaudeTheme.statusError)
+        }
+    }
+
+    private func signInButton(_ clientID: AgentClientID) -> some View {
+        Button("Sign In…") { sheet = .signIn(clientID, account: nil) }
+            .controlSize(.small)
+    }
+
+    private func accountChip(_ clientID: AgentClientID, name: String) -> some View {
+        AgentAccountChip(
+            clientID: clientID, clientName: name,
+            onReconnect: { sheet = .signIn(clientID, account: $0) },
+            onAdd: { sheet = .addAccount(clientID) },
+            onManage: { sheet = .accounts(clientID) },
+            onError: { errorMessage = $0 }
         )
     }
 
-    private func install(_ selection: ACPVersionSelection, version: String, progress: @escaping @Sendable (ACPInstallerService.Progress) -> Void) async throws {
-        installingAgentId = selection.agent.id
-        defer { installingAgentId = nil }
-        if let client = selection.client {
-            try await appState.updateACPClient(id: client.id, from: selection.agent, version: version, progress: progress)
-        } else {
-            let spec = try await appState.installACPClient(from: selection.agent, version: version, progress: progress)
-            appState.addACPClient(spec)
+    @ViewBuilder
+    private func updateItems(
+        _ target: AgentClientInstallTarget,
+        clientID: AgentClientID,
+        installedVersion: String?,
+        update: String?,
+        allowsVersionChoice: Bool = true
+    ) -> some View {
+        if let update {
+            Button("Update to \(update)…") {
+                sheet = .install(target, installedVersion: installedVersion, initialVersion: update)
+            }
+        }
+        if allowsVersionChoice {
+            Button("Install Version…") {
+                sheet = .install(target, installedVersion: installedVersion, initialVersion: nil)
+            }
+        }
+        Button("Check for Updates") { checkForUpdates(clientID: clientID) }
+    }
+
+    @ViewBuilder
+    private func accountItems(_ clientID: AgentClientID, signedIn: Bool, supportsAccounts: Bool, canSignOut: Bool) -> some View {
+        Button(signedIn ? "Sign In Again…" : "Sign In…") { sheet = .signIn(clientID, account: nil) }
+        if canSignOut {
+            Button("Sign Out…") { sheet = .signOut(clientID) }
+        }
+        if supportsAccounts {
+            Button("Add Account…") { sheet = .addAccount(clientID) }
+            Button("Manage Accounts…") { sheet = .accounts(clientID) }
         }
     }
 
-    private func registryAgent(for client: ACPClientSpec) -> ACPRegistryAgent? {
-        guard let registryId = client.registryId else { return nil }
-        return appState.acpRegistry?.agents.first { $0.id == registryId }
-    }
+    // MARK: - Status Overlay
 
-    private func hasUpdate(_ client: ACPClientSpec, agent: ACPRegistryAgent) -> Bool {
-        client.installedVersion != agent.version
-            || !ACPPackageVersion.isPinned(client.launch, to: agent.version)
-    }
-
-    private var matchesAntigravitySearch: Bool {
-        let query = registrySearch.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return true }
-        return "google antigravity agy gemini".contains(query)
-            || "google antigravity".contains(query)
-            || "antigravity".contains(query)
-    }
-
-    private var filteredRuntimes: [AgentRuntimeInstaller.Runtime] {
-        let runtimes: [AgentRuntimeInstaller.Runtime] = [.claude, .codex]
-        let query = registrySearch.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return runtimes }
-        return runtimes.filter {
-            $0.displayName.lowercased().contains(query) || $0.package.lowercased().contains(query)
+    @ViewBuilder
+    private var statusOverlay: some View {
+        if let text = busyMessage ?? (appState.antigravityUninstallInProgress ? String(localized: "Uninstalling Antigravity CLI…") : nil) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(verbatim: text)
+            }
+            .agentStatusCapsule()
+        } else if let statusMessage {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
+                Text(verbatim: statusMessage)
+                Button("Dismiss", systemImage: "xmark.circle.fill") { self.statusMessage = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            .agentStatusCapsule()
+            .task(id: statusMessage) {
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { self.statusMessage = nil }
+            }
         }
     }
 
-    private func filteredAgents(_ agents: [ACPRegistryAgent]) -> [ACPRegistryAgent] {
-        let query = registrySearch.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return agents }
-        return agents.filter { agent in
-            if agent.name.lowercased().contains(query) { return true }
-            if agent.id.lowercased().contains(query) { return true }
-            if agent.description.lowercased().contains(query) { return true }
-            return false
+    // MARK: - Migration Banner
+
+    private var incompleteMigrationBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(
+                "Some migrated ACP clients need attention",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
+            .foregroundStyle(ClaudeTheme.statusWarning)
+
+            ForEach(appState.incompleteMigratedClients) { notice in
+                let detail = migrationNoticeSummary(notice)
+                Text("• \(notice.displayName): \(detail)")
+                    .font(.system(size: ClaudeTheme.size(11)))
+                    .foregroundStyle(.secondary)
+            }
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ClaudeTheme.surfacePrimary, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(ClaudeTheme.statusWarning.opacity(0.45), lineWidth: 1)
+        )
     }
 
-    private func distributionSummary(_ dist: ACPDistribution) -> String {
+    private func migrationNoticeSummary(_ notice: LegacyAgentConfigImporter.IncompleteClientNotice) -> String {
         var parts: [String] = []
-        if let npx = dist.npx { parts.append("npx \(npx.package)") }
-        if let uvx = dist.uvx { parts.append("uvx \(uvx.package)") }
-        if let bin = dist.binary, !bin.isEmpty {
-            parts.append("binary (\(bin.keys.sorted().joined(separator: ", ")))")
+        if notice.requiresExecutableReentry {
+            parts.append("re-enter executable command and enable")
         }
-        return parts.joined(separator: " · ")
+        if !notice.omittedEnvKeys.isEmpty {
+            parts.append("sign in or re-enter \(notice.omittedEnvKeys.joined(separator: ", "))")
+        }
+        if notice.omittedArgCount > 0 {
+            parts.append("\(notice.omittedArgCount) sensitive argument(s) omitted")
+        }
+        return parts.joined(separator: "; ")
     }
 
-    private func modelSummary(for client: ACPClientSpec) -> String {
-        if let options = client.modelOptions, !options.isEmpty {
+    // MARK: - Actions
+
+    private func checkForUpdates(clientID: AgentClientID? = nil) {
+        statusMessage = nil
+        Task {
+            if let clientID {
+                busyMessage = String(localized: "Checking for updates…")
+                defer { busyMessage = nil }
+                do {
+                    try await manager.checkForUpdates(clientID: clientID, force: true)
+                    let readiness = manager.readiness(for: clientID)
+                    statusMessage = readiness.updateVersion.map { String(localized: "Version \($0) is available.") }
+                        ?? String(localized: "Already up to date.")
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            } else {
+                await manager.refresh(force: true)
+                await appState.refreshAgentInstallations()
+                await appState.handleAgentClientManagerRevisionChange()
+                let ids: [AgentClientID] = [.claudeCode, .codex, .antigravity]
+                    + manager.profiles.map { .acp($0.installation.registryID ?? $0.id) }
+                let updates = ids.filter { manager.updateAvailable(for: $0) != nil }.count
+                statusMessage = updates == 0
+                    ? String(localized: "All agents are up to date.")
+                    : String(localized: "\(updates) update(s) available.")
+            }
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool, profile: ACPClientProfile) {
+        var updated = profile
+        updated.enabled = enabled
+        do {
+            try manager.saveProfile(updated)
+            statusMessage = enabled ? String(localized: "Client enabled.") : String(localized: "Client disabled.")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func remove(_ removal: AgentSettingsRemoval) {
+        busyMessage = String(localized: "Removing \(removal.name)…")
+        Task {
+            defer { busyMessage = nil }
+            do {
+                switch removal.kind {
+                case .client(let clientID):
+                    try await manager.remove(clientID: clientID)
+                case .antigravity(let path):
+                    try await appState.uninstallAntigravityOfficialCLI(at: path)
+                    await manager.refresh(checkUpdates: false)
+                }
+                await appState.handleAgentClientManagerRevisionChange()
+                statusMessage = String(localized: "\(removal.name) removed.")
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - Formatting
+
+    private func launchKind(_ launch: ACPClient.Launch) -> String {
+        switch launch {
+        case .binary: "binary"
+        case .npx: "npx"
+        case .uvx: "uvx"
+        case .custom: "custom"
+        }
+    }
+
+    private func modelSummary(_ spec: ACPClientSpec?) -> String {
+        guard let spec else { return String(localized: "Default (agent-chosen)") }
+        if let options = spec.modelOptions, !options.isEmpty {
             return options.map { $0.name.isEmpty ? $0.value : $0.name }.joined(separator: ", ")
         }
-        return client.models.isEmpty ? "Default (agent-chosen)" : client.models.joined(separator: ", ")
+        return spec.models.isEmpty ? String(localized: "Default (agent-chosen)") : spec.models.joined(separator: ", ")
+    }
+}
+
+struct AgentSettingsRemoval: Identifiable {
+    enum Kind {
+        case client(AgentClientID)
+        case antigravity(path: String)
     }
 
-    private func refreshSignInStatuses() async {
-        await appState.refreshAntigravityAccountStatus()
-        var signedIn: Set<String> = []
-        var canLogOut: Set<String> = []
-        for client in appState.acpClients where !AppState.isAntigravityClient(client) {
-            if await appState.isACPClientSignedIn(client) {
-                signedIn.insert(client.id)
-            }
-            if await appState.acpClientSupportsLogout(client) {
-                canLogOut.insert(client.id)
-            }
-        }
-        guard !Task.isCancelled else { return }
-        signedInClientIDs = signedIn
-        logoutClientIDs = canLogOut
+    let id = UUID()
+    let kind: Kind
+    let name: String
+    let message: String
+}
+
+extension View {
+    /// Material capsule used for Agent settings progress and result messages.
+    func agentStatusCapsule() -> some View {
+        font(.system(size: ClaudeTheme.size(12)))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+            .padding(.bottom, 16)
     }
 
-    private func uninstallAntigravityCLI(at path: String) {
-        pendingAntigravityUninstall = nil
-        antigravityUninstallError = nil
-        statusMessage = nil
-        Task {
-            do {
-                try await appState.uninstallAntigravityOfficialCLI(at: path)
-                statusMessage = "Antigravity CLI uninstalled."
-            } catch {
-                antigravityUninstallError = error.localizedDescription
-            }
-        }
+    /// Presents the agent install, account and editor sheets for `sheet`.
+    func agentSettingsSheets(
+        sheet: Binding<AgentSettingsSheet?>,
+        onMessage: @escaping (String) -> Void,
+        onError: @escaping (String) -> Void
+    ) -> some View {
+        modifier(AgentSettingsSheetsModifier(sheet: sheet, onMessage: onMessage, onError: onError))
     }
+}
 
-    private func signOut(_ client: ACPClientSpec) {
-        signingOutClientID = client.id
-        statusMessage = nil
-        Task {
-            defer { signingOutClientID = nil }
-            do {
-                if ACPService.isCursorClient(client) {
-                    cursorLogoutClientID = client.id
-                    cursorLogout = try await appState.acpCursorTerminalLogout(id: client.id)
-                    return
+private struct AgentSettingsSheetsModifier: ViewModifier {
+    @Environment(AppState.self) private var appState
+    @Binding var sheet: AgentSettingsSheet?
+    let onMessage: (String) -> Void
+    let onError: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $sheet, onDismiss: {
+            Task { await appState.handleAgentClientManagerRevisionChange() }
+        }) { sheet in
+            let manager = appState.agentClientManager
+            switch sheet {
+            case .install(let target, let installed, let initial):
+                AgentClientVersionSheet(target: target, installedVersion: installed, initialVersion: initial) { result in
+                    switch result {
+                    case .success(let title): onMessage(String(localized: "Installed \(title)."))
+                    case .failure(let error): onError(error.localizedDescription)
+                    }
                 }
-                let terminalOpened = try await appState.signOutACPClient(id: client.id)
-                if terminalOpened {
-                    statusMessage = "Choose the provider to sign out in Terminal."
-                    return
-                }
-                signedInClientIDs.remove(client.id)
-                logoutClientIDs.remove(client.id)
-                await refreshSignInStatuses()
-                statusMessage = signedInClientIDs.contains(client.id)
-                    ? "Stored sign-in cleared, but \(client.displayName) still has credentials from its environment."
-                    : "Signed out of \(client.displayName)."
-            } catch {
-                signOutError = error.localizedDescription
+            case .signIn(let clientID, let account):
+                AgentClientAccountSheet(manager: manager, clientID: clientID, account: account, completion: onMessage)
+            case .signOut(let clientID):
+                AgentClientAccountSheet(manager: manager, clientID: clientID, signingOut: true, completion: onMessage)
+            case .addAccount(let clientID):
+                AgentClientAccountSheet(manager: manager, clientID: clientID, adding: true, completion: onMessage)
+            case .accounts(let clientID):
+                AgentClientAccountsSheet(manager: manager, clientID: clientID)
+            case .edit(let profile):
+                AgentClientEditorSheet(manager: manager, profile: profile, completion: onMessage)
+            case .catalog:
+                AgentClientCatalogSheet()
+                    .frame(width: 640, height: 600)
             }
         }
-    }
-
-    // MARK: - Binding Helpers
-
-    private var removalBinding: Binding<Bool> {
-        Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
     }
 }

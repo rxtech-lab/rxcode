@@ -1,3 +1,5 @@
+import AgentManagementUI
+import RxAgentClients
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -23,6 +25,7 @@ struct OnboardingView: View {
     @State private var cliInstallError: String?
     @State private var signingInRuntime: AgentRuntimeInstaller.Runtime?
     @State private var cliSignInMessage: String?
+    @State private var sdkAccountSheetClient: RxAgentClients.AgentRuntimeInstaller.Runtime?
 
     // ACP install
     @State private var installingAgentId: String?
@@ -91,11 +94,32 @@ struct OnboardingView: View {
                 selectedRelayServerID = mobileSync.savedRelayServers.first?.id
             }
         }
+        .sheet(item: $sdkAccountSheetClient, onDismiss: {
+            Task {
+                await appState.handleAgentClientManagerRevisionChange()
+                await checkCLI()
+            }
+        }) { runtime in
+            AgentClientAccountSheet(
+                manager: appState.agentClientManager,
+                clientID: appState.sdkClientID(for: runtime == .claude ? .claudeCode : .codex)
+            ) { message in
+                cliSignInMessage = message
+            }
+        }
         .sheet(isPresented: $showAntigravitySetupSheet, onDismiss: {
-            Task { await appState.refreshAntigravityInstallation() }
+            Task {
+                await appState.agentClientManager.refresh(checkUpdates: false)
+                await appState.syncFromAgentClientManager()
+                await appState.refreshAntigravityInstallation()
+            }
         }) {
-            AntigravitySetupSheet()
-                .environment(appState)
+            AgentClientAccountSheet(
+                manager: appState.agentClientManager,
+                clientID: appState.sdkClientID(for: .acp, acpClientID: AppState.antigravityCanonicalClientID)
+            ) { message in
+                cliSignInMessage = message
+            }
         }
         .sheet(isPresented: $showAddRelayServerSheet, onDismiss: {
             if selectedRelayServerID == nil || !mobileSync.savedRelayServers.contains(where: { $0.id == selectedRelayServerID }) {
@@ -402,7 +426,7 @@ struct OnboardingView: View {
         Task {
             defer { installingRuntime = nil }
             do {
-                try await AgentRuntimeInstaller.shared.install(runtime, version: "latest")
+                try await AgentRuntimeInstaller.shared.installTracked(runtime, version: "latest")
                 await checkCLI()
             } catch is CancellationError {
                 // Cancelled from the Downloads window.
@@ -413,89 +437,36 @@ struct OnboardingView: View {
     }
 
     private func signInRuntime(_ runtime: AgentRuntimeInstaller.Runtime) {
-        signingInRuntime = runtime
         cliSignInMessage = nil
-        Task {
-            defer { signingInRuntime = nil }
-            do {
-                switch runtime {
-                case .codex:
-                    try await appState.codex.signIn()
-                case .claude:
-                    do {
-                        try await appState.claude.signIn()
-                    } catch {
-                        try ClaudeCodeServer.openLoginInTerminal(binary: appState.claudeBinaryPath ?? "claude")
-                        cliSignInMessage = "Complete Claude Code sign-in in Terminal."
-                        return
-                    }
-                }
-                cliSignInMessage = "Sign-in completed."
-                await appState.refreshAgentSignInStatus()
-            } catch {
-                cliSignInMessage = error.localizedDescription
-            }
-        }
+        sdkAccountSheetClient = runtime
     }
 
     private func checkCLI() async {
         isCheckingCLI = true
         claudeError = nil
         codexError = nil
+        antigravityError = nil
 
-        do {
-            let version = try await appState.claude.checkVersion()
-            claudeVersion = version
+        await appState.agentClientManager.refresh(checkUpdates: false)
+        await appState.syncFromAgentClientManager()
+
+        if let claude = appState.agentClientManager.nativeInstallation(for: .claude) {
             claudeInstalled = true
-            appState.claudeInstalled = true
-            appState.claudeVersion = version
-            appState.claudeBinaryPath = await appState.claude.findClaudeBinary()
-        } catch {
+            claudeVersion = claude.version
+        } else {
             claudeInstalled = false
             claudeVersion = nil
-            claudeError = error.localizedDescription
-
-            let binary = await appState.claude.findClaudeBinary()
-            appState.claudeBinaryPath = binary
-            if let binary {
-                claudeError = String(localized: "Binary found: \(binary), but version check failed")
-                claudeInstalled = true
-                appState.claudeInstalled = true
-                appState.claudeVersion = nil
-            } else {
-                appState.claudeInstalled = false
-                appState.claudeVersion = nil
-            }
         }
 
-        do {
-            let version = try await appState.codex.checkVersion()
-            codexVersion = version
+        if let codex = appState.agentClientManager.nativeInstallation(for: .codex) {
             codexInstalled = true
-            appState.codexInstalled = true
-            appState.codexVersion = version
-            appState.codexBinaryPath = await appState.codex.findCodexBinary()
-        } catch {
+            codexVersion = codex.version
+        } else {
             codexInstalled = false
             codexVersion = nil
-            codexError = error.localizedDescription
-
-            let binary = await appState.codex.findCodexBinary()
-            appState.codexBinaryPath = binary
-            if let binary {
-                codexError = String(localized: "Binary found: \(binary), but version check failed")
-                codexInstalled = true
-                appState.codexInstalled = true
-                appState.codexVersion = nil
-            } else {
-                appState.codexInstalled = false
-                appState.codexVersion = nil
-            }
         }
 
-        antigravityError = nil
         await appState.refreshAntigravityInstallation()
-        await appState.refreshAgentSignInStatus()
         isCheckingCLI = false
     }
 

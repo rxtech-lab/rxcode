@@ -86,6 +86,7 @@
 		A7C31E012FC5000000000104 /* PermissionAutoReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C31E012FC5000000000103 /* PermissionAutoReviewTests.swift */; };
 		A7C31E012FC5000000000202 /* AntigravitySupportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C31E012FC5000000000201 /* AntigravitySupportTests.swift */; };
 		A7C31E5D2F0B4C1D9E6F0A11 /* CodingPlanQueuedCommentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C31E5D2F0B4C1D9E6F0A12 /* CodingPlanQueuedCommentTests.swift */; };
+		A7C3B7E12FC5000000000002 /* SDKSteeringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C3B7E12FC5000000000001 /* SDKSteeringTests.swift */; };
 		A83AA5AAD4B24B0994950361 /* CodingPlanTests+WebDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D99B5A86FD84F02A6AC7536 /* CodingPlanTests+WebDesign.swift */; };
 		A9E1F0C2B7D4436E8F2A1C02 /* PetAgentSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E1F0C2B7D4436E8F2A1C01 /* PetAgentSelectionTests.swift */; };
 		AB1100032FA0000100000500 /* RxCodeExtensionBuild in Frameworks */ = {isa = PBXBuildFile; productRef = AB1100022FA0000100000500 /* RxCodeExtensionBuild */; };
@@ -395,6 +396,7 @@
 		A7C31E012FC5000000000103 /* PermissionAutoReviewTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PermissionAutoReviewTests.swift; sourceTree = "<group>"; };
 		A7C31E012FC5000000000201 /* AntigravitySupportTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AntigravitySupportTests.swift; sourceTree = "<group>"; };
 		A7C31E5D2F0B4C1D9E6F0A12 /* CodingPlanQueuedCommentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CodingPlanQueuedCommentTests.swift; sourceTree = "<group>"; };
+		A7C3B7E12FC5000000000001 /* SDKSteeringTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SDKSteeringTests.swift; sourceTree = "<group>"; };
 		A82F82DE3F524986AAFC156B /* MobileComputerUseConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileComputerUseConfirmationTests.swift; sourceTree = "<group>"; };
 		A9993BB72A5307039A88B729 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		A9E1138E53AA4A919E8034DE /* CodingPlanUITests+History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanUITests+History.swift"; sourceTree = "<group>"; };
@@ -816,6 +818,7 @@
 				A7C31E012FC5000000000001 /* PermissionSessionAllowTests.swift */,
 				A7C31E012FC5000000000101 /* NativeAutoModeTests.swift */,
 				A7C31E012FC5000000000201 /* AntigravitySupportTests.swift */,
+				A7C3B7E12FC5000000000001 /* SDKSteeringTests.swift */,
 				2044B7B492804F1382508A87 /* AntigravitySupportTests+Usage.swift */,
 				A7C31E012FC5000000000103 /* PermissionAutoReviewTests.swift */,
 				A82F82DE3F524986AAFC156B /* MobileComputerUseConfirmationTests.swift */,
@@ -1592,6 +1595,7 @@
 				A7C31E012FC5000000000002 /* PermissionSessionAllowTests.swift in Sources */,
 				A7C31E012FC5000000000102 /* NativeAutoModeTests.swift in Sources */,
 				A7C31E012FC5000000000202 /* AntigravitySupportTests.swift in Sources */,
+				A7C3B7E12FC5000000000002 /* SDKSteeringTests.swift in Sources */,
 				B66EB99F540A46C2BC01CC2F /* AntigravitySupportTests+Usage.swift in Sources */,
 				A7C31E012FC5000000000104 /* PermissionAutoReviewTests.swift in Sources */,
 				5BA9F50061BA4433A9660C95 /* MobileComputerUseConfirmationTests.swift in Sources */,
@@ -2625,8 +2629,9 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/rxtech-lab/RxAgentSDK";
 			requirement = {
-				kind = exactVersion;
-				version = 1.6.1;
+				kind = versionRange;
+				maximumVersion = 2.0.0;
+				minimumVersion = 1.0.0;
 			};
 		};
 		E6A001002F8A000100000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {

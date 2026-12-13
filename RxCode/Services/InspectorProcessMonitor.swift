@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import RxAgentProcess
 
 nonisolated struct InspectorProcess: Identifiable, Sendable {
     struct ID: Hashable, Sendable {
@@ -96,6 +97,7 @@ actor InspectorProcessMonitor {
         while let (parent, inherited) = stack.popLast() {
             for pid in tree[parent] ?? [] {
                 guard !AgentProcessLifetime.isWatcher(pid),
+                      !ProcessLifetimeWatcher.isWatcher(pid),
                       let bsd = info(pid), bsd.pbi_ppid == parent else { continue }
                 let owner = owners[pid] ?? inherited
                 stack.append((pid, owner))
@@ -125,6 +127,7 @@ actor InspectorProcessMonitor {
     func terminate(_ row: InspectorProcess) throws {
         let pid = row.id.pid
         guard pid > 1, pid != getpid(), !AgentProcessLifetime.isWatcher(pid),
+              !ProcessLifetimeWatcher.isWatcher(pid),
               let target = info(pid), target.pbi_ppid == row.parent else { throw POSIXError(.ESRCH) }
         var ancestor = row.parent
         var seen = Set<pid_t>()

@@ -34,6 +34,10 @@ public final class ChatBridge {
     /// false the queue's only options are to wait for the turn to end or to
     /// interrupt it.
     public var canSteer: Bool = false
+    /// The user's Message setting: a message sent mid-response steers straight
+    /// into it (when ``canSteer``) instead of waiting in the queue. A steer the
+    /// turn declines still leaves the message queued.
+    public var steersWhileStreaming: Bool = false
     public var queueDispatchInProgress = false
     public var modelDisplayName: String = ""
     /// The studio the selected local model opens in. Anything but `.chat`

@@ -174,6 +174,22 @@ extension AppState {
             providerRaw: provider.rawValue,
             nativeId: nativeId
         )
+        let state = sessionStates[threadId]
+        let summary = allSessionSummaries.first { $0.id == threadId }
+        let cwd = state?.worktreePath
+            ?? summary?.worktreePath
+            ?? projects.first(where: { $0.id == summary?.projectId })?.path
+            ?? ""
+        let acpClientID = provider == .acp
+            ? (state?.acpClientId ?? acpSelectionParts(for: state?.model ?? summary?.model)?.clientId)
+            : nil
+        recordScopedSessionForTurn(
+            threadID: threadId,
+            provider: provider,
+            acpClientID: acpClientID,
+            nativeSessionID: nativeId,
+            cwd: cwd
+        )
     }
 
     /// The per-provider native-id map for a thread, preferring in-memory session
@@ -203,6 +219,36 @@ extension AppState {
     func resumeSessionId(for provider: AgentProvider, threadId: String) -> String? {
         guard !threadId.hasPrefix("pending-") else { return nil }
         let map = providerSessionIdMap(for: threadId)
+        let scoped = threadStore.scopedSessions(forLocalId: threadId)
+        let state = sessionStates[threadId]
+        let summary = allSessionSummaries.first { $0.id == threadId }
+        let cwd = state?.worktreePath
+            ?? summary?.worktreePath
+            ?? projects.first(where: { $0.id == summary?.projectId })?.path
+            ?? ""
+        let acpClientID = provider == .acp
+            ? (state?.acpClientId ?? acpSelectionParts(for: state?.model ?? summary?.model)?.clientId)
+            : nil
+
+        // When scoped references exist or a named SDK account is active, enforce
+        // account-scope and account-identity continuity so sessions never cross accounts.
+        let activeScope = activeSessionScope(for: provider, acpClientID: acpClientID)
+        if !scoped.isEmpty || activeScope != nil {
+            let ctx = executionContext(for: provider, acpClientID: acpClientID, cwd: cwd)
+            switch SessionContinuityEvaluator.evaluate(
+                threadID: threadId,
+                scopedSessions: scoped,
+                legacyProviderSessionIDs: map,
+                recordedACPClientID: state?.acpClientId,
+                context: ctx
+            ) {
+            case .resume(let nativeSessionID):
+                return nativeSessionID
+            case .startFresh, .requiresSignIn, .accountMismatch, .unverifiedLegacyOwnership, .missingACPClient:
+                return nil
+            }
+        }
+
         if let id = map[provider.rawValue] { return id }
         // No native id recorded for this provider. If the thread has no map at
         // all it predates per-provider ids and resumes on its own id; otherwise

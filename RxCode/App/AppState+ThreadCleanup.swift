@@ -1,6 +1,12 @@
 import Foundation
 import RxCodeCore
 
+enum ThreadCleanupMoveResult: Equatable {
+    case moved([ThreadTemporaryFiles.Item])
+    case threadBusy
+    case threadChanged
+}
+
 extension SessionStreamState {
     var blocksThreadCleanup: Bool {
         isStreaming || isLoadingFromDisk || !liveBackgroundTaskIds.isEmpty
@@ -31,9 +37,13 @@ extension AppState {
             )
         }
 
-        func trash(_ items: [ThreadTemporaryFiles.Item]) async -> [ThreadTemporaryFiles.Item] {
+        func trash(
+            _ items: [ThreadTemporaryFiles.Item],
+            canMove: (@MainActor @Sendable () -> Bool)? = nil
+        ) async -> [ThreadTemporaryFiles.Item] {
             await ThreadTemporaryFiles().moveToTrash(
-                items, messages: messages, through: end, protectedPaths: protectedPaths, activeThreads: activeThreads
+                items, messages: messages, through: end, protectedPaths: protectedPaths,
+                activeThreads: activeThreads, canMove: canMove
             )
         }
 
@@ -57,5 +67,61 @@ extension AppState {
         }
         return CleanupScope(messages: state.messages, updatedAt: summary?.updatedAt, streaming: state.isStreaming,
                             protectedPaths: paths, activeThreads: active)
+    }
+
+    func dismissThreadCleanup(for sessionKey: String, itemIDs: Set<String>) {
+        let id = resolveCurrentSessionId(sessionKey)
+        dismissedThreadCleanupItemIDs[id] = itemIDs
+    }
+
+    func dismissThreadCleanup(for sessionKey: String, items: [ThreadTemporaryFiles.Item]) {
+        dismissThreadCleanup(for: sessionKey, itemIDs: Set(items.map(\.id)))
+    }
+
+    func isThreadCleanupDismissed(for sessionKey: String, itemIDs: Set<String>) -> Bool {
+        let id = resolveCurrentSessionId(sessionKey)
+        guard let dismissed = dismissedThreadCleanupItemIDs[id] else { return false }
+        return dismissed == itemIDs
+    }
+
+    func isThreadCleanupDismissed(for sessionKey: String, items: [ThreadTemporaryFiles.Item]) -> Bool {
+        isThreadCleanupDismissed(for: sessionKey, itemIDs: Set(items.map(\.id)))
+    }
+
+    func threadCleanupRevision(for sessionKey: String) -> Int {
+        threadCleanupRevisionBySession[resolveCurrentSessionId(sessionKey)] ?? 0
+    }
+
+    func notifyThreadCleanupChanged(for sessionKey: String) {
+        let id = resolveCurrentSessionId(sessionKey)
+        threadCleanupRevisionBySession[id, default: 0] += 1
+    }
+
+    /// Re-verifies that the window still shows the reviewed thread and that the
+    /// thread is still eligible before moving any selected items to Trash.
+    func confirmThreadCleanupMove(
+        _ selection: [ThreadTemporaryFiles.Item],
+        for reviewedThreadID: String,
+        currentSessionID: String?,
+        trash: ((CleanupScope, [ThreadTemporaryFiles.Item]) async -> [ThreadTemporaryFiles.Item])? = nil
+    ) async -> ThreadCleanupMoveResult {
+        let reviewed = resolveCurrentSessionId(reviewedThreadID)
+        guard let currentSessionID, resolveCurrentSessionId(currentSessionID) == reviewed else {
+            return .threadChanged
+        }
+        guard let scope = cleanupScope(for: reviewed) else {
+            return .threadBusy
+        }
+        let moved: [ThreadTemporaryFiles.Item]
+        if let trash {
+            moved = await trash(scope, selection)
+        } else {
+            moved = await scope.trash(selection) { [weak self] in
+                guard let self else { return false }
+                return self.cleanupScope(for: reviewed) != nil
+            }
+        }
+        notifyThreadCleanupChanged(for: reviewed)
+        return .moved(moved)
     }
 }

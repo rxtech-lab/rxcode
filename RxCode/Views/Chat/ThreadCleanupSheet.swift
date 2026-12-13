@@ -3,9 +3,11 @@ import RxCodeCore
 import SwiftUI
 
 struct ThreadCleanupSheet: View {
+    static let busyThreadMessage = "This thread is active. Try again when it finishes."
+
     typealias Item = ThreadTemporaryFiles.Item
     let items: [Item]
-    let move: ([Item]) async -> [Item]
+    let move: ([Item]) async -> ThreadCleanupMoveResult
 
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<String>()
@@ -13,6 +15,7 @@ struct ThreadCleanupSheet: View {
     @State private var measured = Set<String>()
     @State private var confirming = false
     @State private var moving = false
+    @State private var busyMessage: String?
     @State private var failed = [Item]()
 
     private var selection: [Item] { items.filter { selected.contains($0.id) } }
@@ -31,6 +34,24 @@ struct ThreadCleanupSheet: View {
                 }
                 .listStyle(.inset)
                 Divider()
+                if let busyMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text(busyMessage)
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(Color.orange.opacity(0.1))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("thread-cleanup-busy-message")
+                    Divider()
+                }
                 HStack {
                     Text(selected.isEmpty ? "No items selected" : "\(selected.count) selected")
                     Spacer()
@@ -76,8 +97,11 @@ struct ThreadCleanupSheet: View {
         } message: {
             Text("This includes all contents of selected folders. Empty Trash in Finder to reclaim disk space.")
         }
-        .alert("Some items could not be moved", isPresented: Binding(get: { !failed.isEmpty }, set: { if !$0 { dismiss() } })) {
-            Button("Done") { dismiss() }
+        .alert("Some items could not be moved", isPresented: Binding(get: { !failed.isEmpty }, set: { if !$0 { failed = []; dismiss() } })) {
+            Button("Done") {
+                failed = []
+                dismiss()
+            }
         } message: {
             Text("These items changed, are in use, or are inaccessible.\n" + failed.map(\.url.lastPathComponent).joined(separator: "\n"))
         }
@@ -119,12 +143,21 @@ struct ThreadCleanupSheet: View {
 
     private func moveSelection() {
         let requested = selection
+        guard !requested.isEmpty else { return }
+        busyMessage = nil
         moving = true
         Task {
-            let moved = await move(requested)
+            let result = await move(requested)
             moving = false
-            failed = requested.filter { !moved.contains($0) }
-            if failed.isEmpty { dismiss() }
+            switch result {
+            case .threadBusy:
+                busyMessage = Self.busyThreadMessage
+            case .threadChanged:
+                dismiss()
+            case .moved(let moved):
+                failed = requested.filter { !moved.contains($0) }
+                if failed.isEmpty { dismiss() }
+            }
         }
     }
 }

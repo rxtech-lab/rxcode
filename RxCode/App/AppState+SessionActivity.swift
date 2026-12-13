@@ -15,6 +15,10 @@ import RxCodeCore
 struct SessionActivity: Equatable {
     var isStreaming = false
     var hasUncheckedCompletion = false
+    var isLoadingFromDisk = false
+    var hasBackgroundTasks = false
+    var lastMessageId: UUID?
+    var hasMessages = false
     /// Latest todo list reconstructed from in-memory messages, or `nil` when the
     /// transcript has none (callers fall back to the persisted snapshot).
     var liveTodos: TodoListSnapshot?
@@ -87,10 +91,22 @@ extension AppState {
                 previews[id] = state.computerUseWindows
             }
             let previous = next[id]
-            if previous?.isStreaming != state.isStreaming || previous?.hasUncheckedCompletion != state.hasUncheckedCompletion {
+            let hasBackgroundTasks = !state.liveBackgroundTaskIds.isEmpty
+            let lastMessageId = state.messages.last?.id
+            let hasMessages = !state.messages.isEmpty
+            if previous?.isStreaming != state.isStreaming
+                || previous?.hasUncheckedCompletion != state.hasUncheckedCompletion
+                || previous?.isLoadingFromDisk != state.isLoadingFromDisk
+                || previous?.hasBackgroundTasks != hasBackgroundTasks
+                || previous?.lastMessageId != lastMessageId
+                || previous?.hasMessages != hasMessages {
                 var activity = previous ?? SessionActivity()
                 activity.isStreaming = state.isStreaming
                 activity.hasUncheckedCompletion = state.hasUncheckedCompletion
+                activity.isLoadingFromDisk = state.isLoadingFromDisk
+                activity.hasBackgroundTasks = hasBackgroundTasks
+                activity.lastMessageId = lastMessageId
+                activity.hasMessages = hasMessages
                 next[id] = activity
                 flagsChanged = true
                 if (previous?.isStreaming ?? false) != state.isStreaming { streamingChanged = true }

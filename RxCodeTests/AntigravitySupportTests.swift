@@ -277,8 +277,7 @@ final class AntigravitySupportTests: XCTestCase {
     func testMainAgentCanStartAntigravityThroughBothBackends() async throws {
         let (native, spec, cwd) = try makeMockAntigravityFixture(behavior: "main_agent")
         let backends = SDKBackendFactory.makeBackends(
-            permissionServer: PermissionServer(), claudeBinary: { nil }, codexBinary: { nil },
-            acpClients: { [spec] }
+            permissionServer: PermissionServer(), manager: nil, claudeBinary: { nil }, codexBinary: { nil }
         )
         let sdk = try XCTUnwrap(backends[.acp])
         for backend in [native as any AgentBackend, sdk] {

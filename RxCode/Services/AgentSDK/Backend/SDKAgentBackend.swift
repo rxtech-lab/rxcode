@@ -19,6 +19,8 @@ import os
 actor SDKAgentBackend: AgentBackend {
     nonisolated let provider: RxCodeCore.AgentProvider
     nonisolated let staticCapabilities: CapabilitySet
+    /// Whether this provider's SDK client can take input mid-turn.
+    nonisolated let supportsSteering: Bool
 
     /// What client should run a given turn.
     ///
@@ -61,6 +63,9 @@ actor SDKAgentBackend: AgentBackend {
         var stderr: String = ""
     }
     private var turns: [UUID: Turn] = [:]
+    /// Stream IDs cancelled before `resolveClient` finished so a delayed
+    /// startup never submits a prompt to the underlying agent.
+    private var cancelledBeforeLaunch: Set<UUID> = []
     /// Failure detail of finalized turns. The UI finalizes on `.result` before
     /// it reads the error bubble text, so the detail must outlive the turn.
     private var finalizedStderr: [UUID: String] = [:]
@@ -68,11 +73,13 @@ actor SDKAgentBackend: AgentBackend {
     init(
         provider: RxCodeCore.AgentProvider,
         capabilities: CapabilitySet,
+        supportsSteering: Bool = false,
         permissionServer: PermissionServer,
         resolveClient: @escaping ClientResolver
     ) {
         self.provider = provider
         self.staticCapabilities = capabilities
+        self.supportsSteering = supportsSteering
         self.permissionServer = permissionServer
         self.resolveClient = resolveClient
     }
@@ -93,7 +100,10 @@ actor SDKAgentBackend: AgentBackend {
     }
 
     private func cancelTurn(_ streamId: UUID) async {
-        guard let client = turns[streamId]?.client else { return }
+        guard let client = turns[streamId]?.client else {
+            cancelledBeforeLaunch.insert(streamId)
+            return
+        }
         await client.cancel(turn: streamId)
     }
 
@@ -106,8 +116,9 @@ actor SDKAgentBackend: AgentBackend {
         return await resolved.client.availableReasoningLevels().map(ReasoningLevel.init)
     }
 
+    /// Hand extra input to the running turn's SDK client.
     func steer(streamId: UUID, prompt: String) async -> Bool {
-        guard let client = turns[streamId]?.client else { return false }
+        guard supportsSteering, let client = turns[streamId]?.client else { return false }
         return await client.steer(turn: streamId, prompt: prompt, attachments: [])
     }
 
@@ -117,6 +128,7 @@ actor SDKAgentBackend: AgentBackend {
     }
 
     func finalize(streamId: UUID) {
+        cancelledBeforeLaunch.remove(streamId)
         guard let turn = turns.removeValue(forKey: streamId), !turn.stderr.isEmpty else { return }
         // Background turns never read their detail; keep the buffer bounded.
         if finalizedStderr.count >= 32, let oldest = finalizedStderr.keys.first {
@@ -138,16 +150,38 @@ actor SDKAgentBackend: AgentBackend {
         _ request: BackendSendRequest,
         into continuation: AsyncStream<StreamEvent>.Continuation
     ) async {
+        if cancelledBeforeLaunch.remove(request.streamId) != nil || Task.isCancelled {
+            continuation.yield(.result(ResultEvent(
+                durationMs: 0, totalCostUsd: nil, sessionId: request.sessionId ?? "",
+                isError: false, totalTurns: nil, usage: nil, contextWindow: nil
+            )))
+            continuation.finish()
+            return
+        }
+
         guard let resolved = await resolveClient(request) else {
-            // No client for this turn means a misconfigured agent, not a
-            // transient failure. Report it the way a failed turn is reported so
-            // the UI finalizes instead of spinning.
+            // No client for this turn means a misconfigured or missing agent, not a
+            // transient failure. Report it so the UI finalizes and offers recovery.
             logger.error("[SDK] no client for provider=\(self.provider.rawValue, privacy: .public) stream=\(request.streamId)")
             turns[request.streamId] = Turn(bridge: AgentEventBridge(), client: NoOpAgentClient())
-            appendStderr("No \(provider.displayNameText) agent is configured.", for: request.streamId)
+            let missingMessage: String = if provider == .acp {
+                "The configured ACP client is missing or disabled. Open Settings → Agent to restore or configure it."
+            } else {
+                "No \(provider.displayNameText) agent is configured."
+            }
+            appendStderr(missingMessage, for: request.streamId)
             continuation.yield(.result(ResultEvent(
                 durationMs: nil, totalCostUsd: nil, sessionId: request.sessionId ?? "",
                 isError: true, totalTurns: nil, usage: nil, contextWindow: nil
+            )))
+            continuation.finish()
+            return
+        }
+
+        if cancelledBeforeLaunch.remove(request.streamId) != nil || Task.isCancelled {
+            continuation.yield(.result(ResultEvent(
+                durationMs: 0, totalCostUsd: nil, sessionId: request.sessionId ?? "",
+                isError: false, totalTurns: nil, usage: nil, contextWindow: nil
             )))
             continuation.finish()
             return

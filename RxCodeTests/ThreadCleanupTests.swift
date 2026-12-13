@@ -168,4 +168,161 @@ extension ThreadCleanupTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[1].path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[2].path))
     }
+
+    func testConfirmThreadCleanupMoveReturnsBusyWhenBackgroundWorkStarts() async throws {
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let threadID = "thread-busy-recheck"
+        let users = (0..<2).map { _ in ChatMessage(role: .user, content: "Run build") }
+        let folders = users.map { ThreadTemporaryFiles().workspace(for: $0.id) }
+        defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        state.updateState(threadID) { $0.messages = users }
+
+        let scope = try XCTUnwrap(state.cleanupScope(for: threadID))
+        let captured = await scope.items()
+        XCTAssertEqual(captured.count, 2)
+        XCTAssertEqual(state.sessionActivity[threadID]?.hasBackgroundTasks, false)
+
+        // Start background work after capturing two selected items while idle.
+        state.updateState(threadID) { $0.liveBackgroundTaskIds = ["bg-task-1"] }
+        XCTAssertEqual(state.sessionActivity[threadID]?.hasBackgroundTasks, true)
+
+        var trashCalled = false
+        let result = await state.confirmThreadCleanupMove(
+            captured,
+            for: threadID,
+            currentSessionID: threadID
+        ) { scope, items in
+            trashCalled = true
+            return await scope.trash(items)
+        }
+
+        XCTAssertEqual(result, .threadBusy)
+        XCTAssertFalse(trashCalled)
+        XCTAssertTrue(folders.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+
+        // Finishing background work flips SessionActivity back without adding a new message.
+        let lastID = state.sessionActivity[threadID]?.lastMessageId
+        state.updateState(threadID) { $0.liveBackgroundTaskIds = [] }
+        XCTAssertEqual(state.sessionActivity[threadID]?.hasBackgroundTasks, false)
+        XCTAssertEqual(state.sessionActivity[threadID]?.lastMessageId, lastID)
+        XCTAssertNotNil(state.cleanupScope(for: threadID))
+    }
+
+    func testConfirmThreadCleanupMoveReturnsThreadChangedOnSwitch() async throws {
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let threadID = "thread-a"
+        let user = ChatMessage(role: .user, content: "Build")
+        let folder = ThreadTemporaryFiles().workspace(for: user.id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        state.updateState(threadID) { $0.messages = [user] }
+
+        let captured = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(captured.count, 1)
+
+        var trashCalled = false
+        let switched = await state.confirmThreadCleanupMove(
+            captured,
+            for: threadID,
+            currentSessionID: "thread-b"
+        ) { scope, items in
+            trashCalled = true
+            return await scope.trash(items)
+        }
+        let cleared = await state.confirmThreadCleanupMove(
+            captured,
+            for: threadID,
+            currentSessionID: nil
+        ) { scope, items in
+            trashCalled = true
+            return await scope.trash(items)
+        }
+
+        XCTAssertEqual(switched, .threadChanged)
+        XCTAssertEqual(cleared, .threadChanged)
+        XCTAssertFalse(trashCalled)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testDismissThreadCleanupComparesUnorderedSetAndResetsOnChangeOrRelaunch() async throws {
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let threadID = "thread-dismiss"
+        let users = (0..<3).map { _ in ChatMessage(role: .user, content: "Check") }
+        let folders = users.map { ThreadTemporaryFiles().workspace(for: $0.id) }
+        defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
+        for folder in folders.prefix(2) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        state.updateState(threadID) { $0.messages = Array(users.prefix(2)) }
+
+        let initial = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(initial.count, 2)
+        state.dismissThreadCleanup(for: threadID, items: initial)
+
+        // Different order keeps the dismissal in effect.
+        XCTAssertTrue(state.isThreadCleanupDismissed(for: threadID, items: Array(initial.reversed())))
+
+        // Adding an eligible item ends the dismissal.
+        try FileManager.default.createDirectory(at: folders[2], withIntermediateDirectories: false)
+        state.updateState(threadID) { $0.messages = users }
+        let expanded = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(expanded.count, 3)
+        XCTAssertFalse(state.isThreadCleanupDismissed(for: threadID, items: expanded))
+
+        // Replacing an item at the same path ends the dismissal.
+        state.dismissThreadCleanup(for: threadID, items: expanded)
+        XCTAssertTrue(state.isThreadCleanupDismissed(for: threadID, items: expanded))
+        try FileManager.default.removeItem(at: folders[0])
+        try FileManager.default.createDirectory(at: folders[0], withIntermediateDirectories: false)
+        let replaced = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(replaced.count, 3)
+        XCTAssertFalse(state.isThreadCleanupDismissed(for: threadID, items: replaced))
+
+        // Fresh AppState (app relaunch) does not retain in-memory dismissal.
+        let relaunched = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        XCTAssertFalse(relaunched.isThreadCleanupDismissed(for: threadID, items: initial))
+    }
+
+    func testConfirmThreadCleanupMovePartialAndFullCleanupNotifiesRevision() async throws {
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let threadID = "thread-move-revision"
+        let users = (0..<2).map { _ in ChatMessage(role: .user, content: "Scratch") }
+        let folders = users.map { ThreadTemporaryFiles().workspace(for: $0.id) }
+        defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        state.updateState(threadID) { $0.messages = users }
+
+        let initial = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(initial.count, 2)
+        let firstRevision = state.threadCleanupRevision(for: threadID)
+
+        // Replace one folder before confirming so item-level validation skips it (partial cleanup).
+        let replacedItem = try XCTUnwrap(initial.first { $0.url.standardizedFileURL == folders[1].standardizedFileURL })
+        let intactItem = try XCTUnwrap(initial.first { $0.url.standardizedFileURL == folders[0].standardizedFileURL })
+        try FileManager.default.removeItem(at: folders[1])
+        try FileManager.default.createDirectory(at: folders[1], withIntermediateDirectories: false)
+
+        let partial = await state.confirmThreadCleanupMove(initial, for: threadID, currentSessionID: threadID)
+        XCTAssertEqual(partial, .moved([intactItem]))
+        XCTAssertGreaterThan(state.threadCleanupRevision(for: threadID), firstRevision)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folders[0].path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folders[1].path))
+        XCTAssertNotEqual(replacedItem.id, "")
+
+        // Refresh and move the remaining eligible item (full cleanup).
+        let remaining = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertEqual(remaining.count, 1)
+        let secondRevision = state.threadCleanupRevision(for: threadID)
+        let full = await state.confirmThreadCleanupMove(remaining, for: threadID, currentSessionID: threadID)
+        XCTAssertEqual(full, .moved(remaining))
+        XCTAssertGreaterThan(state.threadCleanupRevision(for: threadID), secondRevision)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folders[1].path))
+        let afterFull = await try XCTUnwrap(state.cleanupScope(for: threadID)).items()
+        XCTAssertTrue(afterFull.isEmpty)
+    }
 }

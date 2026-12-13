@@ -179,8 +179,9 @@ struct ProjectWindowView: View {
                             AgentConfirmationBanner()
                             PermissionQueueBanner()
                             ComputerUsePreviewBanner()
-                            ThreadDiffBanner()
+                            ThreadComposerBanner()
                             HookBannerHost(surface: .newProject, position: .aboveInputBox)
+                            PromptSuggestionStrip()
                         }
                     }, composerFooter: {
                         ComposerContextFooter()

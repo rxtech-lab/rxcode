@@ -427,6 +427,9 @@ extension AppState {
     }
 
     func refreshAgentInstallations() async {
+        await agentClientManager.refresh(checkUpdates: true, force: false)
+        await syncFromAgentClientManager()
+
         await loadClaudeCatalog()
         for provider in [AgentProvider.claudeCode, .codex] {
             reasoningLevelsByProvider.removeValue(forKey: provider)

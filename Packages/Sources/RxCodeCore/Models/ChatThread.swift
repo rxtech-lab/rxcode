@@ -32,6 +32,11 @@ public final class ChatThread {
     /// (like `cliSessionId`) so summary upserts never wipe it.
     public var providerSessionIdsJSON: String? = nil
 
+    /// Scoped native session references keyed by provider, configured client,
+    /// SDK `sessionScope`, non-secret account identity, and working directory.
+    /// Defaulted for clean SwiftData migration alongside `providerSessionIdsJSON`.
+    public var scopedSessionsJSON: String? = nil
+
     /// Versioned debate history, also carried by the approved implementation thread.
     @Attribute(.externalStorage) public var codingPlanData: Data? = nil
 
@@ -131,6 +136,20 @@ extension ChatThread {
         }
         set {
             providerSessionIdsJSON = (try? JSONEncoder().encode(newValue))
+                .flatMap { String(data: $0, encoding: .utf8) }
+        }
+    }
+
+    public var scopedSessions: [ScopedSessionReference] {
+        get {
+            guard let json = scopedSessionsJSON,
+                  let data = json.data(using: .utf8),
+                  let items = try? JSONDecoder().decode([ScopedSessionReference].self, from: data)
+            else { return [] }
+            return items
+        }
+        set {
+            scopedSessionsJSON = (try? JSONEncoder().encode(newValue))
                 .flatMap { String(data: $0, encoding: .utf8) }
         }
     }

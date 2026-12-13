@@ -87,6 +87,8 @@ extension AppState {
             ? hiddenMenuIDs.union(BuiltInContextMenuAction.all.map(\.id)) : hiddenMenuIDs
         enableAutoCIFix = workspaceDefaults.bool(for: "enableAutoCIFix", default: false)
         focusMode = workspaceDefaults.bool(for: "focusMode", default: false)
+        streamingMessageDelivery = workspaceDefaults.string(for: "streamingMessageDelivery")
+            .flatMap(StreamingMessageDelivery.init(rawValue:)) ?? .queue
         hiddenTaskProjectIds = Set(workspaceDefaults.stringArray(for: "hiddenTaskProjectIds").compactMap(UUID.init(uuidString:)))
         hiddenCloudProjectIds = Set(workspaceDefaults.stringArray(for: "hiddenCloudProjectIds"))
         showRightSidebar = workspaceDefaults.bool(for: AppStorageKeys.showRightSidebar, default: false)

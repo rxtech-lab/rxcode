@@ -2,7 +2,8 @@ import SwiftUI
 import RxCodeCore
 import RxCodeChatKit
 
-/// Shown below the input box on empty state so the user can quickly resume a recent chat.
+/// Shown below the input box on the new-thread page as a grid of thread cards
+/// so the user can quickly resume recent or pinned work.
 struct RecentChatsSuggestionList: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
@@ -15,32 +16,32 @@ struct RecentChatsSuggestionList: View {
 
     var body: some View {
         if shouldShow {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Recent threads")
-                    .font(.system(size: ClaudeTheme.size(11), weight: .semibold))
-                    .foregroundStyle(ClaudeTheme.textTertiary)
-                    .textCase(.uppercase)
-                    .padding(.horizontal, 14)
-                    .accessibilityAddTraits(.isHeader)
-
-                VStack(spacing: 0) {
-                    ForEach(suggestions, id: \.id) { summary in
-                        suggestionRow(summary)
-
-                        if summary.id != suggestions.last?.id {
-                            ClaudeThemeDivider()
-                                .padding(.leading, 38)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Jump back in")
+                        .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Text("^[\(scopedCount) thread](inflect: true)")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textTertiary)
+                        .monospacedDigit()
                 }
-                .clipShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium))
-                .overlay {
-                    RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium)
-                        .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
+                .padding(.horizontal, 4)
+
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 210), spacing: 10, alignment: .top)],
+                    alignment: .leading,
+                    spacing: 10
+                ) {
+                    ForEach(suggestions, id: \.id) { summary in
+                        suggestionCard(summary)
+                    }
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, 6)
+            .padding(.top, 18)
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("recent-threads-list")
@@ -95,38 +96,53 @@ struct RecentChatsSuggestionList: View {
         }
     }
 
-    private func suggestionRow(_ summary: ChatSession.Summary) -> some View {
+    private func suggestionCard(_ summary: ChatSession.Summary) -> some View {
         Button {
             appState.selectSession(id: summary.id, in: windowState)
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: summary.isPinned ? "pin.fill" : "bubble.left")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(summary.isPinned ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
-                    .frame(width: 16)
-                    .help(summary.isPinned ? String(localized: "Pinned") : "")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: summary.isPinned ? "pin.fill" : "text.bubble")
+                        .font(.system(size: ClaudeTheme.size(10), weight: .semibold))
+                        .foregroundStyle(summary.isPinned ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
+                        .help(summary.isPinned ? String(localized: "Pinned") : "")
+
+                    if let branch = summary.worktreeBranch, !branch.isEmpty {
+                        Label(branch, systemImage: "arrow.triangle.branch")
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(size: ClaudeTheme.size(10), weight: .medium))
+                            .foregroundStyle(ClaudeTheme.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Text(summary.updatedAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                        .font(.system(size: ClaudeTheme.size(10.5)))
+                        .foregroundStyle(ClaudeTheme.textTertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                }
 
                 Text(summary.title)
-                    .font(.system(size: ClaudeTheme.size(13)))
-                    .foregroundStyle(ClaudeTheme.textPrimary.opacity(0.88))
-                    .lineLimit(1)
+                    .font(.system(size: ClaudeTheme.size(12.5), weight: .medium))
+                    .foregroundStyle(ClaudeTheme.textPrimary.opacity(0.9))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                     .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer(minLength: 12)
-
-                Text(summary.updatedAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(ClaudeTheme.textTertiary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize()
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .contentShape(Rectangle())
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 82, maxHeight: 82, alignment: .topLeading)
+            .contentShape(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium))
         }
         .buttonStyle(.plain)
-        .hoverHighlight()
+        .threadCardStyle()
+        .accessibilityLabel(summary.title)
         .threadContextMenu(for: summary.id) {
             let chatSession = summary.makeSession()
 
@@ -189,19 +205,24 @@ struct RecentChatsSuggestionList: View {
         return !suggestions.isEmpty
     }
 
-    private var suggestions: [ChatSession.Summary] {
+    private var scopedSummaries: [ChatSession.Summary] {
         guard let projectId = windowState.selectedProject?.id else { return [] }
-        let scoped = appState.allSessionSummaries
+        return appState.allSessionSummaries
             .filter { $0.projectId == projectId && !$0.isArchived && !$0.isSideChat }
             .groupingBenchmarks()
+    }
+
+    private var scopedCount: Int { scopedSummaries.count }
+
+    private var suggestions: [ChatSession.Summary] {
+        let scoped = scopedSummaries
         let pinned = scoped
             .filter { $0.isPinned }
             .sorted { $0.updatedAt > $1.updatedAt }
-            .prefix(6)
-        // Always surface at least 4 unpinned suggestions; when pinned fill
-        // fewer than 6 slots, expand the unpinned section to keep the total
-        // at 6.
-        let unpinnedLimit = max(4, 6 - pinned.count)
+            .prefix(3)
+        // Pinned threads take at most half of the six cards so recent work
+        // always stays visible.
+        let unpinnedLimit = 6 - pinned.count
         let unpinned = scoped
             .filter { !$0.isPinned }
             .sorted { $0.updatedAt > $1.updatedAt }
@@ -231,20 +252,24 @@ struct RecentChatsSuggestionList: View {
     }
 }
 
-// MARK: - Hover Highlight
+// MARK: - Thread Card Style
 
-private struct HoverHighlightModifier: ViewModifier {
+private struct ThreadCardStyleModifier: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium)
         content
-            .background(isHovered ? ClaudeTheme.surfaceSecondary.opacity(0.5) : Color.clear)
+            .background(shape.fill(ClaudeTheme.surfaceSecondary.opacity(isHovered ? 0.85 : 0.4)))
+            .overlay(shape.strokeBorder(isHovered ? ClaudeTheme.accent.opacity(0.45) : ClaudeTheme.borderSubtle, lineWidth: 1))
+            .scaleEffect(isHovered ? 1.01 : 1)
+            .animation(.easeOut(duration: 0.15), value: isHovered)
             .onHover { isHovered = $0 }
     }
 }
 
 private extension View {
-    func hoverHighlight() -> some View {
-        modifier(HoverHighlightModifier())
+    func threadCardStyle() -> some View {
+        modifier(ThreadCardStyleModifier())
     }
 }

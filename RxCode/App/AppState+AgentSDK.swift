@@ -1,43 +1,86 @@
+import AgentManagementUI
 import Foundation
+import RxAgentClients
 import RxCodeCore
 
 extension AppState {
-    /// Defaults key that routes agent turns through RxAgentSDK instead of the
-    /// in-app `ClaudeService` / `CodexAppServer` / `ACPService`.
-    ///
-    /// A flag rather than a straight swap because the two implementations have
-    /// to be comparable on the same build: the SDK owns process spawning,
-    /// approval hooks and MCP rendering, so "does this behave the same?" is a
-    /// question only answerable by running the same thread both ways. It goes
-    /// away — along with the legacy services — once parity is established.
-    ///
-    /// Off unless explicitly set:
-    /// `defaults write com.rxlab.RxCode UseAgentSDK -bool YES`
+    /// Global override key for SDK execution. When explicitly set to `false`,
+    /// all three CLI providers roll back to their legacy services.
     static let useAgentSDKDefaultsKey = "UseAgentSDK"
 
-    static var isAgentSDKEnabled: Bool {
-        UserDefaults.standard.bool(forKey: useAgentSDKDefaultsKey)
+    /// Per-provider rollout keys so Claude Code, ACP/Antigravity, and Codex can
+    /// be enabled or rolled back independently for subsequent requests.
+    static func useAgentSDKProviderDefaultsKey(for provider: AgentProvider) -> String {
+        "UseAgentSDK.\(provider.rawValue)"
     }
 
-    /// Populate `agentBackendOverrides` with the SDK-backed implementations.
+    static var isAgentSDKEnabled: Bool {
+        if let explicit = UserDefaults.standard.object(forKey: useAgentSDKDefaultsKey) as? Bool {
+            return explicit
+        }
+        return true
+    }
+
+    static func isAgentSDKEnabled(
+        for provider: AgentProvider,
+        defaults: UserDefaults = .standard,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        guard provider == .claudeCode || provider == .acp || provider == .codex else {
+            return false
+        }
+        if let envValue = environment["RXCODE_AGENT_SDK_PROVIDER"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envValue.isEmpty
+        {
+            if envValue.lowercased() == "none" || envValue.lowercased() == "legacy" {
+                return false
+            }
+            if envValue.lowercased() == "all" {
+                return true
+            }
+            return AgentProvider(rawValue: envValue) == provider
+        }
+        let providerKey = useAgentSDKProviderDefaultsKey(for: provider)
+        if let providerExplicit = defaults.object(forKey: providerKey) as? Bool {
+            return providerExplicit
+        }
+        if let globalExplicit = defaults.object(forKey: useAgentSDKDefaultsKey) as? Bool {
+            return globalExplicit
+        }
+        // All three providers now default to RxAgentSDK 1.8.0 execution (with
+        // Codex pre-submission MCP verification and ManagedProcess lifetime watchers).
+        return true
+    }
+
+    /// Populate `agentBackendOverrides` with the SDK-backed implementations
+    /// according to the active per-provider rollout settings.
     ///
-    /// Overrides are what `backend(for:)` consults first, so this is the whole
-    /// of the switch — every call site already dispatches through that lookup.
+    /// Existing in-flight turns keep the backend bound in `activeTurnBackends`
+    /// when they started; changes here affect only subsequent requests.
     func installSDKBackendsIfEnabled() {
-        let trialProvider = ProcessInfo.processInfo.environment["RXCODE_AGENT_SDK_PROVIDER"].flatMap(AgentProvider.init(rawValue:))
-        guard Self.isAgentSDKEnabled || trialProvider != nil else { return }
+        let manager = agentClientManager
         let backends = SDKBackendFactory.makeBackends(
             permissionServer: permission,
-            claudeBinary: { [claude] in await claude.findClaudeBinary() },
-            codexBinary: { [codex] in await codex.findCodexBinary() },
-            acpClients: { @MainActor [weak self] in
-                self?.acpClients ?? []
+            manager: manager,
+            claudeBinary: { [claude] in
+                if let managed = await MainActor.run(body: { manager.nativeInstallation(for: .claude)?.executablePath }) {
+                    return managed
+                }
+                return await claude.findClaudeBinary()
+            },
+            codexBinary: { [codex] in
+                if let managed = await MainActor.run(body: { manager.nativeInstallation(for: .codex)?.executablePath }) {
+                    return managed
+                }
+                return await codex.findCodexBinary()
             }
         )
-        for (provider, backend) in backends where trialProvider == nil || provider == trialProvider {
-            // Codex chats use the app-server transport that verifies MCP inventory before turn/start.
-            guard provider != .codex else { continue }
-            agentBackendOverrides[provider] = backend
+        for provider in [AgentProvider.claudeCode, .acp, .codex] {
+            if Self.isAgentSDKEnabled(for: provider), let backend = backends[provider] {
+                agentBackendOverrides[provider] = backend
+            } else {
+                agentBackendOverrides.removeValue(forKey: provider)
+            }
         }
     }
 }

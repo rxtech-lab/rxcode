@@ -195,7 +195,8 @@ private struct GeneralRouteWindowView: View {
                     AgentConfirmationBanner()
                     PermissionQueueBanner()
                     ComputerUsePreviewBanner()
-                    ThreadDiffBanner()
+                    ThreadComposerBanner()
+                    PromptSuggestionStrip()
                 }
             }, composerFooter: {
                 ComposerContextFooter()

@@ -1,3 +1,4 @@
+import AgentManagementUI
 import Foundation
 import os
 import RxAgentClients
@@ -40,6 +41,8 @@ extension AppState {
         let loaded = await persistence.loadACPClients()
         acpClients = loaded
         pruneLegacyAntigravityCatalogClients()
+        runLegacyAgentConfigImportIfNeeded(legacySpecs: loaded)
+        await syncFromAgentClientManager()
         var hydratedAny = false
         for client in acpClients {
             if let persisted = client.thinkingLevelsByModel, !persisted.isEmpty {
@@ -66,6 +69,10 @@ extension AppState {
     func refreshACPRegistry(forceRefresh: Bool = false) async {
         acpRegistryLoading = true
         defer { acpRegistryLoading = false }
+        if let entries = try? await agentClientManager.registry.agents(forceRefresh: forceRefresh), !entries.isEmpty {
+            acpRegistry = Self.makeLegacyACPRegistry(from: entries)
+            return
+        }
         let snapshotURL = persistence.acpRegistrySnapshotURL()
         if let reg = await acpRegistryService.fetchRegistry(forceRefresh: forceRefresh, snapshotURL: snapshotURL) {
             acpRegistry = reg
@@ -196,7 +203,7 @@ extension AppState {
     }
 
     /// Sign-in methods the client advertises in its `initialize` response.
-    func acpAuthMethods(for id: String) async throws -> [ACPAuthMethod] {
+    func acpAuthMethods(for id: String) async throws -> [RxCodeCore.ACPAuthMethod] {
         guard let spec = acpClients.first(where: { $0.id == id }) else { return [] }
         return try await acp.authMethods(spec: spec, cwd: NSHomeDirectory())
     }
@@ -255,7 +262,7 @@ extension AppState {
         return false
     }
 
-    private func storedACPAuthVariableNames(spec: ACPClientSpec, methods: [ACPAuthMethod]) -> Set<String> {
+    private func storedACPAuthVariableNames(spec: ACPClientSpec, methods: [RxCodeCore.ACPAuthMethod]) -> Set<String> {
         Set(methods.flatMap { method -> [String] in
             guard case .envVar(let variables, _) = method.kind else { return [] }
             return variables.map(\.name).filter { spec.extraEnv[$0] != nil }
@@ -308,7 +315,7 @@ extension AppState {
         await refreshACPClientModels(id: id)
     }
 
-    func acpTerminalLogin(id: String, method: ACPAuthMethod) async throws -> InteractiveTerminalState {
+    func acpTerminalLogin(id: String, method: RxCodeCore.ACPAuthMethod) async throws -> InteractiveTerminalState {
         guard let spec = acpClients.first(where: { $0.id == id }),
               case .terminal(let command, let args, let env) = method.kind
         else { throw ACPError.protocolMismatch("Terminal sign-in is no longer available.") }

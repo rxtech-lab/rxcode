@@ -224,6 +224,9 @@ extension AppState {
                     bridge.acpUsageSnapshot = acpUsage
                 }
                 bridge.canSteer = self.canSteer(in: window)
+                if bridge.steersWhileStreaming != (self.streamingMessageDelivery == .steer) {
+                    bridge.steersWhileStreaming = self.streamingMessageDelivery == .steer
+                }
                 bridge.queueDispatchInProgress = state.queueDispatchInProgress
                 bridge.modelDisplayName = modelDisplayName(for: currentModel, provider: provider, in: window)
                 let studioKind = localStudioKind(currentModel, provider: provider)

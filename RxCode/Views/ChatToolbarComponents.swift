@@ -1,4 +1,5 @@
 import AppKit
+import AgentManagementUI
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -294,12 +295,7 @@ struct ChatDetailModifiers: ViewModifier {
                 design?.setChatPresented(false, id: chatViewID)
                 appState.setViewedChat(nil, for: chatViewID)
             }
-            .environment(\.chatTranscriptEndActions, AnyView(HStack(spacing: 8) {
-                if let id = windowState.currentSessionId {
-                    ThreadCleanupButton(threadID: id).id(id)
-                }
-                CodingSessionRatingButton()
-            }))
+            .environment(\.chatTranscriptEndActions, AnyView(CodingSessionRatingButton()))
             .contentShape(Rectangle())
             .contextMenu {
                 if let sessionID = windowState.currentSessionId,
@@ -385,9 +381,20 @@ struct ChatDetailModifiers: ViewModifier {
                     .environment(appState)
                     .environment(windowState)
             }
-            .sheet(isPresented: Bindable(windowState).showAntigravitySetup) {
-                AntigravitySetupSheet(targetWindow: windowState)
-                    .environment(appState)
+            .sheet(isPresented: Bindable(windowState).showAntigravitySetup, onDismiss: {
+                Task {
+                    await appState.handleAgentClientManagerRevisionChange()
+                    await appState.refreshAntigravityInstallation()
+                }
+            }) {
+                if appState.agentClientManager.antigravity == nil {
+                    AgentClientVersionSheet(target: .antigravity)
+                } else {
+                    AgentClientAccountSheet(
+                        manager: appState.agentClientManager,
+                        clientID: appState.sdkClientID(for: .acp, acpClientID: AppState.antigravityCanonicalClientID)
+                    )
+                }
             }
             .sheet(isPresented: Bindable(windowState).showEffortPicker) {
                 EffortPickerSheet()

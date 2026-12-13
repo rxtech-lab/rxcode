@@ -654,13 +654,20 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             // Sending mid-turn queues by default: the message goes out when the
             // current response finishes. The queued row is where the user
             // overrides that — steering it into the running turn, or
-            // interrupting to send it straight away.
+            // interrupting to send it straight away. The Message setting can
+            // make steering the default; the message is queued first either
+            // way, so a declined steer still leaves it waiting its turn.
+            let queuedIDs = Set(windowState.messageQueue.map(\.id))
             withAnimation(.easeOut(duration: 0.2)) {
                 chatBridge.enqueueMessage(text: windowState.inputText, attachments: windowState.attachments)
             }
             windowState.inputText = ""
             windowState.attachments = []
             resetIMEState()
+            if chatBridge.steersWhileStreaming, chatBridge.canSteer, !chatBridge.queueDispatchInProgress,
+               let queued = windowState.messageQueue.last(where: { !queuedIDs.contains($0.id) }) {
+                steerQueuedMessage(queued.id)
+            }
             return
         }
 

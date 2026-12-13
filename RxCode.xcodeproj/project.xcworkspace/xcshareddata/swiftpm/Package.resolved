@@ -168,8 +168,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
-        "revision" : "b384ce1c8bcd36c8b0dd2d459d5330d4395bc036",
-        "version" : "1.6.1"
+        "revision" : "9e1acf1b2f9d9a8b0547b4d1ba5b9da50e7138be",
+        "version" : "1.8.1"
       }
     },
     {

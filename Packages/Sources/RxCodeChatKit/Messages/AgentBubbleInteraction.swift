@@ -101,9 +101,6 @@ struct AgentBubbleInteraction<Content: View>: View {
     @ViewBuilder private func normalBubble(_ decoratedBubble: some View) -> some View {
         let accessibleBubble = interactiveBubble(decoratedBubble)
             .accessibilityElement(children: .combine)
-            #if os(iOS)
-            .accessibilityLabel(Text(verbatim: text), isEnabled: !isImage)
-            #endif
             .accessibilityValue(Text(reactions.accessibilityDescription))
             .accessibilityActions { accessibilityButtons }
 

@@ -245,7 +245,7 @@ final class AntigravitySupportTests: XCTestCase {
         var thinkingDiscoveredCount = 0
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             case .acpRestoreFailed(let f): restoreFailure = f
             case .acpThinkingLevelsDiscovered: thinkingDiscoveredCount += 1
@@ -310,7 +310,7 @@ final class AntigravitySupportTests: XCTestCase {
         for await event in stream {
             switch event {
             case .acpRestoreFailed(let f): restoreFailure = f
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             default: break
             }
         }
@@ -366,7 +366,7 @@ final class AntigravitySupportTests: XCTestCase {
         for await event in turn2 {
             switch event {
             case .acpModeStateChanged(let m): modeEvents.append(m)
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): turn2Result = r
             default: break
             }
@@ -471,7 +471,7 @@ final class AntigravitySupportTests: XCTestCase {
 
             if method == "initialize":
                 caps = {"loadSession": False, "sessionCapabilities": {}}
-                if behavior in ("resume_omit_id", "restore_fails"):
+                if behavior in ("resume_omit_id", "restore_fails", "fail_switch_to_manual"):
                     caps = {"loadSession": False, "sessionCapabilities": {"resume": {}}}
                 elif behavior == "load_with_replay":
                     caps = {"loadSession": True, "sessionCapabilities": {}}
@@ -481,11 +481,6 @@ final class AntigravitySupportTests: XCTestCase {
                 }})
             elif method == "session/new":
                 session_id = "new-sess-1"
-                if behavior == "restore_fails":
-                    send({"jsonrpc": "2.0", "method": "session/update", "params": {
-                        "sessionId": session_id,
-                        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "SILENT_NEW_SESSION"}}
-                    }})
                 send({"jsonrpc": "2.0", "id": rid, "result": {
                     "sessionId": session_id,
                     "modes": {
@@ -503,6 +498,8 @@ final class AntigravitySupportTests: XCTestCase {
                     send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": "Session not found"}})
                 else:
                     session_id = params.get("sessionId") or "resumed-fallback"
+                    if behavior == "fail_switch_to_manual":
+                        current_mode = "auto"
                     # Intentionally omit sessionId (matching catalog 1.5.2 behavior)
                     send({"jsonrpc": "2.0", "id": rid, "result": {
                         "modes": {
@@ -573,6 +570,8 @@ final class AntigravitySupportTests: XCTestCase {
                     text = "DECISIONS:" + ",".join(decisions)
                 elif behavior == "fail_switch_to_manual" and current_mode == "auto":
                     text = "PROMPT_EXECUTED_IN_AUTO"
+                elif behavior == "restore_fails":
+                    text = "SILENT_NEW_SESSION"
                 elif behavior == "resume_omit_id":
                     text = f"RESUMED:{session_id}"
                 elif behavior == "load_with_replay":

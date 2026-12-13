@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import RxCodeCore
 import UIKit
 
 /// In-process HTTP fixture used only by the cloud UI test launch mode.
@@ -141,7 +142,8 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
                     Self.generatedAvatar = true
                     Self.reviewingAvatar = false
                 } else {
-                    Self.reviewingAvatar = body["poses"] as? [String] == ["idle", "working", "thinking", "wave"]
+                    Self.reviewingAvatar = body["format"] as? String == "live2d"
+                        && body["poses"] as? [String] == AvatarDesign.presets
                         && body["transparent"] as? Bool == true
                 }
             } else if request.httpMethod == "PATCH" {
@@ -160,11 +162,11 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
             var history: [[String: Any]] = [["id": "first", "title": "Original look", "stage": "complete",
                 "status": "succeeded", "storageKey": "original", "isCurrent": !Self.generatedAvatar]]
             if Self.reviewingAvatar {
-                history.insert(["id": "review", "title": "Design", "stage": "complete", "status": "succeeded",
-                                "designPlan": ["idle", "working", "thinking", "wave"],
+                history.insert(["id": "review", "title": "Front view", "stage": "complete", "status": "succeeded",
+                                "designPlan": AvatarDesign.presets, "format": "live2d",
                                 "storageKey": "preview", "isCurrent": false], at: 0)
             } else if Self.generatedAvatar {
-                history.insert(["id": "second", "title": "Core poses", "stage": "complete",
+                history.insert(["id": "second", "title": "Live2D build", "stage": "complete", "format": "live2d",
                                 "status": "succeeded", "isCurrent": true], at: 0)
             }
             object = ["agent": contact, "profile": contact, "history": history]

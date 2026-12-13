@@ -384,25 +384,34 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wave only"].exists)
         capture("Refine Pose")
         app.buttons["Cancel"].firstMatch.tap()
-        app.swipeUp()
-        app.buttons["Add Pose"].tap()
-        XCTAssertTrue(app.navigationBars["Add Pose"].waitForExistence(timeout: 5))
-        capture("Add Pose")
-        app.buttons["Cancel"].firstMatch.tap()
-        app.buttons["avatar-generate"].tap()
+        XCTAssertTrue(app.buttons["Overall design"].waitForNonExistence(timeout: 5))
+        let form = app.collectionViews["avatar-studio-form"]
+        let generate = app.buttons["avatar-generate"]
+        scrollAvatarStudio(form, to: generate)
+        XCTAssertEqual(generate.label, "Preview Front View")
+        generate.tap()
         let approve = app.buttons["avatar-approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
-        capture("Review Avatar Design")
+        XCTAssertTrue(app.staticTexts["Review the front view"].exists)
+        capture("Review Front View")
         approve.tap()
-        XCTAssertTrue(app.buttons["avatar-pose-wave"].waitForExistence(timeout: 10))
-        app.swipeUp()
-        app.buttons["Generation History"].tap()
-        XCTAssertTrue(app.staticTexts["Core poses"].waitForExistence(timeout: 5))
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 10))
+        let history = app.buttons["Generation History"]
+        scrollAvatarStudio(form, to: history)
+        history.tap()
+        XCTAssertTrue(app.staticTexts["Live2D build"].waitForExistence(timeout: 5))
         app.buttons["Restore…"].tap()
         let confirm = app.buttons["Restore Avatar"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(app.staticTexts["Core poses"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Live2D build"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func scrollAvatarStudio(_ form: XCUIElement, to control: XCUIElement) {
+        XCTAssertTrue(form.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !control.isHittable { form.swipeUp() }
+        XCTAssertTrue(control.isHittable)
     }
 
     @MainActor

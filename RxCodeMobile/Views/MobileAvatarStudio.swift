@@ -143,6 +143,7 @@ private struct MobileAvatarStudio: View {
                     }
                 }
             }
+            .accessibilityIdentifier("avatar-studio-form")
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Avatar Studio")
             .navigationBarTitleDisplayMode(.inline)

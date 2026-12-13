@@ -294,6 +294,7 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var phoneAvatarStudios: [String: PhoneAvatarStudio] = [:]
     @ObservationIgnored var agentHubBroadcastTask: Task<Void, Never>?
     @ObservationIgnored var agentHubPersistenceTask: Task<Void, Never>?
+    let agentApps = AgentAppStore()
     var agentHubLoaded = false
     @ObservationIgnored var agentHubSaveRevision = 0
     @ObservationIgnored var agentHubSavedRevision = 0
@@ -1021,14 +1022,14 @@ final class AppState: IDEToolHandling {
     /// Keyed by `MCPServerInfo.id` (scope:projectPath:name) so rows with the same
     /// name across different scopes/projects don't collide.
     var mcpProbeResults: [String: MCPProbeResult] = [:]
+    var mcpLastSuccess: [String: Date] = [:]
     var mcpInFlightProbes: Set<String> = []
     var mcpIsLoading: Bool = false
     var mcpListError: String?
     var mcpPeriodicProbeTask: Task<Void, Never>?
     var mcpStateRevision = 0
-    /// 5 minutes — balances disconnect-detection latency against probe cost
-    /// (each tick spawns one stdio subprocess per stdio server).
-    static let mcpPeriodicProbeInterval: UInt64 = 300 * 1_000_000_000
+    /// Check due dates locally. Only expired or failed entries need discovery.
+    static let mcpPeriodicProbeInterval: UInt64 = 60 * 1_000_000_000
 
     /// Last project selected in any window — used to scope Local / Project MCP rows
     /// in the (window-less) Settings sheet.

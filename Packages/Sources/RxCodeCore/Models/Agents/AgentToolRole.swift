@@ -57,7 +57,7 @@ public enum AgentToolRoles {
 
     /// Tools only the main agent itself can use.
     static let mainAgentTools: Set<String> = [
-        IDEToolRegistry.agentSpawnSubagentTool.name, IDEToolRegistry.agentJobsTool.name,
+        IDEToolRegistry.agentAppsTool.name, IDEToolRegistry.agentSpawnSubagentTool.name, IDEToolRegistry.agentJobsTool.name,
         IDEToolRegistry.agentScheduleTool.name, IDEToolRegistry.agentHooksTool.name,
         IDEToolRegistry.agentRenameTool.name, IDEToolRegistry.agentContactTool.name, IDEToolRegistry.agentSendEmailTool.name,
     ]

@@ -45,6 +45,11 @@ extension AppState {
         guard let scope = managedMCPScope(sessionKey: sessionKey), let input = arguments.objectValue else {
             throw IDEToolError.notSupported("MCP tools are unavailable in this session.")
         }
+        if MCPRouter.lookups.contains(name) {
+            let result = try await mcp.lookupTools(name, input: input, scope: scope)
+            guard managedMCPScope(sessionKey: sessionKey) == scope else { throw CancellationError() }
+            return jsonTextResult(result)
+        }
         return try await mcp.callRoutedTool(name, arguments: input, in: scope) { [weak self] in
             guard await self?.managedMCPScope(sessionKey: sessionKey) == scope else {
                 throw IDEToolError.notSupported("The agent or project for this MCP call changed.")

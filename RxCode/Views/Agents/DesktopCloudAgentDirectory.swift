@@ -73,6 +73,20 @@ final class DesktopCloudAgentDirectory {
         }
     }
 
+    var sidebarContacts: [CloudAgentContact] {
+        contacts.filter { $0.status != "archived" }
+    }
+
+    var unmatchedSidebarConversations: [CloudConversation] {
+        let matchedIDs = Set(contacts.compactMap { existingDirectConversation(for: $0)?.id })
+        // Archived agents can disappear from contacts while their direct chats remain in the directory.
+        return directConversations.filter { conversation in
+            !matchedIDs.contains(conversation.id) && !conversation.members.contains {
+                $0.memberType == "agent" && $0.status == "archived"
+            }
+        }
+    }
+
     func existingDirectConversation(for contact: CloudAgentContact) -> CloudConversation? {
         directConversations.first {
             $0.id == contact.directConversationId || $0.members.contains { $0.memberType == "agent" && $0.memberId == contact.id }

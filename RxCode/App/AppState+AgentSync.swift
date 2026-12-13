@@ -37,6 +37,7 @@ extension AppState {
             hooks: agentHookCatalog, recognizesRepeatedMessages: true,
             supportsAgentRelay: relayAccountID != nil,
             agentRelayAccountTag: relayAccountID.map(AgentRelayAccount.tag(for:)))
+        hub.apps = agentApps.apps
         hub.projectGroups = localGroups
         hub.groupContacts = groupContacts
         MobileSyncService.shared.agentHubSyncSeq &+= 1
@@ -96,6 +97,15 @@ extension AppState {
     /// Applies one agent change or message from a paired phone.
     func performPhoneAgentRequest(_ request: AgentRequestPayload) async throws -> AgentResultPayload {
         switch request.operation {
+        case .manageApp:
+            guard let command = request.appCommand else { throw AgentAppError.invalid }
+            if case .review = command.action {
+                var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)
+                result.appReviewCode = try agentApps.review(command)
+                return result
+            }
+            try await agentApps.perform(command, local: false)
+            return AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)
         case .groupDirectory:
             var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)
             result.members = localGroupMembers

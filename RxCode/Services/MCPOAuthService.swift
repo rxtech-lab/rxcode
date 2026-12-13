@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 import RxCodeCore
 
 extension MCPServerRecord {
@@ -129,6 +130,12 @@ actor MCPOAuthService {
 
     /// Changes on sign-in or sign-out. Refreshing a token preserves the open App's authorization.
     func authorizationGeneration(for account: Account) -> UUID? { generations[account] }
+
+    /// Separate persisted metadata by credential without writing tokens to the catalog.
+    func catalogIdentity(for account: Account) throws -> String {
+        guard let token = try read(account.storageKey)?.accessToken else { return "anonymous" }
+        return Data(SHA256.hash(data: Data(token.utf8))).base64EncodedString()
+    }
 
     func signOut(_ account: Account) throws {
         try delete(account.storageKey)

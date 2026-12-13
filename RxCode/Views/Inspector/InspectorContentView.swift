@@ -3,7 +3,7 @@ import RxCodeCore
 
 // MARK: - InspectorContentView
 
-/// Content for a Terminal, Run, or Views tab. Terminal sessions belong to the tab.
+/// Content for a workspace tool tab. Terminal sessions belong to the tab.
 struct InspectorContentView: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
@@ -67,6 +67,8 @@ struct InspectorContentView: View {
                 )
             case .extensions:
                 ExtensionsInspectorView()
+            case .processes:
+                ProcessInspectorView()
             case .views:
                 AgentViewsInspectorView()
             }

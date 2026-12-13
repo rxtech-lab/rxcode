@@ -34,6 +34,7 @@ struct AgentDetailView: View {
                 case .subagents: AgentSubagentsView(agent: agent, openThread: openThread)
                 case .activity: AgentActivityView(agent: agent, openThread: openThread)
                 case .memory: AgentMemoryView(agent: agent)
+                case .apps: DesktopAgentApps(owner: agent.id.uuidString)
                 case .schedules: ScheduledTasksView(agentID: agent.id)
                 }
             }
@@ -123,6 +124,7 @@ struct AgentDetailView: View {
         case .activity:
             state.agentJobs.filter { ($0.agentId == agent.id || $0.targetAgentId == agent.id) && !$0.isAssignment && $0.status.isActive }.count
         case .memory: state.agentMemory(agent.id).count
+        case .apps: state.agentApps.apps.filter { $0.owner == agent.id.uuidString }.count
         case .schedules: state.agentSchedules(agent.id).count
         case .chat: nil
         }
@@ -155,6 +157,9 @@ struct AgentDetailView: View {
             // go straight to the agent even while it is replying. Subagent
             // threads keep the full transcript of their tool work.
             .environment(\.isAgentConversation, !isSubagentThread)
+            .environment(\.agentAppDestination, { id, _ in
+                AnyView(DesktopAgentApps(owner: agent.id.uuidString, selected: id))
+            })
             .environment(\.agentConversationActions, isSubagentThread ? nil : conversationActions)
             .agentMessageDeletion(conversationID: sessionID, enabled: !isSubagentThread && sessionID != nil) { deletion in
                 guard let sessionID else { return }
@@ -200,7 +205,7 @@ struct AgentDetailView: View {
 }
 
 enum AgentDetailTab: String, CaseIterable {
-    case chat, subagents, activity, memory, schedules
+    case chat, subagents, activity, memory, schedules, apps
 }
 
 /// Explains which of the agent's threads is open when it isn't a plain

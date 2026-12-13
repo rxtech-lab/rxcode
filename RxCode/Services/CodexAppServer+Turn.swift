@@ -591,7 +591,7 @@ extension CodexAppServer {
                 ?? params["_meta"]?.objectValue
                 ?? params["meta"]?.objectValue
                 ?? [:]
-            let toolTitle = Self.firstString(in: meta, keys: ["tool_title", "toolTitle", "tool", "name"])
+            let toolTitle = Self.firstString(in: meta, keys: ["tool_name", "tool_title", "toolTitle", "tool", "name"])
             let toolName = toolTitle.map { "mcp__\(serverName)__\($0)" } ?? "mcp__\(serverName)"
             var input = params
             if let message = Self.firstString(in: request, keys: ["message"]) {

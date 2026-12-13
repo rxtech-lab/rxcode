@@ -4,6 +4,27 @@ import Testing
 
 @Suite("Agent hub models")
 struct AgentHubModelTests {
+    @Test("Agent apps stay in the originating conversation across delegation")
+    func nativeAgentApps() {
+        let agent = AgentProfile(name: "Atlas")
+        for provider in [AgentProvider.codex, .claudeCode, .acp] {
+            func prompt(_ role: AgentPromptBuilder.Role) -> String {
+                AgentPromptBuilder.context(agent: agent, role: role, memory: [], jobs: [], schedules: [],
+                    provider: provider, model: nil, hasIDETools: true, hasPairedPhone: true)
+            }
+            let main = prompt(.conversation)
+            #expect(main.contains("show_ui"))
+            #expect(main.contains("mini_app"))
+            #expect(main.contains("top-level app"))
+            #expect(main.contains("inputWatts"))
+            #expect(main.contains("ide__agent_list_apps"))
+            #expect(main.contains("individual power field times are unknown"))
+            #expect(main.contains("Omit refresh buttons"))
+            #expect(main.contains("call the UI tool yourself"))
+            #expect(prompt(.subagent).contains("Do not start a server"))
+        }
+    }
+
     @Test("a profile decodes from a record that only has an id")
     func tolerantProfileDecoding() throws {
         let id = UUID()

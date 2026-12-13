@@ -7,7 +7,7 @@ public enum AgentSection: CaseIterable, Sendable {
 
 /// Only known IDs with an installed implementation can become actions.
 public enum AgentCapacity: String, CaseIterable, Codable, Sendable, Identifiable {
-    case chat, voiceChat, editAgent, setup, remoteDesktop, subagents, activity, memory, schedules, events, messages, notebook, email, mcp, stop, clearMessages, archiveAgent, deleteAgent
+    case chat, voiceChat, editAgent, setup, remoteDesktop, subagents, activity, memory, schedules, apps, events, messages, notebook, email, mcp, stop, clearMessages, archiveAgent, deleteAgent
     public var id: Self { self }
 
     public var presentation: (title: String, symbol: String, section: AgentSection) {
@@ -21,6 +21,7 @@ public enum AgentCapacity: String, CaseIterable, Codable, Sendable, Identifiable
         case .activity: ("Activity", "waveform.path.ecg", .workspace)
         case .memory: ("Memory", "brain", .workspace)
         case .schedules: ("Schedules", "calendar.badge.clock", .workspace)
+        case .apps: ("Apps", "square.grid.2x2", .workspace)
         case .events: ("Events", "bell", .workspace)
         case .messages: ("Messages from Agent", "bell.badge", .workspace)
         case .notebook: ("Notebook", "book.closed", .resources)
@@ -35,10 +36,10 @@ public enum AgentCapacity: String, CaseIterable, Codable, Sendable, Identifiable
 
     public static let localDefaults: [Self] = [
         .chat, .editAgent, .voiceChat, .remoteDesktop, .subagents, .activity, .memory,
-        .schedules, .events, .email, .messages, .clearMessages, .deleteAgent
+        .schedules, .apps, .events, .email, .messages, .clearMessages, .deleteAgent
     ]
     public static let legacyCloud: [Self] = [
-        .chat, .editAgent, .setup, .memory, .schedules, .events, .notebook, .email, .mcp, .stop, .clearMessages
+        .chat, .editAgent, .setup, .memory, .schedules, .apps, .events, .notebook, .email, .mcp, .stop, .clearMessages
     ]
 }
 
@@ -164,7 +165,7 @@ public protocol AgentInterface: Sendable {
 
 public extension AgentInterface {
     func supports(_ feature: AgentCapacity) -> Bool {
-        capacities.contains(feature) && operations.supports(feature)
+        (capacities.contains(feature) || (feature == .apps && capacities.contains(.schedules))) && operations.supports(feature)
     }
 
     func enabled(_ feature: AgentCapacity) -> Bool {
@@ -187,6 +188,7 @@ public extension AgentInterface {
         case .activity: activity()
         case .memory: memory()
         case .schedules: schedules()
+        case .apps: run(.apps)
         case .events: events()
         case .messages: messages()
         case .notebook: notebook()

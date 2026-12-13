@@ -73,6 +73,9 @@ extension CodexAppServer {
                     hasConnectedIDEBridge = true
                 } else if isBridge, status == "starting" || status == "notStarted" {
                     hasPendingIDEBridge = true
+                } else if isBridge, status == "failed" {
+                    throw CodexError.startupFailed(method: "mcpServerStatus/list", directory: cwd,
+                        detail: "Codex could not connect to the local RxCode IDE bridge. Retry the turn.")
                 } else if status != "disabled" {
                     throw failure("Unexpected MCP connection state for \(name): \(status).")
                 }

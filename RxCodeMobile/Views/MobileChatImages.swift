@@ -526,7 +526,7 @@ private struct MobileChatPhotoViewer: View {
                 MobileZoomableImage(image: image, label: title, allowsDoubleTapZoom: true)
             }
         }
-        .ignoresSafeArea(.container, edges: .vertical)
+        .ignoresSafeArea(.container)
         .preferredColorScheme(.dark)
         .overlay(alignment: .top) {
             HStack {

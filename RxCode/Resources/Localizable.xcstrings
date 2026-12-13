@@ -1668,6 +1668,9 @@
         }
       }
     },
+    "%lld running" : {
+
+    },
     "%lld screens" : {
       "localizations" : {
         "en" : {
@@ -4098,6 +4101,9 @@
     "All metrics" : {
 
     },
+    "All Processes" : {
+
+    },
     "All project cards are hidden. Restore them from Project Cards." : {
 
     },
@@ -5034,6 +5040,9 @@
     "Asked %@" : {
 
     },
+    "Asking agent…" : {
+
+    },
     "Assign an agent to a task and move it into a chat column to start work." : {
       "localizations" : {
         "ko" : {
@@ -5622,6 +5631,9 @@
           }
         }
       }
+    },
+    "Average power" : {
+
     },
     "Average share of the 5-hour limit one task of this model uses. Plans without a 5-hour limit show 7d / task instead." : {
       "localizations" : {
@@ -9444,6 +9456,12 @@
           }
         }
       }
+    },
+    "CPU" : {
+
+    },
+    "CPU is per core. Power uses macOS energy counters between samples. A dash means no reading is available." : {
+
     },
     "Create" : {
       "localizations" : {
@@ -13710,6 +13728,9 @@
     "Exchange stopped" : {
 
     },
+    "Executable" : {
+
+    },
     "exit %d" : {
       "localizations" : {
         "ko" : {
@@ -13872,6 +13893,9 @@
           }
         }
       }
+    },
+    "Explain with Agent" : {
+
     },
     "Export a ZIP with analytics and the full available chat history of recorded sessions. All providers use a shared message format, including text, tool calls and results. Attachment files are not included. Unavailable histories are listed in the manifest." : {
 
@@ -19247,6 +19271,9 @@
     "Memory fit" : {
 
     },
+    "Memory footprint" : {
+
+    },
     "Memory History" : {
       "localizations" : {
         "ko" : {
@@ -21150,6 +21177,9 @@
     "No Local Models" : {
 
     },
+    "No local RxCode processes are running." : {
+
+    },
     "No local transcription model is installed yet. Apple on-device speech recognition will be used automatically until you install an audio transcription model in Local Models." : {
 
     },
@@ -21390,6 +21420,9 @@
 
     },
     "No preview data yet" : {
+
+    },
+    "No Processes" : {
 
     },
     "No profiles for this project" : {
@@ -23626,6 +23659,9 @@
         }
       }
     },
+    "Owner" : {
+
+    },
     "Package" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -23787,6 +23823,9 @@
 
     },
     "Parent" : {
+
+    },
+    "Parent PID" : {
 
     },
     "Parents" : {
@@ -24191,6 +24230,12 @@
           }
         }
       }
+    },
+    "PID" : {
+
+    },
+    "PID %@" : {
+
     },
     "Pin" : {
       "localizations" : {
@@ -24633,6 +24678,9 @@
 
     },
     "Proactive Talk & Daily Report" : {
+
+    },
+    "Process" : {
 
     },
     "Profile" : {
@@ -25785,6 +25833,9 @@
     "Refresh setup" : {
 
     },
+    "Refresh tools" : {
+
+    },
     "Refresh usage" : {
       "localizations" : {
         "ko" : {
@@ -25802,6 +25853,9 @@
       }
     },
     "Refreshing catalog..." : {
+
+    },
+    "Refreshing tools…" : {
 
     },
     "Regenerate" : {
@@ -29478,6 +29532,9 @@
     "Send Now" : {
 
     },
+    "Send SIGTERM to PID %@ only? This can interrupt active work or disconnect an agent. Unsaved changes may be lost." : {
+
+    },
     "Send test notification" : {
       "localizations" : {
         "ko" : {
@@ -29621,6 +29678,9 @@
       }
     },
     "Server details" : {
+
+    },
+    "Server disabled" : {
 
     },
     "Server stopped" : {
@@ -30010,6 +30070,9 @@
           }
         }
       }
+    },
+    "Shares the executable name and resource readings with your configured agent. Arguments, paths and chat content stay private." : {
+
     },
     "Shortcuts" : {
       "localizations" : {
@@ -30654,6 +30717,9 @@
           }
         }
       }
+    },
+    "Showing cached tools. %@" : {
+
     },
     "Showing effective MCP state for this project" : {
       "localizations" : {
@@ -31612,6 +31678,9 @@
           }
         }
       }
+    },
+    "Start an agent or open a terminal in this thread." : {
+
     },
     "Start Debate" : {
 
@@ -32808,6 +32877,15 @@
 
     },
     "Terminal Actions" : {
+
+    },
+    "Terminate" : {
+
+    },
+    "Terminate %@?" : {
+
+    },
+    "Terminate…" : {
 
     },
     "Test connection" : {
@@ -35299,6 +35377,9 @@
     "Updated Chrome to %@" : {
 
     },
+    "Updates every 2s" : {
+
+    },
     "Updating card…" : {
 
     },
@@ -36194,6 +36275,12 @@
           }
         }
       }
+    },
+    "View details and refresh tools" : {
+
+    },
+    "View details for %@" : {
+
     },
     "View Diff" : {
       "localizations" : {

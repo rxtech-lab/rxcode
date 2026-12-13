@@ -321,6 +321,7 @@ struct CloudAgentProfileEditor: View {
         case memory = "Memory"
         case notebook = "Notebook"
         case schedules = "Schedules"
+        case apps = "Apps"
 
         var id: Self { self }
 
@@ -332,6 +333,7 @@ struct CloudAgentProfileEditor: View {
             case .memory: .memory
             case .notebook: .notebook
             case .schedules: .schedules
+            case .apps: .apps
             }
         }
 
@@ -343,6 +345,7 @@ struct CloudAgentProfileEditor: View {
             case .memory: "brain"
             case .notebook: "book.closed"
             case .schedules: "calendar"
+            case .apps: "square.grid.2x2"
             }
         }
     }
@@ -472,6 +475,7 @@ struct CloudAgentProfileEditor: View {
                 case .mcp: CloudAgentMCPView(agent: agent, api: api, onUpdated: refreshContact)
                 case .memory: CloudAgentMemoryView(agent: agent, api: api)
                 case .notebook: CloudAgentNotebookView(agent: agent, api: api)
+                case .apps: DesktopAgentApps(owner: "cloud:" + agent.id)
                 case .schedules: CloudAgentSchedulesView(agent: agent, api: api)
                 }
             }

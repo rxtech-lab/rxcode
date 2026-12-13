@@ -356,7 +356,7 @@ extension AppState {
         // Warm MCP server statuses in the background so the Settings sheet
         // shows live connection results without the user clicking "Test".
         Task { [weak self] in
-            await self?.refreshAndProbeAllMCPServers()
+            await self?.refreshAndProbeAllMCPServers(force: false)
         }
 
         // Warm the rate-limit usage so the menu-bar label has data before the

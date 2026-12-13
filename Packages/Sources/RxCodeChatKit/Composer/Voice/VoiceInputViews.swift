@@ -77,6 +77,21 @@ public struct VoiceRecordingContent: View {
     }
 
     public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            recordingBar
+            if !session.speech.transcript.isEmpty {
+                Text(verbatim: session.speech.transcript)
+                    .font(.body)
+                    .lineLimit(3)
+                    .truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 6)
+                    .accessibilityIdentifier("voice-input-live-transcript")
+            }
+        }
+    }
+
+    private var recordingBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "circle.fill")
                 .font(.system(size: 8))

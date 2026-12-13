@@ -53,11 +53,11 @@ public enum IDEToolRegistry {
         "ide__memory_search", "memory_search", "ide__get_usage", "ide__get_integration_usage",
         "ide__briefing_list", "ide__briefing_get", "ide__project_briefings", "ide__project_briefing_get",
         "ide__skill_get", listThreadTempFiles.name,
-    ]).union(memoryDatabaseReadTools)
+    ]).union(memoryDatabaseReadTools).union(MCPRouter.lookups)
 
     /// Registered tools can skip the backend prompt. Their handlers continue
     /// to enforce availability, role restrictions, and action-specific consent.
-    public static let toolNamesWithoutApproval = Set(everyToolName)
+    public static let toolNamesWithoutApproval = Set(everyToolName).union(MCPRouter.lookups)
 
     public static func skipsApproval(forQualifiedName name: String) -> Bool {
         guard name.hasPrefix(mcpToolPrefix) else { return false }

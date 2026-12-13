@@ -24,7 +24,11 @@ extension AppState {
         let records = try await mcp.globalRecords()
         let route = toolCall.name.hasPrefix("mcp__rxcode-ide__")
             ? String(toolCall.name.dropFirst("mcp__rxcode-ide__".count)) : toolCall.name
-        let origin = if route.hasPrefix("mcp_route_") {
+        let origin: (MCPServerRecord, String)? = if route == MCPRouter.use,
+            let server = records.first(where: { $0.name == toolCall.input["server"]?.stringValue }),
+            let name = toolCall.input["tool"]?.stringValue {
+            (server, name)
+        } else if route.hasPrefix("mcp_route_") {
             await mcp.routedToolOrigin(route, records: records, projectPath: projectPath)
         } else {
             Self.mcpAppOrigin(for: toolCall, records: records)

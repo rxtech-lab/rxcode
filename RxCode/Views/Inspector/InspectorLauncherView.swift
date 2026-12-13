@@ -165,7 +165,7 @@ struct InspectorLauncherView: View {
 
     private var destinations: [InspectorTabKind] {
         var kinds: [InspectorTabKind] = [.sideChat(InspectorSideChat(parentSessionID: "")), .browser, .preview,
-                                         .tool(.terminal), .tool(.run), .tool(.views)]
+                                         .tool(.terminal), .tool(.run), .tool(.processes), .tool(.views)]
         if ExtensionFeatures.isV2Enabled { kinds.append(.tool(.extensions)) }
         return kinds
     }

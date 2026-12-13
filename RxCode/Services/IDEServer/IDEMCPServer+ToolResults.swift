@@ -49,7 +49,7 @@ extension IDEMCPServer {
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
-            "openWorldHint": ["ide__get_ci_status", "ide__search_docs", "ide__skill_get"].contains(tool.name),
+            "openWorldHint": MCPRouter.lookups.contains(tool.name) || ["ide__get_ci_status", "ide__search_docs", "ide__skill_get"].contains(tool.name),
         ]
     }
 

@@ -306,6 +306,9 @@ private struct MobileAgentConversationView: View {
         Group {
             if let sessionID {
                 MobileChatView(sessionID: sessionID, showsThreadToolbar: false, attachmentAgent: agent)
+                    .environment(\.agentAppDestination, { id, _ in
+                        AnyView(MobileAgentApps(owner: agent.id.uuidString, selected: id))
+                    })
                     .agentMessageDeletion(conversationID: sessionID, enabled: state.isPaired) { [peer = state.pairedDesktopPubkey] deletion in
                         guard state.pairedDesktopPubkey == peer else { throw CancellationError() }
                         let result = try await state.performAgentRequest(.init(
@@ -409,6 +412,7 @@ private struct MobileAgentActionsSheet: View, Equatable {
         ops.register(.activity) { path.append(.activity) }
         ops.register(.memory) { path.append(.memory) }
         ops.register(.email) { path.append(.email) }
+        ops.register(.apps) { path.append(.apps) }
         ops.register(.schedules) { path.append(.schedules) }
         if hasEvents { ops.register(.events) { path.append(.events) } }
         if hasPhoneMessages { ops.register(.messages) { path.append(.messages) } }
@@ -437,6 +441,7 @@ private struct MobileAgentActionsSheet: View, Equatable {
         case .subagents: MobileAgentJobsView(agentID: agentID, assignments: true)
         case .activity: MobileAgentJobsView(agentID: agentID)
         case .memory: MobileAgentMemoryView(agentID: agentID)
+        case .apps: MobileAgentApps(owner: agentID.uuidString)
         case .schedules: MobileAgentSchedulesView(agentID: agentID)
         case .events: MobileAgentEventsView(agentID: agentID).navigationTitle("Events")
         case .email:

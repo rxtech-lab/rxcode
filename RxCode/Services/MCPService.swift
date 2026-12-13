@@ -9,10 +9,11 @@ import os
 /// Provider sessions receive only the RxCode bridge.
 actor MCPService {
 
-    private let baseURL: URL
-    private let claudeService: ClaudeService
+    let baseURL: URL
+    let claudeService: ClaudeService
     let oauth: MCPOAuthService
     let routeLogger = Logger(subsystem: "com.claudework", category: "MCPRouting")
+    var catalog = Catalog()
     var routedToolOrigins: [String: (UUID, String)] = [:]
     private var checkedOAuthMigration = false
     private let logger = Logger(subsystem: "com.claudework", category: "MCPService")
@@ -450,7 +451,7 @@ actor MCPService {
         baseURL.appendingPathComponent("GeneratedMCP", isDirectory: true)
     }
 
-    private func loadConfig() throws -> MCPConfiguration {
+    func loadConfig() throws -> MCPConfiguration {
         let url = configURL()
         guard FileManager.default.fileExists(atPath: url.path) else { return MCPConfiguration() }
         var config = try JSONDecoder().decode(MCPConfiguration.self, from: Data(contentsOf: url))
@@ -470,6 +471,7 @@ actor MCPService {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(config)
         try data.write(to: url, options: .atomic)
+        invalidateChangedCatalogs(config.servers)
     }
 
     private func writeGeneratedConfig(data: Data, filename: String) throws -> String {

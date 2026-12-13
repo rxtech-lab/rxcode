@@ -245,6 +245,43 @@ final class MobileAgentConversationUITests: XCTestCase {
         galleryPhotos.firstMatch.tap()
         let back = app.buttons["agent-photo-gallery-back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+        defer { if isPhone { XCUIDevice.shared.orientation = .portrait } }
+        if isPhone {
+            XCUIDevice.shared.orientation = .landscapeRight
+            let photo = app.images["First.png"].firstMatch
+            let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.frame.width > app.frame.height && photo.exists &&
+                    abs(photo.frame.midX - app.frame.midX) < 2 && abs(photo.frame.height - app.frame.height) < 2
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            // An app-only screenshot can be cropped to the old bounds after rotation.
+            let screenshot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "Landscape photo detail"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            // This tall photo leaves black space on both sides, including the side safe areas.
+            let image = try XCTUnwrap(screenshot.image.cgImage)
+            let sample = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            // The screen capture can store landscape rotation in the orientation metadata.
+            func brightness(at fraction: CGFloat) throws -> UInt8 {
+                let landscape = image.width > image.height
+                let x = CGFloat(image.width) * (landscape ? fraction : 0.5)
+                let y = CGFloat(image.height) * (landscape ? 0.5 : fraction)
+                let patch = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 8, height: 8)))
+                sample.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return try XCTUnwrap(sample.data).load(as: UInt8.self)
+            }
+            XCTAssertGreaterThan(try brightness(at: 0.5), 50, "Expected the teal photo in the center")
+            for edge: CGFloat in [0.025, 0.975] {
+                XCTAssertLessThan(try brightness(at: edge), 16, "Gap at the edge of the photo viewer")
+            }
+        }
         back.tap()
         XCTAssertTrue(app.navigationBars["2 Images"].waitForExistence(timeout: 5))
     }

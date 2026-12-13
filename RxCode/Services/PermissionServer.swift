@@ -73,8 +73,17 @@ actor PermissionServer {
     /// CLI that fell back to Manual because auto mode is unavailable.
     private var claudeCLIModes: [String: String] = [:]
 
-    /// Safe: CLI tool names are alphanumeric (`Bash`, `Edit`, `mcp__server__name`).
-    private static func sessionToolKey(sid: String, tool: String) -> String {
+    /// A session grant for a routed operation covers only that server and tool.
+    private static func sessionToolKey(sid: String, tool: String, input: [String: JSONValue]) -> String {
+        let payload = input["tool_params"]?.objectValue ?? input["Arguments"]?.objectValue ?? input
+        if tool.contains(MCPRouter.use) || input["ToolName"]?.stringValue == MCPRouter.use ||
+            (payload["server"] != nil && payload["tool"] != nil && payload["arguments"] != nil) {
+            guard let server = payload["server"]?.stringValue, let operation = payload["tool"]?.stringValue else {
+                // Unresolved wrappers can only be approved for the current request.
+                return UUID().uuidString
+            }
+            return "\(sid)::router:" + JSONValue.array([.string(tool), .string(server), .string(operation)]).rawJSONString
+        }
         let scope = ComputerUsePresentation.recognizes(tool) ? "__computer_use__" : tool
         return "\(sid)::\(scope)"
     }
@@ -255,7 +264,7 @@ actor PermissionServer {
         switch decision {
         case .allowSessionTool:
             if let sid = request.sessionId {
-                sessionToolAllows.insert(Self.sessionToolKey(sid: sid, tool: request.toolName))
+                sessionToolAllows.insert(Self.sessionToolKey(sid: sid, tool: request.toolName, input: request.toolInput))
                 logger.info("Session-allowed tool \(request.toolName) for \(sid.prefix(8))")
             } else {
                 logger.warning("allowSessionTool without sessionId for \(toolUseId) — falling back to allow")
@@ -520,7 +529,7 @@ actor PermissionServer {
         // Computer control requires an explicit session grant, even in Auto mode.
         if ComputerUsePresentation.recognizes(toolName) {
             guard let sid = sessionId,
-                  sessionToolAllows.contains(Self.sessionToolKey(sid: sid, tool: toolName)) else { return nil }
+                  sessionToolAllows.contains(Self.sessionToolKey(sid: sid, tool: toolName, input: toolInput)) else { return nil }
             return "Computer use confirmed for this session"
         }
 
@@ -539,7 +548,7 @@ actor PermissionServer {
         }
 
         if let sid = sessionId,
-           sessionToolAllows.contains(Self.sessionToolKey(sid: sid, tool: toolName)) {
+           sessionToolAllows.contains(Self.sessionToolKey(sid: sid, tool: toolName, input: toolInput)) {
             return "Tool allowed for session by user"
         }
 

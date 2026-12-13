@@ -204,7 +204,7 @@ actor SDKAgentBackend: AgentBackend {
                              annotations: IDEToolRegistry.memoryDatabaseReadTools.contains(tool.name) ? .readOnly : .init()) { arguments, _ in
                     let result = try await inProcess.call(tool.name, AppJSON(arguments))
                     if let text = result.stringValue { return .text(text) }
-                    if tool.name.hasPrefix("mcp_route_") {
+                    if MCPRouter.handles(tool.name) {
                         return result["isError"]?.boolValue == true ? .error(result.prettyJSONString) : .text(result.prettyJSONString)
                     }
                     let blocks = result["content"]?.arrayValue ?? []
@@ -215,7 +215,7 @@ actor SDKAgentBackend: AgentBackend {
         }
         let restrictNativeTools = request.toolPolicy.role == .mainAgent && (provider == .claudeCode || provider == .localAgent)
         let readOnlyTools = provider == .claudeCode
-            ? BackendToolPolicy.mainAgentClaudeTools + (request.ideBridgeCommand == nil ? [] : IDEToolRegistry.everyToolName)
+            ? BackendToolPolicy.mainAgentClaudeTools + (request.ideBridgeCommand == nil ? [] : IDEToolRegistry.toolNamesWithoutApproval.sorted())
             : BackendToolPolicy.mainAgentLocalTools + localTools.map(\.name)
         let permissions: any PermissionResolving = request.isEphemeral
             ? PlanningToolPermissions(canAskUser: request.askUser != nil)

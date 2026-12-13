@@ -21,7 +21,7 @@ struct AgentHubSidebar: View {
     let groupActions: (CloudConversation) -> DesktopCloudGroupActions
 
     private var cloudContacts: [CloudAgentContact] {
-        cloud?.api == nil ? [] : (cloud?.contacts ?? [])
+        cloud?.api == nil ? [] : (cloud?.sidebarContacts ?? [])
     }
 
     private var cloudGroups: [CloudConversation] {
@@ -30,8 +30,7 @@ struct AgentHubSidebar: View {
 
     private var unmatchedCloudDirect: [CloudConversation] {
         guard let cloud, cloud.api != nil else { return [] }
-        let matchedIDs = Set(cloud.contacts.compactMap { cloud.existingDirectConversation(for: $0)?.id })
-        return cloud.directConversations.filter { !matchedIDs.contains($0.id) }
+        return cloud.unmatchedSidebarConversations
     }
 
     var body: some View {
@@ -278,9 +277,6 @@ struct AgentHubSidebar: View {
     private func cloudSubtitle(_ contact: CloudAgentContact) -> String? {
         if let bio = contact.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
             return bio
-        }
-        if contact.status == "archived" {
-            return String(localized: "Archived")
         }
         return nil
     }

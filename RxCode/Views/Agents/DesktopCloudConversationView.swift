@@ -74,6 +74,7 @@ struct DesktopCloudConversationView: View {
         case setup(CloudAgentContact)
         case memory(CloudAgentContact)
         case notebook(CloudAgentContact)
+        case apps(CloudAgentContact)
         case schedules(CloudAgentContact)
         case events(CloudAgentContact)
         case email(CloudAgentContact)
@@ -85,6 +86,7 @@ struct DesktopCloudConversationView: View {
             case .editAgent(let c): "edit-\(c.id)"
             case .memory(let c): "memory-\(c.id)"
             case .notebook(let c): "notebook-\(c.id)"
+            case .apps(let c): "apps-\(c.id)"
             case .schedules(let c): "schedules-\(c.id)"
             case .events(let c): "events-\(c.id)"
             case .email(let c): "email-\(c.id)"
@@ -209,6 +211,7 @@ struct DesktopCloudConversationView: View {
         if needsSetup { ops.register(.setup) { activeSheet = .setup(contact) } }
         ops.register(.memory) { activeSheet = .memory(contact) }
         ops.register(.notebook) { activeSheet = .notebook(contact) }
+        ops.register(.apps) { activeSheet = .apps(contact) }
         ops.register(.schedules) { activeSheet = .schedules(contact) }
         ops.register(.events) { activeSheet = .events(contact) }
         ops.register(.email) { activeSheet = .email(contact) }
@@ -288,6 +291,7 @@ struct DesktopCloudConversationView: View {
             CloudAgentMemoryView(agent: contact, api: context.api)
         case .notebook(let contact):
             CloudAgentNotebookView(agent: contact, api: context.api)
+        case .apps(let contact): DesktopAgentApps(owner: "cloud:" + contact.id)
         case .schedules(let contact):
             CloudAgentSchedulesView(agent: contact, api: context.api)
         case .events(let contact):
@@ -327,6 +331,10 @@ struct DesktopCloudConversationView: View {
                     }
                 }
                 .environment(\.isAgentConversation, true)
+                .environment(\.agentAppDestination, { id, args in
+                    AnyView(DesktopAgentApps(owner: "cloud:" + (directContact?.id ?? ""), selected: id,
+                                             proposal: directContact == nil ? nil : args))
+                })
                 .cloudGroupAvatars(contacts: isGroup ? context.contacts : [], api: context.api)
                 .environment(\.showsTranscriptMessageSlider, false)
                 .environment(\.agentConversationActions, conversationActions(projection: projection))

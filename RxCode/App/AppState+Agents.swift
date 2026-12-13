@@ -509,37 +509,36 @@ extension AppState {
     }
 
     func probeMCPServer(name: String) async {
-        guard let info = mcpServers.first(where: { $0.name == name }) else {
-            // Fall back to a name-only probe if the row hasn't loaded yet.
-            let mcp = mcp
-            let activeProjectPath = activeProjectPath
-            await probeMCPServer(id: name, name: name, lookup: { await mcp.probe(name: name, projectPath: activeProjectPath) })
-            return
-        }
-        await probeMCPServer(info: info)
+        if !mcpServers.contains(where: { $0.name == name }) { await refreshMCPServers() }
+        if let info = mcpServers.first(where: { $0.name == name }) { await probeMCPServer(info: info) }
     }
 
-    /// Probe one specific row. Use this when the same server name appears in
-    /// multiple scopes/projects (aggregated Settings list) so the right
-    /// configuration is resolved.
-    func probeMCPServer(info: MCPServerInfo) async {
-        let mcp = mcp
-        await probeMCPServer(id: info.id, name: info.name, lookup: { await mcp.probe(info: info) })
-    }
-
-    func probeMCPServer(id: String, name: String, lookup: @escaping () async -> MCPProbeResult) async {
+    func probeMCPServer(info: MCPServerInfo, force: Bool = true) async {
+        let id = info.id
+        let name = info.name
         let revision = mcpStateRevision
-        guard !mcpInFlightProbes.contains(id) else { return }
-        mcpInFlightProbes.insert(id)
-        defer {
-            if revision == mcpStateRevision {
-                mcpInFlightProbes.remove(id)
+        guard info.effectiveEnabled, !mcpInFlightProbes.contains(id) else { return }
+        let cached = await mcp.settingsCatalog(info, request: .cached)
+        guard revision == mcpStateRevision, !mcpInFlightProbes.contains(id) else { return }
+        mcpLastSuccess[id] = cached?.snapshot?.updated
+        mcpProbeResults[id] = cached?.snapshot != nil || cached?.error != nil ? cached?.probe : nil
+        let previousStatus = mcpServers.first(where: { $0.id == id })?.status
+        let result: MCPProbeResult
+        if !force, let cached, cached.nextRefresh > Date() {
+            result = cached.probe
+        } else {
+            mcpInFlightProbes.insert(id)
+            let entry = await mcp.settingsCatalog(info, request: force ? .force : .scheduled)
+            guard revision == mcpStateRevision else { return }
+            mcpInFlightProbes.remove(id)
+            guard let entry else {
+                mcpProbeResults[id] = nil
+                mcpLastSuccess[id] = nil
+                return
             }
+            result = entry.probe
+            mcpLastSuccess[id] = entry.snapshot?.updated
         }
-
-        let previousStatus: MCPStatus? = mcpServers.first(where: { $0.id == id })?.status
-        let result = await lookup()
-        guard revision == mcpStateRevision else { return }
         mcpProbeResults[id] = result
 
         let newStatus: MCPStatus = result.ok
@@ -626,25 +625,25 @@ extension AppState {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: AppState.mcpPeriodicProbeInterval)
                 guard !Task.isCancelled else { return }
-                await self?.refreshAndProbeAllMCPServers()
+                guard let self else { return }
+                await refreshDueMCPServers(force: false)
+                await mcp.refreshOtherCatalogs(activeProject: activeProjectPath)
             }
         }
     }
 
-    /// Refresh the MCP server list and probe every server concurrently.
-    /// Used at app launch (and on a 5-minute timer) so the Settings sheet shows
-    /// live status without the user having to click "Test" on each row.
-    func refreshAndProbeAllMCPServers() async {
+    func refreshAndProbeAllMCPServers(force: Bool = true) async {
         await refreshMCPServers()
-        let snapshot = mcpServers
-        guard !snapshot.isEmpty else { return }
+        await refreshDueMCPServers(force: force)
+    }
+
+    private func refreshDueMCPServers(force: Bool) async {
         await withTaskGroup(of: Void.self) { group in
-            for info in snapshot {
+            for info in mcpServers where info.effectiveEnabled {
                 group.addTask { [weak self] in
-                    await self?.probeMCPServer(info: info)
+                    await self?.probeMCPServer(info: info, force: force)
                 }
             }
         }
     }
-
 }

@@ -24,6 +24,7 @@ actor MCPAppConnection {
     private let validateOrigin: @Sendable () async throws -> Void
     private let timeoutSeconds: Int
     private var initialized = false
+    private(set) var serverInfo: JSONValue?
     private var pendingActions = Set<String>()
 
     init(detail: MCPServerDetail, timeoutSeconds: Int = 30, oauth: MCPOAuthService = .shared,
@@ -48,8 +49,17 @@ actor MCPAppConnection {
 
     func callNativeTool(_ name: String, arguments: [String: JSONValue], forModel: Bool) async throws -> JSONValue {
         try await connect()
-        guard tools.contains(where: { $0["name"]?.stringValue == name && (!forModel || MCPService.permitsModelCall($0)) }) else {
+        guard let descriptor = tools.first(where: { $0["name"]?.stringValue == name }),
+              !forModel || MCPService.permitsModelCall(descriptor) else {
             throw failure("MCP tool \(name) is unavailable.")
+        }
+        if forModel {
+            guard let schema = descriptor["inputSchema"]?.objectValue else { throw failure("Missing tool input schema.") }
+            do {
+                try JSONSchemaValidator.validate(arguments.mapValues(\.foundationObject), schema: schema.mapValues(\.foundationObject))
+            } catch {
+                throw failure("Arguments do not match the current tool schema. Check mcp_get_tool before trying again.")
+            }
         }
         return try await rpc("tools/call", params: .object(["name": .string(name), "arguments": .object(arguments)]))
     }
@@ -71,13 +81,14 @@ actor MCPAppConnection {
 
     private func connect() async throws {
         guard !initialized else { return }
-        _ = try await rpc("initialize", params: .object([
+        let reply = try await rpc("initialize", params: .object([
             "protocolVersion": .string("2025-11-25"),
             "capabilities": .object(["extensions": .object([
                 "io.modelcontextprotocol/ui": .object(["mimeTypes": .array([.string(MCPJSONUIResource.mimeType), .string("text/html;profile=mcp-app")])])
             ])]),
             "clientInfo": .object(["name": .string("RxCode"), "version": .string("1")])
         ]))
+        serverInfo = reply["serverInfo"]
         try await notify("notifications/initialized")
         tools = try await listTools()
         initialized = true
@@ -258,6 +269,9 @@ actor MCPAppConnection {
         let (bytes, response) = try await oauth.bytes(for: request, account: account, beforeSend: validateOrigin)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            if let http = response as? HTTPURLResponse, [401, 403].contains(http.statusCode) {
+                throw MCPOAuthService.AuthError.invalid("Check server access or sign in again in Settings.")
+            }
             throw failure("MCP App request failed. Test the connection or sign in again in Settings.")
         }
         sessionID = http.value(forHTTPHeaderField: "Mcp-Session-Id") ?? sessionID

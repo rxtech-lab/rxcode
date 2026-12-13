@@ -24,6 +24,7 @@
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerInCompactLandscape()",
         "MobileAgentConversationUITests/testSelectAndDeleteMultipleAgentMessages()",
+        "MobileAgentConversationUITests/testImageStackSwipesWithoutOpeningPhoto()",
         "MobileAgentConversationUITests/testLongPressDeletesOnlyTheSelectedAgentBubble()",
         "MobileAgentConversationUITests/testAssistantMenuKeepsScrollPositionDuringAgentUpdates()",
         "MobileAgentConversationUITests/testRemovingImagePreviewPreservesCaption()",

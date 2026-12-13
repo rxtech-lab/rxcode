@@ -2,6 +2,7 @@ import CryptoKit
 import RxCodeCore
 import RxCodeSync
 import UIKit
+import Vision
 import XCTest
 
 final class MobileAgentConversationUITests: XCTestCase {
@@ -12,13 +13,14 @@ final class MobileAgentConversationUITests: XCTestCase {
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-notification",
                                #"{"source":"flowcy","agentAvatar":{"id":"nova"}}"#]
         app.launch()
+        defer { app.terminate() }
         XCTAssertTrue(app.textViews["flowcy-agent-composer"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.buttons["agent-actions-menu"].waitForExistence(timeout: 5))
         keepScreenshot("Cloud agent notification conversation", in: app)
     }
 
     @MainActor
-    func testColdLaunchAgentNotificationOpensCurrentConversation() throws {
+    func testColdLaunchAgentNotificationOpensCurrentConversation() async throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Nova")
         let sessionID = UUID().uuidString
@@ -37,11 +39,30 @@ final class MobileAgentConversationUITests: XCTestCase {
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-uitest-notification",
                                #"{"agentId":"\#(agent.id.uuidString)","sessionId":"previous-session"}"#]
         app.launch()
-        let incoming = app.descendants(matching: .any).matching(identifier: "agent-bubble-incoming")
-        XCTAssertTrue(incoming.matching(NSPredicate(format: "label CONTAINS %@", reply.content)).firstMatch
-            .waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(app.buttons["agent-actions-menu"].firstMatch.exists)
-        keepScreenshot("Agent notification conversation", in: app)
+        defer { app.terminate() }
+        let agentMenu = app.buttons["agent-actions-menu"].firstMatch
+        XCTAssertTrue(agentMenu.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(agentMenu.value as? String, agent.name)
+        // UIKit may omit a visible hosted row from XCTest's accessibility snapshot after a relaunch.
+        // Read the rendered transcript to verify the notification actually opened the current reply.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(20))
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .fast
+        repeat {
+            let screenshot = app.screenshot()
+            if let image = screenshot.image.cgImage {
+                try VNImageRequestHandler(cgImage: image).perform([recognition])
+                if recognition.results?.contains(where: {
+                    $0.topCandidates(1).first?.string.contains(reply.content) == true
+                }) == true {
+                    keepScreenshot("Agent notification conversation", in: app)
+                    return
+                }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        } while clock.now < deadline
+        XCTFail("The current reply was not visible after opening the notification. \(app.debugDescription)")
     }
 
     @MainActor

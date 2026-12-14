@@ -280,6 +280,7 @@ nonisolated enum WebDesignBuilder {
             pathsToCheck.append(route.path)
         }
 
+        var missingRoutes: [String] = []
         for path in pathsToCheck {
             try Task.checkCancellation()
             let url = server.url(for: path)
@@ -298,6 +299,10 @@ nonisolated enum WebDesignBuilder {
                 let target = destination.host == url.host && destination.port == url.port ? destination.path : destination.absoluteString
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) redirects to \(target). Pages listed in Design Studio must open directly in a fresh preview session.")
             }
+            if http.statusCode == 404 {
+                missingRoutes.append(path)
+                continue
+            }
             guard (200..<300).contains(http.statusCode) else {
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) returned HTTP \(http.statusCode).")
             }
@@ -308,6 +313,12 @@ nonisolated enum WebDesignBuilder {
             if body.contains("__next_error__") && (body.contains("NEXT_HTTP_ERROR_FALLBACK") || body.contains("Application error")) {
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) rendered a Next.js error page.")
             }
+        }
+        if !missingRoutes.isEmpty {
+            let pages = missingRoutes.count == 1 ? "Route" : "Routes"
+            throw WebDesignBuildError(stage: .routeVerification,
+                                      message: "\(pages) \(missingRoutes.joined(separator: ", ")) returned HTTP 404.",
+                                      missingRoutes: missingRoutes)
         }
     }
 

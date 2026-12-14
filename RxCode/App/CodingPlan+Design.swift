@@ -33,6 +33,14 @@ nonisolated struct DesignOutline: Codable, Sendable {
     var json: String { DesignReply.json(self) }
 }
 
+/// Keep validated native work separate from the one reply that still needs correction.
+nonisolated struct DesignCheckpoint: Codable, Sendable {
+    var outline: DesignOutline?
+    var screens: [String: DesignMock.Screen] = [:]
+    var session: PlanningSession?
+    var previousReply = ""
+}
+
 nonisolated enum DesignReply {
     static let endFence = String(repeating: "\u{60}", count: 3)
     static let fence = endFence + "rxdesign"
@@ -82,7 +90,43 @@ nonisolated extension CodingPlan {
         "Implement plan v\(planNumber) with approved design v\(designNumber)."
     }
 
-    private var designContext: String { versions.last?.markdown ?? [goal, source].joined(separator: "\n") }
+    static func designRetryPrompt(_ context: String, error: Error, previousReply: String = "") -> String {
+        var prompt = context
+        if !previousReply.isEmpty {
+            prompt += "\n\nPrevious assistant response:\n" + previousReply
+        }
+        return prompt + "\n\nContinue the same design request. Preserve completed work and resolve the failure below. "
+            + "Follow the latest user instructions if they change the scope of the design. "
+            + "Return the complete corrected response in the originally requested fenced JSON format.\n"
+            + error.localizedDescription
+    }
+}
+
+/// The same revision drives both the toolbar and every prompt in a design run.
+nonisolated struct DesignPlanContext: Sendable {
+    let version: CodingPlan.Version?
+    let number: Int?
+    private let designPlatform: DesignPlatform?
+    let goal: String
+    private let source: String
+
+    init(plan: CodingPlan, versionID: UUID?) {
+        func index(of id: UUID?) -> Int? {
+            id.flatMap { id in plan.versions.firstIndex { $0.id == id } }
+        }
+        let index = index(of: versionID) ?? index(of: plan.approvedVersionID) ?? plan.versions.indices.last
+        version = index.map { plan.versions[$0] }
+        number = index.map { $0 + 1 }
+        designPlatform = plan.designPlatform
+        goal = plan.goal
+        source = plan.source
+    }
+
+    var promptText: String {
+        guard let version, let number else { return [goal, source].joined(separator: "\n") }
+        return "Implementation plan v\(number) (\(version.title)):\n\(version.markdown)"
+    }
+
     private var designReplyFormat: String {
         "Reply only with one \(DesignReply.fence) fenced JSON block, up to 8192 UTF-8 bytes. Write sample UI data. Do not edit files or use tools."
     }
@@ -98,8 +142,9 @@ nonisolated extension CodingPlan {
         For every missing visual or placeholder, request a generated image with {"path":"public/hero.png","prompt":"..."}.
         RxCode runs the image tool before building. Reference these files from the page or CSS using /hero.webp or /hero.png.
         Replace empty frames and broken image references. Preserve existing version images when appropriate.
+        List only directly loadable pages in routes. A tab, dialog, or client-side state is not a separate URL.
         JSON schema:
-        {"title":"Site Title","entryRoute":"/","routes":[{"name":"Home","path":"/"},{"name":"Pricing","path":"/pricing"}],"files":[{"path":"src/app/page.tsx","content":"..."}],"images":[],"deletedFiles":[],"reply":"Short summary of what changed."}
+        {"title":"Site Title","entryRoute":"/","routes":[{"name":"Home","path":"/"},{"name":"Pricing","path":"/pricing"}],"files":[{"path":"src/app/page.tsx","content":"..."},{"path":"src/app/pricing/page.tsx","content":"..."}],"images":[],"deletedFiles":[],"reply":"Short summary of what changed."}
         """
     }
 
@@ -113,7 +158,7 @@ nonisolated extension CodingPlan {
         Format: {"title":"Library","startScreenID":"home","screens":[{"id":"home","name":"Library"}],"initialState":{"enabled":false}}.
         Use at most 12 screens. Declare all shared state keys and initial values. \(designReplyFormat)
 
-        \(designContext)
+        \(promptText)
         """
     }
 
@@ -132,7 +177,7 @@ nonisolated extension CodingPlan {
         Modifiers include padding, background, foreground, cornerRadius, font, width, height. Limit each screen to 64 nodes and 16 levels.
         Preserve surviving element IDs. \(designReplyFormat)
 
-        \(designContext)
+        \(promptText)
         \(feedback)
         """
     }
@@ -144,7 +189,7 @@ nonisolated extension CodingPlan {
         and reply, one or two plain sentences telling the user what you are changing.
         Add or remove screens only if the flow needs it. \(designReplyFormat)
 
-        \(designContext)
+        \(promptText)
         \(outline.json)
         \(feedback)
         """
@@ -163,7 +208,7 @@ nonisolated extension CodingPlan {
         - Use only packages already in the starter (`next`, `react`, `react-dom`, `tailwindcss`). Use inline SVG or local assets under `public/`.
         \(webDesignReplyFormat)
 
-        \(designContext)
+        \(promptText)
         """
     }
 
@@ -188,7 +233,7 @@ nonisolated extension CodingPlan {
         \(webDesignReplyFormat)
 
         Plan context:
-        \(designContext)
+        \(promptText)
 
         Existing source files from the selected version:
         \(existingFilesSummary)
@@ -197,8 +242,20 @@ nonisolated extension CodingPlan {
         \(feedback)
         """
     }
+}
 
-    static func designRetryPrompt(_ original: String, error: Error) -> String {
-        original + "\n\nCorrect the previous reply. Validation failed with this error:\n" + error.localizedDescription
+extension WebDesignBuildError {
+    var routeRepairPrompt: String {
+        let pages = missingRoutes.map { path in
+            let directory = path == "/" ? "" : path
+            return "\(path) → src/app\(directory)/page.tsx"
+        }
+        return """
+        \(localizedDescription)
+        Implement the missing pages so they open directly in a fresh preview:
+        \(pages.joined(separator: "\n"))
+        Preserve the routes, navigation and existing design. Return the full corrected rxwebdesign block,
+        including all files and image requests from your previous response. The failed build was discarded.
+        """
     }
 }

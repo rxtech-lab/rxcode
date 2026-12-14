@@ -119,6 +119,20 @@ struct InputBarMCPMentionTests {
             editor.string == state.inputText && editor.selectedRange().location == expectedCursor
         }, "The insertion point follows the completed thread mention")
         #expect(state.selectedProjectMentions.isEmpty)
+
+        let layout = try #require(editor.layoutManager)
+        let container = try #require(editor.textContainer)
+        let mention = try #require(ComposerThreadMention.matches(in: state.inputText).first)
+        layout.ensureLayout(for: container)
+        #expect(mention.label == "@Review login")
+        let firstGlyph = layout.glyphIndexForCharacter(at: mention.range.location)
+        let lastGlyph = layout.glyphIndexForCharacter(at: NSMaxRange(mention.range) - 1)
+        #expect(layout.propertyForGlyph(at: firstGlyph) == .controlCharacter)
+        #expect(layout.propertyForGlyph(at: lastGlyph) == .null)
+
+        editor.setSelectedRange(NSRange(location: NSMaxRange(mention.range), length: 0))
+        editor.deleteBackward(nil)
+        #expect(state.inputText == "Ask  tomorrow")
     }
 
     @Test func fileMentionsRespectNestedGitIgnoresAndRefreshWhenReopened() async throws {
@@ -194,8 +208,8 @@ struct InputBarMCPMentionTests {
         #expect(chips.mentions.ranges(in: editor.string).map { text.substring(with: $0) } == ["@git tools", "@Notion"])
     }
 
-    private func chipBackground(in view: NSView) -> MCPMentionChipBackground? {
-        if let chips = view as? MCPMentionChipBackground { return chips }
+    private func chipBackground(in view: NSView) -> ComposerMentionChipBackground? {
+        if let chips = view as? ComposerMentionChipBackground { return chips }
         return view.subviews.lazy.compactMap { chipBackground(in: $0) }.first
     }
 }

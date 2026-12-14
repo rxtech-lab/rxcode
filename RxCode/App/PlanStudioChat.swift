@@ -30,6 +30,28 @@ nonisolated struct PlanStudioMessage: Codable, Identifiable, Sendable {
     }
 }
 
+nonisolated struct DesignThread: Codable, Identifiable, Sendable {
+    let id: UUID
+    let messages: [PlanStudioMessage]
+}
+
+nonisolated extension CodingPlan {
+    mutating func startDesignThread() {
+        if let designThreadID, let designChat, !designChat.isEmpty {
+            if pastDesignThreads == nil { pastDesignThreads = [] }
+            pastDesignThreads?.append(DesignThread(id: designThreadID, messages: designChat))
+        }
+        designThreadID = UUID()
+        designChat = nil
+        failedDesignRequest = nil
+    }
+
+    func designMessages(for threadID: UUID?) -> [PlanStudioMessage] {
+        if threadID == designThreadID { return designChat ?? [] }
+        return pastDesignThreads?.first { $0.id == threadID }?.messages ?? []
+    }
+}
+
 nonisolated struct DesignSubmission: Codable, Identifiable, Sendable {
     var id: UUID { message.id }
     let baseVersionID: UUID?

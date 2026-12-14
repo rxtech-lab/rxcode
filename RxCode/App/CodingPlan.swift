@@ -83,7 +83,10 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
     var lastError: String?
     var updatedAt: Date?
     var storyboardChat: [PlanStudioMessage]?
+    /// The current iteration reserves its version ID before the first agent turn.
+    var designThreadID: UUID?
     var designChat: [PlanStudioMessage]?
+    var pastDesignThreads: [DesignThread]?
     var queuedDesignSubmissions: [DesignSubmission]?
     var failedDesignRequest: CodingPlanRoom.DesignReworkRequest?
 

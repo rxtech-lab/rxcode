@@ -13,7 +13,7 @@ public final class ChatInputEditor {
     }
 
     public private(set) weak var textView: NSTextView?
-    private(set) weak var mentionChips: MCPMentionChipBackground?
+    private(set) weak var mentionChips: ComposerMentionChipBackground?
     private var mentionArrowMonitor: Any?
     private var selectMention: (() -> Bool)?
 
@@ -53,8 +53,9 @@ public final class ChatInputEditor {
     public func attach(to editor: NSTextView, serverNames: [String]) {
         textView = editor
         guard let clip = editor.superview else { return }
-        let chips = MCPMentionChipBackground()
+        let chips = ComposerMentionChipBackground()
         chips.editor = editor
+        chips.threadLayout = ThreadMentionChipLayout(editor: editor)
         chips.mentions = MCPServerMentions(names: serverNames)
         chips.setAccessibilityElement(false)
         chips.translatesAutoresizingMaskIntoConstraints = false
@@ -70,8 +71,9 @@ public final class ChatInputEditor {
 }
 
 /// Paints behind the editor so selection, copy, IME, and attachment chips all use the original text.
-final class MCPMentionChipBackground: NSView {
+final class ComposerMentionChipBackground: NSView {
     weak var editor: NSTextView?
+    var threadLayout: ThreadMentionChipLayout?
     var horizontalInset: CGFloat = 2
     var mentions = MCPServerMentions(names: []) { didSet { needsDisplay = true } }
 
@@ -85,7 +87,11 @@ final class MCPMentionChipBackground: NSView {
         accent.withAlphaComponent(0.45).setStroke()
         let origin = editor.textContainerOrigin
         let inset = horizontalInset
-        for range in mentions.ranges(in: editor.string) {
+        let text = editor.string
+        let threads = threadLayout?.matches(in: text) ?? []
+        for range in mentions.ranges(in: text) where !threads.contains(where: {
+            NSIntersectionRange(range, $0.range).length > 0
+        }) {
             let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             layout.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
                                            in: container) { rect, _ in
@@ -96,6 +102,23 @@ final class MCPMentionChipBackground: NSView {
                 chip.lineWidth = 0.75
                 chip.stroke()
             }
+        }
+        let font = editor.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: accent, .paragraphStyle: paragraph]
+        for thread in threads {
+            let glyph = layout.glyphIndexForCharacter(at: thread.range.location)
+            let bounds = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                .offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: 1, dy: 0.5)
+            guard bounds.intersects(dirtyRect) else { continue }
+            let chip = NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5)
+            chip.fill()
+            chip.lineWidth = 0.75
+            chip.stroke()
+            (thread.label as NSString).draw(
+                with: bounds.insetBy(dx: 5, dy: 0), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes
+            )
         }
     }
 }

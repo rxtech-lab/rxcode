@@ -27,7 +27,9 @@ extension ThreadStore {
     @discardableResult
     func saveDesignVersion(
         _ mock: DesignMock,
+        id: UUID = UUID(),
         planID: UUID,
+        planVersionID: UUID? = nil,
         platform: DesignPlatform? = nil,
         sending: Set<UUID> = []
     ) throws -> DesignVersion {
@@ -41,8 +43,9 @@ extension ThreadStore {
         let number = (try versionRows(planID).last?.number ?? 0) + 1
         let resolvedPlatform = platform ?? plan.designPlatform ?? .iOS
         let version = DesignVersion(
-            id: UUID(),
+            id: id,
             planID: planID,
+            planVersionID: planVersionID,
             number: number,
             createdAt: .now,
             platform: resolvedPlatform,
@@ -71,6 +74,7 @@ extension ThreadStore {
         id: UUID = UUID(),
         metadata: WebDesignVersionMetadata,
         planID: UUID,
+        planVersionID: UUID? = nil,
         sending: Set<UUID> = []
     ) throws -> DesignVersion {
         guard let origin = fetch(id: planID.uuidString), var plan = codingPlan(for: origin.id) else {
@@ -83,6 +87,7 @@ extension ThreadStore {
         let version = DesignVersion(
             id: id,
             planID: planID,
+            planVersionID: planVersionID,
             number: number,
             createdAt: .now,
             platform: .web,

@@ -11177,6 +11177,12 @@
     "Delete Note…" : {
 
     },
+    "Delete Permanently" : {
+
+    },
+    "Delete Permanently…" : {
+
+    },
     "Delete Preset" : {
       "localizations" : {
         "ko" : {
@@ -11479,6 +11485,9 @@
 
     },
     "Deleting tag…" : {
+
+    },
+    "Deleting temporary files…" : {
 
     },
     "Deleting worktree…" : {
@@ -19799,9 +19808,6 @@
     "Mouth" : {
 
     },
-    "Move selected items to Trash?" : {
-
-    },
     "Move tasks to" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19852,12 +19858,6 @@
         }
       }
     },
-    "Move to Trash" : {
-
-    },
-    "Move to Trash…" : {
-
-    },
     "Moved this task from Pending Review to done" : {
       "localizations" : {
         "ko" : {
@@ -19881,9 +19881,6 @@
 
     },
     "Moves the branch to %@. Later commits’ changes stay staged." : {
-
-    },
-    "Moving to Trash…" : {
 
     },
     "Mute" : {
@@ -24048,6 +24045,9 @@
         }
       }
     },
+    "Permanently delete selected items?" : {
+
+    },
     "Permanently delete temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in RxCode." : {
 
     },
@@ -24357,6 +24357,9 @@
         }
       }
     },
+    "Plan goal" : {
+
+    },
     "Plan mode" : {
       "localizations" : {
         "zh-Hans" : {
@@ -24384,6 +24387,9 @@
       }
     },
     "Plan Unavailable" : {
+
+    },
+    "Plan v%lld" : {
 
     },
     "Plan versions" : {
@@ -27368,9 +27374,6 @@
     "Review comments that will be sent with your message" : {
 
     },
-    "Review each item before moving it to Trash. Folders may contain screenshots or files shared with other threads." : {
-
-    },
     "Review Files…" : {
 
     },
@@ -28191,6 +28194,9 @@
           }
         }
       }
+    },
+    "Sandboxes" : {
+
     },
     "Saturation" : {
 
@@ -29262,6 +29268,9 @@
         }
       }
     },
+    "Select All" : {
+
+    },
     "Select All in Section" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -29471,6 +29480,9 @@
 
     },
     "Select text in the visible preview using Live Text" : {
+
+    },
+    "Select the temporary files and folders you want to permanently delete." : {
 
     },
     "Selected" : {
@@ -31619,7 +31631,7 @@
     "Some features may not work in RxCode:" : {
 
     },
-    "Some items could not be moved" : {
+    "Some items could not be deleted" : {
 
     },
     "Some items couldn’t be deleted" : {
@@ -32939,6 +32951,9 @@
     "Teammates" : {
 
     },
+    "Tell the agent what to change in chat, or retry the draft." : {
+
+    },
     "Templates of GitHub merge settings and an optional branch ruleset. Your default template is applied automatically to new repositories." : {
       "localizations" : {
         "ko" : {
@@ -33574,6 +33589,9 @@
         }
       }
     },
+    "The new design will use plan v%lld." : {
+
+    },
     "The next run looks up its setup again" : {
 
     },
@@ -34025,6 +34043,9 @@
         }
       }
     },
+    "These items changed, are in use, or are inaccessible." : {
+
+    },
     "These settings control tools shared through the IDE. Claude Code, Codex, and ACP clients keep their own MCP settings." : {
 
     },
@@ -34201,6 +34222,9 @@
     "This command deletes files outside the project or has an unclear target." : {
 
     },
+    "This deletes all contents of selected folders, including any files shared with other threads. This cannot be undone." : {
+
+    },
     "this extension" : {
 
     },
@@ -34231,9 +34255,6 @@
           }
         }
       }
-    },
-    "This includes all contents of selected folders. Empty Trash in Finder to reclaim disk space." : {
-
     },
     "This instruction is still queued." : {
 

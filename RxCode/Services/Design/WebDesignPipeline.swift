@@ -5,6 +5,7 @@ import RxCodeCore
 nonisolated struct WebDesignBuildError: LocalizedError, Sendable {
     let stage: WebDesignBuildStage
     let message: String
+    var missingRoutes: [String] = []
 
     var errorDescription: String? {
         "\(stage.rawValue) failed: \(message)"

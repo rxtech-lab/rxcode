@@ -7,6 +7,13 @@ extension AppState {
         do {
             room.designVersions = try threadStore.designVersions(planID: room.plan.id)
             room.designComments = try threadStore.designComments(planID: room.plan.id)
+            // A legacy chat has no per-message version links. Keep it intact on the latest
+            // version, or give an unfinished request its own ID so a retry can publish it.
+            if room.plan.designThreadID == nil, room.plan.designChat != nil || room.plan.failedDesignRequest != nil {
+                var updated = room.plan
+                updated.designThreadID = updated.failedDesignRequest == nil ? room.designVersions.last?.id ?? UUID() : UUID()
+                room.replacePlanKeepingRevision(updated)
+            }
             room.loadedDesigns = true
         } catch { room.designError = error.localizedDescription }
     }
@@ -74,6 +81,7 @@ extension AppState {
         }
         var updated = room.plan
         updated.designPlatform = platform
+        updated.startDesignThread()
         try threadStore.saveCodingPlan(updated)
         room.plan = updated
         room.awaitingDesignPlatform = false
@@ -88,7 +96,7 @@ extension AppState {
         switch (platform, mode) {
         case (.web, .startFromScratch):
             room.skipsDesignDraft = true
-            launchWebStarterRun(run: run, room: room, clearChat: true)
+            launchWebStarterRun(run: run, room: room)
         case (.web, .draftWithAgent):
             launchWebAgentRun(run: run, room: room, cwd: cwd, baseVersionID: nil, reworking: false, commentIDs: [], issues: [])
         case (_, .startFromScratch):
@@ -108,7 +116,8 @@ extension AppState {
     /// The agent asked for a design by adding its block to the plan.
     /// Waits for a saved platform choice before starting asynchronous drafting.
     func draftDesignIfRequested(room: CodingPlanRoom, cwd: String) {
-        guard room.canRunDesign, !room.skipsDesignDraft, room.designError == nil, room.plan.lastError == nil,
+        guard room.canRunDesign, !room.skipsDesignDraft, room.designError == nil, room.plan.failedDesignRequest == nil,
+              room.plan.lastError == nil,
               room.plan.nextStep == nil, room.plan.approvedVersionID == nil, let version = room.plan.versions.last,
               PlanVisualBlock.first(.designStudio, in: version.markdown) != nil else { return }
         loadDesigns(room)
@@ -119,6 +128,7 @@ extension AppState {
         }
         room.awaitingDesignPlatform = false
         room.lastDesignCreationMode = .draftWithAgent
+        room.designLaunchPlanVersionID = version.id
         generateDesign(room: room, cwd: cwd, platform: platform)
         room.isDraftingDesign = room.designRunID != nil
     }
@@ -139,18 +149,30 @@ extension AppState {
     }
 
     func finishDesignRun(_ room: CodingPlanRoom, advanceQueue: Bool = false) {
-        if let error = room.designError, var request = room.lastDesignReworkRequest {
+        let hasProgress = room.designCheckpoint.session != nil || room.designCheckpoint.outline != nil
+        if let error = room.designError, room.lastDesignReworkRequest != nil || hasProgress {
             var updated = room.plan
+            var request = room.lastDesignReworkRequest ?? .init(
+                baseVersionID: nil, commentIDs: [], issues: [], message: "", history: "", settings: room.activeDesignSettings
+            )
             request.failure = error
+            request.checkpoint = room.designCheckpoint
+            room.lastDesignReworkRequest = request
             updated.failedDesignRequest = request
+            let message = PlanStudioMessage(isUser: false, text: error, toolCalls: room.designToolCalls)
+            updated.designChat = (updated.designChat ?? []) + [message]
             do { try saveDesignConversation(updated, room: room) }
-            catch { room.designError = "Could not save the failed refinement. " + error.localizedDescription }
+            catch {
+                room.replacePlanKeepingRevision(updated)
+                room.designError = "Could not save the failed design request. " + error.localizedDescription
+            }
         } else if room.plan.failedDesignRequest != nil && room.lastDesignReworkRequest == nil {
             var updated = room.plan
             updated.failedDesignRequest = nil
             do { try saveDesignConversation(updated, room: room) }
             catch { room.designError = error.localizedDescription }
         }
+        room.designCheckpoint = DesignCheckpoint()
         room.activeDesignSettings = nil
         room.designRunID = nil
         room.designTask = nil
@@ -169,6 +191,7 @@ extension AppState {
         loadDesigns(room)
         guard room.loadedDesigns, room.canRunDesign else { throw DesignFormatError("Wait for the current turn to finish.") }
         let platform = room.resolvedDesignPlatform ?? .iOS
+        try startDesignThread(room)
         room.lastDesignCreationMode = .startFromScratch
         room.lastDesignReworkRequest = nil
         room.skipsDesignDraft = true
@@ -176,7 +199,7 @@ extension AppState {
         if platform == .web {
             let run = UUID()
             room.designRunID = run
-            launchWebStarterRun(run: run, room: room, clearChat: true)
+            launchWebStarterRun(run: run, room: room)
             return
         }
         try publishNativeScratchVersion(room: room, platform: platform)
@@ -185,18 +208,25 @@ extension AppState {
     private func publishNativeScratchVersion(room: CodingPlanRoom, platform: DesignPlatform) throws {
         let screen = DesignMock.Screen(id: "screen-1", name: String(localized: "Screen 1"), root: .init(id: "screen-1-root", kind: .vstack))
         let mock = DesignMock(title: String(localized: "Untitled Mock UI"), startScreenID: screen.id, screens: [screen])
-        let version = try threadStore.saveDesignVersion(mock, planID: room.plan.id, platform: platform)
+        let version = try threadStore.saveDesignVersion(mock, id: room.plan.designThreadID ?? UUID(), planID: room.plan.id, planVersionID: room.designContext().version?.id, platform: platform)
         room.skipsDesignDraft = true
         room.designError = nil
         room.didPublishDesign(version)
         room.designComments = try threadStore.designComments(planID: room.plan.id)
-        if room.plan.designChat != nil { try updateStudioChat(\.designChat, room: room) { $0 = nil } }
+    }
+
+    private func startDesignThread(_ room: CodingPlanRoom) throws {
+        var updated = room.plan
+        updated.startDesignThread()
+        try saveDesignConversation(updated, room: room)
     }
 
     func generateDesign(room: CodingPlanRoom, cwd: String, platform: DesignPlatform? = nil) {
         guard room.canRunDesign else { return }
         loadDesigns(room)
         guard room.loadedDesigns else { return }
+        do { try startDesignThread(room) }
+        catch { room.designError = error.localizedDescription; return }
         let resolved = platform ?? room.resolvedDesignPlatform ?? .iOS
         room.lastDesignCreationMode = .draftWithAgent
         room.lastDesignReworkRequest = nil
@@ -323,8 +353,17 @@ extension AppState {
         guard room.canRunDesign, !room.designIsSteering,
               let submission = (id == nil ? room.designQueue.first : room.designQueue.first { $0.id == id }) else { return }
         let targetBaseID = submission.baseVersionID ?? room.designVersions.last?.id
-        let history = PlanStudioMessage.history(room.plan.designChat)
-        let updated = designPlanAfterDelivery(submission, in: room)
+        let failed = room.plan.failedDesignRequest
+        // A typed or queued correction can resume the same draft, even before v1 exists.
+        let continuation = failed?.baseVersionID == targetBaseID ? failed : nil
+        var checkpoint = continuation?.checkpoint
+        if continuation?.settings?.model.key != submission.message.settings?.model.key {
+            checkpoint?.session = nil
+        }
+        var updated = room.plan
+        if continuation == nil { updated.startDesignThread() }
+        let history = PlanStudioMessage.history(updated.designChat)
+        updated.deliverDesignSubmission(submission)
         do { try saveDesignConversation(updated, room: room) }
         catch { room.designError = error.localizedDescription; return }
 
@@ -335,7 +374,9 @@ extension AppState {
             message: submission.message.text,
             history: history,
             settings: submission.message.settings,
-            comments: submission.comments
+            comments: submission.comments,
+            failure: continuation?.failure,
+            checkpoint: checkpoint
         )
         let platform = room.resolvedDesignPlatform ?? .iOS
         let run = UUID()
@@ -380,12 +421,13 @@ extension AppState {
         let backend = backend(for: active.model.provider)
         let prompt = "Apply this follow-up to the current design request. Keep the requested JSON response format.\n\n"
             + submission.feedback(in: room)
+        let threadID = room.plan.designThreadID
         room.designIsSteering = true
         room.designSteerTask = Task {
             let delivered = await backend.steer(streamId: streamID, prompt: prompt)
             room.designIsSteering = false
             room.designSteerTask = nil
-            guard delivered else { return }
+            guard delivered, room.plan.designThreadID == threadID else { return }
 
             if room.designRunID == run {
                 room.designSteeredSubmissions.append(submission)
@@ -400,7 +442,8 @@ extension AppState {
                     comments: (current?.comments ?? []) + (submission.comments ?? [])
                 )
             }
-            let updated = designPlanAfterDelivery(submission, in: room)
+            var updated = room.plan
+            updated.deliverDesignSubmission(submission)
             do { try saveDesignConversation(updated, room: room) }
             catch {
                 room.replacePlanKeepingRevision(updated)
@@ -408,13 +451,6 @@ extension AppState {
             }
             if room.designRunID == run { steerQueuedDesign(room) }
         }
-    }
-
-    private func designPlanAfterDelivery(_ submission: DesignSubmission, in room: CodingPlanRoom) -> CodingPlan {
-        var updated = room.plan
-        updated.queuedDesignSubmissions?.removeAll { $0.id == submission.id }
-        updated.designChat = (updated.designChat ?? []) + [submission.message]
-        return updated
     }
 
     // MARK: - Native Design Pipeline
@@ -431,6 +467,7 @@ extension AppState {
         history: String = ""
     ) {
         let baseVersion = baseVersionID.flatMap { id in room.designVersions.first(where: { $0.id == id }) } ?? room.designVersions.last
+        let context = room.designContext(for: reworking ? baseVersion : nil)
         let old = reworking ? baseVersion?.mock : nil
         guard !reworking || old != nil else {
             finishDesignRun(room)
@@ -450,15 +487,16 @@ extension AppState {
                 feedback += issues.map { "Screen \($0.screenID ?? ""): \($0.message)" }
                 if !message.isEmpty { feedback.append("Request: " + message) }
                 let (mock, reply) = try await drawNativeDesign(
-                    plan: plan, cwd: cwd, room: room, run: run, old: old, history: history,
+                    plan: plan, context: context, cwd: cwd, room: room, run: run, old: old, history: history,
                     feedback: feedback.joined(separator: "\n"), redraw: Set(carried.map(\.screenID) + issues.compactMap(\.screenID))
                 )
                 try Task.checkCancellation()
                 guard room.designRunID == run else { return }
                 let sent = commentIDs.union(room.designSteeredSubmissions.flatMap(\.commentIDs))
-                let version = try threadStore.saveDesignVersion(mock, planID: plan.id, platform: platform, sending: sent)
+                let version = try threadStore.saveDesignVersion(mock, id: plan.designThreadID ?? UUID(), planID: plan.id, planVersionID: context.version?.id, platform: platform, sending: sent)
                 let hasConversation = room.lastDesignReworkRequest != nil
                 room.lastDesignReworkRequest = nil
+                room.designCheckpoint = DesignCheckpoint()
                 room.didPublishDesign(version)
                 room.designComments = try threadStore.designComments(planID: plan.id)
                 if hasConversation || reworking || !room.designToolCalls.isEmpty {
@@ -472,33 +510,42 @@ extension AppState {
         }
     }
 
-    private func drawNativeDesign(plan: CodingPlan, cwd: String, room: CodingPlanRoom, run: UUID, old: DesignMock?,
+    private func drawNativeDesign(plan: CodingPlan, context: DesignPlanContext, cwd: String, room: CodingPlanRoom, run: UUID, old: DesignMock?,
                                   history: String, feedback: String, redraw requested: Set<String>) async throws -> (DesignMock, String) {
         // Screen turns return a single screen. Revisit the outline if new feedback arrived during drawing.
         drawing: while true {
             try Task.checkCancellation()
-            room.designProgress = String(localized: "Writing screen outline…")
             var redraw = requested.union(room.designSteeredSubmissions.flatMap { $0.screenIDs(in: room) })
             let notes = feedback + room.designFollowUpFeedback
-            let affected = old?.screens.filter { redraw.contains($0.id) } ?? []
-            let prompt = old.map { plan.designReworkPrompt(outline: .init($0), feedback: history + notes + "\n" + DesignReply.json(affected)) }
-                ?? (plan.designOutlinePrompt + "\n" + history + notes)
-            var outline: DesignOutline = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run) { text in
-                let outline = try DesignReply.decode(DesignOutline.self, from: text)
-                try outline.check()
-                return outline
+            var outline: DesignOutline
+            if let saved = room.designCheckpoint.outline {
+                outline = saved
+            } else {
+                room.designProgress = String(localized: "Writing screen outline…")
+                let affected = old?.screens.filter { redraw.contains($0.id) } ?? []
+                let prompt = old.map { context.designReworkPrompt(outline: .init($0), feedback: history + notes + "\n" + DesignReply.json(affected)) }
+                    ?? (context.designOutlinePrompt + "\n" + history + notes)
+                outline = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run, feedback: notes) { text in
+                    let outline = try DesignReply.decode(DesignOutline.self, from: text)
+                    try outline.check()
+                    return outline
+                }
+                room.designCheckpoint = DesignCheckpoint(outline: outline)
             }
             let reply = outline.reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             outline.reply = nil
             let followUpCount = room.designSteeredSubmissions.count
             redraw.formUnion(room.designSteeredSubmissions.flatMap { $0.screenIDs(in: room) })
             redraw.formUnion(outline.redrawScreenIDs ?? [])
-            var screens: [String: DesignMock.Screen] = [:]
+            var screens = room.designCheckpoint.screens
             var used = Set<String>()
             let keys = Set(outline.initialState.keys)
+            for screen in screens.values {
+                _ = DesignMock.issues(in: screen, screenIDs: outline.screenIDs, stateKeys: keys, visited: &used)
+            }
             let unchangedKeys = keys.filter { old?.initialState[$0] == outline.initialState[$0] }
             let unchangedDestinations = Set(outline.screens.filter { old?.screen($0.id)?.name == $0.name }.map(\.id))
-            for entry in outline.screens where !redraw.contains(entry.id) {
+            for entry in outline.screens where screens[entry.id] == nil && !redraw.contains(entry.id) {
                 guard let prior = old?.screen(entry.id), prior.name == entry.name else { continue }
                 var ids = used
                 let problems = DesignMock.issues(in: prior, screenIDs: unchangedDestinations, stateKeys: unchangedKeys, visited: &ids)
@@ -509,9 +556,10 @@ extension AppState {
                 try Task.checkCancellation()
                 room.designProgress = String(localized: "Drawing screen \(index + 1) of \(pending.count)")
                 let prior = old?.screen(entry.id).map(DesignReply.json) ?? ""
-                let prompt = plan.designScreenPrompt(entry, outline: outline, feedback: feedback + room.designFollowUpFeedback + "\n" + prior)
+                let prompt = context.designScreenPrompt(entry, outline: outline, feedback: feedback + room.designFollowUpFeedback + "\n" + prior)
                 let existingIDs = used
-                let screen: DesignMock.Screen = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run) { text in
+                let screen: DesignMock.Screen = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run,
+                                                                     feedback: notes) { text in
                     let screen = try DesignReply.decode(DesignMock.Screen.self, from: text)
                     guard screen.id == entry.id, screen.name == entry.name else { throw DesignFormatError("Expected screen \(entry.id) named \(entry.name).") }
                     var ids = existingIDs
@@ -520,9 +568,15 @@ extension AppState {
                     }
                     return screen
                 }
-                if room.designSteeredSubmissions.count != followUpCount { continue drawing }
+                if room.designSteeredSubmissions.count != followUpCount {
+                    room.designCheckpoint = DesignCheckpoint()
+                    continue drawing
+                }
                 _ = DesignMock.issues(in: screen, screenIDs: outline.screenIDs, stateKeys: keys, visited: &used)
                 screens[entry.id] = screen
+                room.designCheckpoint.screens[entry.id] = screen
+                room.designCheckpoint.session = nil
+                room.designCheckpoint.previousReply = ""
             }
             let mock = DesignMock(title: outline.title, startScreenID: outline.startScreenID,
                                   screens: outline.screens.compactMap { screens[$0.id] }, initialState: outline.initialState)
@@ -531,16 +585,32 @@ extension AppState {
     }
 
     func designReply<T>(_ original: String, plan: CodingPlan, cwd: String, room: CodingPlanRoom, run: UUID,
+                                feedback: String,
+                                repairFailure: String? = nil,
                                 validateText: @escaping @Sendable (String) throws -> Void = DesignReply.checkStreamingSize,
                                 parse: @MainActor (String) async throws -> T) async throws -> T {
-        var prompt = original
-        let initialSteerCount = room.designSteeredSubmissions.count
+        var failure = repairFailure ?? room.lastDesignReworkRequest?.failure
+        room.lastDesignReworkRequest?.failure = nil
+        let initialSteerCount = repairFailure == nil ? room.designSteeredSubmissions.count : 0
+        let settings = room.activeDesignSettings
+        let model = settings?.model ?? plan.designModel
         for attempt in 0...1 {
             try Task.checkCancellation()
             let streamID = UUID()
+            let session = room.designCheckpoint.session ?? PlanningSession()
+            // ACP clients can silently open a new session. Stateless providers also need the reply in the prompt.
+            let usesSessionHistory = session.id != nil && (model.provider == .codex || model.provider == .claudeCode)
+            var receivedSession = false
+            var prompt = original
+            if let failure {
+                let followUps = room.designSteeredSubmissions.dropFirst(initialSteerCount).map { $0.feedback(in: room) }
+                let context = ([usesSessionHistory ? feedback : original] + followUps).joined(separator: "\n\n")
+                prompt = CodingPlan.designRetryPrompt(context, error: DesignFormatError(failure),
+                                                      previousReply: usesSessionHistory ? "" : room.designCheckpoint.previousReply)
+            }
+            room.designCheckpoint.session = session
             do {
                 let earlier = room.designToolCalls
-                let settings = room.activeDesignSettings
                 let images = try await Task.detached(priority: .userInitiated) {
                     try settings?.providerImages() ?? []
                 }.value
@@ -551,26 +621,36 @@ extension AppState {
                     return Attachment(dto: file)
                 }
                 let request = buildPromptWithAttachments(prompt, attachments: files)
-                let reply = try await planningTurn(model: settings?.model ?? plan.designModel, prompt: request, cwd: cwd,
+                let reply = try await planningTurn(model: model, prompt: request, cwd: cwd,
                                                    effort: settings == nil ? plan.designEffort : settings?.effort, images: images,
-                                                   validateText: validateText, streamID: streamID, onSteeringAvailable: { available in
+                                                   validateText: validateText, streamID: streamID, session: session, onSessionID: { id in
+                    guard room.designRunID == run else { return }
+                    receivedSession = true
+                    room.designCheckpoint.session?.id = id
+                }, onSteeringAvailable: { available in
                     guard room.designRunID == run, room.designInterruptID == nil else { return }
                     room.designSteeringStreamID = available ? streamID : nil
                     if available { self.steerQueuedDesign(room) }
                 }) { turn in
                     guard room.designRunID == run else { return }
                     room.designToolCalls = earlier + turn.toolCalls
+                    if !turn.text.isEmpty { room.designCheckpoint.previousReply = turn.text }
                 }
                 await finishDesignStream(room, run: run)
                 try Task.checkCancellation()
                 room.designToolCalls = earlier + reply.toolCalls
+                room.designCheckpoint.previousReply = reply.text
                 return try await parse(reply.text)
             } catch {
                 await finishDesignStream(room, run: run)
                 try Task.checkCancellation()
+                // A provider may no longer have the saved session. Recover with the saved response.
+                if session.id != nil && !receivedSession {
+                    room.designCheckpoint.session = PlanningSession()
+                } else {
+                    failure = error.localizedDescription
+                }
                 guard attempt == 0 else { throw error }
-                let followUps = room.designSteeredSubmissions.dropFirst(initialSteerCount).map { $0.feedback(in: room) }
-                prompt = CodingPlan.designRetryPrompt(([original] + followUps).joined(separator: "\n\n"), error: error)
             }
         }
         throw CancellationError()
@@ -602,5 +682,12 @@ private extension DesignSubmission {
 
     func screenIDs(in room: CodingPlanRoom) -> [String] {
         room.designComments.filter { commentIDs.contains($0.id) }.map(\.screenID) + issues.compactMap(\.screenID)
+    }
+}
+
+private extension CodingPlan {
+    mutating func deliverDesignSubmission(_ submission: DesignSubmission) {
+        queuedDesignSubmissions?.removeAll { $0.id == submission.id }
+        designChat = (designChat ?? []) + [submission.message]
     }
 }

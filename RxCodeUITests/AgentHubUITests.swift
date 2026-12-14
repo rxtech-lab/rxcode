@@ -64,7 +64,10 @@ final class AgentHubUITests: XCTestCase {
     }
 
     @MainActor
-    private func withAgentConversation(_ test: (XCUIApplication, () -> Void) -> Void) throws {
+    private func withAgentConversation(
+        memory: [String] = [], subscriptions: [String] = [],
+        _ test: (XCUIApplication, () -> Void) -> Void
+    ) throws {
         continueAfterFailure = false
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let agentID = UUID().uuidString
@@ -75,7 +78,15 @@ final class AgentHubUITests: XCTestCase {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: object).write(to: file)
         }
-        try write([["id": agentID, "name": "Studio Assistant", "primarySessionId": threadID]], to: "agents/agents.json")
+        let profile: [String: Any] = [
+            "id": agentID, "name": "Studio Assistant", "primarySessionId": threadID,
+            "hookSubscriptions": subscriptions
+        ]
+        try write([profile], to: "agents/agents.json")
+        if !memory.isEmpty {
+            try write(memory.map { ["id": UUID().uuidString, "agentId": agentID, "content": $0] },
+                      to: "agents/agent_memory.json")
+        }
         try write([
             "id": threadID, "projectId": agentID, "title": "Studio Assistant", "createdAt": date, "updatedAt": date,
             "messages": [
@@ -135,6 +146,43 @@ final class AgentHubUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    func testGroupedAgentNavigation() throws {
+        let note = "Review the preview before release."
+        try withAgentConversation(memory: [note], subscriptions: ["ci.failed", "ci.passed"]) { app, _ in
+            let chat = app.buttons["agent-chat"]
+            XCTAssertTrue(chat.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["agent-subagents"].exists)
+            XCTAssertTrue(app.buttons["agent-activity"].exists)
+            XCTAssertFalse(app.buttons["agent-memory"].exists)
+            let events = app.buttons["agent-events"]
+            XCTAssertTrue(events.exists)
+            XCTAssertLessThan(events.frame.midY, chat.frame.minY)
+            captureConversation(app, named: "Agent navigation")
+            events.click()
+            let done = app.sheets.buttons["Done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            done.click()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+
+            let manage = app.descendants(matching: .any)["agent-manage"].firstMatch
+            manage.click()
+            let memory = app.menuItems["agent-memory"].firstMatch
+            XCTAssertTrue(memory.waitForExistence(timeout: 5))
+            captureConversation(app, named: "Agent Manage menu")
+            memory.click()
+            XCTAssertTrue(app.staticTexts[note].firstMatch.waitForExistence(timeout: 5))
+            captureConversation(app, named: "Agent Memory selected")
+            for (item, heading) in [("agent-schedules", "No Scheduled Tasks"), ("agent-apps", "No Apps")] {
+                manage.click()
+                app.menuItems[item].firstMatch.click()
+                XCTAssertTrue(app.staticTexts[heading].firstMatch.waitForExistence(timeout: 5))
+            }
+            chat.click()
+            XCTAssertTrue(app.descendants(matching: .any)["agent-bubble-incoming"].firstMatch.waitForExistence(timeout: 5))
+        }
     }
 
     @MainActor
@@ -275,7 +323,8 @@ final class AgentHubUITests: XCTestCase {
         let profile = app.descendants(matching: .any)["agent-profile-Studio Assistant"].firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 5))
         profile.click()
-        app.descendants(matching: .any)["agent-memory"].firstMatch.click()
+        app.descendants(matching: .any)["agent-manage"].firstMatch.click()
+        app.menuItems["agent-memory"].firstMatch.click()
         XCTAssertTrue(app.staticTexts["No Memory Yet"].firstMatch.waitForExistence(timeout: 5))
 
         XCTAssertFalse(app.buttons["agents-conversations"].exists)

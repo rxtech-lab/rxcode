@@ -25,15 +25,26 @@ final class CodingPlanRoom {
         var settings: DesignRequestSettings?
         var comments: [DesignComment]?
         var failure: String?
+        var checkpoint: DesignCheckpoint?
     }
 
+    @ObservationIgnored var designCheckpoint = DesignCheckpoint()
     var activeDesignSettings: DesignRequestSettings?
     var designFiles: [Attachment.DTO] = []
     var designFileError: String?
 
     func prepareDesignSettings() {
+        designCheckpoint = lastDesignReworkRequest?.checkpoint ?? DesignCheckpoint()
         activeDesignSettings = lastDesignReworkRequest?.settings ?? DesignRequestSettings(
             model: plan.designModel, effort: plan.designEffort, baseID: designVersions.last?.id, files: [])
+    }
+
+    /// The plan page that opened this studio, including when an existing window is focused.
+    var designLaunchPlanVersionID: UUID?
+
+    func designContext(for design: DesignVersion? = nil) -> DesignPlanContext {
+        let sourceID = design?.planVersionID ?? designLaunchPlanVersionID ?? designVersions.last?.planVersionID
+        return DesignPlanContext(plan: plan, versionID: sourceID)
     }
 
     var designVersions: [DesignVersion] = []
@@ -53,7 +64,9 @@ final class CodingPlanRoom {
     @ObservationIgnored var skipsDesignDraft = false
     var resolvedDesignPlatform: DesignPlatform? { plan.designPlatform ?? designVersions.last?.platform }
     var canSubmitDesign: Bool {
-        runID == nil && !isHandingOff && (designRunID != nil || (!designIsSteering && (!designVersions.isEmpty || !designQueue.isEmpty)))
+        guard runID == nil, !isHandingOff else { return false }
+        if designRunID != nil { return true }
+        return !designIsSteering && (!designVersions.isEmpty || !designQueue.isEmpty || plan.failedDesignRequest != nil)
     }
     var canRunDesign: Bool { runID == nil && designRunID == nil && !isHandingOff }
     var canContinuePlan: Bool { runID == nil && !isHandingOff && (designRunID == nil || isDraftingDesign) }
@@ -248,7 +261,7 @@ extension AppState {
                     }
                     let result: Result<PlanningTurn, Error>
                     do {
-                        let turn = try await planningTurn(model: speaker.model, prompt: room.plan.prompt(for: step),
+                        let turn = try await debateTurn(model: speaker.model, prompt: room.plan.prompt(for: step),
                                                           cwd: cwd, questions: questions) { update in
                             guard room.runID == run else { return }
                             room.liveTurn = questions.includingExplanations(update)

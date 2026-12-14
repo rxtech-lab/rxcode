@@ -153,6 +153,35 @@ import XCTest
         XCTAssertTrue(item("design-canvas-hinge").waitForExistence(timeout: 4))
     }
 
+    func testScratchDesignShowsSelectedPlanInToolbar() throws {
+        try configureApp(extraEnvironment: ["RXCODE_DESIGN_EMPTY_PLAN": "1"])
+        launchAndOpenPlanThread()
+        menu("coding-plan-versions", choose: "v1 · Planner draft")
+        item("open-design-studio").click()
+        let plan = item("design-source-plan")
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        XCTAssertEqual(plan.label, "Plan v1 · Design Picker Fixture")
+        item("design-start-from-scratch").click()
+        XCTAssertTrue(item("design-platform-iOS").waitForExistence(timeout: 6))
+        item("design-platform-iOS").click()
+        item("design-platform-confirm").click()
+        XCTAssertTrue(item("design-versions").waitForExistence(timeout: 8))
+        XCTAssertEqual(plan.label, "Plan v1 · Design Picker Fixture")
+        let studio = app.windows.containing(.any, identifier: "design-source-plan").firstMatch
+        let screenshot = XCTAttachment(screenshot: studio.screenshot())
+        screenshot.name = "Scratch design toolbar"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        plan.click()
+        let done = item("design-source-plan-done")
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let preview = XCTAttachment(screenshot: studio.screenshot())
+        preview.name = "Source plan"
+        preview.lifetime = .keepAlways
+        add(preview)
+        done.click()
+    }
+
     func testPlatformPickerSheetFromCardAndEmptyStudioAndCancel() throws {
         try configureApp(extraEnvironment: ["RXCODE_DESIGN_EMPTY_PLAN": "1"])
         launchAndOpenPlanThread()

@@ -5,6 +5,7 @@ import SwiftData
 nonisolated struct DesignVersion: Identifiable, Sendable {
     let id: UUID
     let planID: UUID
+    let planVersionID: UUID?
     let number: Int
     let createdAt: Date
     let platform: DesignPlatform
@@ -15,6 +16,7 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
     init(
         id: UUID,
         planID: UUID,
+        planVersionID: UUID? = nil,
         number: Int,
         createdAt: Date,
         platform: DesignPlatform = .iOS,
@@ -24,6 +26,7 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
     ) {
         self.id = id
         self.planID = planID
+        self.planVersionID = planVersionID
         self.number = number
         self.createdAt = createdAt
         self.platform = platform
@@ -40,6 +43,8 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
 @Model final class DesignVersionRecord {
     @Attribute(.unique) var id: UUID
     var planID: UUID
+    /// Older designs followed the latest plan and have no saved revision.
+    var planVersionID: UUID? = nil
     var number: Int
     var title: String
     var mockData: Data
@@ -52,6 +57,7 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
     init(_ version: DesignVersion) {
         id = version.id
         planID = version.planID
+        planVersionID = version.planVersionID
         number = version.number
         title = version.title
         mockData = version.data
@@ -67,6 +73,7 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
             return .init(
                 id: id,
                 planID: planID,
+                planVersionID: planVersionID,
                 number: number,
                 createdAt: createdAt,
                 platform: .web,
@@ -78,6 +85,7 @@ nonisolated struct DesignVersion: Identifiable, Sendable {
         return .init(
             id: id,
             planID: planID,
+            planVersionID: planVersionID,
             number: number,
             createdAt: createdAt,
             platform: resolvedPlatform,

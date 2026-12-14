@@ -125,16 +125,7 @@ nonisolated final class AgentEventBridge {
             guard let acpClientID, !models.isEmpty else { return [] }
             return [.acpModelsDiscovered(ACPModelsDiscoveredEvent(
                 clientId: acpClientID,
-                config: ACPModelConfig(
-                    configId: Self.discoveredModelConfigID,
-                    options: models.map {
-                        ACPModelOption(
-                            value: $0.id,
-                            name: $0.displayName,
-                            description: $0.modelDescription
-                        )
-                    }
-                )
+                config: Self.acpModelConfig(models)
             ))]
 
         case .backgroundTask(let task):
@@ -223,7 +214,14 @@ nonisolated final class AgentEventBridge {
     /// one, so discovered lists are tagged with a fixed id — enough for the
     /// picker to render, not enough to switch models live. Wiring that back up
     /// needs the id plumbed through `AgentEvent`.
-    private static let discoveredModelConfigID = "model"
+    static func acpModelConfig(_ models: [AgentModelOption]) -> ACPModelConfig {
+        ACPModelConfig(
+            configId: "model",
+            options: models.map {
+                ACPModelOption(value: $0.id, name: $0.displayName, description: $0.modelDescription)
+            }
+        )
+    }
 
     private static func systemSubtype(for status: BackgroundTaskEvent.Status) -> String {
         switch status {

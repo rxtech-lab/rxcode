@@ -77,15 +77,12 @@ extension AppState {
         }
 
         for profile in agentClientManager.profiles {
-            let existing = existingByID[profile.id]
-                ?? profile.installation.registryID.flatMap { regID in
-                    acpClients.first { $0.registryId == regID }
-                }
-            mergedACP.append(Self.makeACPClientSpec(from: profile, preserving: existing))
+            // Multiple profiles of one registry agent can have different accounts.
+            mergedACP.append(Self.makeACPClientSpec(from: profile, preserving: existingByID[profile.id]))
         }
 
         // Preserve any non-migrated legacy clients if SDK store is still empty and migration has not run.
-        if !mergedACP.isEmpty || !agentClientManager.profiles.isEmpty {
+        if !mergedACP.isEmpty || !acpCatalogProfiles.isEmpty {
             let previousIDs = Set(acpClients.map(\.id))
             let newIDs = Set(mergedACP.map(\.id))
             acpClients = mergedACP
@@ -107,7 +104,19 @@ extension AppState {
         var changedACPClientIDs: Set<String> = []
         for entry in trackedClients {
             let currentKey = activeAccountSignature(for: entry.id)
-            if let oldKey = previousAccounts[entry.key], oldKey != currentKey {
+            // SDK account rows can be keyed by registry ID. Compare the actual
+            // profile as well so separate installs of one agent stay isolated.
+            let profileChanged: Bool
+            if let previous = acpCatalogProfiles[entry.key],
+               let current = agentClientManager.profiles.first(where: { $0.id == entry.key }) {
+                profileChanged = previous.activeAccountID != current.activeAccountID
+                    || previous.credentialID != current.credentialID
+                    || previous.authMethodID != current.authMethodID
+                    || previous.terminalMethodID != current.terminalMethodID
+            } else {
+                profileChanged = false
+            }
+            if let oldKey = previousAccounts[entry.key], oldKey != currentKey || profileChanged {
                 accountGenerationByClient[entry.key, default: 0] += 1
                 changedProviders.insert(entry.provider)
                 if entry.provider == .acp {
@@ -117,6 +126,7 @@ extension AppState {
             lastObservedAccountKeyByClient[entry.key] = currentKey
         }
 
+        syncACPCatalogs(changedAccounts: changedACPClientIDs)
         lastSyncedAgentManagerRevision = agentClientManager.revision
 
         if changedProviders.contains(.codex) {
@@ -140,7 +150,6 @@ extension AppState {
         }
         for acpID in changedACPClientIDs {
             await acp.retireSessions(clientId: acpID)
-            acpThinkingLevelsByClient[acpID] = nil
         }
 
         // Refresh SDK backend registrations if manager revision changed.
@@ -148,6 +157,59 @@ extension AppState {
             sdkBackends = makeSDKBackends()
             scheduleMobileSnapshotBroadcast()
         }
+    }
+
+    /// Settings installs through the SDK, bypassing the legacy install-time probe.
+    /// Discover once per enabled profile and refresh on launch or account changes.
+    private func syncACPCatalogs(changedAccounts: Set<String>) {
+        let profiles = Dictionary(uniqueKeysWithValues: agentClientManager.profiles.map { ($0.id, $0) })
+        let removed = acpCatalogProfiles.keys.filter { profiles[$0] == nil }
+        for id in removed {
+            acpCatalogTasks.removeValue(forKey: id)?.cancel()
+            acpThinkingLevelsByClient[id] = nil
+            lastObservedAccountKeyByClient[id] = nil
+        }
+        if !removed.isEmpty { saveACPClients() }
+        for profile in profiles.values {
+            let id = profile.id
+            guard let index = acpClients.firstIndex(where: { $0.id == id }) else { continue }
+            let previous = acpCatalogProfiles[id]
+            let accountChanged = changedAccounts.contains(id)
+            let needsRetry = acpClients[index].models.isEmpty && acpCatalogTasks[id] == nil
+            guard previous != profile || accountChanged || needsRetry else { continue }
+            acpCatalogTasks.removeValue(forKey: id)?.cancel()
+            if accountChanged {
+                acpClients[index].models = []
+                acpClients[index].modelOptions = nil
+                acpClients[index].modelConfigId = nil
+                acpClients[index].thinkingLevelsByModel = nil
+                acpThinkingLevelsByClient[id] = nil
+                saveACPClients()
+            }
+            guard profile.enabled else { continue }
+            let store = agentClientManager.store
+            acpCatalogTasks[id] = Task { [weak self] in
+                let models = await Self.discoverACPModels(profile, store: store)
+                guard !Task.isCancelled, let self else { return }
+                self.acpCatalogTasks[id] = nil
+                guard self.agentClientManager.profiles.contains(profile),
+                      self.acpClients.contains(where: { $0.id == id && $0.enabled }),
+                      !models.isEmpty else { return }
+                let levels = models.reduce(into: [String: [ReasoningLevel]]()) { result, model in
+                    result[model.id] = model.reasoningLevels?.map(ReasoningLevel.init)
+                }
+                self.applyDiscoveredACPModels(
+                    clientId: id, config: AgentEventBridge.acpModelConfig(models), thinkingLevels: levels
+                )
+            }
+        }
+        acpCatalogProfiles = profiles
+    }
+
+    @concurrent
+    private static func discoverACPModels(_ profile: ACPClientProfile, store: ACPClientStore) async -> [AgentModelOption] {
+        guard !Task.isCancelled, let client = try? store.makeClient(for: profile) else { return [] }
+        return await client.availableModels(workingDirectory: URL(filePath: NSHomeDirectory()))
     }
 
     func handleAgentClientManagerRevisionChange() async {

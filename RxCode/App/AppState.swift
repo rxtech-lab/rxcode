@@ -877,7 +877,9 @@ final class AppState: IDEToolHandling {
     let acpRegistryService = ACPRegistryService()
     /// Shared RxAgentSDK management state consumed by Settings, Onboarding,
     /// the chat composer, and `SDKBackendFactory`.
-    let agentClientManager = AgentClientManager()
+    let agentClientManager: AgentClientManager
+    @ObservationIgnored var acpCatalogProfiles: [String: ACPClientProfile] = [:]
+    @ObservationIgnored var acpCatalogTasks: [String: Task<Void, Never>] = [:]
     /// Non-secret legacy configuration notices identifying omitted fields that
     /// need user re-entry (never storing or displaying secret values).
     var incompleteMigratedClients: [LegacyAgentConfigImporter.IncompleteClientNotice] = []
@@ -1076,9 +1078,11 @@ final class AppState: IDEToolHandling {
         core: AppCore,
         workspace: AppWorkspace? = nil,
         persistence injectedPersistence: (any AppStatePersistenceService)? = nil,
+        agentClientManager: AgentClientManager? = nil,
         startBackgroundServices: Bool = true
     ) {
         self.core = core
+        self.agentClientManager = agentClientManager ?? AgentClientManager()
         let workspaceSnapshot = core.workspaceRegistry.load()
         // Bind this AppState to a specific workspace when one is supplied
         // (multi-window); otherwise fall back to the registry's active workspace.
@@ -1127,6 +1131,7 @@ final class AppState: IDEToolHandling {
 
     deinit {
         permissionRequestTask?.cancel()
+        for task in acpCatalogTasks.values { task.cancel() }
     }
 
     // MARK: - Relocated Stored Properties

@@ -93,6 +93,7 @@
 		AB1100032FA0000100000600 /* RxCodeExtensionSDK in Frameworks */ = {isa = PBXBuildFile; productRef = AB1100022FA0000100000600 /* RxCodeExtensionSDK */; };
 		AB44AEF7C9A7413DBCA3E100 /* Live2DArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78181651EB484101B6914F5F /* Live2DArtworkTests.swift */; };
 		ABF11C292FCB100000000002 /* AgentFallbackDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF11C292FCB100000000001 /* AgentFallbackDispatchTests.swift */; };
+		AC09FA8D93C0F1B406A95101 /* ACPModelDiscoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC09FA8D93C0F1B406A95102 /* ACPModelDiscoveryTests.swift */; };
 		AC0A11BB22CC33DD44EE5801 /* ACPServiceSuggestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0A11BB22CC33DD44EE5802 /* ACPServiceSuggestionTests.swift */; };
 		AC1900000000000000000100 /* RxCode/Services/RxAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1900000000000000000000 /* RxCode/Services/RxAuthService.swift */; };
 		AC1900000000000000000101 /* RxCode/Services/ProjectCloudService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1900000000000000000001 /* RxCode/Services/ProjectCloudService.swift */; };
@@ -401,6 +402,7 @@
 		A9E1F0C2B7D4436E8F2A1C01 /* PetAgentSelectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PetAgentSelectionTests.swift; sourceTree = "<group>"; };
 		AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentHookTests+Assignments.swift"; sourceTree = "<group>"; };
 		ABF11C292FCB100000000001 /* AgentFallbackDispatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentFallbackDispatchTests.swift; sourceTree = "<group>"; };
+		AC09FA8D93C0F1B406A95102 /* ACPModelDiscoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ACPModelDiscoveryTests.swift; sourceTree = "<group>"; };
 		AC0A11BB22CC33DD44EE5802 /* ACPServiceSuggestionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ACPServiceSuggestionTests.swift; sourceTree = "<group>"; };
 		AC1900000000000000000000 /* RxCode/Services/RxAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RxCode/Services/RxAuthService.swift; sourceTree = SOURCE_ROOT; };
 		AC1900000000000000000001 /* RxCode/Services/ProjectCloudService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RxCode/Services/ProjectCloudService.swift; sourceTree = SOURCE_ROOT; };
@@ -831,6 +833,7 @@
 				82AB0A9F0F420072B6D65917 /* TaskRunQueueTests.swift */,
 				A7C1D2E3F4051627384950A2 /* TaskRunClaimTests.swift */,
 				FE0A11BB22CC33DD44EE5902 /* TaskCreationModeTests.swift */,
+				AC09FA8D93C0F1B406A95102 /* ACPModelDiscoveryTests.swift */,
 				AC0A11BB22CC33DD44EE5802 /* ACPServiceSuggestionTests.swift */,
 				9B05697C9BB24B9489FA0B97 /* ACPServiceSuggestionTests+Authentication.swift */,
 				F58221BA3CAA4AC79DA89827 /* ACPServiceSuggestionTests+AccountAuth.swift */,
@@ -1607,6 +1610,7 @@
 				36596E0C1F1F03A76E8EAC44 /* TaskRunQueueTests.swift in Sources */,
 				A7C1D2E3F4051627384950A1 /* TaskRunClaimTests.swift in Sources */,
 				FE0A11BB22CC33DD44EE5901 /* TaskCreationModeTests.swift in Sources */,
+				AC09FA8D93C0F1B406A95101 /* ACPModelDiscoveryTests.swift in Sources */,
 				AC0A11BB22CC33DD44EE5801 /* ACPServiceSuggestionTests.swift in Sources */,
 				480BC606D8F64D3DB03301C1 /* ACPServiceSuggestionTests+Authentication.swift in Sources */,
 				EBA462B4AA284318BF8140D7 /* ACPServiceSuggestionTests+AccountAuth.swift in Sources */,

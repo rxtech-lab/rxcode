@@ -160,7 +160,7 @@ struct FlowcyAgentView: View {
             if !matchingMacAgents.isEmpty || !contacts.isEmpty {
                 Section {
                     ForEach(matchingMacAgents) { item in
-                        macAgentRow(item)
+                        MacAgentRow(item: item, desktopName: desktopName, onSelect: onSelectMac)
                     }
                     ForEach(contacts) { contact in
                         HStack {
@@ -238,18 +238,39 @@ struct FlowcyAgentView: View {
         .refreshable { await agent.loadCloudDirectory() }
     }
 
-    private func macAgentRow(_ item: MobileAssistantPicker.Item) -> some View {
-        Button {
-            onSelectMac(item.id)
-        } label: {
-            MobileAgentDirectoryRow(name: item.name, origin: "Local", subtitle: desktopName) {
-                item.avatar(size: 44)
-            } trailing: { EmptyView() } detail: { EmptyView() }
-            .contentShape(Rectangle())
+    /// Keep prefetched history local to the visible row. Only opening a chat
+    /// should install its messages, paging state and relay cursor in app state.
+    private struct MacAgentRow: View {
+        @EnvironmentObject private var state: MobileAppState
+        let item: MobileAssistantPicker.Item
+        let desktopName: String?
+        let onSelect: (UUID) -> Void
+        @State private var cached: (MobileAppState.AgentHistoryKey, MobileAgentHistory)?
+
+        var body: some View {
+            let key = state.agentHistoryKey(for: item.id)
+            Button {
+                if let (key, history) = cached {
+                    state.restoreAgentHistory(history, for: key)
+                }
+                onSelect(item.id)
+            } label: {
+                MobileAgentDirectoryRow(name: item.name, origin: "Local", subtitle: desktopName) {
+                    item.avatar(size: 44)
+                } trailing: { EmptyView() } detail: { EmptyView() }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.name)
+            .accessibilityValue(desktopName ?? "")
+            .task(id: key) {
+                cached = nil
+                guard let key, let history = await state.agentHistoryCache.load(
+                    MobileAgentHistory.self, peer: key.peer, session: key.session
+                ), !Task.isCancelled else { return }
+                cached = (key, history)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.name)
-        .accessibilityValue(desktopName ?? "")
     }
 
     private func open(_ contact: CloudAgentContact) {

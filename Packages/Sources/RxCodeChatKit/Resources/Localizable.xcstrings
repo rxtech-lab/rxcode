@@ -252,6 +252,9 @@
         }
       }
     },
+    "%lld active" : {
+
+    },
     "%lld commands" : {
       "localizations" : {
         "en" : {
@@ -1279,6 +1282,9 @@
     "Auto-refresh…" : {
 
     },
+    "Auto-scroll" : {
+
+    },
     "Automatically reply to email senders" : {
 
     },
@@ -2202,6 +2208,12 @@
     "Could Not Create Token" : {
 
     },
+    "Could Not Load Sandbox" : {
+
+    },
+    "Could Not Load Sandboxes" : {
+
+    },
     "Couldn’t Clear Messages" : {
 
     },
@@ -2751,6 +2763,9 @@
 
     },
     "Done" : {
+
+    },
+    "Download %@" : {
 
     },
     "Downloading…" : {
@@ -3418,6 +3433,9 @@
           }
         }
       }
+    },
+    "Exported Files" : {
+
     },
     "Failed" : {
 
@@ -4273,6 +4291,9 @@
         }
       }
     },
+    "Load More" : {
+
+    },
     "Loading agents…" : {
 
     },
@@ -4285,7 +4306,16 @@
     "Loading model…" : {
 
     },
+    "Loading Sandbox…" : {
+
+    },
+    "Loading Sandboxes…" : {
+
+    },
     "Loading tools…" : {
+
+    },
+    "Loading…" : {
 
     },
     "Local" : {
@@ -4334,6 +4364,9 @@
           }
         }
       }
+    },
+    "Logs" : {
+
     },
     "Love" : {
 
@@ -4909,10 +4942,16 @@
     "No emails yet" : {
 
     },
+    "No exported files" : {
+
+    },
     "No groups yet" : {
 
     },
     "No Hidden Views" : {
+
+    },
+    "No logs recorded" : {
 
     },
     "No matches" : {
@@ -4948,6 +4987,9 @@
           }
         }
       }
+    },
+    "No Sandboxes" : {
+
     },
     "No shortcuts" : {
       "localizations" : {
@@ -5657,6 +5699,9 @@
     "Refresh every %lld seconds" : {
 
     },
+    "Refresh Sandboxes" : {
+
+    },
     "Refresh Settings" : {
 
     },
@@ -6332,6 +6377,12 @@
     "Sampling steps: model default" : {
 
     },
+    "Sandbox Action Failed" : {
+
+    },
+    "Sandboxes" : {
+
+    },
     "Save" : {
       "localizations" : {
         "en" : {
@@ -6364,6 +6415,12 @@
 
     },
     "Saving…" : {
+
+    },
+    "Scale to zero disabled" : {
+
+    },
+    "Scale to zero enabled" : {
 
     },
     "Scope" : {
@@ -6609,6 +6666,9 @@
           }
         }
       }
+    },
+    "Sessions matching this filter will appear here." : {
+
     },
     "Set by the checkpoint" : {
 
@@ -7302,6 +7362,12 @@
         }
       }
     },
+    "Terminate" : {
+
+    },
+    "Terminate Sandbox?" : {
+
+    },
     "The attached image is refined with your message" : {
 
     },
@@ -7454,6 +7520,9 @@
 
     },
     "This replaces credentials for all agents using this connection." : {
+
+    },
+    "This stops the running sandbox and any work in progress." : {
 
     },
     "This tool was called without arguments." : {
@@ -8127,6 +8196,9 @@
           }
         }
       }
+    },
+    "Waiting for logs" : {
+
     },
     "Waiting to start review" : {
       "localizations" : {

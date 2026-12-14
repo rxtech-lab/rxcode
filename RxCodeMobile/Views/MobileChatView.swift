@@ -642,10 +642,12 @@ struct MobileChatView: View {
                 // Neither placeholder may cover a message that is still sending.
                 EmptyView()
             } else if shouldShowThreadLoading {
-                // Remove the animated placeholder as soon as the transcript is available.
-                MobileThreadLoadingOverlay()
-                    .transition(.identity)
-                    .zIndex(3)
+                // Keep the Agent chat and composer usable while history catches up.
+                if !isAgentConversation {
+                    MobileThreadLoadingOverlay()
+                        .transition(.identity)
+                        .zIndex(3)
+                }
             } else if !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {
                     Label("Unable to Load Conversation", systemImage: "exclamationmark.triangle")

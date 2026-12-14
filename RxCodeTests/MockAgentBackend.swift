@@ -29,14 +29,18 @@ actor MockAgentBackend: AgentBackend {
             self.sideEffect = sideEffect
         }
 
-        static func systemInit(sessionId: String, delay: TimeInterval = 0.01) -> Step {
+        static func systemInit(
+            sessionId: String,
+            delay: TimeInterval = 0.01,
+            sideEffect: (@Sendable () async throws -> Void)? = nil
+        ) -> Step {
             Step(delay: delay, event: .system(SystemEvent(
                 subtype: "init",
                 sessionId: sessionId,
                 tools: nil,
                 model: nil,
                 claudeCodeVersion: nil
-            )))
+            )), sideEffect: sideEffect)
         }
 
         static func assistantText(_ text: String, delay: TimeInterval = 0.01) -> Step {
@@ -49,13 +53,17 @@ actor MockAgentBackend: AgentBackend {
         }
 
         /// Claude Code's `--replay-user-messages` echo of a stdin user frame.
-        static func userReplay(_ text: String, delay: TimeInterval = 0.01) -> Step {
+        static func userReplay(
+            _ text: String,
+            delay: TimeInterval = 0.01,
+            sideEffect: (@Sendable () async throws -> Void)? = nil
+        ) -> Step {
             Step(delay: delay, event: .user(UserMessage(
                 toolUseId: nil,
                 content: text,
                 isError: false,
                 isReplay: true
-            )))
+            )), sideEffect: sideEffect)
         }
 
         static func result(

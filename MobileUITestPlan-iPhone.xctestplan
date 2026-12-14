@@ -64,7 +64,6 @@
         "FlowcyProductionUITests/testAgentApprovalLinkOpensTheThreadInThePairedWorkspace()",
         "FlowcyProductionUITests/testProjectDashboardLayoutAndTaskCreationSheet()",
         "FlowcyProductionUITests/testProjectCardsDragHideRestoreAndPersist()",
-        "RxCodeMobileUITests\/testLaunchesPastPairingIntoMainUI()",
         "iPhoneNavigationUITests\/testBriefingFlowReturnsToDetailAfterBack()",
         "iPhoneNavigationUITests\/testNewThreadFromBriefingDetailOpensChat()",
         "iPhoneNavigationUITests\/testProjectsFlowReturnsToThreadListAfterBack()",

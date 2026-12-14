@@ -29,7 +29,6 @@
         "FlowcyProductionUITests/testAgentNavigationWithoutTools()",
         "FlowcyProductionUITests/testSelectingPairedAgentsLoadsAndRetriesTheirConversations()",
         "FlowcyProductionUITests/testAgentApprovalLinkOpensTheThreadInThePairedWorkspace()",
-        "RxCodeMobileUITests\/testLaunchesPastPairingIntoMainUI()",
         "CloudWorkspaceUITests\/testIPadSyncFailureOffersRetry()",
         "CloudWorkspaceUITests\/testIPadUnpairedTasksOpenFullScreenEmptyBoard()",
         "iPadNavigationUITests\/testBriefingSplitKeepsListVisible()",

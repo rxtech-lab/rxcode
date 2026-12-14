@@ -1,27 +1,54 @@
 import Foundation
+import RxAgentCore
 import RxCodeCore
 
-/// Account-authenticated model turns. Flowcy is stateless, so each request
-/// carries the transcript, including completed desktop tool calls and results.
-actor FlowcyCloudBackend: AgentBackend {
-    nonisolated let provider = AgentProvider.flowcy
-    nonisolated let staticCapabilities = AgentProvider.flowcy.staticCapabilities
+nonisolated struct FlowcyCloudBackend: Sendable {
     static let productionURL = URL(string: "https://www.flowcy.dev/api/v1")!
+    let sdkBackend: SDKAgentBackend
+    private let transport: FlowcyTransport
 
+    init(auth: RxAuthService, permission: PermissionServer) {
+        self.init(baseURL: Self.productionURL, permission: permission) { await auth.accessToken(forceRefresh: $0) }
+    }
+
+    init(baseURL: URL, session: URLSession = .shared, permission: PermissionServer,
+         token: @escaping @Sendable (Bool) async -> String?) {
+        let transport = FlowcyTransport(baseURL: baseURL, session: session, permission: permission, token: token)
+        self.transport = transport
+        sdkBackend = SDKAgentBackend(provider: .flowcy, capabilities: RxCodeCore.AgentProvider.flowcy.staticCapabilities,
+                                  permissionServer: permission) { request in
+            .init(transport.client(context: request))
+        }
+    }
+
+    func fetchModels() async throws -> [AgentModel] { try await transport.fetchModels() }
+
+    /// MCP and background completions never receive workspace authority.
+    func reply(model: String?, prompt: String) async throws -> String {
+        let request = AgentSendRequest(threadID: AgentThreadID(UUID()), prompt: prompt,
+                                       workingDirectory: URL(filePath: "/"), model: model, allowedTools: [])
+        var text = ""
+        for await event in transport.client(context: nil).send(request) {
+            switch event {
+            case .textDelta(let delta): text += delta
+            case .failed(let error): throw IDEToolError.handlerFailed(error.description)
+            case .turnEnded: return text
+            default: break
+            }
+        }
+        throw CancellationError()
+    }
+}
+
+/// Flowcy is stateless. Each request replays completed desktop tool calls and results.
+private actor FlowcyTransport {
     private let token: @Sendable (Bool) async -> String?
     private let baseURL: URL
     private let session: URLSession
     private let permission: PermissionServer
-    private var turns: [UUID: Task<Void, Never>] = [:]
-    private var errors: [UUID: String] = [:]
-
     private enum RequestError: LocalizedError {
         case invalidChatRequest
         var errorDescription: String? { "Flowcy request failed (HTTP 400)." }
-    }
-
-    init(auth: RxAuthService, permission: PermissionServer) {
-        self.init(baseURL: Self.productionURL, permission: permission) { await auth.accessToken(forceRefresh: $0) }
     }
 
     init(baseURL: URL, session: URLSession = .shared, permission: PermissionServer,
@@ -74,31 +101,25 @@ actor FlowcyCloudBackend: AgentBackend {
         }
     }
 
-    /// One-shot cloudChat MCP requests have no workspace or local execution authority.
-    func reply(model: String?, prompt: String) async throws -> String {
-        var messages = try transcript(history: [], prompt: prompt)
-        return try await modelStep(model: model, messages: &messages, terminalEnabled: false) { _ in }.text
-    }
-
     private struct ModelStep {
         var text = ""
         var calls: [FlowcyToolCall] = []
 
-        var assistantMessage: JSONValue {
-            var content: [JSONValue] = []
+        var assistantMessage: AppJSON {
+            var content: [AppJSON] = []
             if !text.isEmpty { content.append(.object(["type": .string("text"), "text": .string(text)])) }
             return .object(["role": .string("assistant"), "content": .array(content + calls.map(\.callPart))])
         }
     }
 
-    private func transcript(history: [ChatMessage], prompt: String) throws -> [JSONValue] {
+    private func transcript(history: [ChatMessage], prompt: String) throws -> [AppJSON] {
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw IDEToolError.invalidArguments("Enter a prompt to send to Flowcy.")
         }
-        var messages: [JSONValue] = []
+        var messages: [AppJSON] = []
         for message in history where !message.isError && !message.isCompactBoundary {
             var step = ModelStep()
-            var results: [JSONValue] = []
+            var results: [AppJSON] = []
             func flush() {
                 if !results.isEmpty {
                     messages.append(step.assistantMessage)
@@ -128,9 +149,9 @@ actor FlowcyCloudBackend: AgentBackend {
 
     /// Keep the native API's limits local to each request. The saved chat and the
     /// set of executed call IDs still span the entire turn.
-    private func chatBody(model: String?, messages: inout [JSONValue], tools: [JSONValue]) throws -> Data {
+    private func chatBody(model: String?, messages: inout [AppJSON], tools: [AppJSON]) throws -> Data {
         let encoder = JSONEncoder()
-        var fields: [String: JSONValue] = ["tools": .array(tools)]
+        var fields: [String: AppJSON] = ["tools": .array(tools)]
         if let model, model != AgentModel.flowcyDefaultID { fields["modelId"] = .string(model) }
         while true {
             try Task.checkCancellation()
@@ -153,7 +174,7 @@ actor FlowcyCloudBackend: AgentBackend {
         }
     }
 
-    private func modelStep(model: String?, messages: inout [JSONValue], terminalEnabled: Bool, questionEnabled: Bool = false, presentationEnabled: Bool = false,
+    private func modelStep(model: String?, messages: inout [AppJSON], terminalEnabled: Bool, questionEnabled: Bool = false, presentationEnabled: Bool = false,
                            managedTools: [IDETool] = [], onText: @Sendable (String) -> Void) async throws -> ModelStep {
         var tools = terminalEnabled ? [FlowcyToolCall.terminalDefinition] : []
         if presentationEnabled { tools.append(FlowcyToolCall.presentationDefinition) }
@@ -177,7 +198,7 @@ actor FlowcyCloudBackend: AgentBackend {
             try Task.checkCancellation()
             guard !line.isEmpty else { continue }
             guard !finished, line.utf8.count <= 1_000_000 else { throw IDEToolError.handlerFailed("Invalid Flowcy stream.") }
-            let event = try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8))
+            let event = try JSONDecoder().decode(AppJSON.self, from: Data(line.utf8))
             switch event["type"]?.stringValue {
             case "text":
                 guard let text = event["text"]?.stringValue else { throw IDEToolError.handlerFailed("Invalid Flowcy text event.") }
@@ -199,14 +220,14 @@ actor FlowcyCloudBackend: AgentBackend {
         return step
     }
 
-    private func run(_ request: BackendSendRequest, permissionSessionID: String, terminalEnabled: Bool,
-                     into continuation: AsyncStream<StreamEvent>.Continuation) async throws -> Int {
-        var messages = try transcript(history: request.history, prompt: request.prompt)
+    private func run(_ turn: AgentSendRequest, context request: BackendSendRequest, permissionSessionID: String, terminalEnabled: Bool,
+                     into continuation: AsyncStream<AgentEvent>.Continuation) async throws {
+        var messages = try transcript(history: request.history, prompt: turn.prompt)
         var seen = Set<String>()
         var round = 1
         var questionEnabled = request.askUser != nil
         let availableMCPTools = request.isEphemeral || request.planMode ? [] : (request.inProcessTools?.tools ?? []).filter {
-            ($0.name.hasPrefix("mcp_route_") || $0.name == GroupTurnTools.name
+            (MCPRouter.handles($0.name) || $0.name == GroupTurnTools.name
                 || (request.toolPolicy.role == .mainAgent && $0.name == IDEToolRegistry.agentSendEmailTool.name))
                 && $0.inputSchema["type"]?.stringValue == "object"
         }
@@ -218,7 +239,7 @@ actor FlowcyCloudBackend: AgentBackend {
             let managedTools = matchingTools + (offersMCPSearch ? [FlowcyToolCall.searchMCPTools] : [])
             let step: ModelStep
             do {
-                step = try await modelStep(model: request.model, messages: &messages, terminalEnabled: terminalEnabled,
+                step = try await modelStep(model: turn.model, messages: &messages, terminalEnabled: terminalEnabled,
                                            questionEnabled: questionEnabled, presentationEnabled: Self.offersPlanPresentation(request),
                                            managedTools: managedTools) { continuation.yield(.textDelta($0)) }
             } catch RequestError.invalidChatRequest where questionEnabled && round == 1 {
@@ -226,34 +247,35 @@ actor FlowcyCloudBackend: AgentBackend {
                 questionEnabled = false
                 continue
             }
-            if step.calls.isEmpty { return round }
+            continuation.yield(.messageEnded(id: nil, usage: nil))
+            if step.calls.isEmpty { return }
             guard step.calls.allSatisfy({ seen.insert($0.id).inserted }) else {
                 throw IDEToolError.handlerFailed("Flowcy returned a duplicate tool call.")
             }
             // Validate the complete model step before acting. A broken stream, including
             // a missing finish after a tool call, must never start a local command.
-            var results: [JSONValue] = []
+            var results: [AppJSON] = []
             for call in step.calls {
                 try Task.checkCancellation()
-                continuation.yield(.assistant(AssistantMessage(role: "assistant", content: [
-                    .toolUse(id: call.localID(streamID: request.streamId), name: call.displayName, input: call.input),
-                ])))
+                let id = call.localID(streamID: turn.turnID)
+                continuation.yield(.toolCallStarted(id: id, name: call.displayName))
+                continuation.yield(.toolCallInput(id: id, input: call.input.mapValues(SDKJSON.init)))
                 let result: UserMessage
                 if let query = call.mcpSearchQuery {
                     let matches = FlowcyToolCall.matchingMCPTools(availableMCPTools, query: query)
                     matchingTools = Array(matches.prefix(toolLimit))
-                    let output: JSONValue = .object([
+                    let output: AppJSON = .object([
                         "matched": .number(Double(matches.count)),
                         "available_next": .array(matchingTools.map { .object([
                             "name": .string($0.name), "description": .string($0.description)
                         ]) })
                     ])
-                    result = UserMessage(toolUseId: call.localID(streamID: request.streamId),
+                    result = UserMessage(toolUseId: id,
                                          content: output.prettyJSONString, isError: false)
                 } else {
                     result = try await call.execute(request: request, sessionID: permissionSessionID, permission: permission)
                 }
-                continuation.yield(.user(result))
+                continuation.yield(.toolCallResult(id: id, content: result.content, isError: result.isError))
                 results.append(call.resultPart(result.content, isError: result.isError))
             }
             messages.append(step.assistantMessage)
@@ -268,52 +290,35 @@ actor FlowcyCloudBackend: AgentBackend {
         } == true
     }
 
-    func send(_ request: BackendSendRequest) -> AsyncStream<StreamEvent> {
-        let (stream, continuation) = AsyncStream<StreamEvent>.makeStream()
-        let task = Task {
-            defer {
-                turns.removeValue(forKey: request.streamId)
-                continuation.finish()
-            }
-            let isNewThread = request.clientSessionKey.hasPrefix("pending-")
-            let sessionId = request.sessionId ?? UUID().uuidString
-            let permissionSessionID = isNewThread ? sessionId : request.clientSessionKey
-            let terminalEnabled = request.cwd.hasPrefix("/") && !request.planMode && request.permissionMode != .plan
-            if terminalEnabled && sessionId != permissionSessionID {
-                // A thread switched from another provider keeps its original UI and permission key.
-                await permission.registerSession(sid: permissionSessionID, projectKey: request.cwd, mode: request.permissionMode)
-            }
-            var tools = terminalEnabled ? ["Bash"] : []
-            if Self.offersPlanPresentation(request) { tools.append(JSONUITool.flowcyName) }
-            if request.askUser != nil { tools.append(IDEToolRegistry.askUser.name) }
-            continuation.yield(.system(SystemEvent(subtype: "init", sessionId: sessionId, tools: tools,
-                                                    model: request.model, claudeCodeVersion: nil)))
-            var rounds: Int?
-            do {
-                rounds = try await run(request, permissionSessionID: permissionSessionID,
-                                       terminalEnabled: terminalEnabled, into: continuation)
-            } catch {
-                guard !Task.isCancelled else { return }
-                // The stream consumer reads error details after finalizing the turn.
-                if errors.count >= 32, let oldest = errors.keys.first { errors.removeValue(forKey: oldest) }
-                errors[request.streamId] = error.localizedDescription
-            }
-            guard !Task.isCancelled else { return }
-            continuation.yield(.result(ResultEvent(durationMs: nil, totalCostUsd: nil, sessionId: sessionId,
-                                                   isError: errors[request.streamId] != nil, totalTurns: rounds,
-                                                   usage: nil, contextWindow: nil)))
+    nonisolated func client(context: BackendSendRequest?) -> HTTPAgentClient {
+        HTTPAgentClient(id: "flowcy", displayName: "Flowcy Cloud",
+                        capabilities: [.modelSelection, .askUserQuestion, .planMode, .mcpServers]) { [self] turn, output in
+            try await execute(turn, context: context, into: output)
         }
-        turns[request.streamId] = task
-        continuation.onTermination = { _ in task.cancel() }
-        return stream
     }
 
-    func cancel(streamId: UUID) {
-        turns[streamId]?.cancel()
-        errors.removeValue(forKey: streamId)
+    private func execute(_ turn: AgentSendRequest, context: BackendSendRequest?,
+                         into output: AsyncStream<AgentEvent>.Continuation) async throws {
+        guard let request = context else {
+            var messages = try transcript(history: [], prompt: turn.prompt)
+            _ = try await modelStep(model: turn.model, messages: &messages, terminalEnabled: false) {
+                output.yield(.textDelta($0))
+            }
+            return
+        }
+        let isNewThread = request.clientSessionKey.hasPrefix("pending-")
+        let sessionId = turn.resumeSessionID ?? UUID().uuidString
+        let permissionSessionID = isNewThread ? sessionId : request.clientSessionKey
+        let terminalEnabled = request.cwd.hasPrefix("/") && !turn.planMode && turn.permissionMode != .plan
+        if terminalEnabled && sessionId != permissionSessionID {
+            // A thread switched from another provider keeps its original UI and permission key.
+            await permission.registerSession(sid: permissionSessionID, projectKey: request.cwd, mode: request.permissionMode)
+        }
+        var tools = terminalEnabled ? ["Bash"] : []
+        if Self.offersPlanPresentation(request) { tools.append(JSONUITool.flowcyName) }
+        if request.askUser != nil { tools.append(IDEToolRegistry.askUser.name) }
+        output.yield(.sessionStarted(.init(nativeSessionID: sessionId, model: turn.model, advertisedTools: tools)))
+        try await run(turn, context: request, permissionSessionID: permissionSessionID,
+                      terminalEnabled: terminalEnabled, into: output)
     }
-
-    func finalize(streamId: UUID) { turns.removeValue(forKey: streamId) }
-
-    func consumeStderr(for streamId: UUID) -> String? { errors.removeValue(forKey: streamId) }
 }

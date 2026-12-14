@@ -127,7 +127,6 @@ final class ThreadVoiceResponder: VoiceResponder {
         closed = true
         await cancel()
         await app?.ideMCPServer.release(sessionKey: callKey)
-        if provider == .acp { await app?.acp.killSession(key: callKey) }
         nativeID = nil
         history.removeAll()
     }

@@ -39,6 +39,9 @@ final class MobileVoiceInputUITests: XCTestCase {
         XCTAssertTrue(app.buttons["voice-input-cancel"].exists)
         XCTAssertFalse(composer.exists)
         XCTAssertTrue(app.otherElements["voice-input-recording-bar"].exists)
+        let liveTranscript = app.staticTexts["voice-input-live-transcript"]
+        XCTAssertTrue(liveTranscript.waitForExistence(timeout: 5))
+        XCTAssertTrue(liveTranscript.label.contains("Dictated test message"))
         let recording = XCTAttachment(screenshot: app.screenshot())
         recording.name = "iMessage-style voice recording"
         recording.lifetime = .keepAlways

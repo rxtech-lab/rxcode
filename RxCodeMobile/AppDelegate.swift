@@ -14,32 +14,17 @@ import SDWebImageSVGCoder
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, @preconcurrency PKPushRegistryDelegate {
     lazy var pairedState = MobileAppState()
     private var voipRegistry: PKPushRegistry?
-    weak var mobileState: MobileAppState? {
-        didSet {
-            guard let target = pendingNotificationDeepLink, let state = mobileState else { return }
-            pendingNotificationDeepLink = nil
-            logger.info("[APNs] flushing buffered notification deep link sessionID=\(target.sessionID, privacy: .public)")
-            state.openThreadFromNotification(sessionID: target.sessionID, projectID: target.projectID)
-        }
-    }
+    weak var mobileState: MobileAppState?
     weak var cloudState: MobileCloudState? {
         didSet {
-            if let cloudState, let pendingFlowcyNotification {
-                cloudState.pendingNotification = pendingFlowcyNotification
-                self.pendingFlowcyNotification = nil
-            }
             if let cloudState, let bufferedPushToken {
                 Task { await cloudState.push.updateToken(bufferedPushToken.hex, environment: bufferedPushToken.environment,
                                                         accountID: cloudState.isSignedIn ? cloudState.accountID : nil) }
             }
         }
     }
-    private var pendingFlowcyNotification: FlowcyPushDestination?
     private var bufferedPushToken: (hex: String, environment: String)?
 
-    /// Buffers a notification tap that arrives before `mobileState` is wired up
-    /// (cold launch). Flushed by the `mobileState` `didSet` above.
-    private var pendingNotificationDeepLink: (sessionID: String, projectID: UUID?)?
     private let logger = Logger(subsystem: "com.idealapp.RxCodeMobile", category: "AppDelegate")
 
     func application(_ application: UIApplication,
@@ -62,7 +47,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         logger.info("[APNs] notification delegate installed")
         #if DEBUG
         // A system permission dialog can obscure the mock UI during navigation or capture.
-        if UITestSupport.isActive { return true }
+        if UITestSupport.isActive {
+            if let payload = UITestSupport.value(for: "-uitest-notification"),
+               let info = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] {
+                handleNotificationTap(info, requestID: "ui-test")
+            }
+            return true
+        }
         #endif
         Task {
             let granted = (try? await UNUserNotificationCenter.current()
@@ -168,7 +159,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     /// Handles a notification tap — banner, lock screen, or cold launch from a
-    /// killed app. Routes the UI to the notification's thread.
+    /// killed app. Keep the destination until the dashboard is ready.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let requestID = response.notification.request.identifier
@@ -176,38 +167,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             logger.info("[APNs] notification action ignored request=\(requestID, privacy: .public) action=\(response.actionIdentifier, privacy: .public)")
             return
         }
-        let userInfo = response.notification.request.content.userInfo
-        if let destination = FlowcyPushDestination(userInfo: userInfo) {
-            if let cloudState { cloudState.pendingNotification = destination }
-            else { pendingFlowcyNotification = destination }
-            return
-        }
-        guard let target = notificationThreadTarget(from: userInfo, requestID: requestID) else {
-            logger.info("[APNs] notification tap has no thread target request=\(requestID, privacy: .public)")
-            return
-        }
-        if let state = mobileState {
-            state.openThreadFromNotification(sessionID: target.sessionID, projectID: target.projectID)
-        } else {
-            logger.info("[APNs] notification tap buffered (state not ready) request=\(requestID, privacy: .public)")
-            pendingNotificationDeepLink = target
-        }
+        handleNotificationTap(response.notification.request.content.userInfo, requestID: requestID)
     }
 
-    /// Resolves the `(sessionID, projectID)` a tapped notification points to.
-    /// The NSE / foreground handler usually decrypts these into `userInfo`
-    /// already; if only the encrypted `enc` blob is present (NSE failed), this
-    /// decrypts it as a fallback.
-    private func notificationThreadTarget(from userInfo: [AnyHashable: Any],
-                                          requestID: String) -> (sessionID: String, projectID: UUID?)? {
-        if let sessionID = userInfo["sessionId"] as? String, !sessionID.isEmpty {
-            let projectID = (userInfo["projectId"] as? String).flatMap(UUID.init)
-            return (sessionID, projectID)
+    private func handleNotificationTap(_ userInfo: [AnyHashable: Any], requestID: String) {
+        let state = mobileState ?? pairedState
+        var info = userInfo
+        // Also recover the sender from banners prepared by a previous extension
+        // version, which copied only the session and project into userInfo.
+        if info["source"] as? String != "flowcy", info["agentId"] == nil, info["enc"] != nil,
+           let alert = decryptAlertPlaintext(from: info, context: requestID) {
+            info = alert.preparedUserInfo(info)
         }
-        guard let plaintext = decryptAlertPlaintext(from: userInfo, context: requestID),
-              let sessionID = plaintext.sessionID, !sessionID.isEmpty
-        else { return nil }
-        return (sessionID, plaintext.projectID)
+        guard let target = MobilePushDestination(userInfo: info, hub: state.agentHub) else { return }
+        state.pendingPush = target
     }
 
     private func decryptedForegroundNotification(from content: UNNotificationContent,
@@ -221,12 +194,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         replacement.title = plaintext.title
         replacement.body = plaintext.body
-        var userInfo = replacement.userInfo
-        userInfo["rxcodePreparedNotification"] = true
-        if let sessionID = plaintext.sessionID { userInfo["sessionId"] = sessionID }
-        if let projectID = plaintext.projectID { userInfo["projectId"] = projectID.uuidString }
-        if let kind = plaintext.kind { userInfo["kind"] = kind }
-        replacement.userInfo = userInfo
+        replacement.userInfo = plaintext.preparedUserInfo(replacement.userInfo)
         logger.info("[APNs] foreground decrypted notification request=\(requestID, privacy: .public) kind=\(plaintext.kind ?? "<nil>", privacy: .public) sessionID=\(plaintext.sessionID ?? "<nil>", privacy: .public)")
         return await plaintext.applyingAgentAvatar(to: replacement)
     }

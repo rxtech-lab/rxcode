@@ -1,3 +1,4 @@
+import AgentManagementUI
 import Foundation
 import os
 import RxAgentClients
@@ -18,11 +19,11 @@ extension AppState {
     func backend(for provider: AgentProvider) -> any AgentBackend {
         if let override = agentBackendOverrides[provider] { return override }
         switch provider {
-        case .claudeCode: return claude
-        case .codex: return codex
-        case .acp: return acp
+        case .claudeCode, .codex, .acp:
+            guard let backend = sdkBackends[provider] else { preconditionFailure("Missing SDK backend") }
+            return backend
         case .localAgent: return localAgentBackend
-        case .flowcy: return flowcyCloudBackend
+        case .flowcy: return flowcyCloudBackend.sdkBackend
         }
     }
 
@@ -40,6 +41,8 @@ extension AppState {
         let loaded = await persistence.loadACPClients()
         acpClients = loaded
         pruneLegacyAntigravityCatalogClients()
+        runLegacyAgentConfigImportIfNeeded(legacySpecs: loaded)
+        await syncFromAgentClientManager()
         var hydratedAny = false
         for client in acpClients {
             if let persisted = client.thinkingLevelsByModel, !persisted.isEmpty {
@@ -66,6 +69,10 @@ extension AppState {
     func refreshACPRegistry(forceRefresh: Bool = false) async {
         acpRegistryLoading = true
         defer { acpRegistryLoading = false }
+        if let entries = try? await agentClientManager.registry.agents(forceRefresh: forceRefresh), !entries.isEmpty {
+            acpRegistry = Self.makeLegacyACPRegistry(from: entries)
+            return
+        }
         let snapshotURL = persistence.acpRegistrySnapshotURL()
         if let reg = await acpRegistryService.fetchRegistry(forceRefresh: forceRefresh, snapshotURL: snapshotURL) {
             acpRegistry = reg
@@ -196,7 +203,7 @@ extension AppState {
     }
 
     /// Sign-in methods the client advertises in its `initialize` response.
-    func acpAuthMethods(for id: String) async throws -> [ACPAuthMethod] {
+    func acpAuthMethods(for id: String) async throws -> [RxCodeCore.ACPAuthMethod] {
         guard let spec = acpClients.first(where: { $0.id == id }) else { return [] }
         return try await acp.authMethods(spec: spec, cwd: NSHomeDirectory())
     }
@@ -255,7 +262,7 @@ extension AppState {
         return false
     }
 
-    private func storedACPAuthVariableNames(spec: ACPClientSpec, methods: [ACPAuthMethod]) -> Set<String> {
+    private func storedACPAuthVariableNames(spec: ACPClientSpec, methods: [RxCodeCore.ACPAuthMethod]) -> Set<String> {
         Set(methods.flatMap { method -> [String] in
             guard case .envVar(let variables, _) = method.kind else { return [] }
             return variables.map(\.name).filter { spec.extraEnv[$0] != nil }
@@ -308,7 +315,7 @@ extension AppState {
         await refreshACPClientModels(id: id)
     }
 
-    func acpTerminalLogin(id: String, method: ACPAuthMethod) async throws -> InteractiveTerminalState {
+    func acpTerminalLogin(id: String, method: RxCodeCore.ACPAuthMethod) async throws -> InteractiveTerminalState {
         guard let spec = acpClients.first(where: { $0.id == id }),
               case .terminal(let command, let args, let env) = method.kind
         else { throw ACPError.protocolMismatch("Terminal sign-in is no longer available.") }
@@ -509,37 +516,36 @@ extension AppState {
     }
 
     func probeMCPServer(name: String) async {
-        guard let info = mcpServers.first(where: { $0.name == name }) else {
-            // Fall back to a name-only probe if the row hasn't loaded yet.
-            let mcp = mcp
-            let activeProjectPath = activeProjectPath
-            await probeMCPServer(id: name, name: name, lookup: { await mcp.probe(name: name, projectPath: activeProjectPath) })
-            return
-        }
-        await probeMCPServer(info: info)
+        if !mcpServers.contains(where: { $0.name == name }) { await refreshMCPServers() }
+        if let info = mcpServers.first(where: { $0.name == name }) { await probeMCPServer(info: info) }
     }
 
-    /// Probe one specific row. Use this when the same server name appears in
-    /// multiple scopes/projects (aggregated Settings list) so the right
-    /// configuration is resolved.
-    func probeMCPServer(info: MCPServerInfo) async {
-        let mcp = mcp
-        await probeMCPServer(id: info.id, name: info.name, lookup: { await mcp.probe(info: info) })
-    }
-
-    func probeMCPServer(id: String, name: String, lookup: @escaping () async -> MCPProbeResult) async {
+    func probeMCPServer(info: MCPServerInfo, force: Bool = true) async {
+        let id = info.id
+        let name = info.name
         let revision = mcpStateRevision
-        guard !mcpInFlightProbes.contains(id) else { return }
-        mcpInFlightProbes.insert(id)
-        defer {
-            if revision == mcpStateRevision {
-                mcpInFlightProbes.remove(id)
+        guard info.effectiveEnabled, !mcpInFlightProbes.contains(id) else { return }
+        let cached = await mcp.settingsCatalog(info, request: .cached)
+        guard revision == mcpStateRevision, !mcpInFlightProbes.contains(id) else { return }
+        mcpLastSuccess[id] = cached?.snapshot?.updated
+        mcpProbeResults[id] = cached?.snapshot != nil || cached?.error != nil ? cached?.probe : nil
+        let previousStatus = mcpServers.first(where: { $0.id == id })?.status
+        let result: MCPProbeResult
+        if !force, let cached, cached.nextRefresh > Date() {
+            result = cached.probe
+        } else {
+            mcpInFlightProbes.insert(id)
+            let entry = await mcp.settingsCatalog(info, request: force ? .force : .scheduled)
+            guard revision == mcpStateRevision else { return }
+            mcpInFlightProbes.remove(id)
+            guard let entry else {
+                mcpProbeResults[id] = nil
+                mcpLastSuccess[id] = nil
+                return
             }
+            result = entry.probe
+            mcpLastSuccess[id] = entry.snapshot?.updated
         }
-
-        let previousStatus: MCPStatus? = mcpServers.first(where: { $0.id == id })?.status
-        let result = await lookup()
-        guard revision == mcpStateRevision else { return }
         mcpProbeResults[id] = result
 
         let newStatus: MCPStatus = result.ok
@@ -626,25 +632,25 @@ extension AppState {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: AppState.mcpPeriodicProbeInterval)
                 guard !Task.isCancelled else { return }
-                await self?.refreshAndProbeAllMCPServers()
+                guard let self else { return }
+                await refreshDueMCPServers(force: false)
+                await mcp.refreshOtherCatalogs(activeProject: activeProjectPath)
             }
         }
     }
 
-    /// Refresh the MCP server list and probe every server concurrently.
-    /// Used at app launch (and on a 5-minute timer) so the Settings sheet shows
-    /// live status without the user having to click "Test" on each row.
-    func refreshAndProbeAllMCPServers() async {
+    func refreshAndProbeAllMCPServers(force: Bool = true) async {
         await refreshMCPServers()
-        let snapshot = mcpServers
-        guard !snapshot.isEmpty else { return }
+        await refreshDueMCPServers(force: force)
+    }
+
+    private func refreshDueMCPServers(force: Bool) async {
         await withTaskGroup(of: Void.self) { group in
-            for info in snapshot {
+            for info in mcpServers where info.effectiveEnabled {
                 group.addTask { [weak self] in
-                    await self?.probeMCPServer(info: info)
+                    await self?.probeMCPServer(info: info, force: force)
                 }
             }
         }
     }
-
 }

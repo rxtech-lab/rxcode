@@ -73,6 +73,9 @@ extension CodexAppServer {
                     hasConnectedIDEBridge = true
                 } else if isBridge, status == "starting" || status == "notStarted" {
                     hasPendingIDEBridge = true
+                } else if isBridge, status == "failed" {
+                    throw CodexError.startupFailed(method: "mcpServerStatus/list", directory: cwd,
+                        detail: "Codex could not connect to the local RxCode IDE bridge. Retry the turn.")
                 } else if status != "disabled" {
                     throw failure("Unexpected MCP connection state for \(name): \(status).")
                 }
@@ -111,12 +114,11 @@ extension CodexAppServer {
         )
         defer {
             finalize(streamId: discoveryID)
-            _ = consumeStderr(for: discoveryID)
         }
         return try await withThrowingTaskGroup(of: [String].self) { group in
             group.addTask {
                 try await self.readMCPLaunchOverrides(stdin: handles.stdin, stdout: handles.stdout.fileHandleForReading,
-                                                      cwd: cwd, requireBridge: Self.includesIDEServer(overrides),
+                                                      cwd: cwd, requireBridge: overrides.contains { $0.hasPrefix("mcp_servers.rxcode-ide=") },
                                                       allowsComputerUse: allowsComputerUse, computerUsePluginOnly: computerUsePluginOnly)
             }
             group.addTask {

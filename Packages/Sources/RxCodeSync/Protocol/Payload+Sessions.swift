@@ -463,6 +463,8 @@ public struct NotificationPayload: Codable, Sendable {
     public let projectID: UUID?
     /// Set for alerts that should be delivered separately within the same session.
     public let notificationID: UUID?
+    /// Identifies the sending agent even if the push budget excludes the avatar.
+    public let agentID: UUID?
     public let agentAvatar: NotificationAgentAvatar?
     public init(
         kind: Kind,
@@ -471,6 +473,7 @@ public struct NotificationPayload: Codable, Sendable {
         sessionID: String? = nil,
         projectID: UUID? = nil,
         notificationID: UUID? = nil,
+        agentID: UUID? = nil,
         agentAvatar: NotificationAgentAvatar? = nil
     ) {
         self.kind = kind
@@ -479,6 +482,7 @@ public struct NotificationPayload: Codable, Sendable {
         self.sessionID = sessionID
         self.projectID = projectID
         self.notificationID = notificationID
+        self.agentID = agentID
         self.agentAvatar = agentAvatar
     }
 }

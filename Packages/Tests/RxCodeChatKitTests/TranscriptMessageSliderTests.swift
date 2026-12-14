@@ -198,6 +198,8 @@ struct TranscriptMessageSliderTests {
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         clip.scroll(to: CGPoint(x: 0, y: readingOffset))
         scroll.reflectScrolledClipView(clip)
+        // This simulated gesture can coalesce the native bounds notification.
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
         try #require(await waitForLayout(in: host) { !model.isAtBottom })
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
 

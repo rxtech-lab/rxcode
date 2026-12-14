@@ -18,7 +18,6 @@ extension DesktopThreadCallTests {
         app.agentProfiles = [AgentProfile(id: project.id, name: "Echo", voiceMode: .localPipeline, workingDirectory: project.path)]
         if liveID != nil {
             app.agentBackendOverrides.removeValue(forKey: .codex)
-            await app.codex.setPermissionServer(app.permission)
         }
         let call = DesktopThreadCall()
         for reply in ["Blue bicycle.", "Green train."] {

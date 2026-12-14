@@ -17,8 +17,12 @@ final class MobileAnimationPerformanceTests: XCTestCase {
         let idleRows = snapshot.items
         XCTAssertFalse(snapshot.showsTyping)
         snapshot.isStreaming = true
+        XCTAssertFalse(snapshot.showsTyping)
+        let send = ToolCall(id: "send", name: AgentMessagingTool.Kind.text.rawValue)
+        snapshot.messages.append(ChatMessage(role: .assistant, blocks: [.toolCall(send)], isStreaming: true))
         XCTAssertTrue(snapshot.showsTyping)
         XCTAssertEqual(snapshot.items, idleRows)
+        snapshot.messages = [user]
         snapshot.agentConversation = false
         let threadRows = snapshot.items
         snapshot.showsEndLoading = true

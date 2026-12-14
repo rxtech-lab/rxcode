@@ -150,7 +150,7 @@ final class FlowcyProductionUITests: XCTestCase {
         continueAfterFailure = false
         let saved = AgentProfile(name: "History Agent")
         let missing = AgentProfile(name: "Recovery Agent")
-        let savedID = "saved-thread"
+        let savedID = "saved-thread-\(UUID().uuidString)"
         // A prior run's recovered transcript would bypass the missing-history retry.
         let missingID = "missing-thread-\(UUID().uuidString)"
         let conversations = [(saved, savedID), (missing, missingID)]
@@ -199,6 +199,8 @@ final class FlowcyProductionUITests: XCTestCase {
 
         picker.tap()
         app.buttons[missing.name].tap()
+        XCTAssertTrue(app.textViews["chat-input"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Loading messages'")).firstMatch.exists)
         let retry = app.buttons["Retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts[savedMessage.content].firstMatch.exists)
@@ -207,6 +209,25 @@ final class FlowcyProductionUITests: XCTestCase {
         retry.tap()
         XCTAssertTrue(app.staticTexts[recovered.content].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(retry.exists)
+
+        // Reopen from the directory with no transcript available from the Mac.
+        picker.tap()
+        XCTAssertTrue(app.buttons[saved.name].waitForExistence(timeout: 5))
+        app.terminate()
+        server.setMessages([], for: savedID)
+        app.launch()
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        XCTAssertTrue(app.buttons[saved.name].waitForExistence(timeout: 10))
+        app.buttons[saved.name].tap()
+        XCTAssertTrue(app.staticTexts[savedMessage.content].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[recovered.content].firstMatch.exists)
+        XCTAssertFalse(retry.exists)
+        capture("Saved Agent Chat After Relaunch")
+        let fresh = ChatMessage(role: .assistant, content: "New reply after reconnect", isResponseComplete: true)
+        server.sendMessageUpdate(fresh, in: savedID, kind: .messageAppended)
+        XCTAssertTrue(app.staticTexts[fresh.content].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[savedMessage.content].firstMatch.exists)
 
         picker.tap()
         XCTAssertTrue(nova.waitForExistence(timeout: 5))

@@ -110,7 +110,7 @@ struct AgentImageDetail: View {
             Color.black
             pages
         }
-        .ignoresSafeArea(.container, edges: .vertical)
+        .ignoresSafeArea(.container)
         .overlay(alignment: .top) { photoControls }
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .dark)

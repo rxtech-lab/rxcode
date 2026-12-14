@@ -95,6 +95,19 @@ public enum JSONUITool {
     `{ type, props, children? }` and `root` is the top element's id. Containers list children by id; each id is used \
     once. Unknown types are refused.
 
+    Deliver in-chat Agent apps directly with native JSON UI. Use presentation mini_app and top-level app
+    {id: fresh UUID string, language: "javascript" or "swift", source: string, power?: true,
+    interval?: seconds 15...86400, state?: initial JSON object}. Requires approval on Mac or paired iPhone. Reopen an existing app with just {id}.
+    The Mac toolbar and mobile pull-to-refresh invoke refresh. Omit refresh buttons. Other buttons use {type:"invoke", name:"calculate"}. Bind a display prop
+    with {bind:"field", fallback:"—"}. Source is a function body returning a JSON object patch.
+    JS receives input.action, input.state, input.inputs and, with power:true, input.power
+    (battery percent or null, source, charging, readAt, inputWatts, loadWatts, batteryWatts
+    positive for charging and negative for discharge, adapterRatedWatts, batteryRecordAt and stale). UpdateTime (batteryRecordAt, legacy alias telemetryAt) is the battery record time.
+    Individual power field times are unknown. Adapter input and rating require confirmed external power.
+    Missing readings are null. Example: return input.power;
+    Swift receives input: [String:Any] and returns [String:Any], e.g. return input["power"] as! [String:Any]
+    Activation and timers invoke refresh. No network, shell or user files.
+
     Containers (have `children`):
     - Stack { direction?: vertical|horizontal, gap?: none|small|medium|large }
     - Grid { columns?: 1-4 }
@@ -156,7 +169,7 @@ public enum JSONUITool {
     Tones: default|muted|accent|positive|negative|warning. At most 300 elements. After the call, don't repeat \
     the view's content in text.
 
-    `presentation`: "inline" (default) draws the view in the chat. Always use inline unless the user explicitly asks \
+    `presentation`: "inline" (default) draws the view in the chat. For ordinary explanations use inline unless the user explicitly asks \
     to open the view in a dialog or window, regardless of how large the view is. "dialog" opens it in a dialog over \
     the chat instead, and the chat shows a small card that reopens it; the thread's Views list keeps it after the \
     user closes it. Use "mini_app" to share an implementation result as a tappable card in the Agent tab.
@@ -193,6 +206,14 @@ public enum JSONUITool {
             "properties": .object([
                 "title": .object(["type": .string("string"), "description": .string("Optional short title shown above the view.")]),
                 "summary": .object(["type": .string("string"), "description": .string("Optional concise plain-text summary saved with the reply so older clients can still display the answer.")]),
+                "app": .object(["type": .string("object"), "properties": .object([
+                    "id": .object(["type": .string("string")]),
+                    "language": .object(["type": .string("string"), "enum": .array([.string("javascript"), .string("swift")])]),
+                    "source": .object(["type": .string("string")]),
+                    "power": .object(["type": .string("boolean")]),
+                    "interval": .object(["type": .string("integer")]),
+                    "state": .object(["type": .string("object")])
+                ]), "required": .array([.string("id")])]),
                 "spec": spec,
                 "presentation": .object([
                     "type": .string("string"),

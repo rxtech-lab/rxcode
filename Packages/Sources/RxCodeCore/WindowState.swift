@@ -66,6 +66,7 @@ public enum InspectorTab: String, CaseIterable, Codable, Sendable {
     case terminal = "Terminal"
     case run = "Run"
     case views = "Views"
+    case processes = "Processes"
     case extensions = "Extensions"
 
     public static var availableCases: [Self] {
@@ -77,6 +78,7 @@ public enum InspectorTab: String, CaseIterable, Codable, Sendable {
         case .terminal: "Terminal"
         case .run: "Run"
         case .views: "Views"
+        case .processes: "Processes"
         case .extensions: "Extensions"
         }
     }
@@ -90,6 +92,7 @@ public enum InspectorTab: String, CaseIterable, Codable, Sendable {
         case .terminal: "apple.terminal"
         case .run: "play.fill"
         case .views: "square.grid.2x2"
+        case .processes: "waveform.path.ecg"
         case .extensions: "puzzlepiece.extension"
         }
     }

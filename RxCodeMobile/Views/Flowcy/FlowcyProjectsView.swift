@@ -7,7 +7,6 @@ import SwiftUI
 struct FlowcyProjectsView: View {
     @Environment(MobileCloudState.self) private var cloud
     @EnvironmentObject private var state: MobileAppState
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selected: CloudProject?
     @State private var search = ""
     @State private var loading = false
@@ -54,7 +53,8 @@ struct FlowcyProjectsView: View {
     }
 
     private var directory: some View {
-        Group {
+        let projects = self.projects
+        return Group {
             if loading && cloud.projects.isEmpty {
                 ProgressView("Loading projects…")
             } else if let error, cloud.projects.isEmpty {
@@ -71,16 +71,17 @@ struct FlowcyProjectsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if search.isEmpty { summaryStrip }
-                        LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 14) {
+                        LazyVGrid(columns: gridColumns(count: projects.count), alignment: .leading, spacing: 14) {
                             ForEach(projects) { project in
                                 projectButton(project)
-                                    .frame(minHeight: sizeClass == .regular ? 190 : 0)
                                     .mobileReorderItem()
                             }
                             .mobileReorderable()
                         }
                         .mobileReorderContainer(for: CloudProject.self, move: reorderProjects)
                     }
+                    .frame(maxWidth: projects.count < 3 ? 760 : .infinity)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal)
                     .padding(.vertical, 12)
                 }
@@ -147,10 +148,10 @@ struct FlowcyProjectsView: View {
         }
     }
 
-    private var gridColumns: [GridItem] {
-        sizeClass == .regular
-            ? [GridItem(.adaptive(minimum: 280), spacing: 14, alignment: .top)]
-            : [GridItem(.flexible(), alignment: .top)]
+    private func gridColumns(count: Int) -> [GridItem] {
+        count == 1
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)]
     }
 
     /// A failing default branch is the one state worth flagging from the grid.
@@ -163,35 +164,39 @@ struct FlowcyProjectsView: View {
         let failing = statuses.filter { $0.overallState == .failure }.count
         let passing = statuses.filter { $0.overallState == .success }.count
         let linked = cloud.projects.filter { $0.repositoryFullName != nil }.count
-        return HStack(spacing: 10) {
+        return HStack(spacing: 0) {
             summaryTile(value: cloud.projects.count, label: "Projects", systemImage: "square.grid.2x2", tint: ClaudeTheme.accent)
+            Divider()
             summaryTile(value: linked, label: "Repositories", systemImage: "chevron.left.forwardslash.chevron.right", tint: .indigo)
+            Divider()
             if failing > 0 {
                 summaryTile(value: failing, label: "Failing CI", systemImage: "xmark.octagon", tint: .red)
             } else {
                 summaryTile(value: passing, label: "Passing CI", systemImage: "checkmark.seal", tint: .green)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 14)
+        .mobileCardSurface()
     }
 
     private func summaryTile(value: Int, label: LocalizedStringKey, systemImage: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(tint)
-            Text(value, format: .number)
-                .font(.title2.weight(.bold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                Text(value, format: .number)
+                    .font(.title2.bold().monospacedDigit())
+                    .contentTransition(.numericText())
+            }
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileCardSurface()
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 

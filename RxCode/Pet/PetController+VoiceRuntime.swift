@@ -181,9 +181,13 @@ extension PetController {
             throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex voice.")
         }
         do {
-            rawPairs += try await appState.codex.mcpLaunchOverrides(binary: binary, cwd: cwdPath, overrides: rawPairs)
-            // Wait for agent tools before the first spoken request.
-            if callTools != nil { rawPairs += ["-c", "mcp_servers.rxcode-ide.required=true"] }
+            if toolRole == .mainAgent {
+                rawPairs += try await appState.codex.mcpLaunchOverrides(binary: binary, cwd: cwdPath, overrides: rawPairs)
+                rawPairs += ["-c", "mcp_servers.rxcode-ide.required=true"]
+            } else {
+                rawPairs += SDKBackendFactory.codexClientOverrides(hasBridge: true, allowsComputerUse: false)
+                    .flatMap { ["-c", $0] }
+            }
         } catch {
             await appState.ideMCPServer.release(sessionKey: sessionKey)
             throw error
@@ -308,16 +312,21 @@ extension PetController {
         )
         let bridge = idePort.map { IDEMCPServer.bridgeCommand(forPort: $0) }
         if provider == .codex {
-            guard let bridge, let binary = await appState.codex.findCodexBinary() else {
+            guard bridge != nil, let binary = await appState.codex.findCodexBinary() else {
                 throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex voice.")
             }
-            let overrides = await appState.mcp.codexConfigOverrides(projectPath: cwdPath, bridgeCommand: bridge)
-            let isolation = try await appState.codex.mcpLaunchOverrides(binary: binary, cwd: cwdPath, overrides: overrides)
-            client = CodexClient(binaryPath: binary, configOverrides: CodexConfigOverrideParser.extractBareOverrides(from: isolation))
+            client = CodexClient(binaryPath: binary, configOverrides: SDKBackendFactory.codexClientOverrides(
+                hasBridge: true, allowsComputerUse: false
+            ))
         }
         var sdkMCPs: [RxAgentCore.MCPServerSpec] = []
         if let bridge {
-            sdkMCPs.append(.stdio(name: "rxcode-ide", command: bridge.command, args: bridge.args))
+            let command = MCPBridgeCommand(command: bridge.command, args: bridge.args)
+            if provider == .claudeCode {
+                client = ClaudeCodeClient(extraArguments: command.claudeArguments)
+            } else {
+                sdkMCPs.append(.ideBridge(command))
+            }
         }
 
         var context = contextOverride ?? Self.buildVoiceSystemInstructions(

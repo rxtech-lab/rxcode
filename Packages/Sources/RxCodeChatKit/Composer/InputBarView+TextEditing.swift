@@ -134,7 +134,7 @@ extension InputBarView {
     }
 
     private func handleTab() -> KeyPress.Result {
-        if selectCurrentAtSuggestion() { return .handled }
+        if inputEditor.completeMention() { return .handled }
         guard showSlashPopup && !slashFilteredCommands.isEmpty else { return .ignored }
         let commands = slashFilteredCommands
         if slashSelectedIndex < commands.count { selectSlashCommand(commands[slashSelectedIndex]) }

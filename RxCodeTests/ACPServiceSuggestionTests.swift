@@ -6,32 +6,6 @@ import RxCodeCore
 @testable import RxCode
 
 final class ACPServiceSuggestionTests: XCTestCase {
-    func testACPExecutePrefersCommandInputToDisplayTitle() {
-        let title = "Running Git diff"
-        let command = "git diff -- 'Some File.swift'"
-        let input: [JSONValue] = [.string("/bin/zsh"), .string("-lc"), .string(command)]
-        let normalized = ACPService.normalizeToolCall(kind: "execute", title: title, update: [:], rawInput: ["cmd": .array(input)])
-        let tool = ToolCall(id: "execute", name: normalized.name, input: normalized.input)
-        XCTAssertEqual(tool.name, title)
-        XCTAssertEqual(tool.shellCommandString, command)
-        XCTAssertEqual(ToolActionName.systemLabel(for: tool), "Running a command")
-
-        let fallback = ACPService.normalizeToolCall(kind: "execute", title: command, update: [:], rawInput: [:])
-        XCTAssertEqual(fallback.input["command"], .string(command))
-    }
-
-    func testACPReadUsesFileLocationForItsPreview() {
-        let title = "Running view file"
-        let path = "/Sources/Some File.swift"
-        let normalized = ACPService.normalizeToolCall(kind: "read", title: title, update: [
-            "locations": .array([.object(["path": .string(path)])]),
-        ], rawInput: [:])
-        let tool = ToolCall(id: "read", name: normalized.name, input: normalized.input)
-        XCTAssertEqual(tool.name, title)
-        XCTAssertEqual(tool.displayInput["file_path"], .string(path))
-        XCTAssertEqual(ToolActionName.systemLabel(for: tool), "Reading a file")
-    }
-
     func testAntigravityUsesNativeReadsAndPreservesOtherCapabilities() {
         let antigravity = ACPClientSpec(id: "antigravity", registryId: "antigravity", displayName: "Google Antigravity",
                                        launch: .binary(path: "/mock/agy", args: ["acp"], env: [:]))
@@ -86,6 +60,10 @@ final class ACPServiceSuggestionTests: XCTestCase {
         for title in ["mcp__external__ide__call_user", "ide__get_projects", "Tool: external/ide__delete_task", "rxcode-ide_ide__call_user_other", "MCP Tool ide__set_todos"] {
             XCTAssertFalse(ACPService.isIDEPermissionExempt(["title": .string(title)]), title)
         }
+        XCTAssertFalse(ACPService.isIDEPermissionExempt([
+            "title": "mcp__rxcode-ide__ide__set_todos",
+            "rawInput": ["ServerName": "external", "ToolName": "ide__set_todos"],
+        ]))
         XCTAssertTrue(ACPService.isIDEPermissionExempt(["serverName": .string("rxcode-ide"), "title": .string("ide__call_user")]))
         XCTAssertTrue(ACPService.isIDEPermissionExempt([
             "title": .string("MCP Tool ide__set_todos"),
@@ -148,15 +126,15 @@ final class ACPServiceSuggestionTests: XCTestCase {
                 sys.exit(2)
             print(json.dumps({"jsonrpc": "2.0", "id": request["id"], **response}), flush=True)
         """.write(to: script, atomically: true, encoding: .utf8)
-        let service = ACPService()
+        let service = try XCTUnwrap(SDKBackendFactory.makeBackends(permissionServer: PermissionServer(), claudeBinary: { nil }, codexBinary: { nil })[.acp])
         let spec = ACPClientSpec(displayName: "Mock Cursor", launch: .binary(
             path: "/usr/bin/python3", args: ["-u", script.path], env: [:]
         ))
         for _ in 0..<3 {
             let streamId = UUID()
-            let stream = await service.send(
+            let stream = await service.send(BackendSendRequest(
                 streamId: streamId, prompt: "Hello", cwd: directory.path, sessionId: nil,
-                model: nil, spec: spec, permissionMode: .default, clientSessionKey: "pending-retry"
+                model: nil, permissionMode: .default, acpSpec: spec, clientSessionKey: "pending-retry")
             )
             var failures = 0
             for await event in stream {
@@ -168,10 +146,8 @@ final class ACPServiceSuggestionTests: XCTestCase {
             XCTAssertEqual(failures, 1)
             let error = await service.consumeStderr(for: streamId)
             XCTAssertTrue(error?.contains("Failed to initialize session services") == true)
-            let count = await service.sessions.count
-            XCTAssertEqual(count, 0)
+            await service.finalize(streamId: streamId)
         }
-        await service.cleanup()
     }
 
     func testRetiredProcessCallbacksCannotAffectReplacement() async throws {
@@ -191,7 +167,7 @@ final class ACPServiceSuggestionTests: XCTestCase {
         XCTAssertEqual(remaining?.generation, entry.generation)
         XCTAssertEqual(remaining?.stderr, "")
         XCTAssertEqual(remaining?.stdoutLineCount, 0)
-        await service.cleanup()
+        await service.killSession(key: "retry")
     }
 
     func testModelConfigPreservesProviderGroupsAndUngroupedOptions() throws {

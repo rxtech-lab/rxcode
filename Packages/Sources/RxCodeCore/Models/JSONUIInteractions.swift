@@ -80,8 +80,12 @@ public extension JSONUISpec {
                 }
                 guard let action = raw.objectValue, let type = action["type"]?.stringValue,
                       JSONUICatalog.actionTypes.contains(type) else {
-                    issues.append("\(path).\(key): use an action type present, dismiss, set, reset, submit, view_project, or view_thread.")
+                    issues.append("\(path).\(key): use an action type invoke, present, dismiss, set, reset, submit, view_project, or view_thread.")
                     continue
+                }
+                if type == "invoke" && (key != "action" || element.type != "Button" ||
+                    action["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false) {
+                    issues.append("\(path).\(key): invoke requires a Button and a non-empty handler name.")
                 }
                 if type == "view_project" {
                     guard let projectID = action["projectId"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),

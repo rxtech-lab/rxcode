@@ -28,13 +28,14 @@ nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
 
 nonisolated enum SettingsSection: Hashable, Sendable {
     case theme, fontSize, browser, pet, githubActions, menuBar, searchIndex, storage, prompts, hooks, contextMenus
-    case defaultModel, summarization, generalAI, permissionMode, autoReview, effort, focusMode, autoPreview, archive, autoDelete
+    case defaultModel, summarization, generalAI, permissionMode, autoReview, effort, messageDelivery, focusMode, autoPreview, archive, autoDelete
 
     static let general: [Self] = [
         .theme, .fontSize, .browser, .pet, .githubActions, .menuBar, .searchIndex, .storage, .prompts, .hooks, .contextMenus,
     ]
     static let message: [Self] = [
-        .defaultModel, .summarization, .generalAI, .permissionMode, .autoReview, .effort, .focusMode, .autoPreview, .archive, .autoDelete,
+        .defaultModel, .summarization, .generalAI, .permissionMode, .autoReview, .effort, .messageDelivery, .focusMode, .autoPreview, .archive,
+        .autoDelete,
     ]
 
     var title: LocalizedStringResource {
@@ -56,6 +57,7 @@ nonisolated enum SettingsSection: Hashable, Sendable {
         case .permissionMode: "Default Permission Mode"
         case .autoReview: "Auto Review"
         case .effort: "Default Effort Level"
+        case .messageDelivery: "Sending During a Response"
         case .focusMode: "Focus Mode"
         case .autoPreview: "Auto-preview Attachments"
         case .archive: "Archive"

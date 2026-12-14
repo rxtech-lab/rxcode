@@ -15,9 +15,15 @@ public final class ChatInputEditor {
     public private(set) weak var textView: NSTextView?
     private(set) weak var mentionChips: MCPMentionChipBackground?
     private var mentionArrowMonitor: Any?
+    private var selectMention: (() -> Bool)?
 
-    func startMentionArrowNavigation(onMove: @escaping (Int) -> Bool) {
-        stopMentionArrowNavigation()
+    var isNavigatingMentions: Bool { selectMention != nil }
+
+    func completeMention() -> Bool { selectMention?() ?? false }
+
+    func startMentionNavigation(onSelect: @escaping () -> Bool, onMove: @escaping (Int) -> Bool) {
+        stopMentionNavigation()
+        selectMention = onSelect
         // The shared editor exposes callbacks for vertical movement. Intercept
         // horizontal arrows here only while the composer picker owns navigation.
         mentionArrowMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -37,7 +43,8 @@ public final class ChatInputEditor {
         }
     }
 
-    func stopMentionArrowNavigation() {
+    func stopMentionNavigation() {
+        selectMention = nil
         guard let mentionArrowMonitor else { return }
         NSEvent.removeMonitor(mentionArrowMonitor)
         self.mentionArrowMonitor = nil

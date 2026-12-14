@@ -19,11 +19,15 @@ public struct BackendToolPolicy: Sendable, Equatable {
     /// Provider-facing names withheld from the turn, such as `mcp__phone__call`.
     public let disallowedTools: [String]
     public let allowsCodexComputerUse: Bool
+    /// Group jobs and coordinating agents have a dedicated tool surface.
+    public let isolatesClientMCP: Bool
 
-    public init(role: AgentToolRole = .direct, disallowedTools: [String] = [], allowsCodexComputerUse: Bool = false) {
+    public init(role: AgentToolRole = .direct, disallowedTools: [String] = [], allowsCodexComputerUse: Bool = false,
+                isGroupTurn: Bool = false) {
         self.role = role
         self.disallowedTools = disallowedTools
         self.allowsCodexComputerUse = allowsCodexComputerUse
+        self.isolatesClientMCP = isGroupTurn || role == .mainAgent
     }
 
     public static let unrestricted = BackendToolPolicy()
@@ -57,7 +61,7 @@ public enum AgentToolRoles {
 
     /// Tools only the main agent itself can use.
     static let mainAgentTools: Set<String> = [
-        IDEToolRegistry.agentSpawnSubagentTool.name, IDEToolRegistry.agentJobsTool.name,
+        IDEToolRegistry.agentAppsTool.name, IDEToolRegistry.agentSpawnSubagentTool.name, IDEToolRegistry.agentJobsTool.name,
         IDEToolRegistry.agentScheduleTool.name, IDEToolRegistry.agentHooksTool.name,
         IDEToolRegistry.agentRenameTool.name, IDEToolRegistry.agentContactTool.name, IDEToolRegistry.agentSendEmailTool.name,
     ]

@@ -16,11 +16,21 @@ struct MobileAssistantView: View {
     private struct SavedChat: Codable {
         enum Route: Codable {
             case cloud(String)
+            case cloudAgent(String)
             case earlier(UUID)
         }
 
         let accountID: String
         let route: Route
+
+        var encoded: String? {
+            (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+
+    static func cloudAgentSelection(id: String, accountID: String?) -> String {
+        guard let accountID else { return "" }
+        return SavedChat(accountID: accountID, route: .cloudAgent(id)).encoded ?? ""
     }
 
     @EnvironmentObject private var state: MobileAppState
@@ -57,6 +67,9 @@ struct MobileAssistantView: View {
     private var restorableChat: FlowcyAgentView.Destination? {
         guard let savedChat, savedChat.accountID == cloud.activeAccountID else { return nil }
         switch savedChat.route {
+        case .cloudAgent(let id):
+            guard didLoadCloudDirectory, let contact = cloud.cloudContacts.first(where: { $0.id == id }) else { return nil }
+            return cloud.directConversation(for: contact).map(FlowcyAgentView.Destination.conversation)
         case .cloud(let id):
             guard didLoadCloudDirectory else { return nil }
             return (cloud.cloudGroups.first { $0.id == id } ?? cloud.cloudDirectConversations.first { $0.id == id })
@@ -140,6 +153,7 @@ struct MobileAssistantView: View {
         }
         .onChange(of: selection) { previous, current in
             if UUID(uuidString: current) != nil { destination = nil }
+            if case .cloudAgent = savedChat?.route { destination = restorableChat }
             if UUID(uuidString: previous) != nil || UUID(uuidString: current) != nil {
                 MobileHaptics.buttonTap()
             }
@@ -225,9 +239,7 @@ struct MobileAssistantView: View {
         case .conversation(let conversation): route = .cloud(conversation.id)
         case .earlier(let id): route = .earlier(id)
         }
-        if let data = try? JSONEncoder().encode(SavedChat(accountID: accountID, route: route)) {
-            selection = String(decoding: data, as: UTF8.self)
-        }
+        if let encoded = SavedChat(accountID: accountID, route: route).encoded { selection = encoded }
     }
 
     private func newAgent() {
@@ -306,6 +318,9 @@ private struct MobileAgentConversationView: View {
         Group {
             if let sessionID {
                 MobileChatView(sessionID: sessionID, showsThreadToolbar: false, attachmentAgent: agent)
+                    .environment(\.agentAppDestination, { id, _ in
+                        AnyView(MobileAgentApps(owner: agent.id.uuidString, selected: id))
+                    })
                     .agentMessageDeletion(conversationID: sessionID, enabled: state.isPaired) { [peer = state.pairedDesktopPubkey] deletion in
                         guard state.pairedDesktopPubkey == peer else { throw CancellationError() }
                         let result = try await state.performAgentRequest(.init(
@@ -409,6 +424,7 @@ private struct MobileAgentActionsSheet: View, Equatable {
         ops.register(.activity) { path.append(.activity) }
         ops.register(.memory) { path.append(.memory) }
         ops.register(.email) { path.append(.email) }
+        ops.register(.apps) { path.append(.apps) }
         ops.register(.schedules) { path.append(.schedules) }
         if hasEvents { ops.register(.events) { path.append(.events) } }
         if hasPhoneMessages { ops.register(.messages) { path.append(.messages) } }
@@ -437,6 +453,7 @@ private struct MobileAgentActionsSheet: View, Equatable {
         case .subagents: MobileAgentJobsView(agentID: agentID, assignments: true)
         case .activity: MobileAgentJobsView(agentID: agentID)
         case .memory: MobileAgentMemoryView(agentID: agentID)
+        case .apps: MobileAgentApps(owner: agentID.uuidString)
         case .schedules: MobileAgentSchedulesView(agentID: agentID)
         case .events: MobileAgentEventsView(agentID: agentID).navigationTitle("Events")
         case .email:

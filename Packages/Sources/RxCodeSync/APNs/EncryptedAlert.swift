@@ -47,6 +47,8 @@ public struct AlertPlaintext: Codable, Sendable {
     public let projectID: UUID?
     public let kind: String?
     public let notificationID: UUID?
+    /// Identifies the sending agent even if the push budget excludes the avatar.
+    public let agentID: UUID?
     public let agentAvatar: NotificationAgentAvatar?
 
     public init(
@@ -56,6 +58,7 @@ public struct AlertPlaintext: Codable, Sendable {
         projectID: UUID? = nil,
         kind: String? = nil,
         notificationID: UUID? = nil,
+        agentID: UUID? = nil,
         agentAvatar: NotificationAgentAvatar? = nil
     ) {
         self.title = title
@@ -64,6 +67,7 @@ public struct AlertPlaintext: Codable, Sendable {
         self.projectID = projectID
         self.kind = kind
         self.notificationID = notificationID
+        self.agentID = agentID
         self.agentAvatar = agentAvatar
     }
 }
@@ -138,7 +142,7 @@ public enum APNsCrypto {
             let plaintext = AlertPlaintext(
                 title: payload.title, body: payload.body, sessionID: payload.sessionID,
                 projectID: payload.projectID, kind: payload.kind.rawValue, notificationID: payload.notificationID,
-                agentAvatar: avatar
+                agentID: payload.agentID, agentAvatar: avatar
             )
             let envelope = try seal(plaintext: plaintext, sender: sender, recipient: recipient)
             return try JSONEncoder().encode(envelope).base64EncodedString()

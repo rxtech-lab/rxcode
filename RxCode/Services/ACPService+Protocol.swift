@@ -150,7 +150,7 @@ extension ACPService {
     func deliverStdoutLine(key: String, generation: UUID, line: String, data: Data) async {
         // Resolve the latest canonical key in case the entry has been
         // re-keyed (bootstrap key → agent sessionId).
-        let resolved = aliasToCanonical[key] ?? key
+        let resolved = key
         guard sessions[resolved]?.generation == generation else { return }
         var lineCount = 0
         mutateSession(resolved) { entry in
@@ -182,25 +182,12 @@ extension ACPService {
         }
 
         // Request or notification (has "method").
-        guard let method = obj["method"]?.stringValue else { return }
-        let params = obj["params"] ?? .null
-
-        if let idVal = obj["id"] {
-            await handleAgentRequest(key: key, id: idVal, method: method, params: params)
-        } else {
-            handleAgentNotification(key: key, method: method, params: params)
+        if let id = obj["id"] {
+            sendError(key: key, id: id, code: -32601, message: "Unavailable during discovery")
         }
     }
 
     func resolveResponse(key: String, id: Int, body: [String: JSONValue]) {
-        if let steering = sessions[key]?.steering, steering.id == id, steering.mode == .hostOwnedRPC {
-            resolveSteering(key: key, body: body)
-            return
-        }
-        if sessions[key]?.activePromptRequestIds.contains(id) == true {
-            resolvePromptResponse(key: key, id: id, body: body)
-            return
-        }
         var cont: CheckedContinuation<JSONValue, Error>?
         mutateSession(key) { entry in
             cont = entry.pending.removeValue(forKey: id)
@@ -221,192 +208,5 @@ extension ACPService {
             logger.info("[ACP] ← ok id=\(id) result=\(result.shortDescription, privacy: .public)")
             cont.resume(returning: result)
         }
-    }
-
-    // MARK: - Agent Notifications
-
-    func handleAgentNotification(key: String, method: String, params: JSONValue) {
-        switch method {
-        case "session/update":
-            if let sid = params["sessionId"]?.stringValue, sid != sessions[key]?.agentSessionId { return }
-            if let update = params["update"], update["sessionUpdate"]?.stringValue == "config_option_update" {
-                if let model = Self.parseModelConfig(from: update)?.currentValue {
-                    mutateSession(key) { $0.model = model }
-                }
-                recordThinkingConfig(key: key, response: update)
-                publishThinkingLevels(key: key)
-            }
-            guard sessions[key]?.acceptingUpdates == true else {
-                let kind = params.objectValue?["update"]?.objectValue?["sessionUpdate"]?.stringValue ?? "<unknown>"
-                logger.info("[ACP] ⟵ pre-prompt session/update dropped kind=\(kind, privacy: .public)")
-                return
-            }
-            if sessions[key]?.steering != nil {
-                // Keep post-request output behind the local user message, even
-                // if the agent starts streaming before acknowledging the steer.
-                mutateSession(key) { $0.steering?.updates.append(params) }
-                return
-            }
-            handleSessionUpdate(key: key, params: params)
-        default:
-            logger.warning("[ACP] ⟵ unknown notification: \(method, privacy: .public)")
-        }
-    }
-
-    func handleSessionUpdate(key: String, params: JSONValue) {
-        guard let p = params.objectValue,
-              let update = p["update"]?.objectValue,
-              let kind = update["sessionUpdate"]?.stringValue,
-              let continuation = sessions[key]?.continuation else {
-            logger.warning("[ACP] session/update missing fields or no continuation key=\(key, privacy: .public)")
-            return
-        }
-
-        switch kind {
-        case "user_message_chunk":
-            // RxCode owns the user bubbles for prompts and steers.
-            break
-
-        case "agent_message_chunk":
-            if let text = update["content"]?.objectValue?["text"]?.stringValue {
-                logger.info("[ACP] ⟵ agent_message_chunk len=\(text.count)")
-                continuation.yield(.unknown(Self.textDeltaFrame(text)))
-            } else {
-                logger.warning("[ACP] agent_message_chunk had no text content")
-            }
-
-        case "agent_thought_chunk":
-            if let text = update["content"]?.objectValue?["text"]?.stringValue {
-                logger.info("[ACP] ⟵ agent_thought_chunk len=\(text.count)")
-                continuation.yield(.unknown(Self.thinkingDeltaFrame(text)))
-            }
-
-        case "plan":
-            let entries = update["entries"]?.arrayValue?.count ?? 0
-            logger.info("[ACP] ⟵ plan entries=\(entries)")
-            handlePlanUpdate(key: key, update: update, continuation: continuation)
-
-        case "tool_call":
-            handleToolCall(key: key, update: update, continuation: continuation)
-
-        case "tool_call_update":
-            handleToolCallUpdate(key: key, update: update, continuation: continuation)
-
-        case "current_mode_update":
-            recordAgentModeUpdate(key: key, update: update)
-
-        case "config_option_update":
-            let result = JSONValue.object(update)
-            if let mode = Self.parseModeSelector(from: result)?.currentModeId {
-                recordAgentModeUpdate(key: key, update: ["currentModeId": .string(mode)])
-            }
-
-        default:
-            logger.warning("[ACP] ⟵ unhandled sessionUpdate kind: \(kind, privacy: .public)")
-        }
-    }
-
-    func handlePlanUpdate(key: String, update: [String: JSONValue],
-                          continuation: AsyncStream<StreamEvent>.Continuation) {
-        guard let entries = update["entries"]?.arrayValue else { return }
-
-        var markdown = "# Plan\n\n"
-        for entry in entries {
-            guard let obj = entry.objectValue else { continue }
-            let status = obj["status"]?.stringValue ?? "pending"
-            let content = obj["content"]?.stringValue ?? ""
-            let mark: String
-            switch status {
-            case "completed": mark = "- [x] "
-            case "in_progress": mark = "- [~] "
-            default: mark = "- [ ] "
-            }
-            markdown += "\(mark)\(content)\n"
-        }
-
-        let planId = sessions[key]?.planSyntheticId ?? "acp-plan"
-        continuation.yield(.assistant(AssistantMessage(
-            role: "assistant",
-            content: [.toolUse(
-                id: planId,
-                name: "ExitPlanMode",
-                input: ["plan": .string(markdown)]
-            )]
-        )))
-        mutateSession(key) { $0.planEmitted = true }
-    }
-
-    func handleToolCall(key: String, update: [String: JSONValue],
-                        continuation: AsyncStream<StreamEvent>.Continuation) {
-        guard let toolCallId = update["toolCallId"]?.stringValue else {
-            logger.warning("[ACP] tool_call missing toolCallId")
-            return
-        }
-        let kind = update["kind"]?.stringValue
-        let title = update["title"]?.stringValue ?? (kind?.lowercased() == "execute" ? "" : kind ?? "tool")
-        let rawInput = update["rawInput"]?.objectValue ?? [:]
-        let normalized = Self.normalizeToolCall(kind: kind, title: title, update: update, rawInput: rawInput)
-        let mcpTag = (normalized.name.contains("context7") || normalized.name.contains("mcp_") || title.contains("MCP")) ? " [MCP]" : ""
-        logger.info("[ACP] ⟵ tool_call\(mcpTag, privacy: .public) id=\(toolCallId, privacy: .public) name=\(normalized.name, privacy: .public) title=\(title, privacy: .public) kind=\(kind ?? "<nil>", privacy: .public) inputKeys=[\(normalized.input.keys.sorted().joined(separator: ","), privacy: .public)]")
-
-        mutateSession(key) { $0.liveToolCalls.insert(toolCallId) }
-
-        continuation.yield(.assistant(AssistantMessage(
-            role: "assistant",
-            content: [.toolUse(id: toolCallId, name: normalized.name, input: normalized.input)]
-        )))
-    }
-
-    func handleToolCallUpdate(key: String, update: [String: JSONValue],
-                              continuation: AsyncStream<StreamEvent>.Continuation) {
-        guard let toolCallId = update["toolCallId"]?.stringValue else {
-            logger.warning("[ACP] tool_call_update missing toolCallId")
-            return
-        }
-        let status = update["status"]?.stringValue ?? "completed"
-        logger.info("[ACP] ⟵ tool_call_update id=\(toolCallId, privacy: .public) status=\(status, privacy: .public)")
-
-        // If the update carries diff content (ACP allows the agent to attach
-        // diffs on either tool_call or tool_call_update), re-emit a toolUse
-        // with the merged input so AppState can persist the file edit when the
-        // result lands. AppState merges by toolCallId, so this patches the
-        // existing block in place rather than appending a duplicate.
-        let diffEntries = Self.diffEntries(in: update)
-        if !diffEntries.isEmpty {
-            let kind = update["kind"]?.stringValue
-            let title = update["title"]?.stringValue ?? kind ?? "tool"
-            let rawInput = update["rawInput"]?.objectValue ?? [:]
-            let normalized = Self.normalizeToolCall(kind: kind ?? "edit", title: title, update: update, rawInput: rawInput)
-            logger.info("[ACP] ⟵ tool_call_update id=\(toolCallId, privacy: .public) carrying diffs=\(diffEntries.count) → patching toolUse name=\(normalized.name, privacy: .public)")
-            continuation.yield(.assistant(AssistantMessage(
-                role: "assistant",
-                content: [.toolUse(id: toolCallId, name: normalized.name, input: normalized.input)]
-            )))
-        }
-
-        // Compose tool result text from rawOutput or content[]
-        var resultText = ""
-        if let raw = update["rawOutput"] {
-            if let s = raw.stringValue { resultText = s }
-            else if let data = try? JSONEncoder().encode(raw),
-                    let s = String(data: data, encoding: .utf8) { resultText = s }
-        } else if let content = update["content"]?.arrayValue {
-            resultText = content.compactMap { entry -> String? in
-                guard let obj = entry.objectValue else { return nil }
-                if obj["type"]?.stringValue == "content",
-                   let inner = obj["content"]?.objectValue,
-                   inner["type"]?.stringValue == "text" {
-                    return inner["text"]?.stringValue
-                }
-                return obj["text"]?.stringValue
-            }.joined(separator: "\n")
-        }
-
-        let isError = status == "failed"
-        continuation.yield(.user(UserMessage(
-            toolUseId: toolCallId,
-            content: resultText.isEmpty ? (isError ? "Tool failed" : "Done") : resultText,
-            isError: isError
-        )))
     }
 }

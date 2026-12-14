@@ -2,6 +2,34 @@ import XCTest
 
 extension FlowcyProductionUITests {
     @MainActor
+    func testProjectDashboardLayoutAndTaskCreationSheet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-project-layout"]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
+        app.launch()
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Film Studio'")).firstMatch
+        let second = app.buttons.matching(NSPredicate(format: "label CONTAINS 'RxCode Mobile'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        let wide = app.descendants(matching: .any)["tasks-ipad-overview"].firstMatch.exists
+        if wide {
+            XCTAssertGreaterThan(second.frame.minX, first.frame.maxX)
+            XCTAssertTrue(app.buttons["New Task"].waitForExistence(timeout: 5))
+        } else {
+            XCTAssertGreaterThan(second.frame.minY, first.frame.maxY)
+        }
+        capture("Task boards")
+        if !wide { app.buttons["Project Card Actions"].firstMatch.tap() }
+        app.buttons["New Task"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["task-form-title"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.buttons["Projects"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["flowcy-project-launch"].waitForExistence(timeout: 10))
+        capture("Project directory")
+    }
+
+    @MainActor
     func testProjectCardsDragHideRestoreAndPersist() {
         continueAfterFailure = false
         let app = XCUIApplication()

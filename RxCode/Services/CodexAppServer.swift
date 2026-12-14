@@ -1,5 +1,6 @@
 import Foundation
-import struct RxAgentSDK.CodexClient
+import RxAgentClients
+import struct RxAgentCore.AgentModelOption
 import RxCodeCore
 import os
 
@@ -43,11 +44,6 @@ actor CodexAppServer {
         }
     }
 
-    struct ActiveTurn {
-        let threadId: String
-        let turnId: String
-    }
-
     struct CodexRateLimitWindow {
         let percent: Double
         let resetsAt: Date?
@@ -58,103 +54,13 @@ actor CodexAppServer {
         subsystem: Bundle.main.bundleIdentifier ?? "com.claudework",
         category: "CodexAppServer"
     )
-    private(set) var modelFastModeDefaults: [String: Bool] = [:]
-    private(set) var modelReasoningLevels: [String: [ReasoningLevel]] = [:]
     var running: [UUID: RunningProcess] = [:]
-    /// Thread + turn id for each stream whose turn is currently accepting
-    /// steering input. Present between `turn/started` and `turn/completed`;
-    /// its absence is what makes `steer` decline rather than write into a
-    /// turn the app server has already closed.
-    var activeTurns: [UUID: ActiveTurn] = [:]
-    private var nextSteerRequestID = 100
-    var accountGeneration = 0
-    var idleAgents: [String: AgentConnection] = [:]
-    var pendingSteerReplies: [UUID: [String: CheckedContinuation<Bool, Never>]] = [:]
     var stderrBuffers: [UUID: String] = [:]
-    var notificationMethodCounts: [String: Int] = [:]
-    /// Reference to the permission server for in-band permission requests.
-    /// Wired once at app init; the `AgentBackend.send(_:)` adapter pulls it
-    /// from here so callers don't have to pass it on every turn.
-    weak var permissionServer: PermissionServer?
-
     private let executableURL: URL?
 
     init(executableURL: URL? = nil) {
         self.executableURL = executableURL
     }
-
-    deinit {
-        for idle in idleAgents.values {
-            idle.expiry.cancel()
-            idle.handles.close()
-        }
-    }
-
-    func setPermissionServer(_ server: PermissionServer) {
-        self.permissionServer = server
-    }
-
-    func rootPid(for streamId: UUID) -> Int32? {
-        guard let proc = running[streamId]?.process, proc.isRunning else { return nil }
-        return proc.processIdentifier
-    }
-
-    func setActiveTurn(streamId: UUID, threadId: String, turnId: String) {
-        activeTurns[streamId] = ActiveTurn(threadId: threadId, turnId: turnId)
-    }
-
-    func clearActiveTurn(streamId: UUID) {
-        activeTurns.removeValue(forKey: streamId)
-    }
-
-    /// Deliver extra user input to a turn that is still running.
-    ///
-    /// The app server exposes `turn/steer` for exactly this, so unlike an
-    /// interrupt-and-resend the thread keeps its context and the agent folds
-    /// the new instruction into the work already in flight. `expectedTurnId` is
-    /// a precondition the server checks: if the turn ended between the lookup
-    /// and the write, it rejects the request rather than misapplying it to
-    /// whatever turn came next.
-    ///
-    /// Waits for the server's reply. The caller can send the message in a new
-    /// turn if the server rejects it or the stream closes before confirmation.
-    func steer(streamId: UUID, prompt: String) async -> Bool {
-        guard let turn = activeTurns[streamId], let stdin = running[streamId]?.stdin else {
-            logger.info("[CodexAppServer] steer declined, no live turn stream=\(streamId)")
-            return false
-        }
-        let params: JSONValue = .object([
-            "threadId": .string(turn.threadId),
-            "expectedTurnId": .string(turn.turnId),
-            "input": .array([.object([
-                "type": .string("text"),
-                "text": .string(prompt),
-            ])]),
-        ])
-        let requestID = nextSteerRequestID
-        nextSteerRequestID += 1
-        return await withCheckedContinuation { reply in
-            do {
-                try Self.writeJSONLine(Self.request(id: requestID, method: "turn/steer", params: params), to: stdin)
-                pendingSteerReplies[streamId, default: [:]][String(requestID)] = reply
-            } catch {
-                logger.warning("[CodexAppServer] steer failed stream=\(streamId): \(error.localizedDescription)")
-                reply.resume(returning: false)
-            }
-        }
-    }
-
-    func resolveSteerReply(streamId: UUID, id: String, response: [String: JSONValue]) {
-        guard let reply = pendingSteerReplies[streamId]?.removeValue(forKey: id) else { return }
-        let turnID = response["result"]?["turnId"]?.stringValue
-        let accepted = (response["error"] == nil || response["error"] == .null)
-            && turnID != nil && turnID == activeTurns[streamId]?.turnId
-        if !accepted {
-            logger.info("[CodexAppServer] steer declined by the app server stream=\(streamId)")
-        }
-        reply.resume(returning: accepted)
-    }
-
     static var candidatePaths: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [
@@ -203,80 +109,14 @@ actor CodexAppServer {
         return version
     }
 
-    func fetchModels() async -> [AgentModel] {
+    func fetchModelOptions(accountDirectory: URL?) async -> [AgentModelOption] {
         guard let binary = await findCodexBinary() else { return [] }
-        return await CodexClient(binaryPath: binary).availableModels().map {
-            AgentModel(provider: .codex, id: $0.id, displayName: $0.displayName,
-                       description: $0.modelDescription ?? "")
-        }
-    }
-
-    func send(
-        streamId: UUID,
-        prompt: String,
-        images: [BackendSendRequest.Image] = [],
-        cwd: String,
-        threadId: String?,
-        model: String?,
-        fastMode: Bool? = nil,
-        permissionMode: PermissionMode,
-        planMode: Bool,
-        isEphemeral: Bool = false,
-        mcpConfigOverrides: [String] = [],
-        toolRole: AgentToolRole = .direct,
-        allowsComputerUse: Bool = false,
-        hasFallbackModel: Bool = false,
-        permissionServer: PermissionServer
-    ) -> AsyncStream<StreamEvent> {
-        AsyncStream<StreamEvent> { continuation in
-            let task = Task.detached { [weak self] in
-                guard let self else {
-                    continuation.finish()
-                    return
-                }
-                await self.runTurn(
-                    streamId: streamId,
-                    prompt: prompt,
-                    images: images,
-                    cwd: cwd,
-                    threadId: threadId,
-                    model: model,
-                    fastMode: fastMode,
-                    permissionMode: permissionMode,
-                    planMode: planMode,
-                    isEphemeral: isEphemeral,
-                    mcpConfigOverrides: mcpConfigOverrides,
-                    toolRole: toolRole,
-                    allowsComputerUse: allowsComputerUse,
-                    hasFallbackModel: hasFallbackModel,
-                    permissionServer: permissionServer,
-                    continuation: continuation
-                )
-            }
-            continuation.onTermination = { reason in
-                guard case .cancelled = reason else { return }
-                task.cancel()
-                Task { await self.finalize(streamId: streamId) }
-            }
-        }
+        return await CodexClient(binaryPath: binary, accountDirectory: accountDirectory).availableModels()
     }
 
     func finalize(streamId: UUID) {
-        clearActiveTurn(streamId: streamId)
-        if let pending = pendingSteerReplies.removeValue(forKey: streamId) {
-            for reply in pending.values { reply.resume(returning: false) }
-        }
+        stderrBuffers.removeValue(forKey: streamId)
         running.removeValue(forKey: streamId)?.close()
-    }
-
-    func cancel(streamId: UUID) {
-        finalize(streamId: streamId)
-    }
-
-    func consumeStderr(for streamId: UUID) -> String? {
-        let value = stderrBuffers.removeValue(forKey: streamId)
-        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed?.isEmpty == false ? trimmed : nil
     }
 }
 
@@ -292,29 +132,7 @@ enum AppStateModelFormatter {
     }
 }
 
-// MARK: - AgentBackend Conformance
-
-extension CodexAppServer: AgentBackend {
-    nonisolated var provider: AgentProvider { .codex }
-    nonisolated var staticCapabilities: CapabilitySet { AgentProvider.codex.staticCapabilities }
-
-    /// The app server exposes `turn/steer`; whether a given turn is still open
-    /// to it is decided per-call in `steer`.
-    nonisolated var supportsSteering: Bool { true }
-
-    /// What `model_reasoning_effort` accepts — a different set from Claude's,
-    /// which is why the picker asks the backend instead of using one list.
-    func availableReasoningLevels() async -> [ReasoningLevel] {
-        guard let binary = await findCodexBinary(),
-              let output = try? await runShellCommand(binary, arguments: ["debug", "models"]),
-              let catalog = Self.decodeJSONValue(output) else { return [] }
-        modelFastModeDefaults = Self.fastModeDefaults(fromCatalog: catalog)
-        let entries = Self.reasoningLevels(fromCatalog: catalog)
-        modelReasoningLevels = Dictionary(entries, uniquingKeysWith: { first, _ in first })
-        var seen = Set<String>()
-        return entries.flatMap { $0.1 }.filter { seen.insert($0.id).inserted }
-    }
-
+extension CodexAppServer {
     static func fastModeDefaults(fromCatalog catalog: JSONValue) -> [String: Bool] {
         var result: [String: Bool] = [:]
         for model in catalog["models"]?.arrayValue ?? [] {
@@ -346,50 +164,4 @@ extension CodexAppServer: AgentBackend {
         return entries
     }
 
-    /// Codex takes its reasoning effort as a config override rather than a
-    /// flag. Nil (the picker's "Auto") emits nothing, leaving whatever the
-    /// user's `~/.codex/config.toml` sets.
-    ///
-    static func effortOverrides(_ effort: String?) -> [String] {
-        guard let effort, !effort.isEmpty, effort.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
-            return []
-        }
-        return ["-c", "model_reasoning_effort=\"\(effort)\""]
-    }
-
-    func send(_ request: BackendSendRequest) -> AsyncStream<StreamEvent> {
-        guard let permissionServer else {
-            logger.error("[Codex] send called before setPermissionServer wired")
-            return AsyncStream<StreamEvent> { c in
-                c.yield(.user(UserMessage(
-                    toolUseId: nil,
-                    content: "Codex backend not initialized (missing permission server).",
-                    isError: true
-                )))
-                c.yield(.result(ResultEvent(
-                    durationMs: nil, totalCostUsd: nil,
-                    sessionId: request.sessionId ?? request.clientSessionKey,
-                    isError: true, totalTurns: nil, usage: nil, contextWindow: nil
-                )))
-                c.finish()
-            }
-        }
-        return send(
-            streamId: request.streamId,
-            prompt: request.prompt,
-            images: request.images,
-            cwd: request.cwd,
-            threadId: request.sessionId,
-            model: request.model,
-            fastMode: request.fastMode,
-            permissionMode: request.permissionMode,
-            planMode: request.planMode,
-            isEphemeral: request.isEphemeral,
-            mcpConfigOverrides: request.mcpCodexOverrides + Self.effortOverrides(request.effort),
-            toolRole: request.toolPolicy.role,
-            allowsComputerUse: request.toolPolicy.allowsCodexComputerUse,
-            hasFallbackModel: request.hasFallbackModel,
-            permissionServer: permissionServer
-        )
-    }
 }

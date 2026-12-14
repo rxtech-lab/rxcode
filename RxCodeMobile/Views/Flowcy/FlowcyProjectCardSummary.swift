@@ -25,7 +25,7 @@ struct FlowcyProjectCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             if project.repositoryFullName != nil { pills }
-            Spacer(minLength: 0)
+            if project.repositoryFullName != nil { Spacer(minLength: 0) }
             taskFooter
         }
         .padding(16)
@@ -44,15 +44,7 @@ struct FlowcyProjectCard: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(LinearGradient(colors: [tint, tint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 44, height: 44)
-                .overlay {
-                    Text(Self.monogram(project.title))
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityHidden(true)
+            MobileProjectBadge(title: project.title, id: project.id)
             VStack(alignment: .leading, spacing: 3) {
                 Text(project.title)
                     .font(.headline)
@@ -123,22 +115,14 @@ struct FlowcyProjectCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.07))
-                    if total > 0 {
-                        Capsule()
-                            .fill(completed == total ? Color.green : tint)
-                            .frame(width: max(6, proxy.size.width * Double(completed) / Double(total)))
-                    }
-                }
+            if total > 0 {
+                ProgressView(value: Double(completed), total: Double(total))
+                    .tint(completed == total ? .green : tint)
             }
-            .frame(height: 6)
-            .redacted(reason: board == nil && loadingTasks ? .placeholder : [])
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Task progress")
-        .accessibilityValue(board == nil ? taskTitle : "\(completed) of \(total) tasks complete")
+        .accessibilityValue(board == nil || total == 0 ? taskTitle : "\(completed) of \(total) tasks complete")
     }
 
     private var taskTitle: String {
@@ -161,5 +145,27 @@ struct FlowcyProjectCard: View {
         let palette: [Color] = [.blue, .indigo, .purple, .pink, .orange, .teal, .green, .cyan, .mint, .brown]
         let hash = id.unicodeScalars.reduce(UInt32(5381)) { ($0 &<< 5) &+ $0 &+ $1.value }
         return palette[Int(hash % UInt32(palette.count))]
+    }
+}
+
+/// Keep the same project recognizable in Tasks and Projects.
+struct MobileProjectBadge: View {
+    let title: String
+    let id: String
+
+    var body: some View {
+        let tint = FlowcyProjectCard.tint(for: id)
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .fill(tint.gradient)
+            .frame(width: 44, height: 44)
+            .overlay {
+                Text(FlowcyProjectCard.monogram(title))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(4)
+            }
+            .accessibilityHidden(true)
     }
 }

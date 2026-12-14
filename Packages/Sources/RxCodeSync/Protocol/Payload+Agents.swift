@@ -117,6 +117,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
     public var memory: [AgentMemoryNote]
     public var jobs: [AgentJob]
     /// Schedules owned by agents.
+    public var apps: [AgentApp]?
     public var schedules: [ScheduledTask]
     public var remoteAccess: AgentRemoteAccessPolicy
     /// Whether the Mac granted Screen Recording and Accessibility, which live
@@ -163,7 +164,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case projectGroups, groupContacts
-        case workspaceID, agents, memory, jobs, schedules, remoteAccess, canCaptureScreen, canControlInput, hooks
+        case workspaceID, agents, memory, jobs, apps, schedules, remoteAccess, canCaptureScreen, canControlInput, hooks
         case recognizesRepeatedMessages, supportsAgentRelay, agentRelayAccountTag
     }
 
@@ -175,6 +176,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
         agents = (try? c.decodeIfPresent([AgentHubAgent].self, forKey: .agents)) ?? []
         memory = (try? c.decodeIfPresent([AgentMemoryNote].self, forKey: .memory)) ?? []
         jobs = (try? c.decodeIfPresent([AgentJob].self, forKey: .jobs)) ?? []
+        apps = try? c.decode([AgentApp].self, forKey: .apps)
         schedules = (try? c.decodeIfPresent([ScheduledTask].self, forKey: .schedules)) ?? []
         remoteAccess = (try? c.decodeIfPresent(AgentRemoteAccessPolicy.self, forKey: .remoteAccess)) ?? AgentRemoteAccessPolicy()
         canCaptureScreen = (try? c.decodeIfPresent(Bool.self, forKey: .canCaptureScreen)) ?? false
@@ -253,6 +255,7 @@ public struct AgentRequestPayload: Codable, Sendable {
         case upsertSchedule
         case deleteSchedule
         case setScheduleEnabled
+        case manageApp
         case runSchedule
         case cancelJob
         /// Sends an assignment's unconfirmed message again.
@@ -290,6 +293,7 @@ public struct AgentRequestPayload: Codable, Sendable {
     public var agent: AgentProfile?
     public var agentID: UUID?
     public var previousMessageClearID: UUID?
+    public var appCommand: AgentAppCommand?
     public var text: String?
     public struct ChatImage: Codable, Sendable {
         public let sessionID: String
@@ -424,6 +428,7 @@ public struct AgentResultPayload: Codable, Sendable {
     public var avatarImageModels: [String: String]?
     public var avatarCatalogError: String?
     public var avatarProgress: String?
+    public var appReviewCode: AgentAppCode?
     public var avatarLookID: String?
     public var avatarSpritePNG: Data?
     public var avatarDesign: AvatarDesign?

@@ -11,9 +11,6 @@ extension AppState {
         let state = stateForSession(sessionID)
         if let id = state.activeStreamId, agentFallbackTurns.contains(id) { return false }
         let backend = backend(for: state.agentProvider ?? fallbackProvider, streamID: state.activeStreamId)
-        if backend is ACPService {
-            return state.isStreaming && state.activeStreamId != nil && state.acpSteeringStreamId == state.activeStreamId
-        }
         return backend.supportsSteering
     }
 
@@ -39,19 +36,6 @@ extension AppState {
         let prompt = preparedPrompt ?? buildPromptWithAttachments(trimmed, attachments: resolved)
         let provider = state.agentProvider ?? fallbackProvider
         let backend = backend(for: provider, streamID: streamId)
-
-        if let service = backend as? ACPService {
-            let outcome = await service.steer(streamId: streamId, prompt: prompt, message: message)
-            guard outcome != .declined else { return false }
-            let key = resolveCurrentSessionId(sessionID)
-            // The ordered stream event usually commits the message. A Stop
-            // can detach its consumer while the ACP request is still in flight.
-            if stateForSession(key).activeStreamId != streamId {
-                recordACPSteeredMessage(message, confirmed: outcome == .injected, sessionID: key)
-                await saveSession(sessionId: key, projectId: projectID, messages: stateForSession(key).messages)
-            }
-            return true
-        }
 
         // The stream consumer may receive the replay before steer() returns.
         let pending = SessionStreamState.PendingSteer(id: message.id, prompt: prompt)

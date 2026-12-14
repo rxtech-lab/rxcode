@@ -11,34 +11,23 @@ struct LocalAgentSettingsRow: View {
     private var store: LocalModelStore { appState.localModels }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "desktopcomputer")
-                .font(.system(size: ClaudeTheme.size(16)))
-                .foregroundStyle(ClaudeTheme.accent)
-                .frame(width: 24, height: 24)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("RxCode Agent")
-                        .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                    Text("Local")
-                        .font(.system(size: ClaudeTheme.size(10), weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(ClaudeTheme.surfacePrimary)
-                        .clipShape(Capsule())
-                        .foregroundStyle(.secondary)
-                    LocalServerStatusBadge(status: store.serverStatus)
-                    Spacer(minLength: 0)
-                }
-                Text("Runs open-weight models from Hugging Face on this Mac, with opencode-style tools.")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Text(summary)
-                    .font(.system(size: ClaudeTheme.size(10)))
-                    .foregroundStyle(.secondary)
+        AgentSettingsCard {
+            AgentClientIconTile(glyph: .symbol("desktopcomputer", ClaudeTheme.accent))
+        } content: {
+            HStack(spacing: 6) {
+                Text("RxCode Agent")
+                    .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                AgentClientTag(text: String(localized: "Local"))
+                LocalServerStatusBadge(status: store.serverStatus)
             }
+            Text("Runs open-weight models from Hugging Face on this Mac, with opencode-style tools.")
+                .font(.system(size: ClaudeTheme.size(11)))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Text(summary)
+                .font(.system(size: ClaudeTheme.size(10)))
+                .foregroundStyle(ClaudeTheme.textTertiary)
+        } trailing: {
             Menu("Manage…") {
                 Button("Models…") { showModels = true }
                 Button("Runtimes…") { showRuntimes = true }
@@ -46,13 +35,6 @@ struct LocalAgentSettingsRow: View {
             .fixedSize()
             .controlSize(.small)
         }
-        .padding(10)
-        .background(ClaudeTheme.surfacePrimary)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(ClaudeTheme.border, lineWidth: 1),
-        )
         .sheet(isPresented: $showModels) {
             LocalModelsSheet()
                 .localModelsSheetFrame()

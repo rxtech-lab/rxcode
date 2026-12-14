@@ -221,6 +221,9 @@
         }
       }
     },
+    "“%@” will be removed from RxCode." : {
+
+    },
     "\"%@\" will stop running. This can't be undone." : {
       "localizations" : {
         "ko" : {
@@ -634,6 +637,12 @@
         }
       }
     },
+    "%@ account" : {
+
+    },
+    "%@ Accounts" : {
+
+    },
     "%@ actions" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -839,6 +848,9 @@
           }
         }
       }
+    },
+    "%@ removed." : {
+
     },
     "%@ saves preferences, facts and decisions here as you talk." : {
 
@@ -1114,6 +1126,7 @@
 
     },
     "%lld agents available" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -1443,6 +1456,7 @@
       }
     },
     "%lld of %lld agents" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1668,6 +1682,9 @@
         }
       }
     },
+    "%lld running" : {
+
+    },
     "%lld screens" : {
       "localizations" : {
         "en" : {
@@ -1759,6 +1776,9 @@
       }
     },
     "%lld unstaged" : {
+
+    },
+    "%lld update(s) available." : {
 
     },
     "%lld voices from README" : {
@@ -1878,6 +1898,16 @@
         }
       }
     },
+    "• %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "• %1$@: %2$@"
+          }
+        }
+      }
+    },
     "• last seen %@" : {
       "localizations" : {
         "ko" : {
@@ -1946,6 +1976,9 @@
       }
     },
     "^[%lld queued comment](inflect: true)" : {
+
+    },
+    "^[%lld thread](inflect: true)" : {
 
     },
     "↑↓ Select  ↵ Confirm  esc Cancel" : {
@@ -2177,12 +2210,6 @@
           }
         }
       }
-    },
-    "1. Antigravity CLI" : {
-
-    },
-    "2. Google Account" : {
-
     },
     "5 minutes" : {
 
@@ -2571,6 +2598,9 @@
     "Account ID" : {
 
     },
+    "Accounts…" : {
+
+    },
     "ACP Clients" : {
       "localizations" : {
         "ko" : {
@@ -2620,6 +2650,9 @@
           }
         }
       }
+    },
+    "ACP registry" : {
+
     },
     "Action" : {
       "localizations" : {
@@ -2983,6 +3016,9 @@
     "Add a workspace project to create a board item." : {
 
     },
+    "Add Account…" : {
+
+    },
     "Add an Agent Client Protocol client" : {
       "localizations" : {
         "ko" : {
@@ -3011,6 +3047,9 @@
     "Add card view" : {
 
     },
+    "Add Claude Code, Codex, Antigravity or an ACP client…" : {
+
+    },
     "Add Column" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3025,6 +3064,9 @@
 
     },
     "Add Comment…" : {
+
+    },
+    "Add Custom Client…" : {
 
     },
     "Add Delay" : {
@@ -3826,6 +3868,9 @@
     "Agent deleted" : {
 
     },
+    "Agent Error" : {
+
+    },
     "Agent Events" : {
 
     },
@@ -3928,9 +3973,6 @@
     "Agents send a message when calendar availability is unknown." : {
 
     },
-    "Agents Settings…" : {
-
-    },
     "Agents that use the default follow this database. Switching never deletes records from the previous database." : {
 
     },
@@ -4012,6 +4054,9 @@
       }
     },
     "All agent histories in this benchmark will be deleted. This action cannot be undone." : {
+
+    },
+    "All agents are up to date." : {
 
     },
     "All archived chats in the current project will be deleted. This action cannot be undone." : {
@@ -4096,6 +4141,9 @@
 
     },
     "All metrics" : {
+
+    },
+    "All Processes" : {
 
     },
     "All project cards are hidden. Restore them from Project Cards." : {
@@ -4321,6 +4369,9 @@
     "Allowance used up" : {
 
     },
+    "Already up to date." : {
+
+    },
     "Also delete “%@” from the remote" : {
 
     },
@@ -4512,10 +4563,10 @@
     "Answering a request from %@" : {
 
     },
-    "Antigravity Auto" : {
+    "Anthropic’s command-line coding agent" : {
 
     },
-    "Antigravity CLI Uninstall Failed" : {
+    "Antigravity Auto" : {
 
     },
     "Any" : {
@@ -5032,6 +5083,9 @@
 
     },
     "Asked %@" : {
+
+    },
+    "Asking agent…" : {
 
     },
     "Assign an agent to a task and move it into a chat column to start work." : {
@@ -5623,6 +5677,9 @@
         }
       }
     },
+    "Average power" : {
+
+    },
     "Average share of the 5-hour limit one task of this model uses. Plans without a 5-hour limit show 7d / task instead." : {
       "localizations" : {
         "zh-Hans" : {
@@ -5881,6 +5938,7 @@
 
     },
     "Binary found: %@, but version check failed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -6769,7 +6827,7 @@
     "Checking for updates…" : {
 
     },
-    "Checking for Updates…" : {
+    "Checking installed agents…" : {
 
     },
     "Checking memory databases…" : {
@@ -7369,9 +7427,6 @@
         }
       }
     },
-    "Clean Up…" : {
-
-    },
     "Clear" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7659,6 +7714,12 @@
           }
         }
       }
+    },
+    "Client disabled." : {
+
+    },
+    "Client enabled." : {
+
     },
     "Clone" : {
       "extractionState" : "stale",
@@ -8210,6 +8271,9 @@
         }
       }
     },
+    "Command-line agents" : {
+
+    },
     "Commands" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8540,6 +8604,9 @@
         }
       }
     },
+    "Configuration incomplete" : {
+
+    },
     "Configure a summarization provider in Settings to generate a commit message." : {
 
     },
@@ -8568,9 +8635,6 @@
           }
         }
       }
-    },
-    "Configure Model Context Protocol servers used by Claude Code, Codex, and ACP clients." : {
-
     },
     "Configure org access →" : {
       "extractionState" : "stale",
@@ -9157,9 +9221,6 @@
         }
       }
     },
-    "Copy command" : {
-
-    },
     "Copy Commit Message" : {
 
     },
@@ -9199,9 +9260,6 @@
 
     },
     "Could Not Change Event" : {
-
-    },
-    "Could not check for updates. Retry from Manage." : {
 
     },
     "Could Not Create Task" : {
@@ -9347,6 +9405,9 @@
     "Couldn’t load page" : {
 
     },
+    "Couldn’t load published versions." : {
+
+    },
     "Couldn’t load the commit to amend." : {
 
     },
@@ -9444,6 +9505,12 @@
           }
         }
       }
+    },
+    "CPU" : {
+
+    },
+    "CPU is per core. Power uses macOS energy counters between samples. A dash means no reading is available." : {
+
     },
     "Create" : {
       "localizations" : {
@@ -10058,6 +10125,9 @@
     "Credentials required" : {
 
     },
+    "Credentials saved" : {
+
+    },
     "Credentials saved." : {
       "localizations" : {
         "zh-Hans" : {
@@ -10557,6 +10627,9 @@
           }
         }
       }
+    },
+    "Default (agent-chosen)" : {
+
     },
     "Default agent" : {
       "localizations" : {
@@ -11825,6 +11898,9 @@
         }
       }
     },
+    "Disabled in Settings" : {
+
+    },
     "Discard" : {
 
     },
@@ -12248,6 +12324,9 @@
 
     },
     "Download Plan" : {
+
+    },
+    "Download progress appears in the Downloads window." : {
 
     },
     "Download Secret" : {
@@ -13437,9 +13516,6 @@
     "Entity" : {
 
     },
-    "Env Credentials" : {
-
-    },
     "Env File" : {
       "localizations" : {
         "ko" : {
@@ -13472,7 +13548,7 @@
         }
       }
     },
-    "Environment credentials (%@) were detected in your shell, but Google Antigravity is not signed in with Google OAuth. Sign in with Google to use your Antigravity account and reported models." : {
+    "Environment credentials" : {
 
     },
     "Environments" : {
@@ -13710,6 +13786,9 @@
     "Exchange stopped" : {
 
     },
+    "Executable" : {
+
+    },
     "exit %d" : {
       "localizations" : {
         "ko" : {
@@ -13872,6 +13951,9 @@
           }
         }
       }
+    },
+    "Explain with Agent" : {
+
     },
     "Export a ZIP with analytics and the full available chat history of recorded sessions. All providers use a shared message format, including text, tool calls and results. Attachment files are not included. Unavailable histories are listed in the manifest." : {
 
@@ -15481,16 +15563,7 @@
     "Good" : {
 
     },
-    "Google Antigravity" : {
-
-    },
-    "Google Antigravity Setup" : {
-
-    },
     "Google usage is unavailable. Try refreshing." : {
-
-    },
-    "Google's official `agy` CLI was not found on this Mac. Install it directly here or run the official installer command in Terminal." : {
 
     },
     "Got it" : {
@@ -15531,9 +15604,6 @@
 
     },
     "Groups" : {
-
-    },
-    "Guided CLI Commands" : {
 
     },
     "Hang Up" : {
@@ -15593,9 +15663,6 @@
 
     },
     "Hide Chat" : {
-
-    },
-    "Hide CLI commands" : {
 
     },
     "Hide Cloud Project" : {
@@ -15728,6 +15795,9 @@
         }
       }
     },
+    "Hide suggestions" : {
+
+    },
     "Hide task cards after" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15774,6 +15844,9 @@
           }
         }
       }
+    },
+    "Hide until this thread's temporary files change" : {
+
     },
     "Hide up to 50 threads" : {
 
@@ -16184,9 +16257,6 @@
 
     },
     "If active, the pet returns to RxBuddy. Your conversation continues." : {
-
-    },
-    "If your browser or organization requires manual sign-in, run these in Terminal and click Check Again:" : {
 
     },
     "Ignore Patterns" : {
@@ -16696,9 +16766,6 @@
         }
       }
     },
-    "Install CLI" : {
-
-    },
     "Install Client" : {
 
     },
@@ -16762,9 +16829,6 @@
     "Install Google Antigravity in Settings to see usage." : {
 
     },
-    "Install Google's official Antigravity CLI and sign in with your Google account to choose reported models and thinking levels in New Thread." : {
-
-    },
     "Install Managed Copy" : {
 
     },
@@ -16785,6 +16849,9 @@
         }
       }
     },
+    "Install only clients you trust. ACP clients can run commands on your Mac." : {
+
+    },
     "Install RELEASE_TOKEN secret" : {
       "localizations" : {
         "ko" : {
@@ -16800,9 +16867,6 @@
           }
         }
       }
-    },
-    "Install the Antigravity CLI first, then sign in with Google." : {
-
     },
     "Install the app" : {
       "localizations" : {
@@ -16922,6 +16986,9 @@
           }
         }
       }
+    },
+    "Installed %@." : {
+
     },
     "Installed ACP client" : {
 
@@ -17257,6 +17324,9 @@
         }
       }
     },
+    "Jump back in" : {
+
+    },
     "Jump to Project" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17563,6 +17633,7 @@
       }
     },
     "Latest" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -17571,6 +17642,9 @@
           }
         }
       }
+    },
+    "Latest release" : {
+
     },
     "Latest release: %@" : {
       "localizations" : {
@@ -17587,6 +17661,9 @@
           }
         }
       }
+    },
+    "Latest stable release" : {
+
     },
     "Latest: %@" : {
       "localizations" : {
@@ -18585,6 +18662,9 @@
         }
       }
     },
+    "Manage Accounts…" : {
+
+    },
     "Manage agents that speak the Agent Client Protocol. Detected from agentclientprotocol.com." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19245,6 +19325,9 @@
 
     },
     "Memory fit" : {
+
+    },
+    "Memory footprint" : {
 
     },
     "Memory History" : {
@@ -19911,6 +19994,9 @@
           }
         }
       }
+    },
+    "Needs configuration" : {
+
     },
     "needs your answer" : {
 
@@ -21150,6 +21236,9 @@
     "No Local Models" : {
 
     },
+    "No local RxCode processes are running." : {
+
+    },
     "No local transcription model is installed yet. Apple on-device speech recognition will be used automatically until you install an audio transcription model in Local Models." : {
 
     },
@@ -21390,6 +21479,9 @@
 
     },
     "No preview data yet" : {
+
+    },
+    "No Processes" : {
 
     },
     "No profiles for this project" : {
@@ -22342,6 +22434,7 @@
       }
     },
     "Not found" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -22374,6 +22467,9 @@
       }
     },
     "Not installed in /Applications" : {
+
+    },
+    "Not now" : {
 
     },
     "Not Now" : {
@@ -22610,6 +22706,9 @@
           }
         }
       }
+    },
+    "Official Google Antigravity CLI (agy)" : {
+
     },
     "Offline" : {
       "localizations" : {
@@ -23375,6 +23474,9 @@
         }
       }
     },
+    "OpenAI’s command-line coding agent" : {
+
+    },
     "Opening conversation…" : {
 
     },
@@ -23626,6 +23728,9 @@
         }
       }
     },
+    "Owner" : {
+
+    },
     "Package" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -23787,6 +23892,9 @@
 
     },
     "Parent" : {
+
+    },
+    "Parent PID" : {
 
     },
     "Parents" : {
@@ -24191,6 +24299,12 @@
           }
         }
       }
+    },
+    "PID" : {
+
+    },
+    "PID %@" : {
+
     },
     "Pin" : {
       "localizations" : {
@@ -24635,6 +24749,9 @@
     "Proactive Talk & Daily Report" : {
 
     },
+    "Process" : {
+
+    },
     "Profile" : {
 
     },
@@ -24944,6 +25061,9 @@
         }
       }
     },
+    "Prompt Suggestions" : {
+
+    },
     "Properties" : {
       "localizations" : {
         "zh-Hans" : {
@@ -25147,6 +25267,9 @@
     "Pushing…" : {
 
     },
+    "Puts this prompt in the message box" : {
+
+    },
     "Quantization" : {
 
     },
@@ -25169,6 +25292,9 @@
           }
         }
       }
+    },
+    "Queue until the response finishes" : {
+
     },
     "Queued" : {
       "localizations" : {
@@ -25382,10 +25508,8 @@
         }
       }
     },
-    "Re-sign In with Google…" : {
-
-    },
     "Re-sign In…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -25460,6 +25584,9 @@
 
     },
     "Reads OpenCode Go usage limits using this client's existing login or OPENCODE_API_KEY. Other providers and prepaid balances are not reported." : {
+
+    },
+    "Ready" : {
 
     },
     "Ready for a pull request?" : {
@@ -25573,9 +25700,6 @@
           }
         }
       }
-    },
-    "Recent threads" : {
-
     },
     "Recheck Accessibility Access" : {
 
@@ -25719,6 +25843,9 @@
         }
       }
     },
+    "Refresh agents and check for updates" : {
+
+    },
     "Refresh branches" : {
 
     },
@@ -25742,6 +25869,7 @@
       }
     },
     "Refresh installation status" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25785,6 +25913,9 @@
     "Refresh setup" : {
 
     },
+    "Refresh tools" : {
+
+    },
     "Refresh usage" : {
       "localizations" : {
         "ko" : {
@@ -25802,6 +25933,9 @@
       }
     },
     "Refreshing catalog..." : {
+
+    },
+    "Refreshing tools…" : {
 
     },
     "Regenerate" : {
@@ -25843,6 +25977,7 @@
       }
     },
     "Registry" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -26194,6 +26329,7 @@
       }
     },
     "Remove ACP client?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -26268,9 +26404,6 @@
 
     },
     "Remove integration…" : {
-
-    },
-    "Remove managed runtime?" : {
 
     },
     "Remove MCP server?" : {
@@ -26484,6 +26617,9 @@
 
     },
     "Removes the branch for everyone using this remote." : {
+
+    },
+    "Removing %@…" : {
 
     },
     "Removing Chrome runtime…" : {
@@ -27235,6 +27371,9 @@
     "Review each item before moving it to Trash. Folders may contain screenshots or files shared with other threads." : {
 
     },
+    "Review Files…" : {
+
+    },
     "Review instructions" : {
 
     },
@@ -27969,7 +28108,7 @@
     "RxCode’s downloaded Chrome for Testing runtime will be deleted from Application Support. If no other Chrome runtime is available, the in-app browser will switch back to WebKit." : {
 
     },
-    "RxCode's managed copy will be removed. Separately installed copies are managed outside RxCode." : {
+    "RxCode’s managed copy will be removed. Separately installed copies are managed outside RxCode." : {
 
     },
     "rxcode/feature-name" : {
@@ -29478,6 +29617,9 @@
     "Send Now" : {
 
     },
+    "Send SIGTERM to PID %@ only? This can interrupt active work or disconnect an agent. Unsaved changes may be lost." : {
+
+    },
     "Send test notification" : {
       "localizations" : {
         "ko" : {
@@ -29555,6 +29697,9 @@
     "Send to the next speaker" : {
 
     },
+    "Sending During a Response" : {
+
+    },
     "Sending queued instruction" : {
 
     },
@@ -29623,6 +29768,9 @@
     "Server details" : {
 
     },
+    "Server disabled" : {
+
+    },
     "Server stopped" : {
       "localizations" : {
         "zh-Hans" : {
@@ -29651,6 +29799,9 @@
           }
         }
       }
+    },
+    "Session expired" : {
+
     },
     "Session name" : {
       "localizations" : {
@@ -29824,9 +29975,6 @@
     "Set up Git…" : {
 
     },
-    "Set up Google Antigravity" : {
-
-    },
     "Set Up Release Workflow" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -29916,6 +30064,9 @@
 
     },
     "Settings from README" : {
+
+    },
+    "Settings…" : {
 
     },
     "Setup agent" : {
@@ -30010,6 +30161,9 @@
           }
         }
       }
+    },
+    "Shares the executable name and resource readings with your configured agent. Arguments, paths and chat content stay private." : {
+
     },
     "Shortcuts" : {
       "localizations" : {
@@ -30227,9 +30381,6 @@
       }
     },
     "Show chat or drag to move" : {
-
-    },
-    "Show CLI commands" : {
 
     },
     "Show Cloud Project" : {
@@ -30655,6 +30806,9 @@
         }
       }
     },
+    "Showing cached tools. %@" : {
+
+    },
     "Showing effective MCP state for this project" : {
       "localizations" : {
         "ko" : {
@@ -30758,6 +30912,9 @@
       }
     },
     "Sign in again" : {
+
+    },
+    "Sign In Again…" : {
 
     },
     "Sign In to %@" : {
@@ -30956,12 +31113,6 @@
         }
       }
     },
-    "Sign in with Google" : {
-
-    },
-    "Sign In with Google…" : {
-
-    },
     "Sign In with Hugging Face" : {
 
     },
@@ -31035,9 +31186,6 @@
     "Sign In with Token" : {
 
     },
-    "Sign in without auto-opening browser…" : {
-
-    },
     "Sign In…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -31064,9 +31212,6 @@
         }
       }
     },
-    "Sign out of Google Antigravity?" : {
-
-    },
     "Sign out of Hugging Face?" : {
 
     },
@@ -31082,7 +31227,7 @@
     "Sign-in opens your browser and returns to RxCode. Credentials are stored only in Keychain." : {
 
     },
-    "Sign-out Failed" : {
+    "Sign-in required" : {
 
     },
     "Signed by rxlab · Verified by RxCode." : {
@@ -31105,6 +31250,7 @@
       }
     },
     "Signed In" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -31136,13 +31282,16 @@
     "Signed in with Vercel" : {
 
     },
-    "Signed Out" : {
+    "Signed out" : {
 
     },
     "Signed with a test key · Verified by RxCode." : {
 
     },
     "Signing in lets the RxCode Agent browse and download your private models and public gated models your account has been granted access to." : {
+
+    },
+    "Signing in…" : {
 
     },
     "Signing In…" : {
@@ -31154,9 +31303,6 @@
           }
         }
       }
-    },
-    "Signing out…" : {
-
     },
     "Simulator" : {
       "localizations" : {
@@ -31479,6 +31625,9 @@
     "Some items couldn’t be deleted" : {
 
     },
+    "Some migrated ACP clients need attention" : {
+
+    },
     "Something Went Wrong" : {
 
     },
@@ -31612,6 +31761,9 @@
           }
         }
       }
+    },
+    "Start an agent or open a terminal in this thread." : {
+
     },
     "Start Debate" : {
 
@@ -31774,6 +31926,9 @@
     "Steer into Current Response" : {
 
     },
+    "Steer into the response immediately" : {
+
+    },
     "Steer now" : {
       "localizations" : {
         "zh-Hans" : {
@@ -31783,6 +31938,9 @@
           }
         }
       }
+    },
+    "Steering needs an agent that accepts input mid-response, such as Claude Code or Codex. For other agents, or when the response is about to finish, the message stays queued." : {
+
     },
     "Stop" : {
 
@@ -32089,6 +32247,9 @@
         }
       }
     },
+    "Suggested follow-ups" : {
+
+    },
     "Suggested properties" : {
       "localizations" : {
         "zh-Hans" : {
@@ -32098,6 +32259,9 @@
           }
         }
       }
+    },
+    "Suggests prompts to start a new thread and follow-ups after the agent finishes a turn." : {
+
     },
     "Summarization model" : {
       "localizations" : {
@@ -32177,6 +32341,9 @@
 
     },
     "SwiftUI Preview…" : {
+
+    },
+    "Switch %@ account" : {
 
     },
     "Switch between Claude Code, Codex, and installed ACP agents without changing the global default." : {
@@ -32810,6 +32977,15 @@
     "Terminal Actions" : {
 
     },
+    "Terminate" : {
+
+    },
+    "Terminate %@?" : {
+
+    },
+    "Terminate…" : {
+
+    },
     "Test connection" : {
       "localizations" : {
         "ko" : {
@@ -32858,9 +33034,6 @@
 
     },
     "That display is not connected." : {
-
-    },
-    "The ACP client didn’t confirm delivery. Check the response before sending this instruction again." : {
 
     },
     "The agent didn't return a valid branch name. Try again or enter a name manually." : {
@@ -33852,6 +34025,9 @@
         }
       }
     },
+    "These settings control tools shared through the IDE. Claude Code, Codex, and ACP clients keep their own MCP settings." : {
+
+    },
     "These tasks start after this one reaches Pending Review or Done." : {
       "localizations" : {
         "zh-Hans" : {
@@ -33889,6 +34065,9 @@
 
     },
     "Thinking level updated" : {
+
+    },
+    "Thinking of suggestions…" : {
 
     },
     "This ACP response has no compatible steering capability" : {
@@ -33978,9 +34157,6 @@
 
     },
     "This checkout protects its branch from deletion." : {
-
-    },
-    "This clears your Google Antigravity credentials on this Mac and retires idle Antigravity sessions." : {
 
     },
     "This client doesn't advertise any sign-in methods. It may use its own saved credentials or environment variables set in Edit." : {
@@ -35037,9 +35213,6 @@
     "Uninstall %@?" : {
 
     },
-    "Uninstall Antigravity CLI?" : {
-
-    },
     "Uninstall CLI…" : {
 
     },
@@ -35242,6 +35415,9 @@
     "Update" : {
 
     },
+    "Update %@" : {
+
+    },
     "Update available: %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -35252,16 +35428,13 @@
         }
       }
     },
-    "Update available: v%@" : {
-
-    },
-    "Update CLI…" : {
-
-    },
     "Update couldn't be verified. This version of RxCode doesn't recognize its signing key." : {
 
     },
     "Update Extension" : {
+
+    },
+    "Update to %@" : {
 
     },
     "Update to %@…" : {
@@ -35273,9 +35446,6 @@
           }
         }
       }
-    },
-    "Update to v%@…" : {
-
     },
     "Updated" : {
 
@@ -35297,6 +35467,9 @@
       }
     },
     "Updated Chrome to %@" : {
+
+    },
+    "Updates every 2s" : {
 
     },
     "Updating card…" : {
@@ -35536,9 +35709,6 @@
         }
       }
     },
-    "Use Google Antigravity" : {
-
-    },
     "Use Hidden Views to restore a view." : {
 
     },
@@ -35615,6 +35785,9 @@
           }
         }
       }
+    },
+    "Use this prompt" : {
+
     },
     "Use Voice" : {
 
@@ -35848,6 +36021,7 @@
 
     },
     "v%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -36079,6 +36253,7 @@
 
     },
     "Version %@ (not pinned)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -36087,6 +36262,9 @@
           }
         }
       }
+    },
+    "Version %@ is available." : {
+
     },
     "Versions" : {
       "localizations" : {
@@ -36195,6 +36373,12 @@
         }
       }
     },
+    "View details and refresh tools" : {
+
+    },
+    "View details for %@" : {
+
+    },
     "View Diff" : {
       "localizations" : {
         "zh-Hans" : {
@@ -36280,6 +36464,9 @@
           }
         }
       }
+    },
+    "View…" : {
+
     },
     "Views" : {
 
@@ -36532,6 +36719,9 @@
           }
         }
       }
+    },
+    "What happens when you send a message while the agent is still responding. You can always steer, interrupt, or remove a queued message from its row." : {
+
     },
     "What needs doing?" : {
       "localizations" : {

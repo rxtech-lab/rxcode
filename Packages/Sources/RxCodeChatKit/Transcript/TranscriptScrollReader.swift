@@ -229,6 +229,34 @@ final class TranscriptScrollSurface {
 
     var reservedTailHeight: CGFloat { collection?.contentInset.bottom ?? 0 }
 
+    struct VisibleMessage {
+        let id: String
+        let offset: CGFloat
+    }
+
+    // The native list keeps the first visible row during paging except inside
+    // its near-bottom tolerance. A short upward drag still counts as reading.
+    var visibleMessage: VisibleMessage? {
+        guard let collection,
+              let source = collection.dataSource as? UICollectionViewDiffableDataSource<Int, String>,
+              // A row in the middle avoids anchoring to the paging indicator at the top.
+              let path = collection.indexPathForItem(at: CGPoint(x: collection.bounds.midX, y: collection.bounds.midY)),
+              let id = source.itemIdentifier(for: path),
+              let frame = collection.layoutAttributesForItem(at: path)?.frame else { return nil }
+        return VisibleMessage(id: id, offset: frame.minY - collection.contentOffset.y)
+    }
+
+    func restore(_ message: VisibleMessage) {
+        guard let collection,
+              let source = collection.dataSource as? UICollectionViewDiffableDataSource<Int, String>,
+              let path = source.indexPath(for: message.id),
+              let frame = collection.layoutAttributesForItem(at: path)?.frame else { return }
+        let target = frame.minY - message.offset
+        guard abs(target - collection.contentOffset.y) > 0.5 else { return }
+        collection.setContentOffset(CGPoint(x: collection.contentOffset.x, y: target), animated: false)
+        collection.layoutIfNeeded()
+    }
+
     func finishInitialLayout() {
         guard let collection else { return }
         collection.layoutIfNeeded()

@@ -8,6 +8,7 @@ import TipKit
 struct ChatSettingsTab: View {
     @Environment(AppState.self) private var appState
     @State private var generalAIModel: GeneralAIModel = .taskAgent
+    @AppStorage(PromptSuggestionSettings.enabledKey) private var promptSuggestionsEnabled = true
     var scrollRequest: SettingsNavigation.Request?
 
     var body: some View {
@@ -20,11 +21,15 @@ struct ChatSettingsTab: View {
                 ClaudeThemeDivider()
                 generalAISection.id(SettingsSection.generalAI)
                 ClaudeThemeDivider()
+                promptSuggestionsSection
+                ClaudeThemeDivider()
                 permissionModeSection.id(SettingsSection.permissionMode)
                 ClaudeThemeDivider()
                 AutoReviewSettingsSection().id(SettingsSection.autoReview)
                 ClaudeThemeDivider()
                 effortSection.id(SettingsSection.effort)
+                ClaudeThemeDivider()
+                messageDeliverySection.id(SettingsSection.messageDelivery)
                 ClaudeThemeDivider()
                 focusModeSection.id(SettingsSection.focusMode)
                 ClaudeThemeDivider()
@@ -237,6 +242,27 @@ struct ChatSettingsTab: View {
         .onAppear { generalAIModel = appState.generalAIModel() }
     }
 
+    // MARK: - Prompt Suggestions Section
+
+    private var promptSuggestionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: $promptSuggestionsEnabled) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Prompt Suggestions")
+                        .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                    Text("Suggests prompts to start a new thread and follow-ups after the agent finishes a turn.")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .accessibilityIdentifier("prompt-suggestions-toggle")
+
+            appleFoundationModelStatus
+        }
+    }
+
     private var appleFoundationModelStatus: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Runs on-device with Apple Intelligence. Private, free, and offline.")
@@ -375,6 +401,32 @@ struct ChatSettingsTab: View {
             .fixedSize()
 
             Text(AppState.effortDescription(appState.selectedEffort))
+                .font(.system(size: ClaudeTheme.size(11)))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Message Delivery Section
+
+    private var messageDeliverySection: some View {
+        @Bindable var appState = appState
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Sending During a Response")
+                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+
+            Text("What happens when you send a message while the agent is still responding. You can always steer, interrupt, or remove a queued message from its row.")
+                .font(.system(size: ClaudeTheme.size(11)))
+                .foregroundStyle(.secondary)
+
+            Picker("", selection: $appState.streamingMessageDelivery) {
+                Text("Queue until the response finishes").tag(AppState.StreamingMessageDelivery.queue)
+                Text("Steer into the response immediately").tag(AppState.StreamingMessageDelivery.steer)
+            }
+            .labelsHidden()
+            .pickerStyle(.radioGroup)
+            .fixedSize()
+
+            Text("Steering needs an agent that accepts input mid-response, such as Claude Code or Codex. For other agents, or when the response is about to finish, the message stays queued.")
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
         }

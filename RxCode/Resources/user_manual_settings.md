@@ -10,6 +10,8 @@ General settings include theme, font size, notifications, menu bar behavior, sea
 
 Message settings control chat display, focus mode, attachment previews, default model, default effort, and default permission mode.
 
+**Sending During a Response** decides what a message sent while the agent is still responding does: wait in the queue until the response finishes (the default), or steer into the running response immediately. Steering works with agents that accept input mid-response, such as Claude Code and Codex; otherwise the message stays queued, and each queued row still offers steer, interrupt-and-send, and remove.
+
 ## Commands
 
 The Commands tab manages slash commands and saved shortcuts. Use JSON import and export to move custom entries between machines.

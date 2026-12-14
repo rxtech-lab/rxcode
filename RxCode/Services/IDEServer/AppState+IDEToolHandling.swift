@@ -129,7 +129,7 @@ extension AppState {
         arguments: JSONValue,
         sessionKey: String
     ) async throws -> JSONValue {
-        if name.hasPrefix("mcp_route_") {
+        if MCPRouter.handles(name) {
             return try await dispatchManagedMCP(name: name, arguments: arguments, sessionKey: sessionKey)
         }
         if !allowsScheduledEmail(name, sessionKey: sessionKey) { try checkToolRole(name, sessionKey: sessionKey) }

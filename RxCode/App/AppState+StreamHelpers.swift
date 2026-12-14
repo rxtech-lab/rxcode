@@ -5,13 +5,8 @@ import RxCodeSync
 
 extension AppState {
     func finalizeAgentStream(agentProvider: AgentProvider, streamId: UUID) async {
-        // Claude needs an explicit stdin close before finalize so the CLI
-        // sees EOF; other backends manage stdin internally.
         let turnBackend = backend(for: agentProvider, streamID: streamId)
         let streamId = backendStreamID(streamId)
-        if let service = turnBackend as? ClaudeService {
-            await service.closeStdin(streamId: streamId)
-        }
         await turnBackend.finalize(streamId: streamId)
     }
 

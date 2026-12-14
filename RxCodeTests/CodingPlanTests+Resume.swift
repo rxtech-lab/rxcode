@@ -11,9 +11,21 @@ extension CodingPlanTests {
         state.selectedACPClientId = "test"
         let agyPlanner = AgentModel(provider: .acp, id: "agy", displayName: "Antigravity Default")
         let agyReviewer = AgentModel(provider: .acp, id: "agy::gemini-pro", displayName: "Gemini Pro")
-        XCTAssertTrue(state.codingModelsAvailable([agyPlanner, agyReviewer]))
+        let retiredClientID = UUID().uuidString
+        let savedReviewer = AgentModel(provider: .acp, id: "\(retiredClientID)::gemini-pro",
+                                       displayName: "Gemini Pro", description: "Google Antigravity")
+        let unrelatedReviewer = AgentModel(provider: .acp, id: savedReviewer.id,
+                                            displayName: "Gemini Pro", description: "Other ACP client")
+        let unavailableReviewer = AgentModel(provider: .acp, id: "\(retiredClientID)::retired-model",
+                                              displayName: "Retired model", description: "Google Antigravity")
+        XCTAssertTrue(state.codingModelsAvailable([agyPlanner, agyReviewer, savedReviewer]))
+        XCTAssertFalse(state.codingModelsAvailable([unrelatedReviewer]))
+        XCTAssertFalse(state.codingModelsAvailable([unavailableReviewer]))
         var plan = CodingPlan(id: UUID(), goal: "Plan backups", source: "",
-                              configuration: .init(planner: agyPlanner, reviewers: [.init(model: agyReviewer, prompt: "Check verification")]))
+                              configuration: .init(planner: agyPlanner, reviewers: [
+                                .init(model: agyReviewer, prompt: "Check verification"),
+                                .init(model: savedReviewer, prompt: "Check rollback")
+                              ]))
         plan.finish(.draft, text: "Save a backup.")
         plan.finish(.moderate, text: "Review the backup.")
         let session = ChatSession(id: plan.id.uuidString, projectId: project.id, threadLabel: ChatSession.codingPlanLabel)
@@ -21,6 +33,7 @@ extension CodingPlanTests {
         try state.threadStore.saveCodingPlan(plan)
         let speaker = backend(.acp)
         await answer("Verify the backup.", using: speaker)
+        await answer("Keep a rollback copy.", using: speaker)
         await answer("Save and verify a backup.", using: speaker)
 
         let room = try XCTUnwrap(state.codingPlanRoom(for: session.id))
@@ -30,8 +43,8 @@ extension CodingPlanTests {
         XCTAssertNil(room.plan.lastError)
         XCTAssertEqual(room.plan.versions.last?.markdown, "Save and verify a backup.")
         let requests = await speaker.receivedRequests
-        XCTAssertEqual(requests.map { $0.acpSpec?.id }, ["antigravity", "antigravity"])
-        XCTAssertEqual(requests.map(\.model), ["gemini-pro", nil])
+        XCTAssertEqual(requests.map { $0.acpSpec?.id }, ["antigravity", "antigravity", "antigravity"])
+        XCTAssertEqual(requests.map(\.model), ["gemini-pro", "gemini-pro", nil])
     }
 
     func testProjectPlanRestoresInterruptedReviewBeforeLoadingGoalTranscript() async throws {

@@ -656,6 +656,9 @@
     "1 day" : {
 
     },
+    "1 open task" : {
+
+    },
     "1 question pending" : {
 
     },
@@ -671,6 +674,9 @@
           }
         }
       }
+    },
+    "1 story" : {
+
     },
     "4K" : {
 
@@ -1150,6 +1156,9 @@
 
     },
     "Add the root (.) or each child project directory. For shared lockfiles, include the workspace root and each child project you want to update. Auto Detect picks the package manager from repository configuration and lockfiles." : {
+
+    },
+    "Add your first task" : {
 
     },
     "Added" : {
@@ -3442,6 +3451,7 @@
       }
     },
     "Couldn't load tasks. Pull to refresh." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -6128,6 +6138,7 @@
       }
     },
     "Filter stories" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -6136,6 +6147,9 @@
           }
         }
       }
+    },
+    "Filter stories and tasks" : {
+
     },
     "Filter tasks" : {
       "localizations" : {
@@ -8749,6 +8763,7 @@
 
     },
     "No matches" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -9152,6 +9167,7 @@
       }
     },
     "No stories yet" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -9238,6 +9254,7 @@
       }
     },
     "No tasks" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -9538,6 +9555,9 @@
     "Nothing Here Yet" : {
 
     },
+    "Nothing in this view" : {
+
+    },
     "Nothing to filter by yet" : {
 
     },
@@ -9734,6 +9754,9 @@
       }
     },
     "Open Advisory" : {
+
+    },
+    "Open Board" : {
 
     },
     "Open Chat" : {
@@ -10462,6 +10485,9 @@
           }
         }
       }
+    },
+    "Project boards" : {
+
     },
     "Project Card Actions" : {
 

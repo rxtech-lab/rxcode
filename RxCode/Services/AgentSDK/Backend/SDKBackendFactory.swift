@@ -1,68 +1,142 @@
+import AgentManagementUI
 import Foundation
 import RxAgentClients
 import RxAgentCore
 import RxCodeCore
 
-/// Builds the RxAgentSDK-backed replacements for `ClaudeService`,
-/// `CodexAppServer` and `ACPService`.
+/// Builds the RxAgentSDK-backed implementations for Claude Code, Codex, and ACP/Antigravity.
 ///
-/// Kept apart from the backend itself because the two answer different
-/// questions: `SDKAgentBackend` is about running a turn, this is about which
-/// agent binary the user configured. Nothing here is wired in until
-/// `AppState.installSDKBackendsIfEnabled()` decides to install it.
+/// Obtains executable paths, configured clients, and active account directories
+/// from the shared `AgentClientManager`. Never falls back to an unrelated ACP
+/// client when an explicit client is missing or disabled.
 enum SDKBackendFactory {
-    /// Every backend the SDK can supply, keyed by the provider it replaces.
-    ///
-    /// Capabilities stay on RxCode's own `AgentProvider.staticCapabilities`
-    /// rather than being translated from the SDK's `AgentCapabilities`. The two
-    /// sets overlap but answer different questions — RxCode's drives which IDE
-    /// MCP polyfills get exposed, and changing that silently changes the tool
-    /// surface — so translating them is a follow-up, not a freebie.
     static func makeBackends(
         permissionServer: PermissionServer,
+        manager: AgentClientManager? = nil,
         claudeBinary: @escaping @Sendable () async -> String?,
-        codexBinary: @escaping @Sendable () async -> String?,
-        acpClients: @escaping @Sendable () async -> [ACPClientSpec]
+        codexBinary: @escaping @Sendable () async -> String?
     ) -> [RxCodeCore.AgentProvider: any AgentBackend] {
         [
             .claudeCode: SDKAgentBackend(
                 provider: .claudeCode,
                 capabilities: RxCodeCore.AgentProvider.claudeCode.staticCapabilities,
+                supportsSteering: AgentCapabilities.claudeCodeDefaults.contains(.steering),
                 permissionServer: permissionServer,
-                resolveClient: { _ in .init(ClaudeCodeClient(binaryPath: await claudeBinary())) }
+                resolveClient: { request in
+                    let accountDir: URL?
+                    if let manager {
+                        accountDir = await MainActor.run { manager.activeAccountDirectory(for: .claude) }
+                    } else {
+                        accountDir = nil
+                    }
+                    let arguments: [String]
+                    if let request, request.isolatesClientMCP {
+                        // The SDK supplies strict mode itself when it renders a bridge.
+                        arguments = request.ideBridgeCommand == nil ? ["--strict-mcp-config"] : []
+                    } else {
+                        arguments = request?.ideBridgeCommand?.claudeArguments ?? []
+                    }
+                    return .init(
+                        ClaudeCodeClient(
+                            binaryPath: await claudeBinary(),
+                            accountDirectory: accountDir,
+                            extraArguments: arguments
+                        )
+                    )
+                }
             ),
             .codex: SDKAgentBackend(
                 provider: .codex,
                 capabilities: RxCodeCore.AgentProvider.codex.staticCapabilities,
+                supportsSteering: AgentCapabilities.codexDefaults.contains(.steering),
                 permissionServer: permissionServer,
-                resolveClient: { _ in .init(CodexClient(binaryPath: await codexBinary())) }
+                resolveClient: { request in
+                    let accountDir: URL?
+                    if let manager {
+                        accountDir = await MainActor.run { manager.activeAccountDirectory(for: .codex) }
+                    } else {
+                        accountDir = nil
+                    }
+                    let policy: CodexMCPVerificationPolicy?
+                    let overrides: [String]
+                    // The SDK verifier replaces the entire MCP table and rejects other servers.
+                    // In normal chats, require just our bridge through Codex's per-server option.
+                    if let request, request.isolatesClientMCP {
+                        overrides = []
+                        let requiresBridge = request.ideBridgeCommand != nil
+                        policy = CodexMCPVerificationPolicy(
+                            requiredBridgeName: requiresBridge ? "rxcode-ide" : nil,
+                            allowsComputerUsePlugin: request.toolPolicy.role == .direct && !request.planMode,
+                            disableRemoteFeatures: true,
+                            computerUsePluginOnly: request.toolPolicy.role == .mainAgent
+                        )
+                    } else {
+                        policy = nil
+                        overrides = request.map {
+                            codexClientOverrides(hasBridge: $0.ideBridgeCommand != nil,
+                                                 allowsComputerUse: $0.toolPolicy.role == .direct && !$0.planMode)
+                        } ?? []
+                    }
+                    return .init(
+                        CodexClient(
+                            binaryPath: await codexBinary(),
+                            accountDirectory: accountDir,
+                            configOverrides: overrides,
+                            mcpVerification: policy
+                        )
+                    )
+                }
             ),
             .acp: SDKAgentBackend(
                 provider: .acp,
                 capabilities: RxCodeCore.AgentProvider.acp.staticCapabilities,
                 permissionServer: permissionServer,
                 resolveClient: { request in
-                    // The turn normally carries its resolved spec. The lookup is
-                    // the fallback for one that reached the backend without it —
-                    // a queued send whose spec was edited in the meantime.
-                    var spec = request?.acpSpec
-                    if spec == nil {
-                        spec = await acpClients().first { $0.enabled }
+                    // Discovery without a turn must never guess an arbitrary ACP client.
+                    guard let spec = request?.acpSpec else { return nil }
+                    guard spec.enabled else { return nil }
+
+                    // Prefer the SDK manager's strict lookup so named accounts,
+                    // Keychain credentials, and `sessionScope` are preserved.
+                    if let manager {
+                        let sdkID: AgentClientID = AppState.isAntigravityClient(spec)
+                            ? .antigravity
+                            : .acp(spec.id)
+                        if let managed = await MainActor.run(body: { try? manager.client(for: sdkID) }) {
+                            return .init(managed, acpClientID: spec.id)
+                        }
+                        if let registryID = spec.registryId,
+                           let managed = await MainActor.run(body: { try? manager.client(for: .acp(registryID)) })
+                        {
+                            return .init(managed, acpClientID: spec.id)
+                        }
                     }
-                    guard let spec, let client = makeACPClient(spec) else { return nil }
+                    guard let client = makeACPClient(spec) else { return nil }
                     return .init(client, acpClientID: spec.id)
                 }
             ),
         ]
     }
 
+    /// Preserve the dedicated Computer Use approval policy without replacing other plugins.
+    nonisolated static func codexClientOverrides(hasBridge: Bool, allowsComputerUse: Bool) -> [String] {
+        let plugin = CodexMCPVerificationPolicy.computerUsePluginID
+        let server = CodexMCPVerificationPolicy.computerUseServerName
+        let rule = allowsComputerUse ? #"default_tools_approval_mode="prompt""# : "enabled=false"
+        var overrides = ["plugins.\(plugin).mcp_servers.\(server).\(rule)"]
+        if hasBridge { overrides.append("mcp_servers.rxcode-ide.required=true") }
+        return overrides
+    }
+
     /// Translate a user-installed ACP agent into an SDK client.
     ///
     /// Returns `nil` for a spec whose launch method names nothing to run — a
-    /// binary entry whose path was never filled in, say. Spawning that would
-    /// fail with a worse message than "no agent configured".
+    /// binary entry whose path was never filled in, say.
     nonisolated static func makeACPClient(_ spec: ACPClientSpec) -> ACPClient? {
-        let id = AgentClientID.acp(spec.id)
+        guard spec.enabled else { return nil }
+        let id = AppState.isAntigravityClient(spec) ? AgentClientID.antigravity : AgentClientID.acp(spec.id)
+        let isAntigravity = AppState.isAntigravityClient(spec)
+        let capabilities: AgentCapabilities = isAntigravity ? .antigravityDefaults : .acpDefaults
         switch spec.launch {
         case .npx(let package, let args, let env):
             guard !package.isEmpty else { return nil }
@@ -72,7 +146,8 @@ enum SDKBackendFactory {
                 env: env.merging(spec.extraEnv) { _, extra in extra },
                 displayName: spec.displayName,
                 id: id,
-                modelEnvVar: spec.modelEnvVar
+                modelEnvVar: spec.modelEnvVar,
+                capabilities: capabilities
             )
         case .uvx(let package, let args, let env):
             guard !package.isEmpty else { return nil }
@@ -82,7 +157,8 @@ enum SDKBackendFactory {
                 env: env.merging(spec.extraEnv) { _, extra in extra },
                 displayName: spec.displayName,
                 id: id,
-                modelEnvVar: spec.modelEnvVar
+                modelEnvVar: spec.modelEnvVar,
+                capabilities: capabilities
             )
         case .binary(let path, let args, let env):
             guard !path.isEmpty else { return nil }
@@ -92,7 +168,10 @@ enum SDKBackendFactory {
                 env: env.merging(spec.extraEnv) { _, extra in extra },
                 id: id,
                 displayName: spec.displayName,
-                modelEnvVar: spec.modelEnvVar
+                modelEnvVar: spec.modelEnvVar,
+                capabilities: capabilities,
+                readTextFileCapability: !isAntigravity,
+                writeTextFileCapability: !isAntigravity
             )
         case .custom(let command, let args, let env):
             guard !command.isEmpty else { return nil }
@@ -102,7 +181,10 @@ enum SDKBackendFactory {
                 env: env.merging(spec.extraEnv) { _, extra in extra },
                 displayName: spec.displayName,
                 id: id,
-                modelEnvVar: spec.modelEnvVar
+                modelEnvVar: spec.modelEnvVar,
+                capabilities: capabilities,
+                readTextFileCapability: !isAntigravity,
+                writeTextFileCapability: !isAntigravity
             )
         }
     }

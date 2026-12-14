@@ -1,10 +1,17 @@
 import Darwin
+import Synchronization
 @preconcurrency import Dispatch
 import Foundation
 
 /// The stdio transports cannot reconnect after RxCode exits. Keep an independent
 /// reader on a private pipe so even SIGKILL of the app stops the old agent.
 nonisolated enum AgentProcessLifetime {
+    private static let watchers = Mutex<Set<pid_t>>([])
+
+    static func isWatcher(_ pid: pid_t) -> Bool {
+        watchers.withLock { $0.contains(pid) }
+    }
+
     static func run(_ process: Process) throws {
         try process.run()
         do {
@@ -63,10 +70,16 @@ nonisolated enum AgentProcessLifetime {
             try? writer.write(contentsOf: Data([0x0A]))
             try? writer.close()
         }
-        watcher.terminationHandler = { _ in exit.cancel() }
+        watcher.terminationHandler = { process in
+            watchers.withLock { _ = $0.remove(process.processIdentifier) }
+            exit.cancel()
+        }
         exit.activate()
         do {
-            try watcher.run()
+            try watchers.withLock { ids in
+                try watcher.run()
+                ids.insert(watcher.processIdentifier)
+            }
         } catch {
             exit.cancel()
             throw error

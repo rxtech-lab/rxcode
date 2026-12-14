@@ -48,6 +48,19 @@ extension ThreadStore {
         save()
     }
 
+    func updateEmbeddingChunks(threadId: String, changed: [ThreadEmbeddingChunk], removed: [Int]) {
+        // SwiftData upserts changed rows by their unique thread/index ID.
+        if !removed.isEmpty {
+            let ids = removed.map { ThreadEmbeddingChunk.makeId(threadId: threadId, index: $0) }
+            let descriptor = FetchDescriptor<ThreadEmbeddingChunk>(
+                predicate: #Predicate { ids.contains($0.id) }
+            )
+            for row in (try? context.fetch(descriptor)) ?? [] { context.delete(row) }
+        }
+        for row in changed { context.insert(row) }
+        save()
+    }
+
     func deleteEmbeddingChunks(threadId: String) {
         deleteEmbeddingChunkRows(threadId: threadId)
         save()

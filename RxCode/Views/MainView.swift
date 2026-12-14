@@ -356,13 +356,13 @@ struct MainView: View {
                     }, inputAccessory: {
                         EmptyView()
                     }, bottomAccessory: {
-                        RecentChatsSuggestionList()
+                        PromptSuggestionStrip()
                     }, aboveInputAccessory: {
                         VStack(spacing: 8) {
                             AgentConfirmationBanner()
                             PermissionQueueBanner()
                             ComputerUsePreviewBanner()
-                            ThreadDiffBanner()
+                            ThreadComposerBanner()
                             HookBannerHost(surface: .newProject, position: .aboveInputBox)
                         }
                     }, composerFooter: {

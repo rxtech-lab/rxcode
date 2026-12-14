@@ -190,12 +190,14 @@ private struct GeneralRouteWindowView: View {
                 ChatModelControls()
             }, inputAccessory: {
                 EmptyView()
+            }, bottomAccessory: {
+                PromptSuggestionStrip()
             }, aboveInputAccessory: {
                 VStack(spacing: 8) {
                     AgentConfirmationBanner()
                     PermissionQueueBanner()
                     ComputerUsePreviewBanner()
-                    ThreadDiffBanner()
+                    ThreadComposerBanner()
                 }
             }, composerFooter: {
                 ComposerContextFooter()

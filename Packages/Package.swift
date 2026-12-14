@@ -20,14 +20,10 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/rxtech-lab/RxAttachmentField.git", from: "0.1.0"),
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
-        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", .upToNextMinor(from: "1.6.1")),
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", revision: "e21c54f0b826a73db2c5008ccb1b84945e19fbc0"),
         .package(url: "https://github.com/SDWebImage/libwebp-Xcode", from: "1.5.0"),
     ],
     targets: [
-        // RxAgentSDK management sources vendored until the first SDK release exporting these modules.
-        .target(name: "RxAgentManagement"),
-        .target(name: "AgentManagementUI", dependencies: ["RxAgentManagement"]),
-        .testTarget(name: "RxAgentManagementTests", dependencies: ["RxAgentManagement"]),
         .target(name: "RxCodeExtensionSDK", resources: [.process("Resources")]),
         .target(name: "CExternalDataReader"),
         .target(name: "RxCodeDesignKit", dependencies: ["RxCodeCore"]),
@@ -55,8 +51,6 @@ let package = Package(
             name: "RxCodeChatKit",
             dependencies: [
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
-                "AgentManagementUI",
-                "RxAgentManagement",
                 "DiffView",
                 "RxCodeCore",
                 "RxCodeExtensionSDK",

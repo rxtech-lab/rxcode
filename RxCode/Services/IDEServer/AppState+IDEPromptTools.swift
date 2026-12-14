@@ -74,6 +74,20 @@ extension AppState {
         } catch {
             throw IDEToolError.invalidArguments(error.localizedDescription)
         }
+        if let definition = arguments["app"] {
+            guard validated.payload.presentation == .miniApp, let owner = agentContext(forSession: sessionKey) else {
+                throw IDEToolError.invalidArguments("Create executable mini apps in an agent conversation.")
+            }
+            if let id = definition["id"]?.stringValue.flatMap(UUID.init(uuidString:)), definition.objectValue?.count == 1 {
+                guard let app = agentApps.apps.first(where: { $0.id == id && $0.owner == owner.agent.id.uuidString }) else {
+                    throw IDEToolError.invalidArguments("No matching app for this agent. List its apps again.")
+                }
+                return .string("Shared existing app: \(app.title) (\(app.status.rawValue)).")
+            }
+            try await agentApps.install(owner: owner.agent.id.uuidString, title: validated.payload.title ?? "App",
+                                        spec: validated.spec, code: AgentAppCode(json: definition))
+            return .string("Saved in Apps. Review and approve on the Mac or a paired iPhone.")
+        }
         if validated.payload.presentation == .dialog {
             var dialog = AgentUIDialog(sessionKey: sessionKey, title: validated.payload.title, spec: validated.spec, petPresentation: petStyle)
             if dialog.isPetPresentation && !dialog.usesPetCaption { dialog.petPresentation = "popover" }

@@ -2,9 +2,7 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
-/// Every project's task board at a glance. On iPhone the projects are
-/// list rows; on iPad they are full-height cards in a horizontal scroller.
-/// Tapping a project opens its board.
+/// Compact windows show a reorderable list. Wider windows preview boards side by side.
 struct MobileTasksDashboardView: View {
     @Environment(MobileCloudState.self) private var cloud
     @EnvironmentObject private var state: MobileAppState
@@ -21,7 +19,7 @@ struct MobileTasksDashboardView: View {
     @State private var feedback: String?
     @State private var recentlyHidden: Project?
     @AppStorage("mobile.tasks.hiddenProjects") private var savedHiddenProjects = Data()
-    @State private var creatingProject = false
+    @State private var draft: ProjectTask?
     @State private var isLoading = false
     @State private var loadID = UUID()
     @State private var refreshRequest = 0
@@ -65,8 +63,7 @@ struct MobileTasksDashboardView: View {
                     if cloud.isSigningIn || cloud.isRestoring { ProgressView() }
                     if let error = cloud.error { Text(error).foregroundStyle(.red) }
                 }
-            } else if UIDevice.current.userInterfaceIdiom == .pad || sizeClass == .regular {
-                // Keep the title compact above the project cards.
+            } else if sizeClass == .regular {
                 overview
                     .navigationBarTitleDisplayMode(.inline)
             } else {
@@ -74,6 +71,7 @@ struct MobileTasksDashboardView: View {
                     .refreshable { await load() }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Tasks")
         .onAppear {
             AnalyticsService.shared.log(.taskDashboardOpened)
@@ -133,6 +131,10 @@ struct MobileTasksDashboardView: View {
         }
         .modifier(MobileTaskDestinations(onOpenChat: onOpenChat))
         .toolbar { projectToolbar }
+        .sheet(item: $draft) { task in
+            NavigationStack { MobileTaskFormView(task: task, isNew: true) }
+                .mobileSheetPresentation([.large])
+        }
         .sheet(isPresented: $showingNewProject) {
             FlowcyProjectForm { await load() }
                 .mobileSheetPresentation()
@@ -164,8 +166,10 @@ struct MobileTasksDashboardView: View {
         }
         if state.usesCloudTasks && cloud.isSignedIn {
             ToolbarItem(placement: .primaryAction) {
-                Button("New Project", systemImage: "folder.badge.plus") { showingNewProject = true }
-                    .disabled(creatingProject)
+                Button("New Project", systemImage: "folder.badge.plus") {
+                    MobileHaptics.buttonTap()
+                    showingNewProject = true
+                }
             }
         }
     }
@@ -174,14 +178,20 @@ struct MobileTasksDashboardView: View {
 
     private var overview: some View {
         GeometryReader { proxy in
+            let projects = visibleProjects
+            let available = max(0, proxy.size.width - 32)
+            // Share the width when all projects fit. Otherwise reveal the next board.
+            let slots = max(1, Int((available + 16) / 336))
+            let columns = CGFloat(max(1, min(slots, projects.count)))
+            let peek: CGFloat = projects.count > slots ? 44 : 0
+            let width = max(0, (available - peek + 16) / columns - 16)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(visibleProjects) { project in
-                        MobileProjectTaskCard(project: project, keyword: searchText, onOpen: {
-                            MobileHaptics.buttonTap()
-                            openingProject = project.id
-                        }, onHide: { setHidden(true, project: project) }, onOpenChat: onOpenChat)
-                            .frame(width: 340, height: max(proxy.size.height - 32, 0), alignment: .top)
+                    ForEach(projects) { project in
+                        MobileProjectTaskCard(project: project, keyword: searchText, onOpen: { openBoard(project) },
+                                              onHide: { setHidden(true, project: project) },
+                                              onCreate: { createTask(in: project) }, onOpenChat: onOpenChat)
+                            .frame(width: width, height: max(proxy.size.height - 32, 0), alignment: .top)
                             .mobileLegacyDrop { items, _ in
                                 guard let dragged = items.first,
                                       dragged.hasPrefix("task-project:"),
@@ -194,14 +204,16 @@ struct MobileTasksDashboardView: View {
                     .mobileReorderable()
                 }
                 .mobileReorderContainer(for: Project.self, move: reorderProjects)
+                .scrollTargetLayout()
                 .padding(16)
                 .animation(.snappy(duration: 0.3), value: orderedProjects.map(\.id))
             }
+            .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         }
         .background(Color(.systemGroupedBackground))
-        .searchable(text: $searchText, prompt: Text("Filter stories"))
+        .searchable(text: $searchText, prompt: Text("Filter stories and tasks"))
         .accessibilityIdentifier("tasks-ipad-overview")
     }
 
@@ -209,31 +221,20 @@ struct MobileTasksDashboardView: View {
 
     private var list: some View {
         List {
-            Section("Projects") {
+            Section {
                 ForEach(visibleProjects) { project in
-                    HStack {
-                        HStack {
-                            MobileProjectTaskSummaryRow(
-                                project: project,
-                                snapshot: state.taskSnapshots[project.id]
-                            )
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            MobileHaptics.buttonTap()
-                            openingProject = project.id
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityIdentifier("tasks-dashboard-project-\(project.id.uuidString)")
-                        MobileProjectCardMenu(projectID: project.id, onOpen: {
-                            MobileHaptics.buttonTap()
-                            openingProject = project.id
-                        }, onHide: { setHidden(true, project: project) })
+                    HStack(alignment: .top, spacing: 8) {
+                        MobileProjectTaskSummaryRow(project: project, snapshot: state.taskSnapshots[project.id])
+                            .contentShape(Rectangle())
+                            .onTapGesture { openBoard(project) }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityIdentifier("tasks-dashboard-project-\(project.id.uuidString)")
+                        MobileProjectCardMenu(projectID: project.id, onOpen: { openBoard(project) },
+                                              onHide: { setHidden(true, project: project) },
+                                              onCreate: { createTask(in: project) })
                     }
+                    .padding(.vertical, 6)
                     .mobileReorderItem()
                 }
                 // Let List commit its native row moves directly to the saved order.
@@ -246,8 +247,26 @@ struct MobileTasksDashboardView: View {
                         hiddenKeys.contains(visibilityKey(for: project)) ? project : (iterator.next() ?? project)
                     })
                 }
+            } header: {
+                if !visibleProjects.isEmpty {
+                    Text("Project boards")
+                        .font(.headline)
+                        .textCase(nil)
+                        .foregroundStyle(.primary)
+                }
             }
         }
+        .listStyle(.insetGrouped)
+    }
+
+    private func openBoard(_ project: Project) {
+        MobileHaptics.buttonTap()
+        openingProject = project.id
+    }
+
+    private func createTask(in project: Project) {
+        MobileHaptics.buttonTap()
+        draft = state.newTaskDraft(projectID: project.id, story: nil)
     }
 
     private func reorderProjects(_ sources: [UUID], before target: UUID?) {
@@ -320,29 +339,34 @@ struct MobileProjectTaskSummaryRow: View {
     let snapshot: MobileTaskBoardSnapshot?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(project.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
+        let tasks = snapshot.map { $0.board.tasks(matching: $0.board.defaultView) } ?? []
+        let summary = snapshot.map { progress($0.board, tasks: tasks) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                MobileProjectBadge(title: project.name, id: project.cloudId ?? project.id.uuidString)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(project.name)
+                        .font(.headline)
+                        .lineLimit(2)
+                    subtitle(summary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
                 if isRunning {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel("Agent running")
                 }
             }
-            if let board = snapshot?.board {
-                if board.tasks.isEmpty {
-                    Text("No tasks")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    let view = board.defaultView
-                    let tasks = board.tasks(matching: view)
-                    let storyCount = board.stories(matching: view).count
-                    MobileStoryProgressBar(progress: progress(board, tasks: tasks))
-                    FlowLayout(spacing: 4) {
+            if let board = snapshot?.board, let summary {
+                let view = board.defaultView
+                let storyCount = board.stories(matching: view).count
+                if !tasks.isEmpty {
+                    MobileStoryProgressBar(progress: summary)
+                }
+                if !tasks.isEmpty || storyCount > 0 || board.effectiveViews.count > 1 {
+                    FlowLayout(spacing: 5) {
                         if board.effectiveViews.count > 1 {
                             TaskPill(text: view.name, icon: view.layout.systemImage)
                         }
@@ -353,21 +377,34 @@ struct MobileProjectTaskSummaryRow: View {
                             }
                         }
                         if storyCount > 0 {
-                            TaskPill(text: String(localized: "\(storyCount) stories"), icon: "rectangle.stack")
+                            TaskPill(text: storyCount == 1 ? String(localized: "1 story") : String(localized: "\(storyCount) stories"),
+                                     icon: "rectangle.stack")
                         }
                     }
                 }
-            } else if state.loadingTaskBoardProjects.contains(project.id) || !state.isTaskSyncReady {
-                Text("Loading…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Label("Couldn't load tasks. Pull to refresh.", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
             }
         }
-        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func subtitle(_ summary: StoryProgress?) -> some View {
+        if let summary {
+            let open = summary.total - summary.done
+            if summary.total == 0 {
+                Text("No tasks yet")
+            } else if open == 0 {
+                Text("All tasks done")
+            } else if open == 1 {
+                Text("1 open task")
+            } else {
+                Text("\(open) open tasks")
+            }
+        } else if state.loadingTaskBoardProjects.contains(project.id) || !state.isTaskSyncReady {
+            Text("Loading tasks…")
+        } else {
+            Label("Tasks unavailable", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        }
     }
 
     private var isRunning: Bool {
@@ -393,17 +430,18 @@ struct MobileProjectTaskSummaryRow: View {
     }
 }
 
-/// One project on the iPad overview, like a project card on the Mac's Tasks
-/// overview: the board summary, then the most recently active stories, both
-/// narrowed by the project's default view. The full board is one tap away.
 private struct MobileProjectCardMenu: View {
+    @EnvironmentObject private var state: MobileAppState
     let projectID: UUID
     let onOpen: () -> Void
     let onHide: () -> Void
+    let onCreate: () -> Void
 
     var body: some View {
         MobileCardMenu(label: "Project Card Actions", identifier: "tasks-project-actions-\(projectID.uuidString)") {
             Button("Open Project Board", systemImage: "rectangle.split.3x1", action: onOpen)
+            Button("New Task", systemImage: "plus", action: onCreate)
+                .disabled(state.taskSnapshots[projectID] == nil || !state.isTaskSyncReady)
             Divider()
             Button("Hide Project Card", systemImage: "eye.slash", action: onHide)
         }
@@ -416,6 +454,7 @@ struct MobileProjectTaskCard: View {
     var keyword = ""
     let onOpen: () -> Void
     let onHide: () -> Void
+    let onCreate: () -> Void
     let onOpenChat: (String) -> Void
 
     /// How many stories the card lists, matching the Mac overview.
@@ -448,44 +487,60 @@ struct MobileProjectTaskCard: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the project board. Long press and drag to reorder.")
                     .accessibilityIdentifier("tasks-dashboard-project-\(project.id.uuidString)")
-                MobileProjectCardMenu(projectID: project.id, onOpen: onOpen, onHide: onHide)
+                MobileProjectCardMenu(projectID: project.id, onOpen: onOpen, onHide: onHide, onCreate: onCreate)
             }
             .padding(14)
 
             Divider()
 
+            let recentStories = stories
+            let recentTasks = recentStories.isEmpty ? looseTasks : []
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if snapshot != nil {
-                        if !stories.isEmpty {
-                            let rollups = board.storyRollups()
-                            ForEach(stories.prefix(Self.previewLimit)) { story in
-                                MobileTaskDetailButton(route: MobileTaskRoute.story(projectID: project.id, storyID: story.id), onOpenChat: onOpenChat) {
-                                    cardRow { MobileStoryRow(story: story, board: board, rollup: rollups[story.id]) }
-                                }
-                                .buttonStyle(.plain)
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if !recentStories.isEmpty {
+                        let rollups = board.storyRollups()
+                        ForEach(recentStories.prefix(Self.previewLimit)) { story in
+                            MobileTaskDetailButton(route: MobileTaskRoute.story(projectID: project.id, storyID: story.id), onOpenChat: onOpenChat) {
+                                cardRow { MobileStoryRow(story: story, board: board, rollup: rollups[story.id]) }
                             }
-                        } else if !looseTasks.isEmpty {
-                            ForEach(looseTasks.prefix(Self.previewLimit)) { task in
-                                MobileTaskDetailButton(route: MobileTaskRoute.task(projectID: project.id, taskID: task.id), onOpenChat: onOpenChat) {
-                                    cardRow { MobileTaskRow(task: task, board: board, showsColumn: true) }
-                                }
-                                .buttonStyle(.plain)
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        ForEach(recentTasks.prefix(Self.previewLimit)) { task in
+                            MobileTaskDetailButton(route: MobileTaskRoute.task(projectID: project.id, taskID: task.id), onOpenChat: onOpenChat) {
+                                cardRow { MobileTaskRow(task: task, board: board, showsColumn: true) }
                             }
-                        } else {
-                            Text(keyword.isEmpty ? String(localized: "No stories yet") : String(localized: "No matches"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 24)
+                            .buttonStyle(.plain)
                         }
                     }
                 }
-                .padding(10)
+                .padding(12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if snapshot != nil && recentStories.isEmpty && recentTasks.isEmpty {
+                    if !keyword.isEmpty {
+                        ContentUnavailableView.search(text: keyword)
+                    } else if board.tasks.isEmpty && board.stories.isEmpty {
+                        ContentUnavailableView {
+                            Label("Add your first task", systemImage: "checklist")
+                        } actions: {
+                            Button("New Task", systemImage: "plus", action: onCreate)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!state.isTaskSyncReady)
+                        }
+                    } else {
+                        ContentUnavailableView {
+                            Label("Nothing in this view", systemImage: "line.3.horizontal.decrease")
+                        } actions: {
+                            Button("Open Board", action: onOpen)
+                        }
+                    }
+                }
             }
             .accessibilityIdentifier("tasks-ipad-project-content-\(project.id.uuidString)")
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .mobileCardSurface()
     }
 
     private func cardRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

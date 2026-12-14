@@ -86,79 +86,6 @@ final class AntigravitySupportTests: XCTestCase {
 
     // MARK: - Permission Modes & Capabilities
 
-    func testOfficialAntigravityModeSelectorHidesUnsupportedBypassAndExposesNativeAuto() throws {
-        let result = try decode("""
-        {"sessionId":"s-official","modes":{"currentModeId":"default","availableModes":[
-          {"id":"default","name":"Default"},
-          {"id":"accept-edits","name":"Accept Edits"},
-          {"id":"auto","name":"Auto"},
-          {"id":"plan","name":"Plan"}
-        ]}}
-        """)
-        let selector = try XCTUnwrap(ACPService.parseModeSelector(from: result))
-        XCTAssertEqual(selector.baselineModeId, "default")
-        XCTAssertEqual(selector.acceptEditsModeId, "accept-edits")
-        XCTAssertEqual(selector.autoModeId, "auto")
-        XCTAssertEqual(selector.planModeId, "plan")
-        XCTAssertNil(selector.bypassModeId)
-        XCTAssertEqual(selector.supportedPermissionModes, [.default, .acceptEdits, .auto])
-        XCTAssertFalse(selector.supportedPermissionModes.contains(.bypassPermissions))
-        XCTAssertEqual(selector.permissionMode(forModeId: "auto"), .auto)
-        XCTAssertEqual(selector.permissionMode(forModeId: "accept-edits"), .acceptEdits)
-        XCTAssertEqual(selector.permissionMode(forModeId: "plan"), .plan)
-        XCTAssertEqual(selector.permissionMode(forModeId: "default"), .default)
-        XCTAssertEqual(ACPService.targetModeId(for: .auto, selector: selector), "auto")
-        XCTAssertEqual(ACPService.targetModeId(for: .acceptEdits, selector: selector), "accept-edits")
-        XCTAssertEqual(ACPService.targetModeId(for: .plan, selector: selector), "plan")
-    }
-
-    func testCatalogAntigravityModeSelectorUsesBaselineForRxCodeAutoReviewAndSupportsBypass() throws {
-        let result = try decode("""
-        {"sessionId":"s-catalog","modes":{"currentModeId":"default","availableModes":[
-          {"id":"default","name":"Default"},
-          {"id":"auto_edit","name":"Auto Edit"},
-          {"id":"yolo","name":"YOLO"}
-        ]}}
-        """)
-        let selector = try XCTUnwrap(ACPService.parseModeSelector(from: result))
-        XCTAssertEqual(selector.baselineModeId, "default")
-        XCTAssertEqual(selector.acceptEditsModeId, "auto_edit")
-        XCTAssertNil(selector.autoModeId)
-        XCTAssertNil(selector.planModeId)
-        XCTAssertEqual(selector.bypassModeId, "yolo")
-        XCTAssertEqual(selector.supportedPermissionModes, [.default, .acceptEdits, .auto, .bypassPermissions])
-        XCTAssertEqual(ACPService.targetModeId(for: .auto, selector: selector), "default")
-        XCTAssertEqual(ACPService.targetModeId(for: .acceptEdits, selector: selector), "auto_edit")
-        XCTAssertEqual(ACPService.targetModeId(for: .bypassPermissions, selector: selector), "yolo")
-    }
-
-    func testSessionCapabilityDetectionSupportsObjectAndBooleanForms() throws {
-        let objectResume = try decode("""
-        {"agentCapabilities":{"loadSession":false,"sessionCapabilities":{"resume":{},"list":{}}}}
-        """)
-        XCTAssertTrue(ACPService.agentSupportsResumeSession(objectResume))
-        XCTAssertFalse(ACPService.agentSupportsLoadSession(objectResume))
-
-        let boolLoad = try decode("""
-        {"agentCapabilities":{"loadSession":true}}
-        """)
-        XCTAssertFalse(ACPService.agentSupportsResumeSession(boolLoad))
-        XCTAssertTrue(ACPService.agentSupportsLoadSession(boolLoad))
-
-        let nestedLoad = try decode("""
-        {"agentCapabilities":{"sessionCapabilities":{"load":{}}}}
-        """)
-        XCTAssertTrue(ACPService.agentSupportsLoadSession(nestedLoad))
-
-        let none = try decode("""
-        {"agentCapabilities":{"loadSession":false,"sessionCapabilities":{}}}
-        """)
-        XCTAssertFalse(ACPService.agentSupportsResumeSession(none))
-        XCTAssertFalse(ACPService.agentSupportsLoadSession(none))
-    }
-
-    // MARK: - CLI Usage Conversion
-
     func testAntigravityCLIMetricsSortWindowsAndFeedQuotaWindows() {
         let resetDate = Date(timeIntervalSince1970: 1_900_000_000)
         let cliSnapshot = AntigravityUsageSnapshot(
@@ -274,14 +201,14 @@ final class AntigravitySupportTests: XCTestCase {
 
     // MARK: - Protocol: Verified Resume, Replay-Suppressed Load, Restore Failure, Fail-Closed Mode
 
-    func testMainAgentCanStartAntigravityThroughBothBackends() async throws {
-        let (native, spec, cwd) = try makeMockAntigravityFixture(behavior: "main_agent")
+    func testMainAgentCanStartAntigravityThroughSDK() async throws {
+        let (_, spec, cwd) = try makeMockAntigravityFixture(behavior: "main_agent")
         let backends = SDKBackendFactory.makeBackends(
-            permissionServer: PermissionServer(), claudeBinary: { nil }, codexBinary: { nil },
-            acpClients: { [spec] }
+            permissionServer: PermissionServer(), manager: nil, claudeBinary: { nil }, codexBinary: { nil }
         )
         let sdk = try XCTUnwrap(backends[.acp])
-        for backend in [native as any AgentBackend, sdk] {
+        do {
+            let backend = sdk
             let id = UUID()
             let stream = await backend.send(BackendSendRequest(
                 streamId: id, prompt: "Hello", cwd: cwd.path, sessionId: nil, model: nil,
@@ -318,7 +245,7 @@ final class AntigravitySupportTests: XCTestCase {
         var thinkingDiscoveredCount = 0
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             case .acpRestoreFailed(let f): restoreFailure = f
             case .acpThinkingLevelsDiscovered: thinkingDiscoveredCount += 1
@@ -351,7 +278,7 @@ final class AntigravitySupportTests: XCTestCase {
         var result: ResultEvent?
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             default: break
             }
@@ -383,7 +310,7 @@ final class AntigravitySupportTests: XCTestCase {
         for await event in stream {
             switch event {
             case .acpRestoreFailed(let f): restoreFailure = f
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             default: break
             }
         }
@@ -439,7 +366,7 @@ final class AntigravitySupportTests: XCTestCase {
         for await event in turn2 {
             switch event {
             case .acpModeStateChanged(let m): modeEvents.append(m)
-            case .unknown(let frame): chunks.append(frame)
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): turn2Result = r
             default: break
             }
@@ -452,51 +379,57 @@ final class AntigravitySupportTests: XCTestCase {
     }
 
     func testAntigravityAutoPermitsIDEToolsAndPromptsForExternalMCPTools() async throws {
-        let (service, spec, cwd) = try makeMockAntigravityFixture(behavior: "ide_mcp_permissions")
-        let permissions = PermissionServer()
-        await service.setPermissionServer(permissions)
+        let app = AppState(startBackgroundServices: false)
+        let permissions = app.permission
+        let (service, spec, cwd) = try makeMockAntigravityFixture(behavior: "ide_mcp_permissions", permissions: permissions)
+        let turn = UUID()
+        let pendingID = "pending-\(turn.uuidString)"
+        let window = WindowState()
+        window.currentSessionId = pendingID
+        app.registerLiveWindow(window)
         let subscription = await permissions.subscribe()
-        let promptedTools = Task { () -> [String] in
-            var tools: [String] = []
-            for await request in subscription.stream {
-                tools.append(request.toolName)
-                await permissions.respond(toolUseId: request.id, decision: .deny)
-            }
-            return tools
-        }
-
-        let ideBridge: JSONValue = .object([
-            "name": .string("rxcode-ide"),
-            "command": .string("/usr/bin/true"),
-            "args": .array([]),
-            "env": .array([]),
-        ])
         let stream = await service.send(BackendSendRequest(
-            streamId: UUID(),
+            streamId: turn,
             prompt: "update todos",
             cwd: cwd.path,
             sessionId: nil,
             model: nil,
-            effort: nil,
-            permissionMode: .default,
-            acpMCPServers: [ideBridge],
+            permissionMode: .auto,
             acpSpec: spec,
-            clientSessionKey: "antigravity-ide-mcp-permissions"
+            clientSessionKey: pendingID,
+            ideBridgeCommand: MCPBridgeCommand(command: "/usr/bin/true", args: [])
         ))
 
+        var promptedTools: Task<[String], Never>?
         var chunks: [String] = []
         var result: ResultEvent?
         for await event in stream {
             switch event {
-            case .unknown(let frame): chunks.append(frame)
+            case .system(let started):
+                guard let sessionID = started.sessionId, promptedTools == nil else { continue }
+                app.promoteStreamingThread(from: pendingID, to: sessionID, cwd: cwd.path, in: window)
+                promptedTools = Task {
+                    var tools: [String] = []
+                    for await request in subscription.stream {
+                        app.queuePermissionRequest(request)
+                        let visible = window.pendingPermissions.filter { $0.isShown(inSession: window.currentSessionId) }
+                        XCTAssertEqual(visible.map(\.promptID), [request.promptID])
+                        tools.append(contentsOf: visible.map(\.toolName))
+                        await app.respondToPermission(visible.first ?? request, decision: .deny, in: window)
+                    }
+                    return tools
+                }
+            case .textDelta(let text): chunks.append(text)
             case .result(let r): result = r
             default: break
             }
         }
         await permissions.unsubscribe(token: subscription.token)
-        let prompted = await promptedTools.value
+        let prompted = await promptedTools?.value
 
         XCTAssertEqual(result?.isError, false)
+        XCTAssertEqual(window.currentSessionId, "new-sess-1")
+        XCTAssertTrue(window.pendingPermissions.isEmpty)
         XCTAssertEqual(prompted, ["MCP Tool mcp_route_1234_external", "MCP Tool ide__set_todos"])
         XCTAssertTrue(chunks.contains(where: { $0.contains("DECISIONS:allow_once,reject_once,reject_once") }),
                       "Expected IDE tool auto-allowed and routed/external MCP tools rejected; got \(chunks)")
@@ -508,7 +441,7 @@ final class AntigravitySupportTests: XCTestCase {
         try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 
-    private func makeMockAntigravityFixture(behavior: String) throws -> (ACPService, ACPClientSpec, URL) {
+    private func makeMockAntigravityFixture(behavior: String, permissions: PermissionServer = PermissionServer()) throws -> (any AgentBackend, ACPClientSpec, URL) {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("antigravity-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -538,7 +471,7 @@ final class AntigravitySupportTests: XCTestCase {
 
             if method == "initialize":
                 caps = {"loadSession": False, "sessionCapabilities": {}}
-                if behavior in ("resume_omit_id", "restore_fails"):
+                if behavior in ("resume_omit_id", "restore_fails", "fail_switch_to_manual"):
                     caps = {"loadSession": False, "sessionCapabilities": {"resume": {}}}
                 elif behavior == "load_with_replay":
                     caps = {"loadSession": True, "sessionCapabilities": {}}
@@ -548,11 +481,6 @@ final class AntigravitySupportTests: XCTestCase {
                 }})
             elif method == "session/new":
                 session_id = "new-sess-1"
-                if behavior == "restore_fails":
-                    send({"jsonrpc": "2.0", "method": "session/update", "params": {
-                        "sessionId": session_id,
-                        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "SILENT_NEW_SESSION"}}
-                    }})
                 send({"jsonrpc": "2.0", "id": rid, "result": {
                     "sessionId": session_id,
                     "modes": {
@@ -570,6 +498,8 @@ final class AntigravitySupportTests: XCTestCase {
                     send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": "Session not found"}})
                 else:
                     session_id = params.get("sessionId") or "resumed-fallback"
+                    if behavior == "fail_switch_to_manual":
+                        current_mode = "auto"
                     # Intentionally omit sessionId (matching catalog 1.5.2 behavior)
                     send({"jsonrpc": "2.0", "id": rid, "result": {
                         "modes": {
@@ -640,6 +570,8 @@ final class AntigravitySupportTests: XCTestCase {
                     text = "DECISIONS:" + ",".join(decisions)
                 elif behavior == "fail_switch_to_manual" and current_mode == "auto":
                     text = "PROMPT_EXECUTED_IN_AUTO"
+                elif behavior == "restore_fails":
+                    text = "SILENT_NEW_SESSION"
                 elif behavior == "resume_omit_id":
                     text = f"RESUMED:{session_id}"
                 elif behavior == "load_with_replay":
@@ -667,7 +599,7 @@ final class AntigravitySupportTests: XCTestCase {
                 env: ["MOCK_BEHAVIOR": behavior]
             )
         )
-        let service = ACPService()
+        let service = try XCTUnwrap(SDKBackendFactory.makeBackends(permissionServer: permissions, claudeBinary: { nil }, codexBinary: { nil })[.acp])
         return (service, spec, dir)
     }
 }

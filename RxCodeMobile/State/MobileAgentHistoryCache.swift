@@ -123,11 +123,36 @@ extension MobileAppState {
         }
     }
 
+    /// A directory row may disappear or switch desktops while its disk read is in flight.
+    struct AgentHistoryKey: Hashable {
+        let peer: String
+        let agentID: UUID
+        let session: String
+        let clearID: UUID?
+    }
+
+    func agentHistoryKey(for id: UUID) -> AgentHistoryKey? {
+        guard isPaired, let agent = agentHub.agent(id: id), let primary = agent.primarySessionId else { return nil }
+        let session = resolveSessionID(primary)
+        guard !MobileDraftSessionID.isDraft(session), !restoredThreadHistories.contains(session) else { return nil }
+        return AgentHistoryKey(peer: pairedDesktopPubkey, agentID: id, session: session,
+                               clearID: agent.profile.lastMessageClearID)
+    }
+
+    func restoreAgentHistory(_ saved: MobileAgentHistory, for key: AgentHistoryKey) {
+        guard agentHistoryKey(for: key.agentID) == key else { return }
+        installThreadHistory(saved, session: key.session)
+    }
+
     func restoreThreadHistory(session: String, peer: String) async {
         guard !restoredThreadHistories.contains(session) else { return }
         let saved = await agentHistoryCache.load(MobileAgentHistory.self, peer: peer, session: session)
-        guard pairedDesktopPubkey == peer, activeSessionID == session,
-              restoredThreadHistories.insert(session).inserted else { return }
+        guard pairedDesktopPubkey == peer, activeSessionID == session else { return }
+        installThreadHistory(saved, session: session)
+    }
+
+    private func installThreadHistory(_ saved: MobileAgentHistory?, session: String) {
+        guard restoredThreadHistories.insert(session).inserted else { return }
         var history = saved ?? MobileAgentHistory()
         if let savedRelay = saved?.relay {
             var relay = savedRelay

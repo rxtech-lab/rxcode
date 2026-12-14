@@ -255,6 +255,26 @@ struct AgentHubView: View {
                 ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        case .sandboxes:
+            VStack(spacing: 0) {
+                AgentPageHeader(sidebarVisible: $showsSidebar) {
+                    Label("Sandboxes", systemImage: "shippingbox")
+                        .font(.system(size: ClaudeTheme.size(14), weight: .semibold))
+                        .foregroundStyle(ClaudeTheme.textPrimary)
+                }
+                ClaudeThemeDivider()
+                if let api = cloudAPI {
+                    FlowcySandboxesView(api: api)
+                        .id(api.accountID)
+                } else {
+                    ContentUnavailableView {
+                        Label("Sign In to Flowcy", systemImage: "shippingbox")
+                    } actions: {
+                        Button("Sign In") { cloudSheet = .signIn }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         case .schedules:
             VStack(spacing: 0) {
                 AgentPageHeader(sidebarVisible: $showsSidebar) {
@@ -470,6 +490,7 @@ enum AgentHubPage: Hashable {
     case agent(UUID)
     case cloudConversation(String)
     case schedules
+    case sandboxes
 }
 
 enum AgentHubLayout {

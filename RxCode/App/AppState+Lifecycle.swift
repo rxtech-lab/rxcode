@@ -49,21 +49,8 @@ extension AppState {
             }
         }
 
-        installSDKBackendsIfEnabled()
-
         if startBackgroundServices && !AppSupport.isUnitTesting {
-            // Bridge ACP `session/request_permission` and Codex in-band permission
-            // requests into the existing PermissionServer.
-            let permission = self.permission
-            let codex = self.codex
-            let claude = self.claude
-            let ideMCPServer = self.ideMCPServer
-            let autoReview = PermissionAutoReviewService(store: localModels)
-            Task { [acp] in
-                await acp.setPermissionServer(permission)
-                await acp.setAutoReview { request in await autoReview.review(request) }
-                await codex.setPermissionServer(permission)
-                await claude.setPermissionServer(permission)
+            Task { [ideMCPServer] in
                 await ideMCPServer.setHandler(self)
             }
 
@@ -356,7 +343,7 @@ extension AppState {
         // Warm MCP server statuses in the background so the Settings sheet
         // shows live connection results without the user clicking "Test".
         Task { [weak self] in
-            await self?.refreshAndProbeAllMCPServers()
+            await self?.refreshAndProbeAllMCPServers(force: false)
         }
 
         // Warm the rate-limit usage so the menu-bar label has data before the
@@ -414,7 +401,7 @@ extension AppState {
             let catalog = await claude.modelCatalog(binary: claudeBinary)
             claudeEffortsByModel = catalog?.efforts ?? [:]
             // The optional SDK backend owns its own settings and cannot apply this CLI override.
-            fastModeDefaults[.claudeCode] = agentBackendOverrides[.claudeCode] == nil ? catalog?.fastModeDefaults : nil
+            fastModeDefaults[.claudeCode] = nil
             claudeModels = catalog?.models ?? ClaudeCodeClient(binaryPath: claudeBinary).fallbackModels.map {
                 AgentModel(provider: .claudeCode, id: $0.id, displayName: $0.displayName,
                            description: $0.modelDescription ?? "")
@@ -427,11 +414,12 @@ extension AppState {
     }
 
     func refreshAgentInstallations() async {
+        await agentClientManager.refresh(checkUpdates: true, force: false)
+        await syncFromAgentClientManager()
+
         await loadClaudeCatalog()
-        for provider in [AgentProvider.claudeCode, .codex] {
-            reasoningLevelsByProvider.removeValue(forKey: provider)
-            await loadReasoningLevels(for: provider)
-        }
+        reasoningLevelsByProvider.removeValue(forKey: .claudeCode)
+        await loadReasoningLevels(for: .claudeCode)
 
         claudeVersion = nil
         if claudeInstalled {
@@ -450,7 +438,7 @@ extension AppState {
         if codexBinary != nil {
             do {
                 codexVersion = try await codex.checkVersion()
-                codexModels = await codex.fetchModels()
+                await loadCodexCatalog()
                 logger.info("Codex CLI detected; fetched \(self.codexModels.count) Codex models")
                 if codexModels.isEmpty {
                     logger.warning("Codex model discovery returned empty; using built-in Codex fallback models")
@@ -462,7 +450,7 @@ extension AppState {
                 logger.warning("Failed to fetch Codex CLI version or models: \(error.localizedDescription)")
             }
         } else {
-            codexModels = []
+            applyCodexCatalog([])
             logger.info("Codex CLI not detected; Codex model list cleared")
         }
 

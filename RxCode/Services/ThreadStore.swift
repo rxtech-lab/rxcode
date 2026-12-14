@@ -91,6 +91,24 @@ final class ThreadStore {
         save()
     }
 
+    func scopedSessions(forLocalId id: String) -> [ScopedSessionReference] {
+        fetch(id: id)?.scopedSessions ?? []
+    }
+
+    func recordScopedSession(localId: String, reference: ScopedSessionReference) {
+        guard let row = fetch(id: localId) else { return }
+        var items = row.scopedSessions
+        items.removeAll {
+            $0.provider == reference.provider
+                && $0.clientID == reference.clientID
+                && $0.sessionScope == reference.sessionScope
+                && $0.accountIdentity == reference.accountIdentity
+        }
+        items.append(reference)
+        row.scopedSessions = items
+        save()
+    }
+
     func fetchThreadSummary(sessionId: String) -> ThreadSummaryRecord? {
         var descriptor = FetchDescriptor<ThreadSummaryRecord>(
             predicate: #Predicate { $0.sessionId == sessionId }
@@ -459,6 +477,9 @@ final class ThreadStore {
             if existingAtNew.cliSessionId == nil { existingAtNew.cliSessionId = newId }
             if existingAtNew.providerSessionIdsJSON == nil {
                 existingAtNew.providerSessionIdsJSON = row.providerSessionIdsJSON
+            }
+            if existingAtNew.scopedSessionsJSON == nil {
+                existingAtNew.scopedSessionsJSON = row.scopedSessionsJSON
             }
             existingAtNew.implementationPlanID = row.implementationPlanID ?? existingAtNew.implementationPlanID
             existingAtNew.benchmarkID = row.benchmarkID ?? existingAtNew.benchmarkID

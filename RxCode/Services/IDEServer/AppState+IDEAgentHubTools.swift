@@ -25,6 +25,9 @@ extension AppState {
             return try await handleAgentMessagingTool(kind, agent: agent, role: owner.role, arguments: arguments, sessionKey: sessionKey)
         }
         switch name {
+        case IDEToolRegistry.agentAppsTool.name:
+            try requireConversation(owner.role, tool: name)
+            return .array(agentApps.inventory(owner: agent.id.uuidString))
         case IDEToolRegistry.agentMemoryTool.name:
             return try handleAgentMemoryTool(agent: agent, arguments: arguments)
         case IDEToolRegistry.agentRenameTool.name:

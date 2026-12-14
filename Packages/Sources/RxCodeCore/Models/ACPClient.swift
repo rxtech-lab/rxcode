@@ -127,12 +127,24 @@ public struct ACPNpxDist: Codable, Hashable, Sendable {
     public var package: String
     public var args: [String]?
     public var env: [String: String]?
+
+    public init(package: String, args: [String]? = nil, env: [String: String]? = nil) {
+        self.package = package
+        self.args = args
+        self.env = env
+    }
 }
 
 public struct ACPUvxDist: Codable, Hashable, Sendable {
     public var package: String
     public var args: [String]?
     public var env: [String: String]?
+
+    public init(package: String, args: [String]? = nil, env: [String: String]? = nil) {
+        self.package = package
+        self.args = args
+        self.env = env
+    }
 }
 
 public struct ACPBinaryDist: Codable, Hashable, Sendable {
@@ -140,6 +152,13 @@ public struct ACPBinaryDist: Codable, Hashable, Sendable {
     public var cmd: String
     public var args: [String]?
     public var env: [String: String]?
+
+    public init(archive: String, cmd: String, args: [String]? = nil, env: [String: String]? = nil) {
+        self.archive = archive
+        self.cmd = cmd
+        self.args = args
+        self.env = env
+    }
 }
 
 // MARK: - Installed Client

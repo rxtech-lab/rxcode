@@ -277,7 +277,13 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
                 search.isEmpty || project["displayName"]?.localizedCaseInsensitiveContains(search) == true
             }]
         } else if path == "/api/v1/docs/repositories" {
-            if ProcessInfo.processInfo.arguments.contains("-uitest-project-cards") {
+            if ProcessInfo.processInfo.arguments.contains("-uitest-project-layout") {
+                object = ["items": [
+                    ["id": "studio", "name": "Film Studio", "repositoryFullName": "rxlab/film-studio"],
+                    ["id": "mobile", "name": "RxCode Mobile", "repositoryFullName": "rxlab/rxcode"],
+                    ["id": "launch", "name": "Launch Notes"]
+                ]]
+            } else if ProcessInfo.processInfo.arguments.contains("-uitest-project-cards") {
                 object = ["items": [
                     ["id": "A0000000-0000-0000-0000-000000000001", "name": "Alpha Project"],
                     ["id": "B0000000-0000-0000-0000-000000000002", "name": "Beta Project"]
@@ -311,8 +317,20 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
             }
             object = row
         } else {
+            var tasks = Self.tasks
+            if ProcessInfo.processInfo.arguments.contains("-uitest-project-layout") {
+                let project = request.url!.deletingLastPathComponent().lastPathComponent
+                let titles = [
+                    "studio": ["Review the opening sequence", "Export the trailer", "Sync captions", "Choose the soundtrack"],
+                    "mobile": ["Check iPad split view", "Test offline drafts", "Update app icons"]
+                ][project] ?? []
+                tasks += titles.enumerated().map { index, title in
+                    ["id": "\(project)-\(index)", "title": title, "updatedAt": 1_800_000_000_000 - index * 1000,
+                     "status": index == 0 ? "in_progress" : index == 1 ? "backlog" : "done"]
+                }
+            }
             object = [
-                "stories": Self.stories, "tasks": Self.tasks,
+                "stories": Self.stories, "tasks": tasks,
                 "members": [["userId": Self.userID, "name": "UI Test"]],
                 "role": "owner", "currentUserId": Self.userID
             ]

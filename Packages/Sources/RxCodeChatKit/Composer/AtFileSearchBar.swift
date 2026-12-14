@@ -4,7 +4,7 @@ import RxCodeCore
 #if os(macOS)
 
 enum AtMentionCategory: String, CaseIterable, Identifiable {
-    case all, mcp, files, projects, shortcuts
+    case all, mcp, files, threads, projects, shortcuts
 
     var id: Self { self }
 
@@ -13,6 +13,7 @@ enum AtMentionCategory: String, CaseIterable, Identifiable {
         case .all: "All"
         case .mcp: "MCP"
         case .files: "Files"
+        case .threads: "Threads"
         case .projects: "Projects"
         case .shortcuts: "Shortcuts"
         }
@@ -29,12 +30,13 @@ enum AtMentionCategory: String, CaseIterable, Identifiable {
 
 enum AtMentionSuggestion: Identifiable {
     enum ID: Hashable {
-        case shortcut(UUID), server(String), file(String), project(String)
+        case shortcut(UUID), server(String), file(String), thread(String), project(String)
     }
 
     case shortcut(ChatShortcut)
     case server(String)
     case file(AtFileEntry)
+    case thread(ChatSession.Summary, detail: String)
     case project(ProjectMentionCandidate, detail: String?)
 
     var id: ID {
@@ -42,6 +44,7 @@ enum AtMentionSuggestion: Identifiable {
         case .shortcut(let shortcut): .shortcut(shortcut.id)
         case .server(let name): .server(name)
         case .file(let file): .file(file.relativePath)
+        case .thread(let thread, _): .thread(thread.id)
         case .project(let project, _): .project(project.id)
         }
     }
@@ -58,6 +61,7 @@ struct AtMentionSection: Identifiable {
         case .all: "list.bullet"
         case .mcp: "server.rack"
         case .files: "doc.text.magnifyingglass"
+        case .threads: "bubble.left.and.bubble.right"
         case .projects: "folder"
         case .shortcuts: "bolt.fill"
         }
@@ -207,6 +211,9 @@ struct AtMentionPopup: View {
                 row(name, icon: "server.rack", color: ClaudeTheme.textTertiary, isSelected: isSelected)
             case .file(let file):
                 row(file.name, detail: file.directory, icon: file.icon, color: file.iconColor, isSelected: isSelected)
+            case .thread(let thread, let detail):
+                row(thread.title, detail: detail, icon: "bubble.left.and.bubble.right",
+                    color: ClaudeTheme.textTertiary, isSelected: isSelected)
             case .project(let project, let detail):
                 row(project.name, detail: detail ?? "", icon: "folder", color: ClaudeTheme.textTertiary, isSelected: isSelected)
             }

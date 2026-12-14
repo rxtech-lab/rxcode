@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LocalOffer
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import app.rxlab.rxcode.proto.AutopilotAccountStatus
 import app.rxlab.rxcode.state.AutopilotException
 import app.rxlab.rxcode.state.AutopilotService
+import app.rxlab.rxcode.ui.util.HapticEvent
+import app.rxlab.rxcode.ui.util.rememberHaptics
 import coil.compose.AsyncImage
 
 /**
@@ -75,6 +78,7 @@ fun AutopilotHubScreen(
     }
 
     val signedIn = account?.isSignedIn == true
+    val haptics = rememberHaptics()
 
     AutopilotScaffold(title = "Flowcy", onBack = { nav.pop() }) { modifier ->
         Box(modifier.fillMaxSize()) {
@@ -88,6 +92,12 @@ fun AutopilotHubScreen(
                 }
 
                 item { AccountCard(account, isLoading) }
+                item {
+                    HubRow("Sandboxes", Icons.Outlined.Inventory2, true) {
+                        haptics.play(HapticEvent.LightTap)
+                        nav.push(AutopilotRoute.Sandboxes)
+                    }
+                }
 
                 if (signedIn) {
                     item { AutopilotSectionLabel("Configuration") }

@@ -10,18 +10,8 @@ extension AppState {
 
     /// Returns the root PID of a subprocess dedicated to this stream.
     func streamRootPid(provider: AgentProvider, streamId: UUID) async -> Int32? {
-        let streamId = backendStreamID(streamId)
-        guard agentBackendOverrides[provider] == nil else { return nil }
-        switch provider {
-        case .claudeCode:
-            return await claude.rootPid(for: streamId)
-        case .codex:
-            return await codex.rootPid(for: streamId)
-        case .acp:
-            return await acp.rootPid(for: streamId)
-        case .localAgent, .flowcy:
-            return nil
-        }
+        // SDK clients own their subprocesses and do not publish a per-turn PID.
+        nil
     }
 
     /// Registers a newly started stream with the workspace's `WorkspaceChangeTracker`.

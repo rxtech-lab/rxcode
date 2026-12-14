@@ -301,6 +301,9 @@ struct FlowcyCloudChatView: View {
             }
         }
         .environment(\.isAgentConversation, true)
+        .environment(\.agentAppDestination, { id, _ in
+            AnyView(MobileAgentApps(owner: "cloud:" + (contact?.id ?? ""), selected: id))
+        })
         .cloudGroupAvatars(contacts: conversation.kind == "group" ? agent.cloudContacts : [],
                            api: agent.cloudTransport as? CloudAgentClient)
         .environment(\.agentConversationActions, conversationActions(projection: projection))
@@ -539,7 +542,7 @@ private struct CloudAgentActionsSheet: View {
 
     private var managed: CloudAgent {
         var ops = base.operations
-        for feature in [AgentCapacity.setup, .events, .memory, .schedules, .notebook, .email, .mcp] {
+        for feature in [AgentCapacity.setup, .events, .memory, .schedules, .apps, .notebook, .email, .mcp] {
             if feature == .setup && !needsSetup { continue }
             ops.register(feature) { path.append(feature) }
         }
@@ -550,7 +553,9 @@ private struct CloudAgentActionsSheet: View {
         AgentActionsSheet(agent: managed, path: $path, close: close) {
             EmptyView()
         } destination: { feature in
-            if feature == .events, let api = state.cloudTransport as? CloudAgentClient {
+            if feature == .apps {
+                MobileAgentApps(owner: "cloud:" + contact.id)
+            } else if feature == .events, let api = state.cloudTransport as? CloudAgentClient {
                 CloudAgentEventsView(agent: contact, api: api)
             } else if feature == .mcp, let api = state.cloudTransport as? CloudAgentClient {
                 CloudToolsMarketplace(agent: state.cloudContacts.first { $0.id == contact.id } ?? contact,

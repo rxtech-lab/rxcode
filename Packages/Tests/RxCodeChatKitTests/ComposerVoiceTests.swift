@@ -113,6 +113,17 @@ struct ComposerVoiceTests {
         try capture("composer", in: host)
         try await press("voice-input-button")
         #expect(voice.speech.phase == .recording)
+        func liveText() throws -> String {
+            try host.rootView.inspect().find(viewWithAccessibilityIdentifier: "voice-input-live-transcript").text().string()
+        }
+        voice.speech.transcript = "Summarize"
+        try await settle()
+        #expect(try liveText() == "Summarize")
+        voice.speech.transcript = message
+        try await settle()
+        #expect(try liveText() == message)
+        #expect(state.inputText.isEmpty)
+        #expect(sent.isEmpty)
         try capture("recording", in: host)
         try await press("voice-input-settings")
         #expect(voice.speech.phase == .idle)

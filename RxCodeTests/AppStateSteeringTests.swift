@@ -150,7 +150,8 @@ final class AppStateSteeringTests: XCTestCase {
 
     func testSteerQueuedMessageDeliversItIntoTheRunningTurn() async {
         await mockBackend.setAcceptsSteering(true)
-        beginStreaming()
+        beginStreaming(messages: [ChatMessage(role: .user, content: "first")])
+        let streamId = appState.stateForSession(sessionKey).activeStreamId
         appState.enqueueMessage(text: "queued one", attachments: [], in: window)
         appState.enqueueMessage(text: "queued two", attachments: [], in: window)
         let target = window.messageQueue[0].id
@@ -165,41 +166,15 @@ final class AppStateSteeringTests: XCTestCase {
             ["queued two"],
             "Only the steered message leaves the queue"
         )
-    }
-
-    /// The steered text never passes through `sendPrompt`, so nothing else
-    /// would put it in the transcript — without this the user watches their
-    /// message vanish while the agent silently acts on it.
-    func testSteeredMessageIsAppendedToTheTranscript() async {
-        await mockBackend.setAcceptsSteering(true)
-        beginStreaming(messages: [ChatMessage(role: .user, content: "first")])
-        appState.enqueueMessage(text: "and also this", attachments: [], in: window)
-
-        await appState.steerQueuedMessage(id: window.messageQueue[0].id, in: window)
-
-        let state = appState.sessionStates[sessionKey]
-        XCTAssertEqual(state?.messages.map(\.content), ["first", "and also this"])
-        XCTAssertEqual(state?.messages.last?.role, .user)
+        let state = appState.stateForSession(sessionKey)
+        XCTAssertEqual(state.messages.map(\.content), ["first", "queued one"])
+        XCTAssertEqual(state.messages.last?.role, .user)
         XCTAssertTrue(
-            state?.needsNewMessage ?? false,
+            state.needsNewMessage,
             "The agent's next delta must open a new bubble rather than extend the one it was mid-way through"
         )
-    }
-
-    func testSteeringLeavesTheTurnRunning() async {
-        await mockBackend.setAcceptsSteering(true)
-        beginStreaming()
-        let streamId = appState.sessionStates[sessionKey]?.activeStreamId
-        appState.enqueueMessage(text: "keep going but also…", attachments: [], in: window)
-
-        await appState.steerQueuedMessage(id: window.messageQueue[0].id, in: window)
-
-        XCTAssertTrue(appState.sessionStates[sessionKey]?.isStreaming ?? false)
-        XCTAssertEqual(
-            appState.sessionStates[sessionKey]?.activeStreamId,
-            streamId,
-            "Steering must not start a new turn"
-        )
+        XCTAssertTrue(state.isStreaming)
+        XCTAssertEqual(state.activeStreamId, streamId, "Steering must not start a new turn")
     }
 
     /// A steer that lands after the turn's last tool call is run by Claude
@@ -210,13 +185,25 @@ final class AppStateSteeringTests: XCTestCase {
     func testResultBeforeASteerIsTakenKeepsTheTurnRunning() async throws {
         appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test")]
         await mockBackend.setAcceptsSteering(true)
+        let firstResult = AsyncStream<Void>.makeStream()
+        let followUp = AsyncStream<Void>.makeStream()
+        defer {
+            firstResult.continuation.finish()
+            followUp.continuation.finish()
+        }
         await mockBackend.enqueueScript(
             [
                 .systemInit(sessionId: sessionKey),
                 .userReplay("finish the feature"),
                 MockAgentBackend.Step(delay: 0.01, event: .textDelta("Done with the feature.")),
-                .result(sessionId: sessionKey, delay: 0.8),
-                .systemInit(sessionId: sessionKey, delay: 0.6),
+                .result(sessionId: sessionKey) {
+                    var gate = firstResult.stream.makeAsyncIterator()
+                    _ = await gate.next()
+                },
+                .systemInit(sessionId: sessionKey) {
+                    var gate = followUp.stream.makeAsyncIterator()
+                    _ = await gate.next()
+                },
                 .userReplay("also say PINEAPPLE"),
                 MockAgentBackend.Step(delay: 0.01, event: .textDelta("PINEAPPLE")),
                 .result(sessionId: sessionKey),
@@ -226,7 +213,9 @@ final class AppStateSteeringTests: XCTestCase {
 
         let maybeStreamId = await appState.sendPrompt("finish the feature", in: window)
         let streamId = try XCTUnwrap(maybeStreamId)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await waitUntil("the first prompt is read") {
+            appState.stateForSession(sessionKey).messages.first?.agentHasRead == true
+        }
         let steered = await appState.steerActiveStream(text: "also say PINEAPPLE", attachments: [], in: window)
         XCTAssertTrue(steered)
 
@@ -234,10 +223,14 @@ final class AppStateSteeringTests: XCTestCase {
         XCTAssertEqual(sent.map(\.agentHasRead), [true, false])
 
         // Between the two results: the first one only yielded.
-        try await Task.sleep(nanoseconds: 700_000_000)
+        firstResult.continuation.finish()
+        try await waitUntil("the first result is processed") {
+            appState.stateForSession(sessionKey).turns == 1
+        }
         XCTAssertTrue(appState.stateForSession(sessionKey).isStreaming, "The first result must not end a turn with a steer still pending")
         XCTAssertEqual(appState.stateForSession(sessionKey).activeStreamId, streamId)
 
+        followUp.continuation.finish()
         _ = await appState.awaitStreamCompletion(streamId: streamId, timeout: 5, acceptsPartial: false)
         let state = appState.stateForSession(sessionKey)
         XCTAssertEqual(state.messages.filter { $0.role == .user }.map(\.agentHasRead), [true, true])
@@ -252,11 +245,16 @@ final class AppStateSteeringTests: XCTestCase {
     func testResultAfterTheSteerIsTakenEndsTheTurn() async throws {
         appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test")]
         await mockBackend.setAcceptsSteering(true)
+        let followUp = AsyncStream<Void>.makeStream()
+        defer { followUp.continuation.finish() }
         await mockBackend.enqueueScript(
             [
                 .systemInit(sessionId: sessionKey),
                 .assistantText("Starting work."),
-                .userReplay("also say PINEAPPLE", delay: 0.5),
+                .userReplay("also say PINEAPPLE") {
+                    var gate = followUp.stream.makeAsyncIterator()
+                    _ = await gate.next()
+                },
                 .assistantText("Done. PINEAPPLE"),
                 .result(sessionId: sessionKey),
             ],
@@ -265,15 +263,29 @@ final class AppStateSteeringTests: XCTestCase {
 
         let maybeStreamId = await appState.sendPrompt("finish the feature", in: window)
         let streamId = try XCTUnwrap(maybeStreamId)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await waitUntil("the first prompt is read") {
+            appState.stateForSession(sessionKey).messages.first?.agentHasRead == true
+        }
         let steered = await appState.steerActiveStream(text: "also say PINEAPPLE", attachments: [], in: window)
         XCTAssertTrue(steered)
 
+        followUp.continuation.finish()
         _ = await appState.awaitStreamCompletion(streamId: streamId, timeout: 5, acceptsPartial: false)
         let state = appState.stateForSession(sessionKey)
         XCTAssertEqual(state.messages.filter { $0.role == .user }.map(\.agentHasRead), [true, true])
         XCTAssertFalse(state.isStreaming)
         XCTAssertEqual(state.pendingSteers.count, 0)
+    }
+
+    private func waitUntil(_ description: String, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for \(description)")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     func testSteerAllQueuedAsOneJoinsTheQueueIntoOneSteer() async {

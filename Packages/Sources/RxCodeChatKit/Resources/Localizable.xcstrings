@@ -252,6 +252,9 @@
         }
       }
     },
+    "%lld active" : {
+
+    },
     "%lld commands" : {
       "localizations" : {
         "en" : {
@@ -1138,6 +1141,12 @@
         }
       }
     },
+    "App action failed" : {
+
+    },
+    "App Unavailable" : {
+
+    },
     "Approve" : {
 
     },
@@ -1145,6 +1154,12 @@
 
     },
     "Approve a front view, then let your selected agent refine the layers. Preview eight motions before publishing." : {
+
+    },
+    "Approve and Run" : {
+
+    },
+    "Apps" : {
 
     },
     "Ask a question to decide…" : {
@@ -1157,6 +1172,9 @@
 
     },
     "Ask in Side Chat" : {
+
+    },
+    "Ask this agent to build a live app, such as a Mac battery monitor." : {
 
     },
     "Aspect Ratio" : {
@@ -1257,6 +1275,15 @@
           }
         }
       }
+    },
+    "Auto-refresh" : {
+
+    },
+    "Auto-refresh…" : {
+
+    },
+    "Auto-scroll" : {
+
     },
     "Automatically reply to email senders" : {
 
@@ -1913,7 +1940,13 @@
     "Connect Server" : {
 
     },
+    "Connect to the Mac to review this app." : {
+
+    },
     "Connect to your Flowcy account, then choose Edit Access to enable this server for %@." : {
+
+    },
+    "Connect to your Mac to load apps." : {
 
     },
     "Connection name" : {
@@ -2173,6 +2206,12 @@
 
     },
     "Could Not Create Token" : {
+
+    },
+    "Could Not Load Sandbox" : {
+
+    },
+    "Could Not Load Sandboxes" : {
 
     },
     "Couldn’t Clear Messages" : {
@@ -2456,7 +2495,23 @@
         }
       }
     },
+    "Delete %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$@ from %2$@?"
+          }
+        }
+      }
+    },
     "Delete %lld Messages?" : {
+
+    },
+    "Delete App" : {
+
+    },
+    "Delete App…" : {
 
     },
     "Delete from Disk…" : {
@@ -2708,6 +2763,9 @@
 
     },
     "Done" : {
+
+    },
+    "Download %@" : {
 
     },
     "Downloading…" : {
@@ -3375,6 +3433,9 @@
           }
         }
       }
+    },
+    "Exported Files" : {
+
     },
     "Failed" : {
 
@@ -4230,6 +4291,9 @@
         }
       }
     },
+    "Load More" : {
+
+    },
     "Loading agents…" : {
 
     },
@@ -4242,7 +4306,16 @@
     "Loading model…" : {
 
     },
+    "Loading Sandbox…" : {
+
+    },
+    "Loading Sandboxes…" : {
+
+    },
     "Loading tools…" : {
+
+    },
+    "Loading…" : {
 
     },
     "Local" : {
@@ -4292,6 +4365,9 @@
         }
       }
     },
+    "Logs" : {
+
+    },
     "Love" : {
 
     },
@@ -4324,6 +4400,9 @@
 
     },
     "Make Audio" : {
+
+    },
+    "Manage" : {
 
     },
     "Manage agent configuration" : {
@@ -4503,6 +4582,9 @@
       }
     },
     "Manage Webhook…" : {
+
+    },
+    "Manual refresh" : {
 
     },
     "Marketplace unavailable." : {
@@ -4829,6 +4911,9 @@
     "No Agents" : {
 
     },
+    "No Apps" : {
+
+    },
     "No changes" : {
       "localizations" : {
         "en" : {
@@ -4857,10 +4942,16 @@
     "No emails yet" : {
 
     },
+    "No exported files" : {
+
+    },
     "No groups yet" : {
 
     },
     "No Hidden Views" : {
+
+    },
+    "No logs recorded" : {
 
     },
     "No matches" : {
@@ -4896,6 +4987,9 @@
           }
         }
       }
+    },
+    "No Sandboxes" : {
+
     },
     "No shortcuts" : {
       "localizations" : {
@@ -5005,6 +5099,9 @@
       }
     },
     "On-device language availability depends on your device and installed dictation languages. Audio is never sent to a speech recognition server." : {
+
+    },
+    "Only approve code you trust. It can run while the app window is closed." : {
 
     },
     "Open" : {
@@ -5599,6 +5696,15 @@
     "Refresh" : {
 
     },
+    "Refresh every %lld seconds" : {
+
+    },
+    "Refresh Sandboxes" : {
+
+    },
+    "Refresh Settings" : {
+
+    },
     "Refreshing usage…" : {
 
     },
@@ -6095,6 +6201,9 @@
         }
       }
     },
+    "Review Code" : {
+
+    },
     "Review Design" : {
 
     },
@@ -6138,6 +6247,9 @@
           }
         }
       }
+    },
+    "Run" : {
+
     },
     "Run as terminal command" : {
       "localizations" : {
@@ -6183,6 +6295,9 @@
           }
         }
       }
+    },
+    "Run generated code on %@?" : {
+
     },
     "Running" : {
       "localizations" : {
@@ -6262,6 +6377,12 @@
     "Sampling steps: model default" : {
 
     },
+    "Sandbox Action Failed" : {
+
+    },
+    "Sandboxes" : {
+
+    },
     "Save" : {
       "localizations" : {
         "en" : {
@@ -6294,6 +6415,12 @@
 
     },
     "Saving…" : {
+
+    },
+    "Scale to zero disabled" : {
+
+    },
+    "Scale to zero enabled" : {
 
     },
     "Scope" : {
@@ -6354,6 +6481,9 @@
 
     },
     "Searching files" : {
+
+    },
+    "Seconds (15–86400)" : {
 
     },
     "Seed (−1 for random)" : {
@@ -6536,6 +6666,9 @@
           }
         }
       }
+    },
+    "Sessions matching this filter will appear here." : {
+
     },
     "Set by the checkpoint" : {
 
@@ -7071,6 +7204,9 @@
     "Stop" : {
 
     },
+    "Stop Logic" : {
+
+    },
     "Stop Recording" : {
 
     },
@@ -7226,6 +7362,12 @@
         }
       }
     },
+    "Terminate" : {
+
+    },
+    "Terminate Sandbox?" : {
+
+    },
     "The attached image is refined with your message" : {
 
     },
@@ -7298,6 +7440,9 @@
 
     },
     "These values apply to every generation with this model and override the quality preset." : {
+
+    },
+    "This app was deleted or has not synced yet." : {
 
     },
     "This changes access for %@ only." : {
@@ -7377,10 +7522,16 @@
     "This replaces credentials for all agents using this connection." : {
 
     },
+    "This stops the running sandbox and any work in progress." : {
+
+    },
     "This tool was called without arguments." : {
 
     },
     "This view could not be displayed." : {
+
+    },
+    "Threads" : {
 
     },
     "To %@" : {
@@ -7745,6 +7896,9 @@
     "Untitled take" : {
 
     },
+    "Updated %@" : {
+
+    },
     "Upgrade plan" : {
       "localizations" : {
         "en" : {
@@ -8042,6 +8196,9 @@
           }
         }
       }
+    },
+    "Waiting for logs" : {
+
     },
     "Waiting to start review" : {
       "localizations" : {

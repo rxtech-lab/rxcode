@@ -49,6 +49,48 @@ struct EmptyStateComposerLayoutTests {
         }
     }
 
+    @Test func suggestionsMoveAboveInputWhenThreadHasMessages() async throws {
+        let state = WindowState()
+        let bridge = ChatBridge()
+        var inputFrame: CGRect?
+        var suggestionsFrame: CGRect?
+
+        let view = ChatView(showsStatusLine: false, inputAccessory: {
+            Text("Model")
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { inputFrame = $0 }
+        }, bottomAccessory: {
+            Text("Suggestion")
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { suggestionsFrame = $0 }
+        })
+        .environment(state)
+        .environment(bridge)
+
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: .titled, backing: .buffered, defer: false
+        )
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        try await pumpLayout(host: host, window: window)
+        let starter = try #require(suggestionsFrame)
+        let emptyInput = try #require(inputFrame)
+        #expect(starter.minY >= emptyInput.maxY)
+
+        state.currentSessionId = "thread"
+        bridge.messages = [
+            ChatMessage(role: .user, content: "Check the build"),
+            ChatMessage(role: .assistant, content: "The build passed.")
+        ]
+        try await pumpLayout(host: host, window: window)
+        let followUp = try #require(suggestionsFrame)
+        let threadInput = try #require(inputFrame)
+        #expect(followUp.maxY <= threadInput.minY)
+    }
+
     @Test func emptyStateExpandsForWideMenuWhenWindowIsWideEnough() async throws {
         let state = WindowState()
         let bridge = ChatBridge()

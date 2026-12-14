@@ -357,11 +357,21 @@ extension AppState {
             : ""
         let scope = managedMCPScope(sessionKey: sessionKey)
         let records = if let scope { await mcp.agentRecords(agentID: scope.agentID, projectPath: scope.projectPath) } else { [MCPServerRecord]() }
-        let toolPolicy = BackendToolPolicy(role: toolRole, allowsCodexComputerUse: allowsCodexComputerUse)
+        let toolPolicy = BackendToolPolicy(role: toolRole, allowsCodexComputerUse: allowsCodexComputerUse, isGroupTurn: isGroupTurn)
         let assignmentContext = isGroupTurn ? "" : assignmentPromptContext(
             turnID: streamId, provider: agentProvider, sessionKey: sessionKey,
             hasIDETools: bridge != nil || (agentProvider == .localAgent && shouldIncludeIDEMCP)
         )
+        if !records.isEmpty && !isGroupTurn && (bridge != nil || agentProvider == .localAgent) {
+            taskProgressContext += "\nFor RxCode-managed integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names. Use tools provided by your client directly."
+        }
+        if shouldIncludeIDEMCP && prompt.contains("](rxcode://thread/open?") {
+            taskProgressContext += """
+
+            RxCode thread mentions link to existing conversations. Use the link's sessionId as thread_id for \
+            ide__get_thread_messages to read context or ide__send_to_thread when the user asks to contact that thread.
+            """
+        }
         let mentionNames = records.map(\.name) + (bridge == nil ? [] : ["rxcode-ide"])
         let mentionContext = agentProvider == .codex && !shouldIncludeIDEMCP
             ? "" : Self.mcpMentionContext(in: prompt, names: mentionNames)
@@ -390,12 +400,12 @@ extension AppState {
                 disableAllServers: !shouldIncludeIDEMCP && !useGroupBridge,
                 role: toolRole
             )
-            if !shouldIncludeIDEMCP {
+            if isGroupTurn {
                 mcpCodexOverrides += ["--disable", "plugins"]
             }
             logPreflight(
                 "codexMCP",
-                detail: "args=\(mcpCodexOverrides.count) disabledAll=\(!shouldIncludeIDEMCP)"
+                detail: "args=\(mcpCodexOverrides.count) hasBridge=\(bridge != nil)"
             )
             let codexSkillOverrides = await codexSkillOverridesAsync
             logPreflight("codexSkillOverrides", detail: "args=\(codexSkillOverrides.count)")

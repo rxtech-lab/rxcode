@@ -40,6 +40,9 @@ extension AppState {
         bridge.mcpMentionNamesHandler = { [mcp] cwd in
             await mcp.mentionNames(projectPath: cwd)
         }
+        bridge.threadMentionCandidatesHandler = { [weak self] in
+            self?.allSessionSummaries ?? []
+        }
         bridge.projectMentionCandidatesHandler = { [weak self] in
             ProjectMentionCandidate.from(projects: self?.projects ?? [])
         }
@@ -224,6 +227,9 @@ extension AppState {
                     bridge.acpUsageSnapshot = acpUsage
                 }
                 bridge.canSteer = self.canSteer(in: window)
+                if bridge.steersWhileStreaming != (self.streamingMessageDelivery == .steer) {
+                    bridge.steersWhileStreaming = self.streamingMessageDelivery == .steer
+                }
                 bridge.queueDispatchInProgress = state.queueDispatchInProgress
                 bridge.modelDisplayName = modelDisplayName(for: currentModel, provider: provider, in: window)
                 let studioKind = localStudioKind(currentModel, provider: provider)

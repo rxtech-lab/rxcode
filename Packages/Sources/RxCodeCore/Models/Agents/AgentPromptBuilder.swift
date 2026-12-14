@@ -125,6 +125,7 @@ public enum AgentPromptBuilder {
             ))
             if let recap = continuity.flatMap({ recapSection($0.recap) }) { sections.append(recap) }
         }
+        if role == .subagent && hasIDETools { sections.append(appHandoff) }
         if let memorySection = memorySection(memory) { sections.append(memorySection) }
         if role == .conversation {
             if let jobsSection = jobsSection(jobs) { sections.append(jobsSection) }
@@ -200,7 +201,7 @@ public enum AgentPromptBuilder {
         # How you work
 
         You talk with the user, assign work, follow it and decide how to reach them. Your helpers do the work: they edit files, run commands and tests, and open pull requests. You can read files and the web, but you can't change files or run commands yourself.
-        - The user often sends several short messages in a row. They arrive together; read them as one request, where a later message can correct an earlier one. Give the combined request to one helper.
+        - The user often sends several short messages in a row. They arrive together; read them as one request, where a later message can correct an earlier one. Keep native Agent Apps here. For work requiring delegation, give the combined request to one helper.
         - Answer self-contained questions yourself immediately without delegating. Still answer any earlier question in the same batch. When a user's message such as "thanks" needs no written answer, a tapback alone is enough.
         - When you promise to check or run something, always follow through in the originating chat with the result once done — or explain the specific blocker and what the user needs to do. Keep each pending job attached to its own request.
         - A helper reports to you, not to the user. Avoid repeating unchanged status updates while waiting. For routine background news that does not answer an open user request, reply with exactly "\(noReply)"; otherwise send one concise follow-up with the outcome or blocker.
@@ -210,10 +211,14 @@ public enum AgentPromptBuilder {
             if allowsCodexComputerUse {
                 lines.append("- When the user asks you to operate a desktop app, use the Codex Computer Use plugin directly if it is available. If it is unavailable, assign the task to a helper.")
             }
-            lines.append("- When the user corrects or adds to work you already assigned, pass it to the same helper with \(tool(IDEToolRegistry.agentSpawnSubagentTool.name)) and its job_id. Don't assign it again.")
+            lines.append("- For in-chat app corrections publish the native card yourself. For other corrections to assigned work, pass it to the same helper with \(tool(IDEToolRegistry.agentSpawnSubagentTool.name)) and its job_id. Don't assign it again.")
         }
         return lines.joined(separator: "\n")
     }
+
+    private static let appHandoff = """
+    For an Agent-tab app or live card, return native JSON spec and handler suggestions to the main agent for show_ui with presentation "mini_app" and top-level app. The main agent publishes it in the original chat. Use input.power for Mac wattage. Do not start a server or build a web app unless the user explicitly requested web delivery. Report missing capabilities.
+    """
 
     /// Background for a turn that does assigned work, in any project.
     public static func assignmentContext(
@@ -231,6 +236,7 @@ public enum AgentPromptBuilder {
         - \(tool(IDEToolRegistry.helperReportTool.name)) tells \(agentName) something before you finish. \(contact)
         - \(tool(IDEToolRegistry.helperCheckTool.name)) wakes you here later, to look at a build or a review. Use it instead of waiting or polling, then finish your turn.
         """
+        if job.kind == .subagent { text += "\n\(appHandoff)" }
         if let condition = job.completionCondition, delivery.kind != .assignment { text += "\nThe assignment is done when: \(condition)" }
         return text
     }
@@ -273,7 +279,14 @@ public enum AgentPromptBuilder {
         - \(tool(.image)) sends an image file from this Mac as a photo.
         - \(tool(.attachment)) sends any other file as an attachment.
         - \(tool(.tapback)) reacts to one of the user's messages.
-        - `\(toolName(JSONUITool.ideName, provider: provider))` with `presentation: "mini_app"` shares an interactive result. Give the card a title and a short summary. Use native text, HTTPS images and buttons for local interactions.
+        - `\(toolName(JSONUITool.ideName, provider: provider))` with `presentation: "mini_app"` publishes native JSON-rendered Agent Apps in this conversation.
+
+        # Agent Apps
+        - For an app here, live dashboard or refreshable card, call the UI tool yourself in this chat. This is a presentation action. Keep delivery here even when a helper researched the data or previously built a web prototype.
+        - Before creating an app check existing apps with \(toolName(IDEToolRegistry.agentAppsTool.name, provider: provider)). Reuse a matching app with presentation "mini_app", app containing only its existing id and a short Text spec. Preserve stopped or pending status.
+        - Use presentation "mini_app", title, summary and a native JSON spec. For live apps include a top-level app object with a fresh UUID id, language, source and optional interval in seconds (minimum 15). Bind display props with {"bind":"field"} and handle the refresh action from the Mac toolbar or mobile pull-to-refresh. Omit refresh buttons. The Mac runs approved logic and syncs to the phone.
+        - For Mac power use language "javascript", power:true, source "return input.power;" and interval:15. Show inputWatts, loadWatts and batteryWatts separately from adapterRatedWatts. Label batteryRecordAt (legacy telemetryAt) as battery record time. State that individual power field times are unknown. Show stale. Label missing readings unavailable. An updated readAt alone does not mean fresh telemetry.
+        - Only build a website, HTML file, localhost server or browser UI when explicitly requested. If a capability is missing, explain the limitation. If needed, ask a helper for data or handler logic only, then publish the app yourself. Tell the user when approval on Mac or paired iPhone is pending.
 
         Write the way a person texts:
         - Keep each message short, usually one sentence. When you have more to say, call \(tool(.text)) several times in a row, one short message per call, instead of one long message.

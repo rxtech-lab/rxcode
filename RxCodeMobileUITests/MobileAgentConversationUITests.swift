@@ -2,9 +2,69 @@ import CryptoKit
 import RxCodeCore
 import RxCodeSync
 import UIKit
+import Vision
 import XCTest
 
 final class MobileAgentConversationUITests: XCTestCase {
+    @MainActor
+    func testCloudAgentNotificationOpensDirectChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-notification",
+                               #"{"source":"flowcy","agentAvatar":{"id":"nova"}}"#]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.textViews["flowcy-agent-composer"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["agent-actions-menu"].waitForExistence(timeout: 5))
+        keepScreenshot("Cloud agent notification conversation", in: app)
+    }
+
+    @MainActor
+    func testColdLaunchAgentNotificationOpensCurrentConversation() async throws {
+        continueAfterFailure = false
+        let agent = AgentProfile(name: "Nova")
+        let sessionID = UUID().uuidString
+        let session = SessionSummary(id: sessionID, projectId: agent.id, title: agent.name, updatedAt: .now,
+                                     isPinned: false, isArchived: false)
+        let reply = ChatMessage(role: .assistant, content: "The build passed.", isResponseComplete: true)
+        let fixtures = MockFixtures(projects: [], sessions: [session], branchBriefings: [], briefingPlans: [],
+                                    briefingDocuments: [], threadSummaries: [], messagesBySession: [sessionID: [reply]],
+                                    agentHub: .init(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: sessionID)]))
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-uitest-notification",
+                               #"{"agentId":"\#(agent.id.uuidString)","sessionId":"previous-session"}"#]
+        app.launch()
+        defer { app.terminate() }
+        let agentMenu = app.buttons["agent-actions-menu"].firstMatch
+        XCTAssertTrue(agentMenu.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(agentMenu.value as? String, agent.name)
+        // UIKit may omit a visible hosted row from XCTest's accessibility snapshot after a relaunch.
+        // Read the rendered transcript to verify the notification actually opened the current reply.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(20))
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .fast
+        repeat {
+            let screenshot = app.screenshot()
+            if let image = screenshot.image.cgImage {
+                try VNImageRequestHandler(cgImage: image).perform([recognition])
+                if recognition.results?.contains(where: {
+                    $0.topCandidates(1).first?.string.contains(reply.content) == true
+                }) == true {
+                    keepScreenshot("Agent notification conversation", in: app)
+                    return
+                }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        } while clock.now < deadline
+        XCTFail("The current reply was not visible after opening the notification. \(app.debugDescription)")
+    }
+
     @MainActor
     func testLongPressDeletesOnlyTheSelectedAgentBubble() throws {
         try verifyDeletion(multiple: false)
@@ -245,6 +305,43 @@ final class MobileAgentConversationUITests: XCTestCase {
         galleryPhotos.firstMatch.tap()
         let back = app.buttons["agent-photo-gallery-back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+        defer { if isPhone { XCUIDevice.shared.orientation = .portrait } }
+        if isPhone {
+            XCUIDevice.shared.orientation = .landscapeRight
+            let photo = app.images["First.png"].firstMatch
+            let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.frame.width > app.frame.height && photo.exists &&
+                    abs(photo.frame.midX - app.frame.midX) < 2 && abs(photo.frame.height - app.frame.height) < 2
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            // An app-only screenshot can be cropped to the old bounds after rotation.
+            let screenshot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "Landscape photo detail"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            // This tall photo leaves black space on both sides, including the side safe areas.
+            let image = try XCTUnwrap(screenshot.image.cgImage)
+            let sample = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            // The screen capture can store landscape rotation in the orientation metadata.
+            func brightness(at fraction: CGFloat) throws -> UInt8 {
+                let landscape = image.width > image.height
+                let x = CGFloat(image.width) * (landscape ? fraction : 0.5)
+                let y = CGFloat(image.height) * (landscape ? 0.5 : fraction)
+                let patch = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 8, height: 8)))
+                sample.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return try XCTUnwrap(sample.data).load(as: UInt8.self)
+            }
+            XCTAssertGreaterThan(try brightness(at: 0.5), 50, "Expected the teal photo in the center")
+            for edge: CGFloat in [0.025, 0.975] {
+                XCTAssertLessThan(try brightness(at: edge), 16, "Gap at the edge of the photo viewer")
+            }
+        }
         back.tap()
         XCTAssertTrue(app.navigationBars["2 Images"].waitForExistence(timeout: 5))
     }
@@ -383,11 +480,15 @@ final class MobileAgentConversationUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         let finalAgent = try XCTUnwrap(agents.last)
         let last = app.buttons[finalAgent.profile.displayName]
+        let tabBarTop = app.tabBars.firstMatch.frame.minY
+        func canTapLastAgent() -> Bool {
+            last.exists && last.isHittable && last.frame.midY < tabBarTop
+        }
         for _ in 0..<16 {
-            if last.exists, last.isHittable { break }
+            if canTapLastAgent() { break }
             list.swipeUp()
         }
-        XCTAssertTrue(last.isHittable)
+        XCTAssertTrue(canTapLastAgent(), "Scroll the agent row above the tab bar before tapping it.")
         let scrolledFrame = last.frame
 
         var updated = AgentHubSnapshot(agents: agents)

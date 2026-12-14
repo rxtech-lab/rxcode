@@ -1,3 +1,4 @@
+import AgentManagementUI
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -29,6 +30,8 @@ struct ChatModelControls: View {
 
     @State private var isPresented = false
     @State private var choosingModel = false
+    @State private var accountSheet: AgentSettingsSheet?
+    @State private var accountError: String?
 
     var body: some View {
         let (provider, model) = modelSelection
@@ -76,15 +79,37 @@ struct ChatModelControls: View {
         .accessibilityValue(summary)
         .accessibilityIdentifier("provider-model-menu")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            if choosingModel || !hasControls {
-                modelList(provider: provider, model: model, canGoBack: hasControls)
-            } else {
-                ThinkingLevelPicker(
-                    modelTitle: title, levels: levels, selection: effortSelection, speed: speed,
-                    defaultTitle: fallback, settingsEffort: settingsLevel?.id,
-                    chooseModel: { choosingModel = true }
-                )
+            VStack(alignment: .leading, spacing: 0) {
+                if ComposerAccountSection.supports(provider) {
+                    ComposerAccountSection(provider: provider, model: model) { sheet in
+                        isPresented = false
+                        if let sheet { accountSheet = sheet }
+                    } onError: { message in
+                        isPresented = false
+                        accountError = message
+                    }
+                }
+                if choosingModel || !hasControls {
+                    modelList(provider: provider, model: model, canGoBack: hasControls)
+                } else {
+                    ThinkingLevelPicker(
+                        modelTitle: title, levels: levels, selection: effortSelection, speed: speed,
+                        defaultTitle: fallback, settingsEffort: settingsLevel?.id,
+                        chooseModel: { choosingModel = true }
+                    )
+                }
             }
+        }
+        .agentSettingsSheets(sheet: $accountSheet, onMessage: { _ in }, onError: { accountError = $0 })
+        .alert("Agent Error", isPresented: Binding(
+            get: { accountError != nil }, set: { if !$0 { accountError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(accountError ?? "")
+        }
+        .onChange(of: appState.agentClientManager.revision) { _, _ in
+            Task { await appState.handleAgentClientManagerRevisionChange() }
         }
         .popoverTip(RxCodeTips.AgentSelectionTip(), arrowEdge: .top)
         .task(id: "\(AgentModel.key(for: model, provider: provider))|\(acpClientReady)") {

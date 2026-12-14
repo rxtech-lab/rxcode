@@ -12,6 +12,18 @@ import os
 private let notificationLogger = Logger(subsystem: "app.rxlab.rxcode", category: "AgentNotification")
 
 public extension AlertPlaintext {
+    /// Keep the extension, foreground banner and tap-time decryption routes identical.
+    func preparedUserInfo(_ original: [AnyHashable: Any]) -> [AnyHashable: Any] {
+        var info = original
+        info["rxcodePreparedNotification"] = true
+        info["sessionId"] = sessionID
+        info["projectId"] = projectID?.uuidString
+        info["kind"] = kind
+        // Older desktops used the agent's virtual project ID as the avatar sender.
+        info["agentId"] = (agentID ?? (agentAvatar == nil ? nil : projectID))?.uuidString
+        return info
+    }
+
     /// Applies the sender's artwork using the system's communication notification layout.
     @MainActor
     func applyingAgentAvatar(to content: UNNotificationContent) async -> UNNotificationContent {

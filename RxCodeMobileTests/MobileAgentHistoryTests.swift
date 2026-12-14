@@ -5,6 +5,61 @@ import XCTest
 @testable import RxCodeMobile
 
 final class MobileAgentHistoryTests: XCTestCase {
+    @MainActor
+    func testDirectorySelectionRestoresHistoryBeforeSubscribingAndMergesLiveMessages() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let state = MobileAppState(agentHistoryCache: cache)
+        let agent = AgentProfile(name: "History")
+        let session = "agent-thread"
+        state.isPaired = true
+        state.pairedDesktopPubkey = "desktop"
+        state.activeSessionID = "other-thread"
+        state.agentHub = .init(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: session)])
+        let old = ChatMessage(role: .user, content: "Last visit")
+        let live = ChatMessage(role: .assistant, content: "New reply", isResponseComplete: true)
+        let key = try XCTUnwrap(state.agentHistoryKey(for: agent.id))
+        cache.save(MobileAgentHistory(messages: [old]), peer: key.peer, session: key.session)
+        let saved = await cache.load(MobileAgentHistory.self, peer: key.peer, session: key.session)
+        state.applySessionUpdate(.init(sessionID: session, kind: .messageAppended, message: live))
+        state.restoreAgentHistory(try XCTUnwrap(saved), for: key)
+        XCTAssertEqual(state.messages(sessionID: session), [old, live])
+        XCTAssertEqual(state.activeSessionID, "other-thread")
+        XCTAssertNil(state.agentHistoryKey(for: agent.id))
+
+        await state.subscribe(to: session, automaticallyLoadHistory: true)
+        state.applyThreadHistoryPage([], hasMore: false, session: session)
+        XCTAssertEqual(state.messages(sessionID: session), [old, live])
+        let next = ChatMessage(role: .user, content: "Follow-up")
+        state.applyThreadHistoryPage([live, next], hasMore: true, session: session)
+        XCTAssertEqual(state.messages(sessionID: session), [old, live, next])
+        _ = await cache.load(MobileAgentHistory.self, peer: key.peer, session: key.session)
+    }
+
+    @MainActor
+    func testDirectoryPrefetchCannotRestoreAfterSwitchOrClear() throws {
+        let state = MobileAppState()
+        let agent = AgentProfile(name: "History")
+        state.isPaired = true
+        state.pairedDesktopPubkey = "first"
+        state.agentHub = .init(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: "first-chat")])
+        let key = try XCTUnwrap(state.agentHistoryKey(for: agent.id))
+        let history = MobileAgentHistory(messages: [.init(role: .user, content: "Private")])
+        state.pairedDesktopPubkey = "second"
+        state.restoreAgentHistory(history, for: key)
+        XCTAssertNil(state.messagesBySession[key.session])
+        state.pairedDesktopPubkey = key.peer
+        state.agentHub.agents[0].primarySessionId = "new-chat"
+        state.restoreAgentHistory(history, for: key)
+        XCTAssertNil(state.messagesBySession[key.session])
+        state.agentHub.agents[0].primarySessionId = key.session
+        state.agentHub.agents[0].profile.lastMessageClearID = UUID()
+        state.restoreAgentHistory(history, for: key)
+        XCTAssertNil(state.messagesBySession[key.session])
+        XCTAssertFalse(state.restoredThreadHistories.contains(key.session))
+    }
+
     func testOlderSnapshotPreservesLiveReadReceipt() {
         var delivered = ChatMessage(role: .user, content: "Follow-up")
         delivered.agentHasRead = false
@@ -103,7 +158,9 @@ final class MobileAgentHistoryTests: XCTestCase {
         let tool = MessageBlock.toolCall(ToolCall(id: "read", name: "Read", input: [:]))
         let question = ChatMessage(role: .user, content: "How is it going?")
         let hidden = ChatMessage(role: .assistant, blocks: [tool], isStreaming: true)
-        let reply = ChatMessage(role: .assistant, blocks: [.text("Nearly done"), tool])
+        let send = ToolCall(id: "send", name: AgentMessagingTool.Kind.text.rawValue,
+                            input: ["text": .string("Nearly done")], result: "Sent.")
+        let reply = ChatMessage(role: .assistant, blocks: [.text("Private notes"), .toolCall(send)])
         let rows = ChatTranscriptListItem.items(for: [question, hidden, reply], agentConversation: true)
         XCTAssertEqual(rows.count, 2)
         guard case .message(let visible) = rows.last?.kind else { return XCTFail("Missing reply") }

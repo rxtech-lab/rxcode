@@ -72,6 +72,20 @@ struct RootView: View {
         .onChange(of: state.pendingPermission?.id) { _, request in
             if request != nil && cloud.isSignedIn && state.isPaired { openRemote() }
         }
+        .onChange(of: cloud.isSignedIn && !cloud.isRestoring ? state.pendingPush : nil, initial: true) { _, push in
+            guard let push else { return }
+            state.pendingPush = nil
+            switch push {
+            case .pairedAgent(let id):
+                openAgent(selection: id.uuidString)
+            case .cloudAgent(let id):
+                openAgent(selection: MobileAssistantView.cloudAgentSelection(id: id, accountID: cloud.accountID))
+            case .thread(let sessionID, let projectID):
+                state.openThreadFromNotification(sessionID: sessionID, projectID: projectID)
+            case .flowcy(let destination):
+                cloud.pendingNotification = destination
+            }
+        }
         .onChange(of: state.pendingDeepLink) { _, link in
             if let link, cloud.isSignedIn, state.isPaired || link.opensRemoteWorkspace { openLinkedThread() }
         }
@@ -166,8 +180,19 @@ struct RootView: View {
         })
     }
 
-    /// Opens an agent's thread from a notification in the Agent tab: its
-    /// ongoing conversation in place, any other thread pushed on top.
+    /// The assistant resolves this selection when its directory arrives, even
+    /// if the notification preceded the first snapshot from the Mac.
+    private func openAgent(selection: String) {
+        state.pendingDeepLink = nil
+        cloud.pendingNotification = nil
+        showingPairing = false
+        showingRemote = false
+        UserDefaults.standard.set(selection, forKey: MobileAssistantView.selectionKey)
+        agentChatPath = NavigationPath()
+        selected = .agent
+    }
+
+    /// Explicit thread links may still push a secondary conversation.
     private func openLinkedThread() {
         guard let link = state.pendingDeepLink,
               !link.opensRemoteWorkspace,
@@ -177,13 +202,8 @@ struct RootView: View {
             openRemote()
             return
         }
-        state.pendingDeepLink = nil
-        showingRemote = false
-        selected = .agent
-        UserDefaults.standard.set(agent.id.uuidString, forKey: MobileAssistantView.selectionKey)
-        var path = NavigationPath()
-        if agent.primarySessionId != link.sessionID { path.append(link.sessionID) }
-        agentChatPath = path
+        openAgent(selection: agent.id.uuidString)
+        if agent.primarySessionId != link.sessionID { agentChatPath.append(link.sessionID) }
     }
 
     private func openRemote() {
@@ -254,6 +274,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
 
 private enum FlowcySetting: String, CaseIterable, Identifiable {
     case integrations = "Integrations", automation = "Automation", usage = "Usage", account = "Account"
+    case sandboxes = "Sandboxes"
     var id: Self { self }
 
     var symbol: String {
@@ -261,6 +282,7 @@ private enum FlowcySetting: String, CaseIterable, Identifiable {
         case .integrations: "point.3.connected.trianglepath.dotted"
         case .automation: "bolt"
         case .usage: "chart.bar.xaxis"
+        case .sandboxes: "shippingbox"
         case .account: "person.crop.circle"
         }
     }
@@ -269,8 +291,27 @@ private enum FlowcySetting: String, CaseIterable, Identifiable {
         switch self {
         case .integrations: FlowcyIntegrationsView()
         case .usage: FlowcyUsageView()
+        case .sandboxes: MobileFlowcySandboxesView()
         case .automation: MobileAutomationView()
         case .account: FlowcyAccountView()
+        }
+    }
+}
+
+private struct MobileFlowcySandboxesView: View {
+    @Environment(MobileCloudState.self) private var cloud
+
+    var body: some View {
+        if let accountID = cloud.accountID {
+            FlowcySandboxesView(
+                api: FlowcyAgentState.accountCloudTransport(accountID),
+                tap: { MobileHaptics.buttonTap() },
+                outcome: { success in
+                    if success { MobileHaptics.connected() }
+                    else { MobileHaptics.connectionError() }
+                }
+            )
+            .id(accountID)
         }
     }
 }

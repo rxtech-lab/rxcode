@@ -88,6 +88,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     @State var atSelectedID: AtMentionSuggestion.ID?
     @State var activeAtMention: ActiveAtMention?
     @State var completedMentionDraft: String?
+    @State private var fileSearch: AtFileSearch?
     @State var fileMatches: (lookup: FileMentionLookup, entries: [AtFileEntry])?
     @State var loadedServers: (directory: String, names: [String])?
     @State var shortcuts: [ChatShortcut] = []
@@ -123,6 +124,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         windowState: WindowState,
         chatBridge: ChatBridge,
         voice: ComposerVoiceSession = ComposerVoiceSession(),
+        inputEditor: ChatInputEditor = ChatInputEditor(),
         accessory: Accessory,
         @ViewBuilder topAccessory: () -> TopAccessory
     ) {
@@ -131,6 +133,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         self.accessory = accessory
         self.topAccessory = topAccessory()
         _voice = State(initialValue: voice)
+        _inputEditor = State(initialValue: inputEditor)
         self.injectedChatBridge = chatBridge
         self.injectedWindowState = windowState
     }
@@ -247,17 +250,19 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         .zIndex(showAtPopup ? 1 : 0)
         .onChange(of: showAtPopup) { _, isOpen in
             if isOpen {
-                inputEditor.startMentionArrowNavigation { step in
+                inputEditor.startMentionNavigation(onSelect: selectCurrentAtSuggestion) { step in
                     guard showAtPopup, let activeAtMention,
                           currentAtMention(in: windowState.inputText) == activeAtMention else { return false }
                     selectAtCategory(atCategory.offset(by: step))
                     return true
                 }
             } else {
-                inputEditor.stopMentionArrowNavigation()
+                fileMatches = nil
+                fileSearch = nil
+                inputEditor.stopMentionNavigation()
             }
         }
-        .onDisappear { inputEditor.stopMentionArrowNavigation() }
+        .onDisappear { inputEditor.stopMentionNavigation() }
         .onChange(of: windowState.requestInputFocus) { _, newValue in
             if newValue {
                 inputFocusTrigger = UUID()
@@ -285,14 +290,12 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             }
             shortcuts = ChatShortcutRegistry.currentShortcuts
         }
-        .task(id: fileMentionDirectory) {
-            if let directory = fileMentionDirectory {
-                AtFileSearch.prefetch(projectPath: directory)
-            }
-        }
         .task(id: fileLookup) {
             guard let fileLookup, fileMatches?.lookup != fileLookup else { return }
-            let entries = await AtFileSearch.search(query: fileLookup.query, projectPath: fileLookup.directory)
+            if fileSearch?.directory != fileLookup.directory {
+                fileSearch = AtFileSearch(directory: fileLookup.directory)
+            }
+            let entries = await fileSearch?.search(query: fileLookup.query) ?? []
             guard !Task.isCancelled else { return }
             fileMatches = (fileLookup, entries)
         }
@@ -654,13 +657,20 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             // Sending mid-turn queues by default: the message goes out when the
             // current response finishes. The queued row is where the user
             // overrides that — steering it into the running turn, or
-            // interrupting to send it straight away.
+            // interrupting to send it straight away. The Message setting can
+            // make steering the default; the message is queued first either
+            // way, so a declined steer still leaves it waiting its turn.
+            let queuedIDs = Set(windowState.messageQueue.map(\.id))
             withAnimation(.easeOut(duration: 0.2)) {
                 chatBridge.enqueueMessage(text: windowState.inputText, attachments: windowState.attachments)
             }
             windowState.inputText = ""
             windowState.attachments = []
             resetIMEState()
+            if chatBridge.steersWhileStreaming, chatBridge.canSteer, !chatBridge.queueDispatchInProgress,
+               let queued = windowState.messageQueue.last(where: { !queuedIDs.contains($0.id) }) {
+                steerQueuedMessage(queued.id)
+            }
             return
         }
 

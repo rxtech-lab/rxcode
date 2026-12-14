@@ -62,7 +62,7 @@ struct DirectTransportCodecTests {
         for (id, body) in [(first, "**Ready.**"), (second, "`swift test` passed.")] {
             let payload = NotificationPayload(
                 kind: .responseComplete, title: "Scout", body: body, sessionID: "agent-chat",
-                projectID: projectID, notificationID: id, agentAvatar: avatar
+                projectID: projectID, notificationID: id, agentID: projectID, agentAvatar: avatar
             )
             for (limit, expectedAvatar) in [(1_900, Optional(avatar)), (700, nil)] {
                 let push = try APNsCrypto.pushEnvelope(
@@ -72,6 +72,7 @@ struct DirectTransportCodecTests {
                 let raw = try #require(Data(base64Encoded: push))
                 let sealed = try JSONDecoder().decode(EncryptedAlert.self, from: raw)
                 let opened = try APNsCrypto.open(envelope: sealed, recipient: phone, sender: desktop.publicKey)
+                #expect(opened.agentID == projectID)
                 #expect(opened.agentAvatar == expectedAvatar)
                 #expect(opened.notificationID == id)
                 #expect(opened.sessionID == "agent-chat")
@@ -81,6 +82,7 @@ struct DirectTransportCodecTests {
         }
         let legacy = try JSONDecoder().decode(AlertPlaintext.self, from: Data(#"{"title":"Scout","body":"Ready"}"#.utf8))
         #expect(legacy.notificationID == nil)
+        #expect(legacy.agentID == nil)
         #expect(legacy.agentAvatar == nil)
     }
 

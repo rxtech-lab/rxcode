@@ -1,3 +1,4 @@
+import AgentManagementUI
 import Foundation
 import os
 import RxAuthSwift
@@ -68,6 +69,7 @@ final class AppState: IDEToolHandling {
     /// id after the swap that happens mid-stream in `processStream`.
     var sessionIdRedirect: [String: String] = [:] {
         didSet {
+            refreshPendingPermissionSessions()
             attentionSessionIDsByProject = nil
             cachedTaskLinkedSessions = nil
             taskSessionIndexes.removeAll(keepingCapacity: true)
@@ -128,6 +130,11 @@ final class AppState: IDEToolHandling {
     /// Invalidates visible file-change views after recorded edits change.
     var threadFileEditsRevision = 0
     @ObservationIgnored var threadDiffLoads: [ThreadFileEditsLoadID: Task<[FileEditSummary], Never>] = [:]
+
+    /// In-memory per-thread temporary-file dismissals ("Not now"), keyed by canonical thread ID.
+    var dismissedThreadCleanupItemIDs: [String: Set<String>] = [:]
+    /// Bumped per canonical thread ID after cleanup so other windows showing that thread refresh.
+    var threadCleanupRevisionBySession: [String: Int] = [:]
 
     /// Keeps file-change and commit indicators in memory for sidebar rows.
     var threadFileEditPresence: [String: ThreadFileEditPresence] = [:]
@@ -294,6 +301,7 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var phoneAvatarStudios: [String: PhoneAvatarStudio] = [:]
     @ObservationIgnored var agentHubBroadcastTask: Task<Void, Never>?
     @ObservationIgnored var agentHubPersistenceTask: Task<Void, Never>?
+    let agentApps = AgentAppStore()
     var agentHubLoaded = false
     @ObservationIgnored var agentHubSaveRevision = 0
     @ObservationIgnored var agentHubSavedRevision = 0
@@ -533,6 +541,22 @@ final class AppState: IDEToolHandling {
     /// persisted to UserDefaults so a fix isn't re-triggered across relaunches.
     @ObservationIgnored var lastHandledCIFailureSignature: [UUID: String] = [:]
     @ObservationIgnored var ciFailureEventLedgers: [UUID: CIFailureEventLedger] = [:]
+
+    // MARK: - Streaming Message Delivery
+
+    /// What sending a message does while a response is still running.
+    enum StreamingMessageDelivery: String, CaseIterable, Identifiable {
+        /// Wait in the queue until the response finishes (the default).
+        case queue
+        /// Steer into the running response right away, when the agent can.
+        case steer
+
+        var id: Self { self }
+    }
+
+    var streamingMessageDelivery: StreamingMessageDelivery = .queue {
+        didSet { workspaceDefaults.set(streamingMessageDelivery.rawValue, for: "streamingMessageDelivery") }
+    }
 
     // MARK: - Focus Mode
 
@@ -829,6 +853,7 @@ final class AppState: IDEToolHandling {
     /// the production `claude` / `codex` / `acp` services. `backend(for:)`
     /// returns the override if one is registered, otherwise falls through to
     /// the real service. Production code never writes to this dictionary.
+    @ObservationIgnored lazy var sdkBackends = makeSDKBackends()
     var agentBackendOverrides: [AgentProvider: any AgentBackend] = [:]
     /// Providers clean up asynchronously. Each fallback needs its own process identity
     /// even though the job, transcript and completion keep the original turn ID.
@@ -850,8 +875,21 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var acpThinkingProbes: [String: Task<[ReasoningLevel]?, Never>] = [:]
     var reasoningLevelsByProvider: [AgentProvider: [ReasoningLevel]] = [:]
     let acpRegistryService = ACPRegistryService()
+    /// Shared RxAgentSDK management state consumed by Settings, Onboarding,
+    /// the chat composer, and `SDKBackendFactory`.
+    let agentClientManager = AgentClientManager()
+    /// Non-secret legacy configuration notices identifying omitted fields that
+    /// need user re-entry (never storing or displaying secret values).
+    var incompleteMigratedClients: [LegacyAgentConfigImporter.IncompleteClientNotice] = []
+    /// Per-client generation bumped on account switches so delayed model or
+    /// capability discovery results from a previous account are discarded.
+    @ObservationIgnored var accountGenerationByClient: [String: Int] = [:]
+    @ObservationIgnored var lastObservedAccountKeyByClient: [String: String] = [:]
+    @ObservationIgnored var lastSyncedAgentManagerRevision: Int = -1
     let openAISummarization = OpenAISummarizationService()
     let foundationModelSummarization = FoundationModelSummarizationService()
+    /// Apple Intelligence prompt suggestions shown above the composer.
+    let promptSuggestions = PromptSuggestionStore()
     var persistence: any AppStatePersistenceService
     var marketplace: MarketplaceService
     var marketplaceStateRevision = 0
@@ -1021,14 +1059,14 @@ final class AppState: IDEToolHandling {
     /// Keyed by `MCPServerInfo.id` (scope:projectPath:name) so rows with the same
     /// name across different scopes/projects don't collide.
     var mcpProbeResults: [String: MCPProbeResult] = [:]
+    var mcpLastSuccess: [String: Date] = [:]
     var mcpInFlightProbes: Set<String> = []
     var mcpIsLoading: Bool = false
     var mcpListError: String?
     var mcpPeriodicProbeTask: Task<Void, Never>?
     var mcpStateRevision = 0
-    /// 5 minutes — balances disconnect-detection latency against probe cost
-    /// (each tick spawns one stdio subprocess per stdio server).
-    static let mcpPeriodicProbeInterval: UInt64 = 300 * 1_000_000_000
+    /// Check due dates locally. Only expired or failed entries need discovery.
+    static let mcpPeriodicProbeInterval: UInt64 = 60 * 1_000_000_000
 
     /// Last project selected in any window — used to scope Local / Project MCP rows
     /// in the (window-less) Settings sheet.

@@ -73,7 +73,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
 
     private func events(_ backend: FlowcyCloudBackend, _ turn: BackendSendRequest) async -> [StreamEvent] {
         var events: [StreamEvent] = []
-        for await event in await backend.send(turn) { events.append(event) }
+        for await event in backend.sdkBackend.send(turn) { events.append(event) }
         return events
     }
 
@@ -90,7 +90,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
         ])
         var chunks: [String] = []
         var result: ResultEvent?
-        for await event in await backend.send(turn) {
+        for await event in backend.sdkBackend.send(turn) {
             switch event {
             case .textDelta(let delta): chunks.append(delta)
             case .result(let value): result = value
@@ -201,7 +201,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
         XCTAssertEqual(stream.filter { if case .user = $0 { true } else { false } }.count, 2)
         guard case .result(let result) = stream.last else { return XCTFail("Missing result") }
         XCTAssertTrue(result.isError)
-        let detail = await service.consumeStderr(for: turn.streamId)
+        let detail = await service.sdkBackend.consumeStderr(for: turn.streamId)
         XCTAssertEqual(detail, "Flowcy returned a duplicate tool call.")
     }
 
@@ -230,11 +230,11 @@ final class FlowcyCloudBackendTests: XCTestCase {
         let backend = backend(token: "interrupted")
         let turn = request(model: "model-a")
         var failed = false
-        for await event in await backend.send(turn) {
+        for await event in backend.sdkBackend.send(turn) {
             if case .result(let result) = event { failed = result.isError }
         }
-        await backend.finalize(streamId: turn.streamId)
-        let detail = await backend.consumeStderr(for: turn.streamId)
+        await backend.sdkBackend.finalize(streamId: turn.streamId)
+        let detail = await backend.sdkBackend.consumeStderr(for: turn.streamId)
         XCTAssertTrue(failed)
         XCTAssertEqual(detail, "Flowcy response was interrupted.")
     }
@@ -274,7 +274,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
         } else {
             service = backend(token: "terminal", permission: app.permission)
         }
-        app.agentBackendOverrides[.flowcy] = service
+        app.agentBackendOverrides[.flowcy] = service.sdkBackend
         let sent = await app.sendPrompt("Which branch is checked out?", in: window)
         let streamID = try XCTUnwrap(sent)
         let completion = await app.awaitStreamCompletion(streamId: streamID, timeout: 20, acceptsPartial: false)
@@ -306,7 +306,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
                 for await approval in subscription.stream {
                     XCTAssertEqual(approval.sessionId, turn.clientSessionKey)
                     XCTAssertEqual(approval.toolInput["command"], .string("touch marker"))
-                    if cancel { await service.cancel(streamId: turn.streamId) }
+                    if cancel { service.sdkBackend.cancel(streamId: turn.streamId) }
                     else { await permission.respond(toolUseId: approval.id, decision: .deny) }
                     prompted.fulfill()
                     break
@@ -363,6 +363,24 @@ final class FlowcyCloudBackendTests: XCTestCase {
     }
 }
 
+final class OpenAISummarySDKTests: XCTestCase {
+    func testToolFreeTitleAndLegacyCompletion() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FlowcyChatFixture.self]
+        let service = OpenAISummarizationService(session: URLSession(configuration: configuration))
+        let endpoint = "https://summary.invalid/v1/chat/completions/"
+        let title = await service.generateSessionTitle(firstUserMessage: "Hello", endpoint: endpoint,
+                                                       apiKey: "fixture", model: "title")
+        XCTAssertEqual(title, "Short title")
+        let summary = await service.generatePlainCompletion(prompt: "Summarize", endpoint: endpoint,
+                                                            apiKey: "", model: "summary", maxTokens: 87)
+        XCTAssertEqual(summary, "Legacy response")
+        let failed = await service.generatePlainCompletion(prompt: "Fail", endpoint: endpoint,
+                                                           apiKey: "", model: "failure", maxTokens: 87)
+        XCTAssertNil(failed)
+    }
+}
+
 nonisolated private final class FlowcyChatFixture: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -371,6 +389,29 @@ nonisolated private final class FlowcyChatFixture: URLProtocol, @unchecked Senda
     override func startLoading() {
         guard let url = request.url else { return XCTFail("Missing URL") }
         XCTAssertEqual(url.scheme, "https")
+        if url.host == "summary.invalid" {
+            XCTAssertEqual(url.path, "/v1/chat/completions")
+            XCTAssertEqual(request.httpMethod, "POST")
+            do {
+                let body = try bodyJSON()
+                XCTAssertNil(body["tools"])
+                XCTAssertEqual(body["messages"]?.arrayValue?.compactMap { $0["role"]?.stringValue }, ["system", "user"])
+                if body["model"] == .string("title") {
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+                    XCTAssertEqual(body["max_tokens"], .number(32))
+                    respond(url, contentType: "application/json", body: #"{"choices":[{"message":{"content":"**Short title**"}}]}"#)
+                } else {
+                    XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                    XCTAssertEqual(body["max_tokens"], .number(87))
+                    respond(url, status: body["model"] == .string("failure") ? 500 : 200,
+                            contentType: "application/json", body: #"{"choices":[{"text":"Legacy response"}]}"#)
+                }
+            } catch {
+                XCTFail(error.localizedDescription)
+                client?.urlProtocol(self, didFailWithError: error)
+            }
+            return
+        }
         XCTAssertEqual(url.host, "www.flowcy.dev")
         let bearer = request.value(forHTTPHeaderField: "Authorization")
         if bearer == "Bearer expired" {

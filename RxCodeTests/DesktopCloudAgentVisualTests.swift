@@ -199,7 +199,10 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         await directory.refresh()
         XCTAssertNil(directory.error)
         let contact = try XCTUnwrap(directory.contacts.first)
-        XCTAssertNotNil(directory.existingDirectConversation(for: contact))
+        XCTAssertEqual(directory.existingDirectConversation(for: contact)?.id, "dm-research")
+        XCTAssertEqual(directory.sidebarContacts.map(\.id), ["research", "edit"])
+        XCTAssertNotNil(directory.conversation("dm-archived"))
+        XCTAssertTrue(directory.unmatchedSidebarConversations.isEmpty)
         // The directory can omit userId. Idle and working still use the same account-scoped portrait.
         let avatar = contact.managedAgent(api: api).avatar
         XCTAssertEqual(avatar.cacheKey.account, "fixture-account")
@@ -479,6 +482,10 @@ private nonisolated final class DesktopCloudAgentFixtureProtocol: URLProtocol, @
                  ],"createdAt":"2026-12-11T00:00:00Z","updatedAt":"2026-12-11T00:00:00Z"}
               ],
               "directConversations":[
+                {"id":"dm-archived","kind":"direct","title":"Researcher","lastSeq":3,"lastReadSeq":0,"maxExchangeTurns":6,
+                 "members":[
+                   {"memberType":"agent","memberId":"old","memberKey":"agent:old","role":"member","name":"Researcher","status":"archived"}
+                 ],"createdAt":"2026-12-11T00:00:00Z","updatedAt":"2026-12-11T00:00:00Z"},
                 {"id":"dm-research","kind":"direct","title":null,"lastSeq":0,"lastReadSeq":0,"maxExchangeTurns":6,
                  "members":[
                    {"memberType":"agent","memberId":"research","memberKey":"agent:research","role":"member","name":"Researcher"}

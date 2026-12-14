@@ -62,14 +62,15 @@ extension AppState {
             return
         }
         guard reasoningLevelsByProvider[provider] == nil else { return }
+        if provider == .codex, !AppSupport.isTestProcess, agentBackendOverrides[.codex] == nil {
+            await loadCodexCatalog()
+            if reasoningLevelsByProvider[.codex] != nil { return }
+        }
         if provider == .claudeCode, model != nil, claudeModels.isEmpty, !AppSupport.isTestProcess {
             await loadClaudeCatalog()
         }
         let levels = await backend(for: provider).availableReasoningLevels()
-        if provider == .codex, agentBackendOverrides[provider] == nil {
-            codexLevelsByModel = await codex.modelReasoningLevels
-            fastModeDefaults[.codex] = await codex.modelFastModeDefaults
-        }
+        guard reasoningLevelsByProvider[provider] == nil else { return }
         if !levels.isEmpty || (provider != .codex && provider != .claudeCode) {
             reasoningLevelsByProvider[provider] = levels
         }

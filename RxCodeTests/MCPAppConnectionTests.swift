@@ -50,27 +50,28 @@ final class MCPAppConnectionTests: XCTestCase {
         state.bindManagedMCP(sessionKey: "first", projectID: nil, provider: .codex)
         state.bindManagedMCP(sessionKey: "second", projectID: nil, provider: .claudeCode)
         let tools = await state.ideAvailableTools(forSession: "first")
-        let first = try XCTUnwrap(tools.first { $0.description.hasPrefix("first · dashboard.") })
-        let second = try XCTUnwrap(tools.first { $0.description.hasPrefix("second · dashboard.") })
-        XCTAssertNotEqual(first.name, second.name)
-        XCTAssertFalse(tools.contains { $0.description.hasPrefix("broken ·") })
-        XCTAssertFalse(tools.contains { $0.description.contains(" · refresh.") })
-        for (tool, marker) in [(first, "first"), (second, "second")] {
-            let result = try await state.ideHandleToolCall(name: tool.name, arguments: .object([:]), sessionKey: "first")
+        XCTAssertEqual(tools.filter { MCPRouter.handles($0.name) }.map(\.name), MCPRouter.tools.map(\.name))
+        for marker in ["first", "second"] {
+            let result = try await state.ideHandleToolCall(name: MCPRouter.use, arguments: [
+                "server": .string(marker), "tool": "dashboard", "arguments": .object([:])
+            ], sessionKey: "first")
             XCTAssertEqual(result["structuredContent"]?["server"]?.stringValue, marker)
         }
         let records = try await state.mcp.globalRecords()
         let id = try XCTUnwrap(records.first { $0.name == "first" }?.stableID)
+        let legacyName = MCPService.routedToolName(serverID: id, tool: "dashboard")
+        let get: JSONValue = ["server": "first", "tool": "dashboard"]
+        let descriptor = try await state.ideHandleToolCall(name: MCPRouter.get, arguments: get, sessionKey: "first")
+        XCTAssertTrue(descriptor.prettyJSONString.contains("inputSchema"))
         try await state.mcp.setAgentEnabled(serverID: id, agentID: AgentProvider.codex.rawValue, enabled: false)
-        do {
-            _ = try await state.ideHandleToolCall(name: first.name, arguments: .object([:]), sessionKey: "first")
-            XCTFail("A cached call bypassed the agent switch.")
-        } catch is IDEToolError {}
-        let refreshed = await state.ideAvailableTools(forSession: "first")
-        XCTAssertFalse(refreshed.contains { $0.name == first.name })
-        let other = await state.ideAvailableTools(forSession: "second")
-        XCTAssertTrue(other.contains { $0.name == first.name })
-        let result = try await state.ideHandleToolCall(name: first.name, arguments: .object([:]), sessionKey: "second")
+        let use: JSONValue = ["server": "first", "tool": "dashboard", "arguments": .object([:])]
+        for (name, args) in [(legacyName, JSONValue.object([:])), (MCPRouter.get, get), (MCPRouter.use, use)] {
+            do {
+                _ = try await state.ideHandleToolCall(name: name, arguments: args, sessionKey: "first")
+                XCTFail("A cached call bypassed the agent switch.")
+            } catch is IDEToolError {}
+        }
+        let result = try await state.ideHandleToolCall(name: legacyName, arguments: .object([:]), sessionKey: "second")
         XCTAssertEqual(result["structuredContent"]?["server"]?.stringValue, "first")
     }
 
@@ -117,8 +118,8 @@ final class MCPAppConnectionTests: XCTestCase {
         try await state.mcp.setAgentEnabled(serverID: serverID, agentID: sender, enabled: false)
         let allowed = await preflight()
         let tools = try XCTUnwrap(allowed.inProcessTools)
-        let dashboard = try XCTUnwrap(tools.tools.first { $0.description.contains("dashboard") })
-        let result = try await tools.call(dashboard.name, .object([:]))
+        XCTAssertEqual(tools.tools.map(\.name), MCPRouter.tools.map(\.name))
+        let result = try await tools.call(MCPRouter.use, ["server": "fixture", "tool": "dashboard", "arguments": .object([:])])
         XCTAssertEqual(result["structuredContent"]?["calls"], .number(1))
     }
 
@@ -316,6 +317,21 @@ private final class MCPFormFixture {
 }
 
 extension MCPAppConnectionTests {
+    func testClientServerNameCollisionDoesNotOpenSettingsConnection() async throws {
+        let fixture = try await MCPFormFixture()
+        defer { fixture.finish() }
+        for provider in [AgentProvider.codex, .claudeCode, .acp] {
+            fixture.app.sessionStates[fixture.thread] = SessionStreamState()
+            fixture.app.sessionStates[fixture.thread]?.agentProvider = provider
+            let resource = try await fixture.app.loadMCPApp(for: fixture.call, projectPath: fixture.project, sessionKey: fixture.thread)
+            XCTAssertNil(resource)
+        }
+        let routed = ToolCall(id: "ide", name: "mcp__rxcode-ide__mcp_use_tool",
+                              input: ["server": "weather", "tool": "dashboard", "arguments": [:]])
+        let resource = try await fixture.app.loadMCPApp(for: routed, projectPath: fixture.project, sessionKey: fixture.thread)
+        XCTAssertNotNil(resource)
+    }
+
     func testApprovedNativeSubmissionRefreshesOAuthOnceAndReplaysExactCall() async throws {
         let fixture = try await MCPFormFixture()
         defer { fixture.finish() }

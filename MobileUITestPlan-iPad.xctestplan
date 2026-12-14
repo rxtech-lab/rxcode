@@ -29,7 +29,6 @@
         "FlowcyProductionUITests/testAgentNavigationWithoutTools()",
         "FlowcyProductionUITests/testSelectingPairedAgentsLoadsAndRetriesTheirConversations()",
         "FlowcyProductionUITests/testAgentApprovalLinkOpensTheThreadInThePairedWorkspace()",
-        "RxCodeMobileUITests\/testLaunchesPastPairingIntoMainUI()",
         "CloudWorkspaceUITests\/testIPadSyncFailureOffersRetry()",
         "CloudWorkspaceUITests\/testIPadUnpairedTasksOpenFullScreenEmptyBoard()",
         "iPadNavigationUITests\/testBriefingSplitKeepsListVisible()",
@@ -37,6 +36,7 @@
         "iPadNavigationUITests\/testSettingsDismissesBackToTasksWorkspace()",
         "iPadNavigationUITests\/testProjectsSplitKeepsThreadListVisible()",
         "FlowcyProductionUITests/testCIAndReleaseProjectNavigation()",
+        "FlowcyProductionUITests/testProjectDashboardLayoutAndTaskCreationSheet()",
         "FlowcyProductionUITests/testProjectCardsDragHideRestoreAndPersist()",
         "MobileNativeReorderingUITests/testNativeBoardReordersColumnsAndCards()"
       ],

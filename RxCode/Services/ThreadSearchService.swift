@@ -46,7 +46,7 @@ actor ThreadSearchService {
 
     // MARK: - Stored types
 
-    private struct Chunk: Sendable {
+    struct Chunk: Sendable {
         let index: Int
         let projectId: UUID
         let text: String
@@ -139,8 +139,25 @@ actor ThreadSearchService {
 
     // MARK: - Indexing
 
-    /// Index a thread's content. Replaces any prior chunks for that thread.
-    /// Safe to call multiple times — re-indexing is idempotent.
+    /// Match by stored index because a failed embedding can leave gaps.
+    static func updateChunks(
+        previous: [Chunk], texts: [String], projectId: UUID, embed: (String) -> [Float]?
+    ) -> (chunks: [Chunk], changed: [Chunk], removed: [Int]) {
+        var old = Dictionary(previous.map { ($0.index, $0) }, uniquingKeysWith: { first, _ in first })
+        var chunks: [Chunk] = []
+        var changed: [Chunk] = []
+        for (i, text) in texts.enumerated() {
+            let cached = old[i]
+            let reusable = cached.flatMap { $0.text == text && !$0.vector.isEmpty ? $0 : nil }
+            guard let vector = reusable?.vector ?? embed(text) else { continue }
+            old.removeValue(forKey: i)
+            let chunk = Chunk(index: i, projectId: projectId, text: text, vector: vector)
+            chunks.append(chunk)
+            if reusable?.projectId != projectId { changed.append(chunk) }
+        }
+        return (chunks, changed, Array(old.keys))
+    }
+
     func indexThread(_ session: ChatSession) async {
         guard let store = threadStore else {
             logger.info("Skip index \(session.id, privacy: .public): threadStore not set (start() not called?)")
@@ -154,29 +171,25 @@ actor ThreadSearchService {
         let texts = chunkTexts(for: session)
         guard !texts.isEmpty else {
             logger.info("Skip index \(session.id, privacy: .public): no chunkable content (messages=\(session.messages.count), title=\"\(session.title, privacy: .public)\")")
-            await MainActor.run { store.deleteEmbeddingChunks(threadId: session.id) }
-            index.removeValue(forKey: session.id)
+            await removeThread(id: session.id)
             return
         }
 
-        var newChunks: [Chunk] = []
-        var embedFailures = 0
-        for (i, text) in texts.enumerated() {
-            guard let vec = embed(text) else {
-                embedFailures += 1
-                continue
-            }
-            newChunks.append(Chunk(index: i, projectId: session.projectId, text: text, vector: vec))
-        }
-
+        let previous = index[session.id]
+        let (newChunks, changed, removed) = Self.updateChunks(
+            previous: previous ?? [], texts: texts, projectId: session.projectId, embed: embed
+        )
+        let embedFailures = texts.count - newChunks.count
         if newChunks.isEmpty {
             logger.error("Failed to index \(session.id, privacy: .public): all \(texts.count) chunk(s) failed to embed")
             return
         }
 
+        guard !changed.isEmpty || !removed.isEmpty else { return }
+        let replaceAll = previous == nil
         index[session.id] = newChunks
         let threadId = session.id
-        let encodedChunks = newChunks.map { (chunk: $0, data: ThreadEmbeddingChunk.encode($0.vector)) }
+        let encodedChunks = changed.map { (chunk: $0, data: ThreadEmbeddingChunk.encode($0.vector)) }
         await MainActor.run {
             let rows = encodedChunks.map { chunk, data in
                 ThreadEmbeddingChunk(
@@ -190,7 +203,11 @@ actor ThreadSearchService {
                     updatedAt: .now
                 )
             }
-            store.replaceEmbeddingChunks(threadId: threadId, chunks: rows)
+            if replaceAll {
+                store.replaceEmbeddingChunks(threadId: threadId, chunks: rows)
+            } else {
+                store.updateEmbeddingChunks(threadId: threadId, changed: rows, removed: removed)
+            }
         }
         logger.info("Indexed thread \(session.id, privacy: .public): \(newChunks.count) chunks (\(embedFailures) embed failures, \(session.messages.count) messages)")
     }

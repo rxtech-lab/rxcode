@@ -24,6 +24,13 @@ extension IDEToolRegistry {
         .object(["type": .string("boolean"), "description": .string(description)])
     }
 
+    public static let agentAppsTool = IDETool(
+        name: "ide__agent_list_apps",
+        description: "List this agent’s saved native apps before creating one. Reopen a match with ide__show_ui, presentation mini_app, app containing only its id, and a short Text spec for older clients.",
+        visibility: .alwaysIDEOnly,
+        inputSchema: object([:])
+    )
+
     public static let agentMemoryTool = IDETool(
         name: "ide__agent_memory",
         description: "Read and maintain your own durable memory as an RxCode agent. action=list returns every note; add saves a new note; update replaces a note's content; delete removes one. Save preferences, facts and decisions worth keeping across conversations. Keep notes short and current; update instead of duplicating.",
@@ -290,7 +297,7 @@ extension IDEToolRegistry {
         if isConversation {
             if chatsWithUser { tools += agentMessagingTools }
             if chatsWithUser && role == .mainAgent { tools.append(agentSendEmailTool) }
-            tools += [agentRenameTool, agentSpawnSubagentTool, agentJobsTool, agentScheduleTool, agentHooksTool]
+            tools += [agentAppsTool, agentRenameTool, agentSpawnSubagentTool, agentJobsTool, agentScheduleTool, agentHooksTool]
             if hasTeammates { tools.append(agentContactTool) }
             if canSendAttachments { tools.append(sendAttachmentTool) }
         }
@@ -315,7 +322,7 @@ extension IDEToolRegistry {
 
     /// Every agent and computer-use tool name, for dispatch.
     public static let agentHubToolNames: Set<String> = Set([
-        agentMemoryTool.name, agentRenameTool.name, agentSpawnSubagentTool.name, agentRunBackgroundTaskTool.name, agentJobsTool.name,
+        agentAppsTool.name, agentMemoryTool.name, agentRenameTool.name, agentSpawnSubagentTool.name, agentRunBackgroundTaskTool.name, agentJobsTool.name,
         agentScheduleTool.name, agentHooksTool.name, agentContactTool.name, agentNotifyUserTool.name, computerScreenshotTool.name, computerActionTool.name,
         computerDelegateTool.name, sendAttachmentTool.name, agentSendEmailTool.name,
     ]).union(AgentMessagingTool.names)

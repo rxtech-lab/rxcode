@@ -14,13 +14,15 @@ extension AppState {
         var request = request
         // A subagent's prompt also shows in its main agent's conversation.
         request.relaySessionId = helperPromptRelay(forSession: request.sessionId)?.conversation
+        // SDK resolvers can still send the turn's initial placeholder after session/new.
+        request = request.resolvingSessionIDs(resolveCurrentSessionId)
         if CodingPlanQuestions.owns(request.id) {
             // A stopped turn may already have withdrawn this queued notification.
             guard let id = request.sessionId.flatMap(UUID.init(uuidString:)),
                   codingPlanRooms[id]?.questions?.isPending(request.id) == true else { return }
         }
         mobilePendingRequests[request.id] = request
-        let sessionID = request.sessionId.map(resolveCurrentSessionId)
+        let sessionID = request.sessionId
         let isQuestion = request.toolName == "AskUserQuestion"
         for window in registeredWindows() {
             window.pendingPermissions.removeAll { $0.id == request.id }
@@ -53,6 +55,27 @@ extension AppState {
                 ))
             }
         }
+    }
+
+    /// A prompt can also arrive before the thread is renamed. Update the queued
+    /// copies in place without firing a second permission hook or reopening a sheet.
+    func refreshPendingPermissionSessions() {
+        guard !mobilePendingRequests.isEmpty else { return }
+        let windows = registeredWindows()
+        var changed: [PermissionRequest] = []
+        for request in mobilePendingRequests.values {
+            let current = request.resolvingSessionIDs(resolveCurrentSessionId)
+            guard current.sessionId != request.sessionId || current.relaySessionId != request.relaySessionId else { continue }
+            mobilePendingRequests[request.id] = current
+            for window in windows {
+                if let index = window.pendingPermissions.firstIndex(where: { $0.promptID == request.promptID }) {
+                    window.pendingPermissions[index] = current
+                }
+            }
+            changed.append(current)
+        }
+        if changed.contains(where: \.needsMobileConfirmation) { broadcastMobileConfirmationQueue() }
+        if changed.contains(where: { $0.toolName == "AskUserQuestion" }) { broadcastMobileQuestionQueue() }
     }
 
     func conversationPermissionMode(_ mode: PermissionMode, in window: WindowState) -> PermissionMode {

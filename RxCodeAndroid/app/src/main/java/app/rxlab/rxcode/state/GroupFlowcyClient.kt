@@ -104,6 +104,20 @@ internal class GroupFlowcyClient(private val context: Context) {
         }
     }
 
+    suspend fun accessToken(rejected: String? = null): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = prefs.getString("access", null) ?: error("Sign in to Flowcy.")
+            if (rejected == null || current != rejected) return@withLock current
+            val refresh = prefs.getString("refresh", null)
+            if (refresh == null) {
+                clearAccount()
+                error("Sign in to Flowcy.")
+            }
+            exchange(FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh), true)
+            prefs.getString("access", null) ?: error("Sign in to Flowcy.")
+        }
+    }
+
     private fun request(path: String, body: JsonObject? = null, refresh: Boolean = true): JsonObject {
         val access = prefs.getString("access", null) ?: error("Sign in to Flowcy.")
         val builder = Request.Builder().url(base + path).header("Authorization", "Bearer " + access)

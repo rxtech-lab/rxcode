@@ -21,6 +21,13 @@ struct InspectorTerminal: Identifiable {
 
 @Observable
 final class InspectorTerminalStore {
+    // Inspectors in separate windows may own terminals for the same thread.
+    static let liveStores = NSHashTable<InspectorTerminalStore>.weakObjects()
+
+    init() {
+        Self.liveStores.add(self)
+    }
+
     private static let maximumRetainedSessions = 12
 
     struct Key: Hashable {

@@ -88,12 +88,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
         attempt.title = plaintext.title
         attempt.body = plaintext.body
-        var userInfo = attempt.userInfo
-        userInfo["rxcodePreparedNotification"] = true
-        if let sessionID = plaintext.sessionID { userInfo["sessionId"] = sessionID }
-        if let projectID = plaintext.projectID { userInfo["projectId"] = projectID.uuidString }
-        if let kind = plaintext.kind { userInfo["kind"] = kind }
-        attempt.userInfo = userInfo
+        attempt.userInfo = plaintext.preparedUserInfo(attempt.userInfo)
         logger.info("[NSE] decrypted notification request=\(request.identifier, privacy: .public) kind=\(plaintext.kind ?? "<nil>", privacy: .public) sessionID=\(plaintext.sessionID ?? "<nil>", privacy: .public)")
         guard plaintext.agentAvatar != nil else {
             finish(with: attempt)

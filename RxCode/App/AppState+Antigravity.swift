@@ -393,10 +393,10 @@ extension AppState {
     }
 
     nonisolated static func isAntigravityCLIUpToDate(installed: String?, latest: String) -> Bool {
-        AgentRuntimeVersion.parse(installed) != nil
-            && AgentRuntimeVersion.parse(latest) == latest
+        RxCodeCore.AgentRuntimeVersion.parse(installed) != nil
+            && RxCodeCore.AgentRuntimeVersion.parse(latest) == latest
             && !latest.components(separatedBy: "+")[0].contains("-")
-            && !AgentRuntimeVersion.isUpdate(latest, for: installed)
+            && !RxCodeCore.AgentRuntimeVersion.isUpdate(latest, for: installed)
     }
 
     // MARK: - Uninstall

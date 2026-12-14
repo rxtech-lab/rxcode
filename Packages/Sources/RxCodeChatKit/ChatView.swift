@@ -118,9 +118,9 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
                 emptyStateLayout
             } else {
                 messageScrollView
-
-                composer
+                // Follow-ups sit above the input so they don't move it when they appear.
                 bottomAccessory
+                composer
             }
 
             if showsStatusLine { StatusLineView(accessory: statusAccessory) }
@@ -209,35 +209,48 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
     }
 
     private var emptyStateHeader: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: windowState.selectedProject?.isGlobalChat == false ? "folder.fill" : "sparkles")
-                .font(.system(size: ClaudeTheme.size(17), weight: .medium))
+                .font(.system(size: ClaudeTheme.size(20), weight: .medium))
                 .foregroundStyle(ClaudeTheme.accent)
-                .frame(width: 40, height: 40)
-                .background(ClaudeTheme.accentSubtle, in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium))
-                .overlay {
-                    RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium)
-                        .strokeBorder(ClaudeTheme.accent.opacity(0.25), lineWidth: 1)
+                .frame(width: 48, height: 48)
+                .background {
+                    RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusLarge)
+                        .fill(ClaudeTheme.accentSubtle)
+                        .shadow(color: ClaudeTheme.accent.opacity(0.25), radius: 16, y: 4)
                 }
+                .overlay {
+                    RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusLarge)
+                        .strokeBorder(ClaudeTheme.accent.opacity(0.3), lineWidth: 1)
+                }
+                .padding(.bottom, 2)
                 .accessibilityHidden(true)
 
             Text(emptyStateTitle)
-                .font(.system(size: ClaudeTheme.size(24), weight: .semibold))
+                .font(.system(size: ClaudeTheme.size(26), weight: .semibold))
                 .foregroundStyle(ClaudeTheme.textPrimary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
             if let emptyStateSubtitle {
-                Text(verbatim: emptyStateSubtitle)
-                    .font(.system(size: ClaudeTheme.size(12), design: .monospaced))
-                    .foregroundStyle(ClaudeTheme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(emptyStateSubtitle)
+                Label {
+                    Text(verbatim: emptyStateSubtitle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "folder")
+                }
+                .font(.system(size: ClaudeTheme.size(11), design: .monospaced))
+                .foregroundStyle(ClaudeTheme.textTertiary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(ClaudeTheme.surfaceSecondary.opacity(0.5)))
+                .overlay(Capsule().strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1))
+                .help(emptyStateSubtitle)
             }
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 4)
+        .padding(.bottom, 8)
         .accessibilityElement(children: .combine)
     }
 
@@ -249,7 +262,7 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
         VStack(spacing: 0) {
             Spacer(minLength: 24)
 
-            VStack(spacing: 22) {
+            VStack(spacing: 18) {
                 emptyStateHeader
 
                 composer

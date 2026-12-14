@@ -72,7 +72,7 @@ public enum JSONUICatalog {
     public static let elementTypes = containerTypes.union(leafTypes)
     public static let inputTypes: Set<String> = ["TextField", "TextEditor", "Toggle", "Picker", "Slider"]
     public static let presentationTypes: Set<String> = ["Sheet", "Dialog", "Overlay", "Alert", "ConfirmationDialog"]
-    public static let actionTypes: Set<String> = ["present", "dismiss", "set", "reset", "submit", "view_project", "view_thread"]
+    public static let actionTypes: Set<String> = ["invoke", "present", "dismiss", "set", "reset", "submit", "view_project", "view_thread"]
     public static let tones = ["default", "muted", "accent", "positive", "negative", "warning"]
     public static let maxElements = 300
     public static let maxDepth = 24

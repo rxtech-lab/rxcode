@@ -387,7 +387,7 @@ extension AppState {
     ///   handled either way so a trailing `.result` can't re-fire them.
     @discardableResult
     func cancelStreaming(
-        in window: WindowState, fireStopHooks: Bool = true, waitForACPResponse: Bool = false
+        in window: WindowState, fireStopHooks: Bool = true
     ) async -> Bool {
         let key = window.currentSessionId ?? window.newSessionKey
         let project = window.selectedProject
@@ -395,7 +395,7 @@ extension AppState {
         let streamToCancel = sessionStates[key]?.activeStreamId
         let agent = backend(for: provider, streamID: streamToCancel)
         let attemptID = streamToCancel.map { backendStreamID($0) }
-        let hasACPSession = sessionStates[key]?.providerSessionIds[AgentProvider.acp.rawValue] != nil
+
         usageLimitResumeTasks.removeValue(forKey: key)?.cancel()
         sessionStates[key]?.todoContinuationSource = nil
         sessionStates[key]?.streamTask?.cancel()
@@ -456,20 +456,6 @@ extension AppState {
         window.showError = false
         window.errorMessage = nil
 
-        // ACP must return wire-level cancelled outcomes to pending permission
-        // requests before the shared permission UI clears their decisions.
-        let acp = agent as? ACPService
-        var acpSettled = true
-        if let streamToCancel = attemptID, let acp {
-            if waitForACPResponse {
-                acpSettled = await acp.prepareQueuedFollowUp(
-                    cancelling: streamToCancel, sessionKey: key, requiresSession: hasACPSession
-                )
-            } else {
-                await acp.cancel(streamId: streamToCancel)
-            }
-        }
-
         // A backend can already have withdrawn its approval when its stream task was cancelled.
         let resolvedID = resolveCurrentSessionId(key)
         let sessionIDs = Set(sessionIdRedirect.keys.filter { resolveCurrentSessionId($0) == resolvedID }).union([resolvedID])
@@ -477,7 +463,7 @@ extension AppState {
         let cancelled = await permission.cancelPending(sessionIDs: sessionIDs)
         clearResolvedPermissionRequests(displayed + cancelled)
 
-        if let streamToCancel = attemptID, acp == nil {
+        if let streamToCancel = attemptID {
             await agent.cancel(streamId: streamToCancel)
         }
 
@@ -523,7 +509,7 @@ extension AppState {
                 ))
             }
         }
-        return acpSettled
+        return true
     }
 
     func recordStreamingDuration(for key: String) {

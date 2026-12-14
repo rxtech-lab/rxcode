@@ -53,3 +53,5 @@ android/.idea
 # Downloaded Swift filter compiler and WASI SDK
 .toolchains/
 *.pyc
+/undefined/
+/.build/

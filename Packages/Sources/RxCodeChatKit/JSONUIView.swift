@@ -38,6 +38,8 @@ public struct JSONUIToolCard: View {
     @Environment(\.openJSONUIDialog) private var openDialog
     @Environment(\.openJSONUIMiniApp) private var openMiniApp
     @Environment(\.isAgentConversation) private var isAgentConversation
+    @Environment(\.agentAppDestination) private var appDestination
+    @State private var showingApp = false
     @State private var showsDetails = false
 
     public init(toolCall: ToolCall, isStreaming: Bool = false) {
@@ -47,7 +49,15 @@ public struct JSONUIToolCard: View {
 
     public var body: some View {
         let payload = JSONUITool.payload(from: toolCall.input)
-        if payload.presentation == .miniApp, let openMiniApp, let spec = payload.spec,
+        let args = toolCall.input["arguments"]?.objectValue ?? toolCall.input
+        if payload.presentation == .miniApp, let appDestination,
+           let rawID = args["app"]?["id"]?.stringValue, let id = UUID(uuidString: rawID),
+           !toolCall.isError, !isStreaming {
+            JSONUIMiniAppCard(title: payload.title, summary: payload.summary) { showingApp = true }
+                .sheet(isPresented: $showingApp) {
+                    appDestination(id, args).environment(\.closeAgentApp, { showingApp = false })
+                }
+        } else if payload.presentation == .miniApp, let openMiniApp, let spec = payload.spec,
            spec.issues.isEmpty, !toolCall.isError {
             JSONUIMiniAppCard(title: payload.title, summary: payload.summary) {
                 openMiniApp(payload.title, spec)

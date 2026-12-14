@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 import RxCodeCore
 @testable import RxCode
@@ -193,5 +195,270 @@ final class MCPConnectionRoutingTests: XCTestCase {
         XCTAssertEqual(servers.keys.sorted(), ["rxcode-ide"], file: file, line: line)
         let codex = await service.codexConfigOverrides(projectPath: project, bridgeCommand: bridge)
         XCTAssertEqual(codex.filter { $0.hasPrefix("mcp_servers.") && $0.contains("command=") }.count, 1)
+    }
+}
+
+// MARK: - Lazy router and catalog
+
+@MainActor
+final class MCPRouterTests: XCTestCase {
+    private var root: URL!
+    private var service: MCPService!
+    private let scope = MCPService.ToolScope(agentID: "codex", projectPath: nil)
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        service = makeService()
+        try fixture.write(to: root.appendingPathComponent("server.py"), atomically: true, encoding: .utf8)
+        try await add("tracker")
+    }
+
+    override func tearDown() async throws {
+        try FileManager.default.removeItem(at: root)
+    }
+
+    private func makeService() -> MCPService {
+        MCPService(baseURL: root, claudeService: ClaudeService(cliStore: CLISessionStore(metaStore: SessionMetaStore())))
+    }
+
+    private func add(_ name: String) async throws {
+        try await service.add(spec: .init(name: name, command: "/usr/bin/python3",
+                                         args: [root.appendingPathComponent("server.py").path, name]),
+                              scope: .user, projectPath: nil)
+    }
+
+    private func starts(_ name: String = "tracker") -> Int {
+        (try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8).count) ?? 0
+    }
+
+    private func waitForStart() async throws {
+        for _ in 0..<200 {
+            if starts() > 0 { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Fixture did not start")
+    }
+
+    func testSessionApprovalCoversOnlyOneServerAndTool() async {
+        let server = PermissionServer()
+        let (_, events) = await server.subscribe()
+        let cases = [("one", "tracker", "find"), ("two", "tracker", "find"),
+                     ("three", "tracker", "publish"), ("four", "calendar", "find")]
+        let pending = cases.map { id, target, operation in
+            Task {
+                await server.requestDecision(toolUseId: id, sessionId: "test", toolName: MCPRouter.use,
+                    toolInput: ["server": .string(target), "tool": .string(operation), "arguments": .object([:])],
+                    mode: .default)
+            }
+        }
+        var requests = events.makeAsyncIterator()
+        for _ in cases { _ = await requests.next() }
+        let covered = await server.respond(toolUseId: "one", decision: .allowSessionTool)
+        XCTAssertEqual(covered, ["two"])
+        _ = await server.cancelPending(sessionId: "test")
+        for (index, task) in pending.enumerated() {
+            let outcome = await task.value
+            XCTAssertEqual(outcome, index < 2 ? .allow : .deny)
+        }
+    }
+
+    func testColdStartupAndLookupApprovals() async throws {
+        let names = await service.routedTools(in: scope).map(\.name)
+        XCTAssertEqual(names, ["mcp_search_tools", "mcp_get_tool", "mcp_use_tool"])
+        XCTAssertEqual(starts(), 0)
+        for name in names {
+            let qualified = IDEToolRegistry.mcpToolPrefix + name
+            XCTAssertEqual(IDEToolRegistry.skipsApproval(forQualifiedName: qualified), name != MCPRouter.use)
+            XCTAssertEqual(ACPService.isIDEPermissionExempt(["title": .string(qualified)]), name != MCPRouter.use)
+        }
+        let result = try await service.lookupTools(MCPRouter.search, input: [:], scope: scope)
+        XCTAssertEqual(result["pending"], ["tracker"])
+        let list = try await service.lookupTools(MCPRouter.search, input: ["server": "tracker"], scope: scope)
+        XCTAssertEqual(list["tools"]?.arrayValue?.count, 20)
+        XCTAssertEqual(list["next_offset"], 20)
+        XCTAssertFalse(list.prettyJSONString.contains("inputSchema"))
+        let next = try await service.lookupTools(MCPRouter.search, input: ["offset": 20], scope: scope)
+        XCTAssertEqual(next["tools"]?.arrayValue?.count, 5)
+        XCTAssertEqual(starts(), 1)
+    }
+
+    func testSharedCacheRestartForceRefreshAndFailure() async throws {
+        let infos = try await service.list(projectPath: nil)
+        let info = try XCTUnwrap(infos.first)
+        let mcp = try XCTUnwrap(service)
+        async let refresh = mcp.settingsCatalog(info, request: .force)
+        try await waitForStart()
+        let get = try await mcp.lookupTools(MCPRouter.get, input: ["server": "tracker", "tool": "find_0"], scope: scope)
+        XCTAssertEqual(get["descriptor"]?["inputSchema"]?["type"], "object")
+        let first = await refresh
+        XCTAssertEqual(first?.probe.tools.count, 25)
+        XCTAssertEqual(starts(), 1)
+        let due = try XCTUnwrap(first?.nextRefresh)
+        XCTAssertTrue((3600...7200).contains(due.timeIntervalSinceNow))
+        let restarted = makeService()
+        let saved = await restarted.settingsCatalog(info, request: .scheduled)
+        XCTAssertEqual(saved?.probe.tools.count, 25)
+        XCTAssertEqual(starts(), 1)
+        try Data().write(to: root.appendingPathComponent("offline"))
+        let failed = await restarted.settingsCatalog(info, request: .force)
+        XCTAssertEqual(failed?.probe.ok, false)
+        XCTAssertEqual(failed?.stale, true)
+        XCTAssertEqual(failed?.probe.tools.count, 25)
+        _ = await restarted.settingsCatalog(info, request: .scheduled)
+        XCTAssertEqual(starts(), 2)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("offline"))
+        try Data().write(to: root.appendingPathComponent("changed"))
+        let fresh = await restarted.settingsCatalog(info, request: .force)
+        XCTAssertEqual(fresh?.probe.tools.count, 1)
+        XCTAssertEqual(fresh?.stale, false)
+        XCTAssertEqual(starts(), 3)
+    }
+
+    func testRevocationDuringDiscoveryCannotRepopulateCatalog() async throws {
+        let mcp = try XCTUnwrap(service)
+        let infos = try await mcp.list(projectPath: nil)
+        let info = try XCTUnwrap(infos.first)
+        async let refresh = mcp.settingsCatalog(info, request: .force)
+        try await waitForStart()
+        try await mcp.setGlobalEnabled(name: info.name, enabled: false)
+        let discarded = await refresh
+        XCTAssertNil(discarded)
+        let offered = await mcp.routedTools(in: scope)
+        XCTAssertTrue(offered.isEmpty)
+        let result = try await mcp.lookupTools(MCPRouter.search, input: [:], scope: scope)
+        XCTAssertEqual(result["tools"], [])
+    }
+
+    func testLiveValidationAndSingleInvocation() async throws {
+        for tool in ["hidden", "find_0"] {
+            do {
+                _ = try await service.callRoutedTool(MCPRouter.use,
+                    arguments: ["server": "tracker", "tool": .string(tool), "arguments": .object([:])],
+                    in: scope, validateScope: {})
+                XCTFail("Invalid or hidden call succeeded")
+            } catch {}
+        }
+        XCTAssertEqual(starts("calls"), 0)
+        let value = try await service.callRoutedTool(MCPRouter.use,
+            arguments: ["server": "tracker", "tool": "find_0", "arguments": ["key": "ABC"]],
+            in: scope, validateScope: {})
+        XCTAssertEqual(value["content"]?[0]?["text"], "ok")
+        XCTAssertEqual(starts("calls"), 1)
+    }
+
+    func testIndependentProjectsAndBoundedQueue() async throws {
+        try await add("second")
+        try await add("third")
+        _ = try await service.lookupTools(MCPRouter.search, input: [:], scope: scope)
+        let catalog = await service.catalog
+        XCTAssertEqual(catalog.running, 2)
+        XCTAssertEqual(catalog.pending.count, 1)
+        for server in ["third", "tracker", "second"] {
+            _ = try await service.lookupTools(MCPRouter.search, input: ["server": .string(server)], scope: scope)
+            XCTAssertEqual(starts(server), 1)
+        }
+        let project = MCPService.ToolScope(agentID: "codex", projectPath: root.path)
+        _ = try await service.lookupTools(MCPRouter.search, input: ["server": "tracker"], scope: project)
+        XCTAssertEqual(starts(), 2)
+    }
+
+    func testOpeningServerDisplaysCacheAndForcesOnlyThatServer() async throws {
+        try await add("calendar")
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        state.mcp = service
+        await state.refreshMCPServers()
+        let info = try XCTUnwrap(state.mcpServers.first { $0.name == "tracker" })
+        await state.probeMCPServer(info: info)
+        XCTAssertEqual(state.mcpProbeResults[info.id]?.tools.count, 25)
+        try Data().write(to: root.appendingPathComponent("changed"))
+        let rootView = MCPSettingsTab().environment(state).frame(width: 820, height: 410)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: rootView))
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        try await Task.sleep(for: .milliseconds(350))
+        try capture(window, "MCP servers")
+        var elements: [AnyObject] = [window]
+        while let item = elements.popLast() {
+            if item.accessibilityLabel?() == "View details for tracker" {
+                XCTAssertEqual(item.accessibilityPerformPress?(), true)
+                break
+            }
+            if let children = item.accessibilityChildren?() { elements += children.map { $0 as AnyObject } }
+        }
+        let deadline = ContinuousClock.now + .seconds(6)
+        while starts() < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(state.mcpProbeResults[info.id]?.tools.count, 25)
+        while state.mcpInFlightProbes.contains(info.id), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertEqual(starts(), 2)
+        XCTAssertEqual(starts("calendar"), 0)
+        XCTAssertEqual(state.mcpProbeResults[info.id]?.tools.count, 1)
+        try await Task.sleep(for: .milliseconds(250))
+        try capture(XCTUnwrap(window.attachedSheet), "MCP server details")
+    }
+
+    private func capture(_ window: NSWindow, _ name: String) throws {
+        let view = try XCTUnwrap(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        // Hosting views are transparent. Capture them against the native window surface.
+        let surface = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: surface))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            view.bounds.fill()
+            _ = bitmap.draw(in: view.bounds, from: NSRect(origin: .zero, size: bitmap.size),
+                            operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        XCTAssertEqual(surface.colorAt(x: 1, y: 1)?.alphaComponent, 1)
+        let png = try XCTUnwrap(surface.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private var fixture: String {
+        #"""
+        import sys, json, pathlib, time
+        root = pathlib.Path(__file__).parent
+        def mark(name):
+            with (root / name).open('a') as f:
+                f.write('x')
+        mark(sys.argv[1])
+        if (root / 'offline').exists():
+            sys.exit(1)
+        for line in sys.stdin:
+            req = json.loads(line)
+            if 'id' not in req:
+                continue
+            result = {}
+            if req['method'] == 'initialize':
+                result = {'serverInfo':{'name':'Issue Tracker','version':'1.0'}}
+            if req['method'] == 'tools/list':
+                time.sleep(.35)
+                count = 1 if (root / 'changed').exists() else 25
+                schema = {'type':'object', 'properties':{'key':{'type':'string'}}, 'required':['key']}
+                tools = [{'name': 'find_issue' if count == 1 else 'find_' + str(i), 'inputSchema':schema} for i in range(count)]
+                tools.append({'name':'hidden','inputSchema':{'type':'object'},'_meta':{'ui':{'visibility':['app']}}})
+                result = {'tools':tools}
+            elif req['method'] == 'tools/call':
+                mark('calls')
+                result = {'content':[{'type':'text','text':'ok'}]}
+            print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':result}), flush=True)
+        """#
     }
 }

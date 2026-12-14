@@ -142,7 +142,7 @@ extension AppState {
         onSteeringAvailable: (@MainActor @Sendable (Bool) -> Void)? = nil,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
     ) async throws -> PlanningTurn {
-        let parts = model.provider == .acp ? acpSelectionParts(for: model.id) : nil
+        let parts = planningACPSelectionParts(for: model)
         let spec = parts.flatMap { selection in acpClients.first { $0.enabled && $0.id == selection.clientId } }
         if model.provider == .acp && spec == nil {
             throw PlanningTurnError(message: "The selected ACP client is unavailable.")

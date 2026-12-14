@@ -26,6 +26,7 @@ public final class JSONUIInteraction {
     var notice: String?
     var feedback = 0
     let onSubmit: (([String: JSONValue]) -> Void)?
+    var onInvoke: ((String, [String: JSONValue]) -> Void)?
     var onHostAction: ((JSONUIHostAction) -> Void)?
     private let nativeApp: (document: MCPJSONUIResource, submit: MCPJSONUISubmit)?
     private var operations: [String: Task<Void, Never>] = [:]
@@ -67,6 +68,8 @@ public final class JSONUIInteraction {
         feedback += 1
         let scope = (action["target"]?.stringValue ?? formID).map { spec.inputNames(in: $0) }
         switch type {
+        case "invoke":
+            if let name = action["name"]?.stringValue { onInvoke?(name, values) }
         case "present":
             guard presented == nil, let target = action["target"]?.stringValue,
                   let element = spec.elements[target], JSONUICatalog.presentationTypes.contains(element.type) else { return }

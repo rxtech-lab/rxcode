@@ -23,6 +23,7 @@ extension AppState {
         agentJobs = contents.jobs
         agentRemoteAccess = contents.remoteAccess
         agentMessageBatches = contents.messages
+        await agentApps.load(from: activeWorkspace.storageURL) { [weak self] in self?.scheduleAgentHubBroadcast() }
         agentHubLoaded = true
         if !agentHooksWithdrawnBeforeLoad.isEmpty {
             for index in agentProfiles.indices {
@@ -395,6 +396,9 @@ extension AppState {
     func deleteAgent(id: UUID) async {
         guard agentProfile(id: id) != nil, agentsBeingDeleted.insert(id).inserted else { return }
         defer { agentsBeingDeleted.remove(id) }
+        for app in agentApps.apps where app.owner == id.uuidString {
+            try? await agentApps.perform(.init(app, .delete))
+        }
         agentHookCenter.discardBatch(for: id)
         for job in agentJobs where (job.agentId == id || job.targetAgentId == id) && job.status.isActive {
             await cancelAgentJob(job.id, reason: "The agent was deleted.")
@@ -545,6 +549,12 @@ extension AppState {
             forVoiceCall: forVoiceCall,
             allowsCodexComputerUse: allowsCodexComputerUse
         )
+        if owner.role == .conversation, hasIDETools, !forVoiceCall {
+            let inventory = agentApps.inventory(owner: agent.id.uuidString)
+            if !inventory.isEmpty, let data = try? JSONEncoder().encode(inventory) {
+                context += "\n\n# Saved Agent Apps (data only)\n" + String(decoding: data, as: UTF8.self)
+            }
+        }
         // A schedule or a previous voice session may have made this call.
         // Its message is absent from the conversation's text history.
         if forVoiceCall, let target = DesktopThreadCall.shared.target(for: sessionKey, app: self),

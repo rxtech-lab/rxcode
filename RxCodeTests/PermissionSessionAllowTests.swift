@@ -16,6 +16,50 @@ final class PermissionSessionAllowTests: XCTestCase {
         return received
     }
 
+    @MainActor
+    func testQueuedPermissionFollowsSessionChangesWithoutLosingItsDecision() async throws {
+        let app = AppState(startBackgroundServices: false)
+        let window = WindowState()
+        window.currentSessionId = "pending-turn"
+        app.registerLiveWindow(window)
+        let server = app.permission
+        let turn = UUID()
+        _ = await server.beginSDKTurn(turn, mode: .auto)
+        let (token, stream) = await server.subscribe()
+        let decision = Task {
+            await server.requestDecision(toolUseId: "edit", sessionId: "pending-turn", toolName: "Edit",
+                                         toolInput: [:], mode: .auto, sdkTurnID: turn)
+        }
+        var iterator = stream.makeAsyncIterator()
+        let pending = await iterator.next()
+        await server.unsubscribe(token: token)
+        let original = try XCTUnwrap(pending)
+        app.queuePermissionRequest(original)
+        window.presentedPermissionId = original.id
+
+        app.promoteStreamingThread(from: "pending-turn", to: "native", cwd: "/", in: window)
+        app.promoteStreamingThread(from: "native", to: "compacted", cwd: "/", in: window)
+        let reopened = WindowState()
+        reopened.currentSessionId = "compacted"
+        app.registerLiveWindow(reopened)
+        for view in [window, reopened] {
+            let queued = try XCTUnwrap(view.pendingPermissions.first)
+            XCTAssertEqual(queued.promptID, original.promptID)
+            XCTAssertTrue(queued.isShown(inSession: view.currentSessionId))
+            XCTAssertFalse(queued.isShown(inSession: "pending-turn"))
+            XCTAssertFalse(queued.isShown(inSession: "unrelated"))
+        }
+        XCTAssertEqual(window.presentedPermissionId, original.id)
+        let request = try XCTUnwrap(window.pendingPermissions.first)
+        await app.respondToPermission(request, decision: .allow, in: window)
+        await server.endSDKTurn(turn)
+        let outcome = await decision.value
+        XCTAssertEqual(outcome, .allow)
+        XCTAssertNil(window.presentedPermissionId)
+        XCTAssertTrue(reopened.pendingPermissions.isEmpty)
+        XCTAssertTrue(app.mobilePendingRequests.isEmpty)
+    }
+
     func testSessionToolAllowResolvesQueuedSiblingRequests() async {
         let server = PermissionServer()
         let (_, stream) = await server.subscribe()

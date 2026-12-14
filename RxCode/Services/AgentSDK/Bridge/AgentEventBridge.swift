@@ -27,11 +27,14 @@ nonisolated final class AgentEventBridge {
     private let acpClientID: String?
     private let startedAt = Date()
 
+    // Only clients that emit one assistant message per model round opt in.
+    private var assistantRounds: Int?
     private var sessionID: String?
     private var contextWindow: RxAgentCore.ContextWindowInfo?
     private var latestUsage: RxAgentCore.UsageInfo?
 
-    init(acpClientID: String? = nil) {
+    init(acpClientID: String? = nil, countAssistantRounds: Bool = false) {
+        assistantRounds = countAssistantRounds ? 0 : nil
         self.acpClientID = acpClientID
     }
 
@@ -58,6 +61,9 @@ nonisolated final class AgentEventBridge {
                 claudeCodeVersion: nil
             ))]
 
+        case .userInputAccepted(let text):
+            return [.user(UserMessage(toolUseId: nil, content: text, isError: false, isReplay: true))]
+
         case .textDelta(let text):
             return [.textDelta(text)]
 
@@ -74,6 +80,7 @@ nonisolated final class AgentEventBridge {
             return [.user(UserMessage(toolUseId: id, content: content, isError: isError))]
 
         case .messageEnded(let id, let usage):
+            assistantRounds? += 1
             guard let usage else { return [] }
             latestUsage = usage
             // Delivered as an `.assistant` with no content because that is the
@@ -138,7 +145,9 @@ nonisolated final class AgentEventBridge {
                 model: nil,
                 claudeCodeVersion: nil,
                 taskId: task.taskID,
-                taskStatus: task.status == .started ? nil : task.status.rawValue
+                // `detail` is the CLI's own status (e.g. "killed"), which the
+                // stream loop checks for a terminal `task_updated`.
+                taskStatus: task.status == .started ? nil : (task.detail ?? task.status.rawValue)
             ))]
 
         case .turnEnded(let result):
@@ -153,7 +162,9 @@ nonisolated final class AgentEventBridge {
             // but the turn still has to be closed out, so it ends as a
             // non-error result.
             let isError = error != .cancelled
-            return [.result(makeResult(isError: isError, durationMS: nil, isBackgroundFollowUp: false))]
+            let result = StreamEvent.result(makeResult(isError: isError, durationMS: nil, isBackgroundFollowUp: false))
+            if let failure = acpFailureEvent(error) { return [failure, result] }
+            return [result]
 
         // Structural and diagnostic events with no RxCode equivalent.
         case .turnStarted, .messageStarted, .blockStarted, .blockEnded, .diagnostic:
@@ -177,6 +188,22 @@ nonisolated final class AgentEventBridge {
 
     // MARK: - Private
 
+    private func acpFailureEvent(_ error: AgentError) -> StreamEvent? {
+        guard let clientID = acpClientID else { return nil }
+        switch error {
+        case .acpSessionRestoreFailed(let sessionID, let message):
+            return .acpRestoreFailed(.init(sessionId: sessionID, clientId: clientID, message: message))
+        case .acpManualModeSwitchFailed(let modeID, let message):
+            let mode = modeID.flatMap(RxCodeCore.PermissionMode.init(rawValue:))
+            return .acpModeStateChanged(.init(
+                clientId: clientID, availableModes: [], confirmedMode: mode, hasNativeAuto: mode == .auto,
+                isAntigravity: AppState.isAntigravityClientID(clientID), modeSwitchFailed: true,
+                failureMessage: message, holdNextPromptForManualConfirmation: true
+            ))
+        default: return nil
+        }
+    }
+
     private func makeResult(isError: Bool, durationMS: Int?, isBackgroundFollowUp: Bool) -> ResultEvent {
         ResultEvent(
             durationMs: durationMS.map(Double.init)
@@ -184,7 +211,7 @@ nonisolated final class AgentEventBridge {
             totalCostUsd: latestUsage?.totalCostUSD,
             sessionId: sessionID ?? "",
             isError: isError,
-            totalTurns: nil,
+            totalTurns: isError ? nil : assistantRounds,
             usage: latestUsage.map(RxCodeCore.UsageInfo.init),
             contextWindow: contextWindow.map(RxCodeCore.ContextWindowInfo.init),
             originKind: isBackgroundFollowUp ? "task-notification" : nil

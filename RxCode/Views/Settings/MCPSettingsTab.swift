@@ -74,7 +74,7 @@ struct MCPSettingsTab: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("MCP Servers")
                     .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                Text("Configure Model Context Protocol servers used by Claude Code, Codex, and ACP clients.")
+                Text("These settings control tools shared through the IDE. Claude Code, Codex, and ACP clients keep their own MCP settings.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
             }
@@ -185,7 +185,6 @@ struct MCPSettingsTab: View {
                         MCPServerRow(
                             server: server,
                             projectPath: appState.activeProjectPath,
-                            probe: appState.mcpProbeResults[server.id],
                             isProbing: appState.mcpInFlightProbes.contains(server.id),
                             onTest: { Task { await appState.probeMCPServer(info: server) } },
                             onAuthenticate: { authenticationServer = server },
@@ -234,7 +233,6 @@ struct MCPSettingsTab: View {
 private struct MCPServerRow: View {
     let server: MCPServerInfo
     let projectPath: String?
-    let probe: MCPProbeResult?
     let isProbing: Bool
     let onTest: () -> Void
     let onAuthenticate: () -> Void
@@ -249,32 +247,43 @@ private struct MCPServerRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                statusDot
-                if server.isMCPRouter || server.marketplace?.iconURL != nil {
-                    MCPMarketplaceIcon(url: server.marketplace?.iconURL, isMCPRouter: server.isMCPRouter, size: 30)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: server.name)
-                            .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                        transportBadge
-                        if server.marketplace != nil {
-                            marketplaceBadge
+                Button { showDetails = true } label: {
+                    HStack(spacing: 12) {
+                        statusDot
+                        if server.isMCPRouter || server.marketplace?.iconURL != nil {
+                            MCPMarketplaceIcon(url: server.marketplace?.iconURL, isMCPRouter: server.isMCPRouter, size: 30)
                         }
-                        if inProject && server.projectOverride != .inherit {
-                            overrideBadge
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 8) {
+                                Text(verbatim: server.name)
+                                    .font(.system(size: ClaudeTheme.size(13), weight: .medium))
+                                transportBadge
+                                if server.marketplace != nil {
+                                    marketplaceBadge
+                                }
+                                if inProject && server.projectOverride != .inherit {
+                                    overrideBadge
+                                }
+                            }
+                            Text(verbatim: server.endpoint)
+                                .font(.system(size: ClaudeTheme.size(11), design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(scopeDescription)
+                                .font(.system(size: ClaudeTheme.size(10)))
+                                .foregroundStyle(ClaudeTheme.textTertiary)
                         }
+                        Spacer(minLength: 12)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
-                    Text(verbatim: server.endpoint)
-                        .font(.system(size: ClaudeTheme.size(11), design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(scopeDescription)
-                        .font(.system(size: ClaudeTheme.size(10)))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
+                    .contentShape(Rectangle())
                 }
-                Spacer(minLength: 12)
+                .buttonStyle(.plain)
+                .accessibilityLabel("View details for \(server.name)")
+                .help(server.effectiveEnabled ? "View details and refresh tools" : "View details")
 
                 if isProbing {
                     ProgressView().controlSize(.small)
@@ -292,9 +301,7 @@ private struct MCPServerRow: View {
                     }
                     Button(isProbing ? "Testing…" : "Test connection", action: onTest)
                         .disabled(isProbing || !server.effectiveEnabled)
-                    if probe != nil {
-                        Button("View details") { showDetails = true }
-                    }
+                    Button("View details") { showDetails = true }
 
                     if inProject {
                         Divider()
@@ -337,7 +344,7 @@ private struct MCPServerRow: View {
                 .strokeBorder(ClaudeTheme.border, lineWidth: 1)
         )
         .sheet(isPresented: $showDetails) {
-            MCPServerDetailsSheet(server: server, probe: probe)
+            MCPServerDetailsSheet(server: server)
         }
     }
 
@@ -443,7 +450,9 @@ private struct MCPServerRow: View {
 
 private struct MCPServerDetailsSheet: View {
     let server: MCPServerInfo
-    let probe: MCPProbeResult?
+    @Environment(AppState.self) private var appState
+    private var probe: MCPProbeResult? { server.effectiveEnabled ? appState.mcpProbeResults[server.id] : nil }
+    private var refreshing: Bool { appState.mcpInFlightProbes.contains(server.id) }
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -460,6 +469,11 @@ private struct MCPServerDetailsSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button("Refresh tools", systemImage: "arrow.clockwise") {
+                    Task { await appState.probeMCPServer(info: server) }
+                }
+                .labelStyle(.iconOnly)
+                .disabled(refreshing || !server.effectiveEnabled)
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -483,7 +497,12 @@ private struct MCPServerDetailsSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(verbatim: "\(probe?.tools.count ?? 0) tools")
+                    if server.effectiveEnabled, let date = appState.mcpLastSuccess[server.id] {
+                        Text("Updated \(date, format: .dateTime.hour().minute())")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(verbatim: probe?.tools.count == 1 ? "1 tool" : "\(probe?.tools.count ?? 0) tools")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
@@ -494,7 +513,7 @@ private struct MCPServerDetailsSheet: View {
             .padding(20)
             ClaudeThemeDivider()
 
-            if let probe, !probe.ok, let error = probe.error {
+            if let probe, !probe.ok, probe.tools.isEmpty, let error = probe.error {
                 ContentUnavailableView {
                     Label("Connection failed", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -544,11 +563,25 @@ private struct MCPServerDetailsSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                ContentUnavailableView("No connection details", systemImage: "server.rack")
+                ContentUnavailableView(server.effectiveEnabled ? "No connection details" : "Server disabled", systemImage: "server.rack")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(width: 640, height: 680)
+        .task(id: server.id) { await appState.probeMCPServer(info: server) }
+        .overlay(alignment: .bottom) {
+            if refreshing {
+                HStack { ProgressView().controlSize(.small); Text("Refreshing tools…") }
+                    .padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding()
+            } else if let probe, !probe.ok, !probe.tools.isEmpty {
+                Label("Showing cached tools. \(probe.error ?? "Refresh failed.")", systemImage: "exclamationmark.triangle")
+                    .padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding()
+            }
+        }
         .sheet(item: $selectedTool) { tool in
             MCPToolDetailsSheet(tool: tool)
         }

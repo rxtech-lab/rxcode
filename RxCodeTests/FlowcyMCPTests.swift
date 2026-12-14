@@ -306,7 +306,7 @@ final class FlowcyCloudBackendTests: XCTestCase {
                 for await approval in subscription.stream {
                     XCTAssertEqual(approval.sessionId, turn.clientSessionKey)
                     XCTAssertEqual(approval.toolInput["command"], .string("touch marker"))
-                    if cancel { service.sdkBackend.cancel(streamId: turn.streamId) }
+                    if cancel { await service.sdkBackend.cancel(streamId: turn.streamId) }
                     else { await permission.respond(toolUseId: approval.id, decision: .deny) }
                     prompted.fulfill()
                     break

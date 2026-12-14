@@ -78,7 +78,8 @@ private struct InputHeightMeasurer: View {
     // and can avoid laying out arbitrarily large pasted buffers on every keystroke.
     private var measuringText: String {
         if text.isEmpty { return " " }
-        let capped = text.count > 2000 ? String(text.prefix(2000)) : text
+        let display = ComposerThreadMention.displayText(for: text)
+        let capped = String(display.prefix(2000))
         return capped.hasSuffix("\n") ? capped + " " : capped
     }
 }

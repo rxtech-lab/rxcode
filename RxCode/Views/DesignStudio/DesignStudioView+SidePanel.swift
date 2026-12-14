@@ -49,9 +49,10 @@ extension DesignStudioView {
     private var chat: some View {
         let model = room.plan.designModel
         let levels = app.reasoningLevels(for: model.provider, model: model.id)
+        let threadID = visibleThreadID
         return PlanStudioSidebar(
-            designActivity: room.designToolCalls,
-            messages: room.plan.designChat ?? [],
+            designActivity: threadID == room.plan.designThreadID ? room.designToolCalls : [],
+            messages: room.plan.designMessages(for: threadID),
             queued: queuedComments.map {
                 let title = isWebDesign
                     ? [$0.nodeLabel, $0.webOriginSummary].compactMap { $0 }.joined(separator: " · ")

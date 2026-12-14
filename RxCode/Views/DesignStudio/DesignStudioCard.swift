@@ -13,6 +13,7 @@ struct DesignStudioCard: View {
     @Environment(AppState.self) private var app
     @Environment(\.openWindow) private var openWindow
     let room: CodingPlanRoom
+    let planVersionID: UUID?
     let cwd: String
     let editable: Bool
     @State private var showingPlatformPicker = false
@@ -64,12 +65,15 @@ struct DesignStudioCard: View {
                     Button("Choose Platform") { showingPlatformPicker = true }
                         .disabled(!room.canRunDesign)
                         .accessibilityIdentifier("coding-plan-draft-design")
-                } else if room.designError != nil {
+                } else if room.designError != nil || room.plan.failedDesignRequest != nil {
                     Button("Retry") { app.retryDesign(room: room, cwd: cwd) }
                         .disabled(!room.canRunDesign)
                         .accessibilityIdentifier("coding-plan-draft-design")
                 } else {
-                    Button("Draft with Agent") { app.generateDesign(room: room, cwd: cwd) }
+                    Button("Draft with Agent") {
+                        room.designLaunchPlanVersionID = planVersionID
+                        app.generateDesign(room: room, cwd: cwd)
+                    }
                         .disabled(!room.canRunDesign)
                         .accessibilityIdentifier("coding-plan-draft-design")
                 }
@@ -93,6 +97,8 @@ struct DesignStudioCard: View {
     }
 
     private func open() {
+        // An implementation chat may show its own copy of the approved plan.
+        app.codingPlanRoom(for: room.plan.id.uuidString)?.designLaunchPlanVersionID = planVersionID
         openWindow(id: "design-studio-window", value: DesignStudioWindowValue(workspaceID: app.activeWorkspace.id, planID: room.plan.id))
     }
 

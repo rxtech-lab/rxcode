@@ -397,7 +397,7 @@ struct CodingPlanWorkspace: View {
                 }
             }
         case .designStudio:
-            DesignStudioCard(room: room, cwd: cwd, editable: returnToChat == nil)
+            DesignStudioCard(room: room, planVersionID: version?.id, cwd: cwd, editable: returnToChat == nil)
         }
     }
 

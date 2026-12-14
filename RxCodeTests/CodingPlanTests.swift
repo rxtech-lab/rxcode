@@ -246,6 +246,22 @@ final class CodingPlanTests: XCTestCase {
         XCTAssertEqual(room.plan.contributions.filter(\.isUserMessage).count, 1)
     }
 
+    func testAntigravityDebateRetriesEmptyReplyWithFreshStream() async throws {
+        state.acpClients = [.init(id: "antigravity", displayName: "Antigravity",
+                                  launch: .binary(path: "/mock/agy", args: [], env: [:]), models: ["review"])]
+        let model = AgentModel(provider: .acp, id: "antigravity::review", displayName: "Review")
+        let critic = backend(.acp)
+        await critic.enqueueScript([.init(delay: 0, event: .thinkingDelta("Thinking")), .result(sessionId: "empty")],
+                                   forCwd: repo.path)
+        await answer("Review complete", using: critic)
+        let turn = try await state.debateTurn(model: model, prompt: "Review changes", cwd: repo.path)
+        XCTAssertEqual(turn.text, "Review complete")
+        let requests = await critic.receivedRequests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertNotEqual(requests.first?.streamId, requests.last?.streamId)
+        XCTAssertTrue(requests.allSatisfy { $0.planMode && $0.prompt.contains("Review changes") })
+    }
+
     func testReasoningAndToolEventsKeepLongPlanningTurnsAlive() async throws {
         let writer = backend(.codex)
         await writer.enqueueScript([

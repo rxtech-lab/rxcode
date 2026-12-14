@@ -169,7 +169,7 @@ public protocol AgentBackend: Actor {
     func capabilities(for sessionKey: String) async -> CapabilitySet
 
     func send(_ request: BackendSendRequest) -> AsyncStream<StreamEvent>
-    func cancel(streamId: UUID)
+    func cancel(streamId: UUID) async
     func finalize(streamId: UUID)
 
     /// Whether this backend's transport can reach a running turn at all.

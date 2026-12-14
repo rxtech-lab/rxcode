@@ -309,7 +309,7 @@ private actor FlowcyTransport {
         let isNewThread = request.clientSessionKey.hasPrefix("pending-")
         let sessionId = turn.resumeSessionID ?? UUID().uuidString
         let permissionSessionID = isNewThread ? sessionId : request.clientSessionKey
-        let terminalEnabled = request.cwd.hasPrefix("/") && !turn.planMode && turn.permissionMode != .plan
+        let terminalEnabled = !request.isEphemeral && request.cwd.hasPrefix("/") && !turn.planMode && turn.permissionMode != .plan
         if terminalEnabled && sessionId != permissionSessionID {
             // A thread switched from another provider keeps its original UI and permission key.
             await permission.registerSession(sid: permissionSessionID, projectKey: request.cwd, mode: request.permissionMode)

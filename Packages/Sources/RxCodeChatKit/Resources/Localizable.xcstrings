@@ -1294,6 +1294,9 @@
     "Back" : {
 
     },
+    "Back to Sandboxes" : {
+
+    },
     "Bash" : {
       "localizations" : {
         "ko" : {
@@ -7529,6 +7532,9 @@
 
     },
     "This view could not be displayed." : {
+
+    },
+    "Thread" : {
 
     },
     "Threads" : {

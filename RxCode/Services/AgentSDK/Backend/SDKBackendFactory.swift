@@ -66,7 +66,7 @@ enum SDKBackendFactory {
                         let requiresBridge = request.ideBridgeCommand != nil
                         policy = CodexMCPVerificationPolicy(
                             requiredBridgeName: requiresBridge ? "rxcode-ide" : nil,
-                            allowsComputerUsePlugin: request.toolPolicy.role == .direct && !request.planMode,
+                            allowsComputerUsePlugin: !request.isEphemeral && request.toolPolicy.role == .direct && !request.planMode,
                             disableRemoteFeatures: true,
                             computerUsePluginOnly: request.toolPolicy.role == .mainAgent
                         )
@@ -81,6 +81,8 @@ enum SDKBackendFactory {
                         CodexClient(
                             binaryPath: await codexBinary(),
                             accountDirectory: accountDir,
+                            // Design turns generate source in the reply while the project stays read-only.
+                            sandbox: request?.isEphemeral == true ? .readOnly : .workspaceWrite,
                             configOverrides: overrides,
                             mcpVerification: policy
                         )

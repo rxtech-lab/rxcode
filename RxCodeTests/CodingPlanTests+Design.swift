@@ -72,6 +72,56 @@ extension CodingPlanTests {
         XCTAssertTrue(retry.contains("Draw a library") && retry.contains("Duplicate node favorites"))
     }
 
+    func testDesignPlanFallbacks() throws {
+        let room = try savedDesignRoom()
+        room.plan.approvedVersionID = room.plan.versions.first?.id
+        XCTAssertEqual(room.designContext().number, 1)
+        room.designLaunchPlanVersionID = room.plan.versions.last?.id
+        XCTAssertEqual(room.designContext().number, 2)
+        room.plan.versions = []
+        XCTAssertNil(room.designContext().number)
+        XCTAssertTrue(room.designContext().promptText.contains(room.plan.goal))
+    }
+
+    func testScratchDesignKeepsSelectedPlanAcrossReopenAndRefinement() async throws {
+        let room = try savedDesignRoom(markdown: "A library with saved books.")
+        let selected = try XCTUnwrap(room.plan.versions.first)
+        room.plan.edit(markdown: "A store with a checkout.")
+        room.designLaunchPlanVersionID = selected.id
+        let writer = backend(.codex)
+        XCTAssertTrue(try state.confirmDesignPlatform(.iOS, mode: .startFromScratch, room: room, cwd: repo.path))
+        let initialRequests = await writer.receivedRequests
+        XCTAssertTrue(initialRequests.isEmpty)
+
+        let reopened = CodingPlanRoom(try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString)))
+        state.loadDesigns(reopened)
+        let starter = try XCTUnwrap(reopened.designVersions.first)
+        XCTAssertEqual(starter.planVersionID, selected.id)
+        XCTAssertEqual(reopened.designContext(for: starter).number, 1)
+        let mock = try XCTUnwrap(starter.mock)
+        var outline = DesignOutline(mock)
+        outline.redrawScreenIDs = [mock.startScreenID]
+        await answer(fenced(outline.json), using: writer)
+        await answer(fenced(DesignReply.json(try XCTUnwrap(mock.screens.first))), using: writer)
+        state.reworkDesign(room: reopened, commentIDs: [], message: "Draw the first screen.", cwd: repo.path)
+        await reopened.designTask?.value
+
+        XCTAssertNil(reopened.designError)
+        let prompts = await writer.receivedRequests.map(\.prompt)
+        XCTAssertEqual(prompts.count, 2)
+        for prompt in prompts {
+            XCTAssertTrue(prompt.contains(selected.markdown))
+            XCTAssertFalse(prompt.contains("A store with a checkout."))
+        }
+        XCTAssertEqual(reopened.designVersions.last?.planVersionID, selected.id)
+
+        XCTAssertEqual(reopened.designContext().number, 1)
+        reopened.designLaunchPlanVersionID = reopened.plan.versions.last?.id
+        try state.startDesignFromScratch(room: reopened)
+        XCTAssertEqual(reopened.designVersions.last?.planVersionID, reopened.plan.versions.last?.id)
+        XCTAssertEqual(reopened.designContext(for: starter).number, 1)
+    }
+
     func testDesignFollowUpSteersAndPublishesInTheSameRun() async throws {
         let room = try savedDesignRoom(designPlatform: .iOS)
         try state.startDesignFromScratch(room: room)
@@ -128,7 +178,8 @@ extension CodingPlanTests {
         await room.designTask?.value
         XCTAssertEqual(room.designVersions.count, 3)
         XCTAssertTrue(room.designQueue.isEmpty)
-        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Refine the design.", "Tighten the spacing."])
+        XCTAssertEqual(room.plan.pastDesignThreads?.last?.messages.filter(\.isUser).map(\.text), ["Refine the design."])
+        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Tighten the spacing."])
     }
 
     func testNativeImageQueueReopensWithClaude() async throws {
@@ -294,7 +345,9 @@ extension CodingPlanTests {
         XCTAssertEqual(room.designQueue.map(\.message.text), ["Change the label."])
         await room.designTask?.value
         await room.designTask?.value
-        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Refine the design.", "Send this first.", "Change the label."])
+        XCTAssertEqual(room.plan.pastDesignThreads?.first?.messages.map(\.text), ["Refine the design."])
+        XCTAssertEqual(room.plan.pastDesignThreads?.last?.messages.filter(\.isUser).map(\.text), ["Send this first."])
+        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Change the label."])
     }
 
     private func holdDesignOutline(_ mock: DesignMock, in room: CodingPlanRoom,
@@ -314,6 +367,117 @@ extension CodingPlanTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertNotNil(room.designSteeringStreamID)
+    }
+
+    func testDesignRetryReopensAtFailedScreenAndResumesItsSession() async throws {
+        let room = try savedDesignRoom(designPlatform: .iOS)
+        let mock = try designFixture()
+        let writer = backend(.codex)
+        await answer(fenced(DesignOutline(mock).json), using: writer)
+        for screen in mock.screens.dropLast() { await answer(fenced(DesignReply.json(screen)), using: writer) }
+        let last = try XCTUnwrap(mock.screens.last)
+        await writer.enqueueScript([.systemInit(sessionId: "screen"), .assistantText("Incomplete")], forCwd: repo.path)
+        await writer.enqueueScript([.assistantText("Still invalid"), .result(sessionId: "screen")], forCwd: repo.path)
+        state.generateDesign(room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let reopened = CodingPlanRoom(try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString)))
+        let failure = try XCTUnwrap(reopened.designError)
+        XCTAssertTrue(room.designVersions.isEmpty)
+        await answer(fenced(DesignReply.json(last)), using: writer)
+        state.retryDesign(room: reopened, cwd: repo.path)
+        await reopened.designTask?.value
+
+        let requests = await writer.receivedRequests
+        XCTAssertEqual(requests.count, mock.screens.count + 3)
+        let attempts = requests.suffix(3)
+        XCTAssertEqual(attempts.map(\.sessionId), [nil, "screen", "screen"])
+        XCTAssertEqual(Set(attempts.map(\.clientSessionKey)).count, 1)
+        XCTAssertEqual(Set(attempts.map(\.streamId)).count, 3)
+        XCTAssertTrue(try XCTUnwrap(requests.last).prompt.contains(failure))
+        XCTAssertEqual(reopened.designVersions.last?.mock?.screens, mock.screens, reopened.designError ?? "")
+        XCTAssertNil(state.threadStore.codingPlan(for: room.plan.id.uuidString)?.failedDesignRequest)
+    }
+
+    func testDesignRetryRecoversWhenProviderRejectsSavedSession() async throws {
+        let room = try savedDesignRoom(designPlatform: .iOS)
+        try state.startDesignFromScratch(room: room)
+        let mock = try XCTUnwrap(room.designVersions.last?.mock)
+        let writer = backend(.codex)
+        for _ in 0..<2 {
+            await writer.enqueueScript([.assistantText("Unfinished outline"), .result(sessionId: "expired")], forCwd: repo.path)
+        }
+        state.reworkDesign(room: room, commentIDs: [], message: "Update the header", cwd: repo.path)
+        await room.designTask?.value
+        let failure = try XCTUnwrap(room.designError)
+        await writer.enqueueScript([.result(sessionId: "expired", isError: true)], forCwd: repo.path)
+        await answer(fenced(DesignOutline(mock).json), using: writer)
+        state.retryDesign(room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let requests = await writer.receivedRequests
+        XCTAssertEqual(requests.map(\.sessionId), [nil, "expired", "expired", nil])
+        let fallback = try XCTUnwrap(requests.last)
+        XCTAssertTrue(fallback.prompt.contains("Update the header"))
+        XCTAssertTrue(fallback.prompt.contains("Unfinished outline"))
+        XCTAssertTrue(fallback.prompt.contains(failure))
+        XCTAssertNil(room.designError)
+        XCTAssertEqual(room.designVersions.count, 2)
+    }
+
+    func testDesignCorrectionSwitchesProviderWithoutLosingFailedReply() async throws {
+        let room = try savedDesignRoom(designPlatform: .macOS)
+        try state.startDesignFromScratch(room: room)
+        let mock = try XCTUnwrap(room.designVersions.last?.mock)
+        let writer = backend(.codex)
+        for _ in 0..<2 {
+            await writer.enqueueScript([.assistantText("Unfinished outline"), .result(sessionId: "codex-only")], forCwd: repo.path)
+        }
+        XCTAssertTrue(state.reworkDesign(room: room, commentIDs: [], message: "Update the header", cwd: repo.path))
+        await room.designTask?.value
+        let failure = try XCTUnwrap(room.designError)
+        try state.setDesignModel(host, room: room)
+        let replacement = backend(.claudeCode)
+        await answer(fenced(DesignOutline(mock).json), using: replacement)
+        XCTAssertTrue(state.reworkDesign(room: room, commentIDs: [], message: "Keep the logo", cwd: repo.path))
+        await room.designTask?.value
+
+        let requests = await replacement.receivedRequests
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertNil(request.sessionId)
+        XCTAssertTrue(request.prompt.contains("Unfinished outline"))
+        XCTAssertTrue(request.prompt.contains("Update the header"))
+        XCTAssertTrue(request.prompt.contains("Keep the logo"))
+        XCTAssertTrue(request.prompt.contains(failure))
+        XCTAssertNil(room.plan.failedDesignRequest)
+        XCTAssertEqual(room.designVersions.count, 2)
+    }
+
+    func testDesignRetryWithoutSessionKeepsFailedReplyAndSingleUserMessage() async throws {
+        let room = try savedDesignRoom(designPlatform: .macOS)
+        try state.startDesignFromScratch(room: room)
+        let mock = try XCTUnwrap(room.designVersions.last?.mock)
+        let writer = backend(.codex)
+        for text in ["First invalid reply", "Second invalid reply"] {
+            await writer.enqueueScript([.assistantText(text), .result(sessionId: "")], forCwd: repo.path)
+        }
+        state.reworkDesign(room: room, commentIDs: [], message: "Keep this layout", cwd: repo.path)
+        await room.designTask?.value
+        let failure = try XCTUnwrap(room.designError)
+        await answer(fenced(DesignOutline(mock).json), using: writer)
+        state.retryDesign(room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let requests = await writer.receivedRequests
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(requests.dropFirst().first?.prompt.contains("First invalid reply") == true)
+        let retry = try XCTUnwrap(requests.last)
+        XCTAssertTrue(retry.prompt.contains("Second invalid reply"))
+        XCTAssertTrue(retry.prompt.contains("Keep this layout"))
+        XCTAssertTrue(retry.prompt.contains(failure))
+        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Keep this layout"])
+        XCTAssertEqual(room.designVersions.count, 2)
+        XCTAssertNil(room.plan.failedDesignRequest)
     }
 
     func testDesignGenerationRetryFailureAndSelectiveRework() async throws {

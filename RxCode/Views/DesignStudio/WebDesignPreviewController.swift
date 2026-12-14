@@ -109,7 +109,7 @@ enum WebDesignRenderVerifier {
     static func verify(
         candidate: WebDesignBuiltCandidate,
         captureSnapshot: Bool = true,
-        verifyImages: Bool = false
+        verifyAgentDraft: Bool = false
     ) async throws -> WebDesignVerifiedPreview {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -158,7 +158,11 @@ enum WebDesignRenderVerifier {
         await new Promise(resolve => setTimeout(resolve, 180));
         const title = document.title || '';
         const textLen = (document.body?.innerText || '').trim().length;
-        const childCount = document.body?.children?.length || 0;
+        // Next.js can leave a body full of scripts even when the page returns null.
+        const hasVisual = textLen > 0 || Array.from(document.querySelectorAll(
+          'img,svg,canvas,video,iframe,input,textarea,select,button,[role="img"]'
+        )).some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
         const hasNextError = Boolean(document.getElementById('__next_error__') && textLen < 400 && /Application error|This page could not be found|Internal Server Error/i.test(document.body?.innerText || ''));
         const elements = [];
         for (const el of document.querySelectorAll('[data-rxcode-id]')) {
@@ -167,7 +171,7 @@ enum WebDesignRenderVerifier {
           const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.tagName || id).trim().replace(/\\s+/g, ' ').slice(0, 80);
           elements.push({ id, label });
         }
-        return { title, textLen, childCount, hasNextError, elements };
+        return { title, textLen, childCount: document.body?.children?.length || 0, hasVisual, hasNextError, elements };
         """
 
         let domResult = try? await webView.callAsyncJavaScript(domCheckScript, arguments: [:], in: nil, contentWorld: .defaultClient) as? [String: Any]
@@ -176,15 +180,14 @@ enum WebDesignRenderVerifier {
             webView.stopLoading()
             throw WebDesignBuildError(stage: .renderVerification, message: "Entry page \(candidate.entryRoute) rendered a Next.js runtime error.")
         }
-        let childCount = domResult?["childCount"] as? Int ?? 0
-        let textLen = domResult?["textLen"] as? Int ?? 0
-        if childCount == 0 && textLen == 0 {
+        let empty = (domResult?["childCount"] as? Int ?? 0) == 0 && (domResult?["textLen"] as? Int ?? 0) == 0
+        if empty || (verifyAgentDraft && domResult?["hasVisual"] as? Bool != true) {
             webView.navigationDelegate = nil
             webView.stopLoading()
             throw WebDesignBuildError(stage: .renderVerification, message: "Entry page \(candidate.entryRoute) rendered an empty document.")
         }
 
-        if verifyImages {
+        if verifyAgentDraft {
             let check = """
             const images = Array.from(document.images);
             await Promise.race([

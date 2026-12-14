@@ -390,25 +390,25 @@ extension AppState {
     /// spec. Called from the stream loop whenever `session/new` advertises
     /// a model selector — keeps the picker in sync with what the agent
     /// actually supports without requiring a settings round-trip.
-    func applyDiscoveredACPModels(clientId: String, config: ACPModelConfig) {
+    func applyDiscoveredACPModels(
+        clientId: String, config: ACPModelConfig, thinkingLevels: [String: [ReasoningLevel]] = [:]
+    ) {
         guard let idx = acpClients.firstIndex(where: { $0.id == clientId }) else { return }
         let newModels = config.options.map { $0.value }
         var updated = acpClients[idx]
         logger.info("[ACP] applying discovered models clientId=\(clientId, privacy: .public) configId=\(config.configId, privacy: .public) current=\(config.currentValue ?? "nil", privacy: .public) models=\(newModels.count) [\(Self.acpModelListDescription(config.options), privacy: .public)]")
-        guard updated.models != newModels || updated.modelOptions != config.options || updated.modelConfigId != config.configId else {
-            logger.info("[ACP] discovered models unchanged for clientId=\(clientId, privacy: .public)")
-            return
-        }
         updated.models = newModels
         updated.modelOptions = config.options
         updated.modelConfigId = config.configId
-        if let existing = updated.thinkingLevelsByModel {
-            let validKeys = Set(newModels).union([""])
-            let filtered = existing.filter { validKeys.contains($0.key) }
-            updated.thinkingLevelsByModel = filtered.isEmpty ? nil : filtered
-        }
+        let validKeys = Set(newModels).union([""])
+        var levels = (updated.thinkingLevelsByModel ?? [:]).filter { validKeys.contains($0.key) }
+        levels.merge(thinkingLevels) { _, new in new }
+        updated.thinkingLevelsByModel = levels.isEmpty ? nil : levels
+        guard updated != acpClients[idx] else { return }
+        acpThinkingLevelsByClient[clientId] = updated.thinkingLevelsByModel
         acpClients[idx] = updated
         saveACPClients()
+        scheduleMobileSnapshotBroadcast()
     }
 
     static func acpModelListDescription(_ options: [ACPModelOption]) -> String {

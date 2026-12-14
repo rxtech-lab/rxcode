@@ -8,6 +8,76 @@ import RxCodeCore
 extension CodingPlanTests {
     // MARK: - Web Design Pipeline, Reproducibility, Comments & Verified Handoff
 
+    func testWebDraftRejectsEmptyAndStarterRepliesAndKeepsOriginalPlanOnRetry() async throws {
+        let storage = isolatedWebStoreRoot()
+        let markdown = "Project overview, Notes, chat, and settings.\n\nImplementation remains pending until Plan mode is disabled."
+        let room = try savedDesignRoom(markdown: markdown)
+        let selected = try XCTUnwrap(room.plan.versions.first)
+        room.designLaunchPlanVersionID = selected.id
+        room.plan.edit(markdown: "Unrelated later revision")
+        let speaker = backend(.codex)
+        let empty = makeWebPayload(title: "Notes", routes: [.init(name: "Overview", path: "/")], files: [:])
+        let starterURL = try WebDesignTemplate.resolveDirectory().appending(path: WebDesignTemplate.homePath)
+        var copy = empty
+        copy.files = [.init(path: WebDesignTemplate.homePath, content: try String(contentsOf: starterURL, encoding: .utf8))]
+        await answer(try fencedWeb(empty), using: speaker)
+        await answer(try fencedWeb(copy), using: speaker)
+        try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+        XCTAssertTrue(room.designVersions.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(room.designError).contains("Replace the starter"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: WebDesignStorage.publishedRoot(baseURL: storage).path))
+        let reopened = CodingPlanRoom(try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString)))
+        state.loadDesigns(reopened)
+        XCTAssertEqual(reopened.designContext().version?.id, selected.id)
+        for _ in 0..<2 { await answer(try fencedWeb(empty), using: speaker) }
+        XCTAssertTrue(state.reworkDesign(room: reopened, commentIDs: [], message: "Keep only the home route.", cwd: repo.path))
+        await reopened.designTask?.value
+        XCTAssertTrue(reopened.designVersions.isEmpty)
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertTrue(requests.allSatisfy { $0.isEphemeral && !$0.planMode && $0.permissionMode == .default })
+        for request in requests {
+            XCTAssertTrue(request.prompt.contains(selected.markdown))
+            XCTAssertTrue(request.prompt.contains("Read the full original plan"))
+            XCTAssertFalse(request.prompt.contains("Unrelated later revision"))
+        }
+        XCTAssertTrue(requests.dropFirst().first?.prompt.contains("No prototype files") == true)
+        XCTAssertTrue(requests.last?.prompt.contains("Keep only the home route.") == true)
+    }
+
+    func testWebDraftWithEmptyRenderedPageDoesNotPublish() async throws {
+        _ = isolatedWebStoreRoot()
+        defer { WebDesignPreparedRegistry.shared.releaseAll() }
+        let room = try savedDesignRoom()
+        let speaker = backend(.codex)
+        let payload = makeWebPayload(title: "Empty", routes: [.init(name: "Home", path: "/")],
+                                     files: ["src/app/page.tsx": "export default function Home() { return null; }"])
+        await answer(try fencedWeb(payload), using: speaker)
+        try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+        XCTAssertTrue(room.designVersions.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(room.designError).contains("empty document"), room.designError ?? "")
+    }
+
+    func testWebAgentOutputRejectsUnchangedSourceAndRenderedCounter() throws {
+        let starter = try WebDesignTemplate.resolveDirectory()
+        var fingerprints = try WebDesignFingerprints.compute(in: starter)
+        fingerprints["public/logo.svg"] = "new image"
+        XCTAssertThrowsError(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: [:]))
+        fingerprints[WebDesignTemplate.homePath] = "changed source"
+        let counter = ["/": ["starter-interactive-card", "starter-counter-badge"]]
+        XCTAssertThrowsError(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: counter))
+        XCTAssertNoThrow(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: ["/": ["notes"]]))
+        var payload = makeWebPayload(title: "Notes", routes: [.init(name: "Home", path: "/")], files: [:])
+        XCTAssertThrowsError(try WebDesignCandidatePayload.decode(from: fencedWeb(payload)))
+        payload.files = [.init(path: WebDesignTemplate.homePath, content: " \n ")]
+        XCTAssertThrowsError(try payload.validate())
+        payload.files = [.init(path: "src/app/custom.css", content: "body { color: blue; }")]
+        XCTAssertNoThrow(try payload.validate())
+        XCTAssertThrowsError(try payload.validateDraft())
+    }
+
     func testWebWorkspaceAndImageContract() throws {
         let site = repo.appending(path: "website")
         try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
@@ -102,17 +172,7 @@ extension CodingPlanTests {
             let queued = try XCTUnwrap(room.designQueue.first)
             defer { state.removeQueuedDesign(queued.id, room: room) }
             room.designFiles = [try DesignRequestSettings.load(file)]
-            let content = NSHostingView(rootView: studio
-                .environment(state).environment(ChatBridge())
-                .background(Color(nsColor: .windowBackgroundColor))
-                .environment(\.colorScheme, .dark))
-            content.appearance = NSAppearance(named: .darkAqua)
-            content.frame.size = .init(width: 1150, height: 650)
-            content.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            let pixels = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try pixels.write(to: URL(fileURLWithPath: path), options: .atomic)
+            try captureStudio(studio, at: path)
         }
 
         let next = DesignComment(planID: room.plan.id, versionID: version.id, screenID: "/",
@@ -122,6 +182,20 @@ extension CodingPlanTests {
 
         state.stopDesign(room)
         XCTAssertEqual(Set(studio.queuedComments.map(\.id)), [comment.id, next.id])
+    }
+
+    private func captureStudio(_ studio: DesignStudioView, at path: String) throws {
+        let content = NSHostingView(rootView: studio
+            .environment(state).environment(ChatBridge())
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, .dark))
+        content.appearance = NSAppearance(named: .darkAqua)
+        content.frame.size = .init(width: 1150, height: 650)
+        content.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: bitmap)
+        let pixels = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try pixels.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
     func testWebSelectionOpensRefinementForExactPhrase() async throws {
@@ -231,6 +305,9 @@ extension CodingPlanTests {
         // Start from Scratch can recover from a failed Bun preflight without calling the agent.
         WebDesignToolchain.testOverridePath = "unavailable"
         let scratchRoom = try savedDesignRoom()
+        let selected = try XCTUnwrap(scratchRoom.plan.versions.first)
+        scratchRoom.plan.edit(markdown: "Use a different plan for the new revision.")
+        scratchRoom.designLaunchPlanVersionID = selected.id
         let speaker = backend(.codex)
         let acceptedScratch = try state.confirmDesignPlatform(.web, mode: .startFromScratch, room: scratchRoom, cwd: repo.path)
         XCTAssertTrue(acceptedScratch)
@@ -248,6 +325,14 @@ extension CodingPlanTests {
         let starterV1 = try XCTUnwrap(scratchRoom.designVersions.first)
         XCTAssertEqual(starterV1.platform, .web)
         let starterWeb = try XCTUnwrap(starterV1.web)
+        let stored = try XCTUnwrap(state.threadStore.designVersion(id: starterV1.id))
+        XCTAssertEqual(stored.planVersionID, selected.id)
+        scratchRoom.designLaunchPlanVersionID = nil
+        let prompt = scratchRoom.designContext(for: stored).webDesignReworkPrompt(
+            baseMetadata: starterWeb, existingFilesSummary: "", feedback: "Build it."
+        )
+        XCTAssertTrue(prompt.contains(selected.markdown))
+        XCTAssertFalse(prompt.contains("Use a different plan for the new revision."))
         XCTAssertEqual(starterWeb.entryRoute, "/")
         XCTAssertEqual(starterWeb.routes.map(\.path), ["/"])
         XCTAssertFalse(try XCTUnwrap(starterWeb.verifiedBunVersion).isEmpty)
@@ -318,6 +403,136 @@ extension CodingPlanTests {
         XCTAssertNotNil(saved.fileFingerprints["public/logo.svg"])
         let publishedLogo = URL(fileURLWithPath: saved.sourceFolderPath).appending(path: "public/logo.svg")
         XCTAssertEqual(try String(contentsOf: publishedLogo, encoding: .utf8), logo)
+    }
+
+    func testWebDraftRepairsMissingRoutesInOneTurn() async throws {
+        executionTimeAllowance = 240
+        _ = isolatedWebStoreRoot()
+        defer { WebDesignPreparedRegistry.shared.releaseAll() }
+        let room = try savedDesignRoom()
+        let speaker = backend(.codex)
+        var draft = makeWebPayload(
+            title: "Mail", routes: [.init(name: "Home", path: "/"), .init(name: "Send", path: "/send"),
+                                    .init(name: "Sent", path: "/mail/sent")],
+            files: ["src/app/page.tsx": "export default function Home() { return <a href='/send'>Compose</a>; }"]
+        )
+        await speaker.enqueueScript([.assistantText(try fencedWeb(draft)), .result(sessionId: "mail-draft")],
+                                    forCwd: repo.path)
+        draft.files.append(.init(path: "src/app/send/page.tsx", content:
+            "export default function Send() { return <h1 data-rxcode-id='compose'>Send mail</h1>; }"))
+        draft.files.append(.init(path: "src/app/mail/sent/page.tsx", content:
+            "export default function Sent() { return <h1 data-rxcode-id='sent'>Sent mail</h1>; }"))
+        await answer(try fencedWeb(draft), using: speaker)
+
+        _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 2)
+        let repair = try XCTUnwrap(requests.last)
+        XCTAssertEqual(repair.sessionId, "mail-draft")
+        XCTAssertTrue(repair.prompt.contains("Show a library."))
+        XCTAssertFalse(repair.planMode)
+        XCTAssertTrue(repair.prompt.contains("HTTP 404"))
+        XCTAssertTrue(repair.prompt.contains("src/app/send/page.tsx"))
+        XCTAssertTrue(repair.prompt.contains("src/app/mail/sent/page.tsx"))
+        XCTAssertNil(room.designError)
+        XCTAssertNil(room.plan.failedDesignRequest)
+        XCTAssertEqual(room.designVersions.count, 1)
+        let web = try XCTUnwrap(room.designVersions.first?.web)
+        XCTAssertEqual(web.routes, draft.routes)
+        XCTAssertTrue(web.routeElementIDs["/send"]?.contains("compose") == true)
+        XCTAssertTrue(web.routeElementIDs["/mail/sent"]?.contains("sent") == true)
+    }
+
+    func testWebRepeatedMissingRouteStopsAndSupportsManualRetry() async throws {
+        executionTimeAllowance = 300
+        _ = isolatedWebStoreRoot()
+        defer { WebDesignPreparedRegistry.shared.releaseAll() }
+        let room = try savedDesignRoom()
+        let speaker = backend(.codex)
+        var draft = makeWebPayload(title: "Compose", entryRoute: "/send",
+                                   routes: [.init(name: "Send", path: "/send")],
+                                   files: ["src/app/page.tsx": "export default function Home() { return <h1>Inbox</h1>; }"])
+        for _ in 0..<2 { await answer(try fencedWeb(draft), using: speaker) }
+        _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let failedRequests = await speaker.receivedRequests
+        XCTAssertEqual(failedRequests.count, 2)
+        XCTAssertTrue(room.designVersions.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(room.designError).contains("Route /send returned HTTP 404"))
+        let checkpoint = try XCTUnwrap(room.plan.failedDesignRequest?.checkpoint)
+        let session = try XCTUnwrap(checkpoint.session?.id)
+
+        draft.files.append(.init(path: "src/app/send/page.tsx", content:
+            "export default function Send() { return <h1 data-rxcode-id='compose'>Compose</h1>; }"))
+        await answer(try fencedWeb(draft), using: speaker)
+        state.retryDesign(room: room, cwd: repo.path)
+        await room.designTask?.value
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(requests.last?.sessionId, session)
+        XCTAssertTrue(try XCTUnwrap(requests.last).prompt.contains("Route /send returned HTTP 404"))
+        XCTAssertNil(room.designError)
+        XCTAssertNil(room.plan.failedDesignRequest)
+        XCTAssertEqual(room.designVersions.map { $0.web?.entryRoute }, ["/send"])
+    }
+
+    func testWebFailedFirstDraftAcceptsChatCorrectionInReopenedSession() async throws {
+        executionTimeAllowance = 300
+        _ = isolatedWebStoreRoot()
+        defer { WebDesignPreparedRegistry.shared.releaseAll() }
+        let room = try savedDesignRoom()
+        XCTAssertFalse(room.canSubmitDesign)
+        let speaker = backend(.codex)
+        let draft = makeWebPayload(title: "Webhooks", entryRoute: "/dashboard/webhooks",
+                                   routes: [.init(name: "Webhooks", path: "/dashboard/webhooks")],
+                                   files: ["src/app/page.tsx": "export default function Home() { return <h1>Inbox</h1>; }"])
+        for _ in 0..<2 {
+            await speaker.enqueueScript([
+                .init(delay: 0, event: .toolCallStarted(id: UUID().uuidString, name: "Read")),
+                .assistantText(try fencedWeb(draft)), .result(sessionId: "webhooks")
+            ], forCwd: repo.path)
+        }
+        _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+
+        let reopened = CodingPlanRoom(try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString)))
+        state.loadDesigns(reopened)
+        XCTAssertTrue(reopened.designVersions.isEmpty)
+        let failure = try XCTUnwrap(reopened.designError)
+        XCTAssertTrue(failure.contains("Route /dashboard/webhooks returned HTTP 404"))
+        XCTAssertEqual(reopened.plan.designChat?.map(\.text), [failure])
+        XCTAssertEqual(reopened.plan.designChat?.last?.toolCalls?.last?.name, "Read")
+        XCTAssertTrue(reopened.canSubmitDesign)
+        reopened.designError = nil
+        XCTAssertTrue(reopened.canSubmitDesign)
+        if let path = ProcessInfo.processInfo.environment["RXCODE_STUDIO_REVIEW_PNG"] {
+            try captureStudio(DesignStudioView(room: reopened), at: path)
+        }
+
+        let correction = "Put Webhooks on the home page and remove the dashboard route."
+        let fixed = makeWebPayload(title: "Webhooks", routes: [.init(name: "Webhooks", path: "/")],
+                                   files: ["src/app/page.tsx": "export default function Home() { return <h1 data-rxcode-id='hooks'>Webhooks</h1>; }"])
+        await answer(try fencedWeb(fixed), using: speaker)
+        XCTAssertTrue(state.reworkDesign(room: reopened, commentIDs: [], message: correction, cwd: repo.path))
+        await reopened.designTask?.value
+
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 3)
+        let followUp = try XCTUnwrap(requests.last)
+        XCTAssertEqual(followUp.sessionId, "webhooks")
+        XCTAssertEqual(followUp.clientSessionKey, requests.first?.clientSessionKey)
+        XCTAssertTrue(followUp.prompt.contains(correction))
+        XCTAssertTrue(followUp.prompt.contains(failure))
+        XCTAssertNil(reopened.designError)
+        XCTAssertEqual(reopened.designVersions.last?.web?.routes, fixed.routes)
+        let saved = try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString))
+        XCTAssertNil(saved.failedDesignRequest)
+        XCTAssertEqual(saved.designChat?.filter(\.isUser).map(\.text), [correction])
+        XCTAssertEqual(saved.designChat?.first?.text, failure)
+        XCTAssertEqual(saved.designChat?.last?.isUser, false)
     }
 
     func testWebMultiPageDraftBuildReproducibilityFailureIsolationAndRetry() async throws {
@@ -454,7 +669,8 @@ extension CodingPlanTests {
             ],
             reply: "Broke TS."
         )
-        await answer(try fencedWeb(brokenTSPayload), using: speaker)
+        await speaker.enqueueScript([.assistantText(try fencedWeb(brokenTSPayload)), .result(sessionId: "web-refinement")],
+                                    forCwd: repo.path)
         state.reworkDesign(room: room, baseVersionID: v1.id, commentIDs: [], message: "Polish hero", cwd: repo.path)
         await room.designTask?.value
         XCTAssertEqual(room.designVersions.count, 1)
@@ -491,6 +707,14 @@ extension CodingPlanTests {
         XCTAssertNil(room.designError)
         XCTAssertEqual(room.designVersions.count, 2)
         XCTAssertNil(room.plan.approvedDesignVersionID, "Publishing v2 must clear stale v1 approval.")
+        let requests = await speaker.receivedRequests
+        let retry = try XCTUnwrap(requests.last)
+        XCTAssertEqual(retry.sessionId, "web-refinement")
+        XCTAssertEqual(retry.clientSessionKey, requests.dropLast().last?.clientSessionKey)
+        XCTAssertTrue(retry.prompt.contains(WebDesignBuildStage.typecheck.rawValue))
+        XCTAssertTrue(retry.prompt.contains("Polish hero"))
+        XCTAssertEqual(room.plan.designChat?.filter(\.isUser).map(\.text), ["Polish hero"])
+        XCTAssertNil(room.plan.failedDesignRequest)
 
         // Failure isolation 2: Buildable candidate whose entry route returns HTTP 500 fails at Route verification and preserves v2.
         let http500Payload = makeWebPayload(

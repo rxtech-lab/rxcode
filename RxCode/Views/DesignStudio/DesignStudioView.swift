@@ -40,6 +40,15 @@ struct DesignStudioView: View {
     @State private var interaction = DesignInteraction.select
     @State private var webInteraction = DesignInteraction.interact
     @State var versionID: UUID?
+    @State private var selectedThreadID: UUID?
+
+    var visibleThreadID: UUID? {
+        if let selectedThreadID { return selectedThreadID }
+        if let current = room.plan.designThreadID, !room.designVersions.contains(where: { $0.id == current }) {
+            return current
+        }
+        return displayedVersion?.id ?? requestedVersion?.id
+    }
     @State private var runtime: DesignRuntime?
     @State var selectedNodeID: String?
     @State var comment: CommentTarget?
@@ -144,7 +153,11 @@ struct DesignStudioView: View {
             app.loadDesigns(room)
             WebDesignPreparedRegistry.shared.registerOpenStudio(planID: room.plan.id)
         }
+        .onChange(of: room.designRunID) { _, run in
+            if run != nil { selectedThreadID = nil }
+        }
         .onChange(of: room.designVersions.last?.id) { _, id in
+            selectedThreadID = nil
             if let id { versionID = id }
         }
         .onChange(of: screen?.id) { expandedRoot = true }
@@ -205,9 +218,12 @@ struct DesignStudioView: View {
             Button("Start from Scratch") { startFromScratch() }
             Button("Cancel", role: .cancel) {}
         } message: {
+            if let number = room.designContext().number {
+                Text("The new design will use plan v\(number).")
+            }
             Text(isWebDesign
-                 ? "This publishes a fresh Web starter as the next version, clears the refinement chat and removes any approval. Earlier versions stay in the version menu."
-                 : "This publishes a blank screen as the next version, clears the refinement chat and removes any approval. Earlier versions stay in the version menu.")
+                 ? "This publishes a fresh Web starter as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available."
+                 : "This publishes a blank screen as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available.")
         }
         .planningError($error)
     }
@@ -325,7 +341,12 @@ struct DesignStudioView: View {
     }
 
     @ToolbarContentBuilder private var studioToolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) { versionMenu }
+        ToolbarItem(placement: .navigation) {
+            DesignPlanButton(context: room.designContext(for: displayedVersion ?? requestedVersion))
+        }
+        if !room.designVersions.isEmpty {
+            ToolbarItem(placement: .navigation) { versionMenu }
+        }
         ToolbarItem(placement: .principal) {
             if isWebDesign {
                 Picker("Browser interaction", selection: $webInteraction) {
@@ -371,13 +392,40 @@ struct DesignStudioView: View {
         }
     }
 
+    private var unpublishedThreads: [DesignThread] {
+        let published = Set(room.designVersions.map(\.id))
+        return (room.plan.pastDesignThreads ?? []).filter { !published.contains($0.id) }
+    }
+
     private var versionMenu: some View {
         Menu {
+            if let current = room.plan.designThreadID, !room.designVersions.contains(where: { $0.id == current }) {
+                Button("Current iteration", systemImage: "bubble.left.and.bubble.right") {
+                    selectedThreadID = nil
+                    versionID = room.plan.designChat?.first?.settings?.baseID
+                    panel = .chat
+                }
+                Divider()
+            }
             ForEach(room.designVersions.reversed()) { v in
                 Button("v\(v.number) · \(v.title)") {
                     versionID = v.id
+                    selectedThreadID = v.id
                     if v.isWeb {
                         webPreview.show(version: v, storageBaseURL: app.threadStore.storageRootURL)
+                    }
+                }
+            }
+            if !unpublishedThreads.isEmpty {
+                Menu("Unpublished threads") {
+                    ForEach(unpublishedThreads.reversed()) { thread in
+                        let first = thread.messages.first
+                        let title = first?.text.isEmpty == false ? first?.text : first?.items.first?.title
+                        Button(ChatSession.placeholderTitle(from: title ?? "Design request")) {
+                            selectedThreadID = thread.id
+                            versionID = first?.settings?.baseID
+                            panel = .chat
+                        }
                     }
                 }
             }
@@ -389,7 +437,7 @@ struct DesignStudioView: View {
         } label: {
             Label("v\(displayedVersion?.number ?? 0)", systemImage: "square.stack.3d.up").labelStyle(.titleAndIcon)
         }
-        .help("Switch between design versions")
+        .help("Switch between design versions and their threads")
         .accessibilityIdentifier("design-versions")
     }
 
@@ -603,17 +651,31 @@ struct DesignStudioView: View {
         ContentUnavailableView {
             Label("No design yet", systemImage: isWebDesign ? "globe" : "rectangle.3.group")
         } description: {
-            Text(room.plan.designPlatform == nil
-                 ? "Choose iOS, macOS, or Web to draft from the plan with the agent or open a blank starter."
-                 : "Let the agent draft the design from the plan, or start with a blank starter and describe what you want.")
+            if room.plan.failedDesignRequest != nil {
+                Text("Tell the agent what to change in chat, or retry the draft.")
+            } else {
+                Text(room.plan.designPlatform == nil
+                     ? "Choose iOS, macOS, or Web to draft from the plan with the agent or open a blank starter."
+                     : "Let the agent draft the design from the plan, or start with a blank starter and describe what you want.")
+            }
         } actions: {
-            Button("Draft with Agent") { handleFirstTimeCreation(.draftWithAgent) }
-                .buttonStyle(.borderedProminent)
-                .disabled(!room.canRunDesign)
-                .accessibilityIdentifier("design-draft-with-agent")
-            Button("Start from Scratch") { handleFirstTimeCreation(.startFromScratch) }
-                .disabled(!room.canRunDesign)
-                .accessibilityIdentifier("design-start-from-scratch")
+            if room.plan.failedDesignRequest == nil {
+                Button("Draft with Agent") { handleFirstTimeCreation(.draftWithAgent) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!room.canRunDesign)
+                    .accessibilityIdentifier("design-draft-with-agent")
+            } else if room.designError == nil, room.designRunID == nil {
+                Button("Retry") { app.retryDesign(room: room, cwd: cwd) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!room.canRunDesign)
+                    .accessibilityIdentifier("design-retry")
+            }
+            Button("Start from Scratch") {
+                if room.plan.failedDesignRequest != nil { confirmingReset = true }
+                else { handleFirstTimeCreation(.startFromScratch) }
+            }
+            .disabled(!room.canRunDesign)
+            .accessibilityIdentifier("design-start-from-scratch")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -634,4 +696,48 @@ struct DesignStudioView: View {
 
 extension DesignMock.Node {
     var outlineChildren: [Self]? { children.isEmpty ? nil : children }
+}
+
+private struct DesignPlanButton: View {
+    let context: DesignPlanContext
+    @State private var showingPlan = false
+
+    private var label: String {
+        context.number.map { String(localized: "Plan v\($0)") } ?? String(localized: "Plan goal")
+    }
+
+    var body: some View {
+        Button { showingPlan = true } label: {
+            Label {
+                Text(verbatim: label + " · " + ChatSession.placeholderTitle(from: context.goal))
+                    .lineLimit(1)
+                    .frame(maxWidth: 210, alignment: .leading)
+            } icon: {
+                Image(systemName: "doc.text")
+            }
+            .labelStyle(.titleAndIcon)
+        }
+        .help([label, context.version?.title, context.goal].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityIdentifier("design-source-plan")
+        .sheet(isPresented: $showingPlan) {
+            NavigationStack {
+                ScrollView {
+                    MarkdownContentView(text: context.version?.portableMarkdown ?? context.promptText)
+                        .frame(maxWidth: 740, alignment: .leading)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(label)
+                .navigationSubtitle(context.version?.title ?? context.goal)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingPlan = false }
+                            .accessibilityIdentifier("design-source-plan-done")
+                    }
+                }
+            }
+            .frame(minWidth: 520, idealWidth: 720, minHeight: 400, idealHeight: 600, maxHeight: .infinity)
+        }
+    }
 }

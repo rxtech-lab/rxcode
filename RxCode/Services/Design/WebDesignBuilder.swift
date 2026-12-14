@@ -49,6 +49,7 @@ nonisolated enum WebDesignBuilder {
         onStage: @Sendable (String) async -> Void = { _ in }
     ) async throws -> WebDesignBuiltCandidate {
         try payload.validate()
+        if baseSourceFolder == nil { try payload.validateDraft() }
         let templateDir = try WebDesignTemplate.resolveDirectory()
         let toolchain = try await WebDesignToolchain.discover(onStage: onStage)
 
@@ -119,7 +120,8 @@ nonisolated enum WebDesignBuilder {
         candidate: WebDesignBuiltCandidate,
         snapshotPNG: Data?,
         routeElementIDs: [String: [String]],
-        elementLabels: [String: String]
+        elementLabels: [String: String],
+        mode: DesignCreationMode = .draftWithAgent
     ) throws -> WebDesignVersionMetadata {
         let fm = FileManager.default
         let planDir = WebDesignStorage.publishedRoot(baseURL: baseURL).appending(path: planID.uuidString, directoryHint: .isDirectory)
@@ -128,7 +130,6 @@ nonisolated enum WebDesignBuilder {
         let stagingDir = planDir.appending(path: ".staging-\(versionID.uuidString)", directoryHint: .isDirectory)
         let finalDir = planDir.appending(path: versionID.uuidString, directoryHint: .isDirectory)
         if fm.fileExists(atPath: stagingDir.path) { try? fm.removeItem(at: stagingDir) }
-        if fm.fileExists(atPath: finalDir.path) { try? fm.removeItem(at: finalDir) }
 
         do {
             let stagingSource = stagingDir.appending(path: "source", directoryHint: .isDirectory)
@@ -140,6 +141,9 @@ nonisolated enum WebDesignBuilder {
                 finalSnapshotPath = finalDir.appending(path: "snapshot.png").path
             }
             let fingerprints = try WebDesignFingerprints.compute(in: stagingSource)
+            if mode == .draftWithAgent {
+                try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: routeElementIDs)
+            }
             let deps = WebDesignFingerprints.parseLockedDependencies(in: stagingSource)
             try fm.moveItem(at: stagingDir, to: finalDir)
             let finalSource = finalDir.appending(path: "source", directoryHint: .isDirectory)
@@ -280,6 +284,7 @@ nonisolated enum WebDesignBuilder {
             pathsToCheck.append(route.path)
         }
 
+        var missingRoutes: [String] = []
         for path in pathsToCheck {
             try Task.checkCancellation()
             let url = server.url(for: path)
@@ -298,6 +303,10 @@ nonisolated enum WebDesignBuilder {
                 let target = destination.host == url.host && destination.port == url.port ? destination.path : destination.absoluteString
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) redirects to \(target). Pages listed in Design Studio must open directly in a fresh preview session.")
             }
+            if http.statusCode == 404 {
+                missingRoutes.append(path)
+                continue
+            }
             guard (200..<300).contains(http.statusCode) else {
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) returned HTTP \(http.statusCode).")
             }
@@ -308,6 +317,12 @@ nonisolated enum WebDesignBuilder {
             if body.contains("__next_error__") && (body.contains("NEXT_HTTP_ERROR_FALLBACK") || body.contains("Application error")) {
                 throw WebDesignBuildError(stage: .routeVerification, message: "Route \(path) rendered a Next.js error page.")
             }
+        }
+        if !missingRoutes.isEmpty {
+            let pages = missingRoutes.count == 1 ? "Route" : "Routes"
+            throw WebDesignBuildError(stage: .routeVerification,
+                                      message: "\(pages) \(missingRoutes.joined(separator: ", ")) returned HTTP 404.",
+                                      missingRoutes: missingRoutes)
         }
     }
 

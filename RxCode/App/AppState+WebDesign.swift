@@ -2,8 +2,9 @@ import Foundation
 import RxCodeCore
 
 extension AppState {
-    func launchWebStarterRun(run: UUID, room: CodingPlanRoom, clearChat: Bool) {
+    func launchWebStarterRun(run: UUID, room: CodingPlanRoom) {
         let plan = room.plan
+        let planVersionID = room.designContext().version?.id
         let storageRoot = threadStore.storageRootURL
         room.designProgress = String(localized: "Preparing Web starter…")
         room.designError = nil
@@ -36,7 +37,7 @@ extension AppState {
                 }
 
                 room.designProgress = String(localized: "Saving Web design version…")
-                let versionID = UUID()
+                let versionID = plan.designThreadID ?? UUID()
                 let metadata = try await Task.detached(priority: .userInitiated) {
                     try WebDesignBuilder.publishImmutableVersion(
                         baseURL: storageRoot,
@@ -45,7 +46,8 @@ extension AppState {
                         candidate: candidate,
                         snapshotPNG: verified.snapshotPNG,
                         routeElementIDs: verified.routeElementIDs,
-                        elementLabels: verified.elementLabels
+                        elementLabels: verified.elementLabels,
+                        mode: .startFromScratch
                     )
                 }.value
                 guard !Task.isCancelled, room.designRunID == run else {
@@ -54,16 +56,13 @@ extension AppState {
                     return
                 }
 
-                let saved = try threadStore.saveWebDesignVersion(id: versionID, metadata: metadata, planID: plan.id)
+                let saved = try threadStore.saveWebDesignVersion(id: versionID, metadata: metadata, planID: plan.id, planVersionID: planVersionID)
                 WebDesignPreparedRegistry.shared.store(verified, for: saved.id, planID: plan.id)
                 verifiedPreview = nil
                 room.designError = nil
                 room.lastDesignReworkRequest = nil
                 room.didPublishDesign(saved)
                 room.designComments = try threadStore.designComments(planID: plan.id)
-                if clearChat, room.plan.designChat != nil {
-                    try updateStudioChat(\.designChat, room: room) { $0 = nil }
-                }
             } catch {
                 verifiedPreview?.release()
                 candidateServer?.stop(removeWorkingDirectory: true)
@@ -86,12 +85,13 @@ extension AppState {
         history: String = ""
     ) {
         let baseVersion = baseVersionID.flatMap { id in room.designVersions.first(where: { $0.id == id }) } ?? room.designVersions.last
+        let designPlan = room.designContext(for: reworking ? baseVersion : nil)
         let baseWeb = reworking ? baseVersion?.web : nil
         guard !reworking || baseWeb != nil else {
             finishDesignRun(room)
             return
         }
-        room.prepareDesignSettings()
+        room.prepareDesignSettings(context: designPlan)
         let plan = room.plan
         let storageRoot = threadStore.storageRootURL
         room.designProgress = String(localized: "Checking Bun…")
@@ -132,14 +132,15 @@ extension AppState {
                     let summary = await Task.detached(priority: .userInitiated) {
                         Self.summarizeWebSourceFiles(in: sourceURL, paths: baseWeb.fileFingerprints.keys.sorted())
                     }.value
-                    prompt = plan.webDesignReworkPrompt(
+                    let feedback = feedbackLines.joined(separator: "\n")
+                    prompt = designPlan.webDesignReworkPrompt(
                         baseMetadata: baseWeb,
                         existingFilesSummary: summary,
-                        feedback: history + feedbackLines.joined(separator: "\n")
+                        feedback: history + feedback
                     )
                 } else {
                     baseSourceURL = nil
-                    prompt = plan.webDesignDraftPrompt + "\n" + history + message
+                    prompt = designPlan.webDesignDraftPrompt + "\n" + history + message
                 }
 
                 let site = await Task.detached(priority: .userInitiated) {
@@ -151,30 +152,54 @@ extension AppState {
                         input: ["file_path": .string(cwd)], result: site))
                 }
                 let context = site.isEmpty ? prompt : prompt + "\n\nLocal website source excerpts:\n" + site
-                let (payload, importedImages) = try await designReply(
-                    context, plan: plan, cwd: cwd, room: room, run: run,
-                    validateText: WebDesignCandidatePayload.checkStreamingSize
-                ) { text in
-                    let payload = try WebDesignCandidatePayload.decode(from: text)
-                    let importedImages = try await Task.detached {
-                        try WebDesignWorkspace.importImages(payload.images ?? [], cwd: cwd, baseSourceFolder: baseSourceURL)
-                    }.value
-                    return (payload, importedImages)
-                }
-                let images = try await resolveWebImages(payload.images ?? [], imported: importedImages, room: room, run: run)
-                try Task.checkCancellation()
-                guard room.designRunID == run else { return }
-
-                let candidate = try await WebDesignBuilder.buildAgentCandidate(
-                    baseURL: storageRoot,
-                    baseSourceFolder: baseSourceURL,
-                    payload: payload,
-                    imageData: images
-                ) { stage in
-                    await MainActor.run {
-                        guard room.designRunID == run else { return }
-                        room.designProgress = stage
+                var generated: [String: (prompt: String, data: Data)] = [:]
+                @MainActor func buildCandidate(repairing failure: WebDesignBuildError? = nil) async throws -> WebDesignBuiltCandidate {
+                    let (payload, importedImages) = try await designReply(
+                        context, plan: plan, cwd: cwd, room: room, run: run,
+                        repairFailure: failure?.routeRepairPrompt,
+                        validateText: WebDesignCandidatePayload.checkStreamingSize
+                    ) { text in
+                        let payload = try WebDesignCandidatePayload.decode(from: text)
+                        if let failure {
+                            let paths = Set(payload.routes.map(\.path))
+                            let omitted = failure.missingRoutes.filter { !paths.contains($0) }
+                            guard omitted.isEmpty else {
+                                throw DesignFormatError("Restore and implement the omitted routes: \(omitted.joined(separator: ", ")).")
+                            }
+                        }
+                        let importedImages = try await Task.detached {
+                            if baseSourceURL == nil { try payload.validateDraft() }
+                            return try WebDesignWorkspace.importImages(payload.images ?? [], cwd: cwd, baseSourceFolder: baseSourceURL)
+                        }.value
+                        return (payload, importedImages)
                     }
+                    let images = try await resolveWebImages(payload.images ?? [], imported: importedImages,
+                                                            generated: &generated, room: room, run: run)
+                    try Task.checkCancellation()
+                    guard room.designRunID == run else { throw CancellationError() }
+
+                    return try await WebDesignBuilder.buildAgentCandidate(
+                        baseURL: storageRoot,
+                        baseSourceFolder: baseSourceURL,
+                        payload: payload,
+                        imageData: images
+                    ) { stage in
+                        await MainActor.run {
+                            guard room.designRunID == run else { return }
+                            room.designProgress = stage
+                        }
+                    }
+                }
+
+                let candidate: WebDesignBuiltCandidate
+                do {
+                    candidate = try await buildCandidate()
+                } catch let error as WebDesignBuildError where !error.missingRoutes.isEmpty {
+                    try Task.checkCancellation()
+                    guard room.designRunID == run else { return }
+                    room.designProgress = "Repairing missing pages…"
+                    // A second failure remains available for manual Retry.
+                    candidate = try await buildCandidate(repairing: error)
                 }
                 candidateServer = candidate.server
                 try Task.checkCancellation()
@@ -184,7 +209,7 @@ extension AppState {
                 }
 
                 room.designProgress = String(localized: "Verifying rendered preview…")
-                let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, verifyImages: true)
+                let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, verifyAgentDraft: true)
                 verifiedPreview = verified
                 candidateServer = nil
                 try Task.checkCancellation()
@@ -194,7 +219,7 @@ extension AppState {
                 }
 
                 room.designProgress = String(localized: "Saving Web design version…")
-                let versionID = UUID()
+                let versionID = plan.designThreadID ?? UUID()
                 let metadata = try await Task.detached(priority: .userInitiated) {
                     try WebDesignBuilder.publishImmutableVersion(
                         baseURL: storageRoot,
@@ -213,16 +238,17 @@ extension AppState {
                 }
 
                 let sent = commentIDs.union(room.designSteeredSubmissions.flatMap(\.commentIDs))
-                let saved = try threadStore.saveWebDesignVersion(id: versionID, metadata: metadata, planID: plan.id, sending: sent)
+                let saved = try threadStore.saveWebDesignVersion(id: versionID, metadata: metadata, planID: plan.id, planVersionID: designPlan.version?.id, sending: sent)
                 WebDesignPreparedRegistry.shared.store(verified, for: saved.id, planID: plan.id)
                 verifiedPreview = nil
                 room.designError = nil
                 let hasConversation = room.lastDesignReworkRequest != nil
                 room.lastDesignReworkRequest = nil
+                room.designCheckpoint = DesignCheckpoint()
                 room.didPublishDesign(saved)
                 room.designComments = try threadStore.designComments(planID: plan.id)
                 if hasConversation || reworking || !room.designToolCalls.isEmpty {
-                    let reply = payload.reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let reply = candidate.reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     let published = String(localized: "Published v\(saved.number).")
                     let text = [reply, published].filter { !$0.isEmpty }.joined(separator: "\n\n")
                     try appendStudioMessage(.init(isUser: false, text: text, toolCalls: room.designToolCalls), to: \.designChat, room: room)
@@ -253,11 +279,16 @@ extension AppState {
     }
 
     private func resolveWebImages(_ images: [WebDesignCandidatePayload.ImageAsset], imported: [String: Data],
+                                  generated: inout [String: (prompt: String, data: Data)],
                                   room: CodingPlanRoom, run: UUID) async throws -> [String: Data] {
         var resolved = imported
         for image in images {
             try Task.checkCancellation()
             if let prompt = image.prompt, image.projectPath == nil {
+                if let previous = generated[image.path], previous.prompt == prompt {
+                    resolved[image.path] = previous.data
+                    continue
+                }
                 room.designProgress = "Generating \(image.path)…"
                 let arguments: JSONValue = .object(["kind": .string("image"), "prompt": .string(prompt)])
                 let id = UUID().uuidString
@@ -265,9 +296,11 @@ extension AppState {
                 let output = try await handleMediaTool(name: "ide__generate_media", arguments: arguments, sessionKey: run.uuidString)
                 try Task.checkCancellation()
                 guard let path = output["savedPath"]?.stringValue else { throw DesignFormatError("Image generation returned no file.") }
-                resolved[image.path] = try await Task.detached {
+                let data = try await Task.detached {
                     try WebDesignWorkspace.generatedPNG(at: URL(fileURLWithPath: path))
                 }.value
+                generated[image.path] = (prompt, data)
+                resolved[image.path] = data
                 if let index = room.designToolCalls.firstIndex(where: { $0.id == id }) {
                     room.designToolCalls[index].result = image.path
                 }

@@ -6,12 +6,19 @@ import Synchronization
 
 struct PlanningTurnError: LocalizedError {
     let message: String
+    var isEmptyResponse = false
     var errorDescription: String? { message }
 }
 
 nonisolated struct PlanningTurn: Sendable {
     var text = ""
     var toolCalls: [ToolCall] = []
+}
+
+/// A retry shares the provider thread but gets its own cancellable stream.
+nonisolated struct PlanningSession: Codable, Sendable {
+    var key = UUID().uuidString
+    var id: String?
 }
 
 /// Collects both the incremental SDK protocol and the legacy CLI wire frames.
@@ -125,13 +132,35 @@ nonisolated struct AgentTurnBuffer {
 }
 
 extension AppState {
+    func debateTurn(
+        model: AgentModel, prompt: String, cwd: String, questions: CodingPlanQuestions? = nil,
+        onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
+    ) async throws -> PlanningTurn {
+        guard let parts = planningACPSelectionParts(for: model),
+              acpClients.contains(where: { $0.id == parts.clientId && Self.isAntigravityClient($0) }) else {
+            return try await planningTurn(model: model, prompt: prompt, cwd: cwd, questions: questions, onUpdate: onUpdate)
+        }
+        let instruction = "Return your complete contribution as a nonempty assistant text message in the requested format."
+        do {
+            return try await planningTurn(model: model, prompt: prompt + "\n\n" + instruction,
+                                          cwd: cwd, questions: questions, onUpdate: onUpdate)
+        } catch let error as PlanningTurnError where error.isEmptyResponse {
+            try Task.checkCancellation()
+            let retry = prompt + "\n\nThe previous turn produced no visible answer. Answer directly without tools. " + instruction
+            return try await planningTurn(model: model, prompt: retry, cwd: cwd, questions: questions, onUpdate: onUpdate)
+        }
+    }
+
     func planningText(
         model: AgentModel, prompt: String, cwd: String, inactivityTimeout: Duration = .seconds(300)
     ) async throws -> String {
         try await planningTurn(model: model, prompt: prompt, cwd: cwd, inactivityTimeout: inactivityTimeout).text
     }
 
+    enum TurnPurpose { case planning, design }
+
     func planningTurn(
+        purpose: TurnPurpose = .planning,
         model: AgentModel, prompt: String, cwd: String,
         effort: String? = nil,
         images: [BackendSendRequest.Image] = [],
@@ -139,6 +168,8 @@ extension AppState {
         questions: CodingPlanQuestions? = nil,
         validateText: (@Sendable (String) throws -> Void)? = nil,
         streamID: UUID = UUID(),
+        session: PlanningSession? = nil,
+        onSessionID: (@MainActor @Sendable (String) -> Void)? = nil,
         onSteeringAvailable: (@MainActor @Sendable (Bool) -> Void)? = nil,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
     ) async throws -> PlanningTurn {
@@ -179,25 +210,26 @@ extension AppState {
         let acceptedEffort = await sanitizedEffort(effort, for: model.provider, model: model.id)
         try Task.checkCancellation()
         let request = BackendSendRequest(
-            streamId: id, prompt: prompt, images: images, cwd: cwd, sessionId: nil,
+            streamId: id, prompt: prompt, images: images, cwd: cwd, sessionId: session?.id,
             model: parts.map { $0.model.isEmpty ? nil : $0.model } ?? model.id, effort: acceptedEffort,
-            permissionMode: .plan, planMode: true, isEphemeral: true,
+            permissionMode: purpose == .planning ? .plan : .default, planMode: purpose == .planning, isEphemeral: true,
             mcpClaudeConfigPath: model.provider == .claudeCode && bridge != nil
                 ? MCPConfigRenderer.claudeConfigJSON(servers: servers, toolServer: nil) : nil,
             mcpCodexOverrides: codexOverrides,
             acpMCPServers: model.provider == .acp
                 ? MCPConfigRenderer.acpServers(servers: servers, toolServer: nil, supportsHTTP: false, supportsSSE: false).map(AppJSON.init) : [],
-            acpSpec: spec, clientSessionKey: id.uuidString, ideBridgeCommand: bridge, askUser: askUser, inProcessTools: localTools
+            acpSpec: spec, clientSessionKey: session?.key ?? id.uuidString, ideBridgeCommand: bridge, askUser: askUser, inProcessTools: localTools
         )
         return try await Self.readPlanningTurn(request, backend: backend(for: model.provider),
                                                inactivityTimeout: inactivityTimeout, questions: questions, validateText: validateText,
-                                               onSteeringAvailable: onSteeringAvailable, onUpdate: onUpdate)
+                                               onSessionID: onSessionID, onSteeringAvailable: onSteeringAvailable, onUpdate: onUpdate)
     }
 
     private nonisolated static func readPlanningTurn(
         _ request: BackendSendRequest, backend: any AgentBackend,
         inactivityTimeout: Duration, questions: CodingPlanQuestions?,
         validateText: (@Sendable (String) throws -> Void)?,
+        onSessionID: (@MainActor @Sendable (String) -> Void)?,
         onSteeringAvailable: (@MainActor @Sendable (Bool) -> Void)?,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void
     ) async throws -> PlanningTurn {
@@ -215,7 +247,15 @@ extension AppState {
                         try Task.checkCancellation()
                         // Reasoning and tool activity also keep the turn alive between text updates.
                         idleDeadline.withLock { $0 = clock.now.advanced(by: inactivityTimeout) }
+                        if case .system(let system) = event, system.subtype == "init",
+                           let sessionID = system.sessionId, !sessionID.isEmpty {
+                            await onSessionID?(sessionID)
+                        }
                         if case .result(let result) = event, !result.isTaskNotification {
+                            // A rejected resume can echo the requested ID without opening a session.
+                            if !result.sessionId.isEmpty, !result.isError || result.sessionId != request.sessionId {
+                                await onSessionID?(result.sessionId)
+                            }
                             await onSteeringAvailable?(false)
                             let answer = buffer.text.trimmingCharacters(in: .whitespacesAndNewlines)
                             if result.isError {
@@ -225,7 +265,7 @@ extension AppState {
                             var final = buffer.finalText
                             if final.isEmpty, let fallback = await questions?.storyboardOnlyReply { final = fallback }
                             try validateText?(final)
-                            guard !final.isEmpty else { throw PlanningTurnError(message: "The agent returned an empty response.") }
+                            guard !final.isEmpty else { throw PlanningTurnError(message: "The agent returned an empty response.", isEmptyResponse: true) }
                             return PlanningTurn(text: final, toolCalls: buffer.toolCalls)
                         }
                         if let onSteeringAvailable {

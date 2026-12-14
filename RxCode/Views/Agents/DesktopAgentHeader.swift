@@ -43,6 +43,23 @@ struct DesktopAgentHeader<Badge: View>: View {
                 if reconnecting {
                     Label("Reconnecting…", systemImage: "arrow.trianglehead.clockwise").font(.caption)
                 }
+                if agent.supports(.events) {
+                    let followed = count(.events)
+                    Button { agent.perform(.events) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: AgentCapacity.events.presentation.symbol)
+                            countBadge(followed, background: ClaudeTheme.surfaceSecondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .fixedSize()
+                    .disabled(!agent.enabled(.events))
+                    .help("Events")
+                    .accessibilityLabel("Events")
+                    .accessibilityValue(Text("\(followed)"))
+                    .accessibilityIdentifier("agent-events")
+                    Divider().frame(height: 16).padding(.horizontal, 4)
+                }
                 if agent.supports(.voiceChat) {
                     Button("Voice Chat", systemImage: "phone", action: agent.startVoiceChat)
                         .disabled(!agent.enabled(.voiceChat))
@@ -70,30 +87,36 @@ struct DesktopAgentHeader<Badge: View>: View {
             .font(.system(size: ClaudeTheme.size(14)))
             .foregroundStyle(ClaudeTheme.textSecondary)
         }
-        if agent.actions(in: .workspace).contains(where: { $0 != .chat }) {
+        let workspace = agent.actions(in: .workspace).filter { $0 != .events }
+        if workspace.contains(where: { $0 != .chat }) {
+            let primary = workspace.filter { [.chat, .subagents, .activity].contains($0) }
+            let managed = workspace.filter { !primary.contains($0) }
             ClaudeThemeDivider()
             ViewThatFits(in: .horizontal) {
-                tabs
-                ScrollView(.horizontal) { tabs }
+                tabs(primary, managed: managed)
+                ScrollView(.horizontal) { tabs(primary, managed: managed) }
             }
         }
     }
 
-    private var tabs: some View {
+    private func tabs(_ primary: [AgentCapacity], managed: [AgentCapacity]) -> some View {
         HStack(spacing: 4) {
-            ForEach(agent.actions(in: .workspace)) { feature in
-                if feature == .events { Spacer(minLength: 0) }
+            ForEach(primary) { feature in
                 Button { agent.perform(feature) } label: {
-                    tabLabel(LocalizedStringKey(feature.presentation.title),
-                             systemImage: feature.presentation.symbol, count: count(feature))
-                        .fontWeight(selection == feature ? .semibold : .regular)
-                        .foregroundStyle(selection == feature ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
-                        .background(Capsule().fill(selection == feature ? ClaudeTheme.surfaceSecondary : .clear))
-                        .contentShape(Capsule())
+                    tabLabel(selected: selection == feature) {
+                        Image(systemName: feature.presentation.symbol)
+                        Text(LocalizedStringKey(feature.presentation.title))
+                        countBadge(count(feature), background: ClaudeTheme.accent.opacity(0.18))
+                    }
                 }
                 .buttonStyle(.plain)
                 .disabled(!agent.enabled(feature))
+                .accessibilityAddTraits(selection == feature ? .isSelected : [])
                 .accessibilityIdentifier("agent-\(feature.rawValue)")
+            }
+            if !managed.isEmpty {
+                if !primary.isEmpty { Divider().frame(height: 15).padding(.horizontal, 4) }
+                manageMenu(managed)
             }
         }
         .padding(.horizontal, 12)
@@ -101,23 +124,54 @@ struct DesktopAgentHeader<Badge: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tabLabel(_ title: LocalizedStringKey, systemImage: String, count: Int) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: systemImage)
-            Text(title)
-            if count > 0 {
-                Text("\(count)")
-                    .font(.system(size: ClaudeTheme.size(10), weight: .semibold).monospacedDigit())
-                    .padding(.horizontal, 5)
-                    .background(Capsule().fill(ClaudeTheme.accent.opacity(0.18)))
+    private func manageMenu(_ features: [AgentCapacity]) -> some View {
+        let active = features.first { $0 == selection }
+        return Menu {
+            ForEach(features) { feature in
+                Button { agent.perform(feature) } label: {
+                    Label(LocalizedStringKey(feature.presentation.title), systemImage: feature.presentation.symbol)
+                }
+                .labelStyle(.titleAndIcon)
+                .badge(count(feature))
+                .disabled(!agent.enabled(feature))
+                .accessibilityIdentifier("agent-\(feature.rawValue)")
+            }
+        } label: {
+            tabLabel(selected: active != nil) {
+                if let active {
+                    Text(LocalizedStringKey(active.presentation.title))
+                } else {
+                    Text("Manage")
+                }
+                Image(systemName: "chevron.down").font(.caption2)
             }
         }
-        .font(.system(size: ClaudeTheme.size(12)))
-        .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .frame(minWidth: 64)
-        .fixedSize(horizontal: true, vertical: false)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityIdentifier("agent-manage")
     }
 
+    private func tabLabel(selected: Bool, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 5, content: content)
+            .font(.system(size: ClaudeTheme.size(12), weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(minWidth: 64)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(Capsule().fill(selected ? ClaudeTheme.surfaceSecondary : .clear))
+            .contentShape(Capsule())
+    }
+
+    @ViewBuilder
+    private func countBadge(_ count: Int, background: Color) -> some View {
+        if count > 0 {
+            Text("\(count)")
+                .font(.system(size: ClaudeTheme.size(10), weight: .semibold).monospacedDigit())
+                .padding(.horizontal, 5)
+                .background(Capsule().fill(background))
+        }
+    }
 }

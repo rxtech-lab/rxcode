@@ -95,11 +95,8 @@ actor SDKAgentBackend: AgentBackend {
         }
     }
 
-    nonisolated func cancel(streamId: UUID) {
-        Task { await self.cancelTurn(streamId) }
-    }
-
-    private func cancelTurn(_ streamId: UUID) async {
+    func cancel(streamId: UUID) async {
+        // A design validator can abort mid-stream and immediately resume the same thread.
         guard let client = turns[streamId]?.client else {
             cancelledBeforeLaunch.insert(streamId)
             return
@@ -197,17 +194,29 @@ actor SDKAgentBackend: AgentBackend {
             "[SDK] turn start provider=\(self.provider.rawValue, privacy: .public) client=\(resolved.client.displayName, privacy: .public) stream=\(request.streamId) resume=\(request.sessionId ?? "<new>", privacy: .public) mcp=\(sdkRequest.mcpServers.count)"
         )
 
+        var codexResult: StreamEvent?
         for await event in resolved.client.send(sdkRequest) {
             // Failure detail is what the error bubble renders, and the UI reads
             // it from the backend's stderr rather than from the event — so it
             // has to be banked before the translated `.result` is yielded.
             if let detail = AgentEventBridge.failureDetail(event) {
-                appendStderr(detail, for: request.streamId)
+                if provider == .codex, detail.contains("thread-store conflict"), detail.contains("already has an active writer") {
+                    appendStderr("Codex is still writing to this thread. Wait for the other turn to finish, then retry.", for: request.streamId)
+                } else {
+                    appendStderr(detail, for: request.streamId)
+                }
             }
             for translated in bridge.translate(event) {
-                continuation.yield(translated)
+                // Codex releases its native thread writer at SDK stream completion.
+                // Publishing the result earlier lets an immediate retry race process exit.
+                if provider == .codex, case .result(let result) = translated, !result.isTaskNotification {
+                    codexResult = translated
+                } else {
+                    continuation.yield(translated)
+                }
             }
         }
+        if let codexResult { continuation.yield(codexResult) }
         if tracksLivePermissions {
             turns[request.streamId]?.tracksLivePermissions = false
             await permissionServer.endSDKTurn(request.streamId)

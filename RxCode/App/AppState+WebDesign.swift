@@ -46,7 +46,8 @@ extension AppState {
                         candidate: candidate,
                         snapshotPNG: verified.snapshotPNG,
                         routeElementIDs: verified.routeElementIDs,
-                        elementLabels: verified.elementLabels
+                        elementLabels: verified.elementLabels,
+                        mode: .startFromScratch
                     )
                 }.value
                 guard !Task.isCancelled, room.designRunID == run else {
@@ -90,7 +91,7 @@ extension AppState {
             finishDesignRun(room)
             return
         }
-        room.prepareDesignSettings()
+        room.prepareDesignSettings(context: designPlan)
         let plan = room.plan
         let storageRoot = threadStore.storageRootURL
         room.designProgress = String(localized: "Checking Bun…")
@@ -116,7 +117,6 @@ extension AppState {
                     : String(localized: "Drafting website files…")
 
                 let prompt: String
-                let feedback: String
                 let baseSourceURL: URL?
                 if let baseWeb {
                     let sourceURL = URL(fileURLWithPath: baseWeb.sourceFolderPath, isDirectory: true)
@@ -132,7 +132,7 @@ extension AppState {
                     let summary = await Task.detached(priority: .userInitiated) {
                         Self.summarizeWebSourceFiles(in: sourceURL, paths: baseWeb.fileFingerprints.keys.sorted())
                     }.value
-                    feedback = feedbackLines.joined(separator: "\n")
+                    let feedback = feedbackLines.joined(separator: "\n")
                     prompt = designPlan.webDesignReworkPrompt(
                         baseMetadata: baseWeb,
                         existingFilesSummary: summary,
@@ -140,7 +140,6 @@ extension AppState {
                     )
                 } else {
                     baseSourceURL = nil
-                    feedback = message
                     prompt = designPlan.webDesignDraftPrompt + "\n" + history + message
                 }
 
@@ -156,7 +155,7 @@ extension AppState {
                 var generated: [String: (prompt: String, data: Data)] = [:]
                 @MainActor func buildCandidate(repairing failure: WebDesignBuildError? = nil) async throws -> WebDesignBuiltCandidate {
                     let (payload, importedImages) = try await designReply(
-                        context, plan: plan, cwd: cwd, room: room, run: run, feedback: feedback,
+                        context, plan: plan, cwd: cwd, room: room, run: run,
                         repairFailure: failure?.routeRepairPrompt,
                         validateText: WebDesignCandidatePayload.checkStreamingSize
                     ) { text in
@@ -169,7 +168,8 @@ extension AppState {
                             }
                         }
                         let importedImages = try await Task.detached {
-                            try WebDesignWorkspace.importImages(payload.images ?? [], cwd: cwd, baseSourceFolder: baseSourceURL)
+                            if baseSourceURL == nil { try payload.validateDraft() }
+                            return try WebDesignWorkspace.importImages(payload.images ?? [], cwd: cwd, baseSourceFolder: baseSourceURL)
                         }.value
                         return (payload, importedImages)
                     }
@@ -209,7 +209,7 @@ extension AppState {
                 }
 
                 room.designProgress = String(localized: "Verifying rendered preview…")
-                let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, verifyImages: true)
+                let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, verifyAgentDraft: true)
                 verifiedPreview = verified
                 candidateServer = nil
                 try Task.checkCancellation()

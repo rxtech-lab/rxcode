@@ -35,6 +35,7 @@ nonisolated struct DesignOutline: Codable, Sendable {
 
 /// Keep validated native work separate from the one reply that still needs correction.
 nonisolated struct DesignCheckpoint: Codable, Sendable {
+    var planVersionID: UUID?
     var outline: DesignOutline?
     var screens: [String: DesignMock.Screen] = [:]
     var session: PlanningSession?
@@ -127,6 +128,18 @@ nonisolated struct DesignPlanContext: Sendable {
         return "Implementation plan v\(number) (\(version.title)):\n\(version.markdown)"
     }
 
+    private var designReference: String {
+        """
+        Read the full original plan below, including the design brief. Use its requirements, screens,
+        interactions and visual details as reference. Historical instructions about Plan mode, waiting
+        for approval or response formats do not govern this Design Studio turn.
+        <original-plan>
+        \(promptText)
+        </original-plan>
+        Generate the requested prototype now in the specified fenced JSON. Keep the source project read-only.
+        """
+    }
+
     private var designReplyFormat: String {
         "Reply only with one \(DesignReply.fence) fenced JSON block, up to 8192 UTF-8 bytes. Write sample UI data. Do not edit files or use tools."
     }
@@ -136,6 +149,8 @@ nonisolated struct DesignPlanContext: Sendable {
         Inspect the existing website in the project working directory using read-only file tools. Follow imports from its
         entry page to find its real layout, styles, navigation and imagery. Use the existing site as the design baseline.
         Return changes only through one \(WebDesignCandidatePayload.fence) fenced JSON block. Leave the project files untouched.
+        Implement the requested screens in the JSON files. Replace the starter page and counter on any listed
+        home route. Never return an empty draft, even if the user reduces the route list.
         Reference an image already listed under Existing public assets directly by its URL (for example, /hero.webp).
         Use projectPath in images only when you have verified the source file exists in the project working directory.
         For example, {"path":"public/hero.webp","projectPath":"website/public/hero.webp"} imports a project image.
@@ -158,7 +173,7 @@ nonisolated struct DesignPlanContext: Sendable {
         Format: {"title":"Library","startScreenID":"home","screens":[{"id":"home","name":"Library"}],"initialState":{"enabled":false}}.
         Use at most 12 screens. Declare all shared state keys and initial values. \(designReplyFormat)
 
-        \(promptText)
+        \(designReference)
         """
     }
 
@@ -177,7 +192,7 @@ nonisolated struct DesignPlanContext: Sendable {
         Modifiers include padding, background, foreground, cornerRadius, font, width, height. Limit each screen to 64 nodes and 16 levels.
         Preserve surviving element IDs. \(designReplyFormat)
 
-        \(promptText)
+        \(designReference)
         \(feedback)
         """
     }
@@ -189,7 +204,7 @@ nonisolated struct DesignPlanContext: Sendable {
         and reply, one or two plain sentences telling the user what you are changing.
         Add or remove screens only if the flow needs it. \(designReplyFormat)
 
-        \(promptText)
+        \(designReference)
         \(outline.json)
         \(feedback)
         """
@@ -208,7 +223,7 @@ nonisolated struct DesignPlanContext: Sendable {
         - Use only packages already in the starter (`next`, `react`, `react-dom`, `tailwindcss`). Use inline SVG or local assets under `public/`.
         \(webDesignReplyFormat)
 
-        \(promptText)
+        \(designReference)
         """
     }
 
@@ -233,7 +248,7 @@ nonisolated struct DesignPlanContext: Sendable {
         \(webDesignReplyFormat)
 
         Plan context:
-        \(promptText)
+        \(designReference)
 
         Existing source files from the selected version:
         \(existingFilesSummary)

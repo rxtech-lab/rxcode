@@ -157,7 +157,10 @@ extension AppState {
         try await planningTurn(model: model, prompt: prompt, cwd: cwd, inactivityTimeout: inactivityTimeout).text
     }
 
+    enum TurnPurpose { case planning, design }
+
     func planningTurn(
+        purpose: TurnPurpose = .planning,
         model: AgentModel, prompt: String, cwd: String,
         effort: String? = nil,
         images: [BackendSendRequest.Image] = [],
@@ -209,7 +212,7 @@ extension AppState {
         let request = BackendSendRequest(
             streamId: id, prompt: prompt, images: images, cwd: cwd, sessionId: session?.id,
             model: parts.map { $0.model.isEmpty ? nil : $0.model } ?? model.id, effort: acceptedEffort,
-            permissionMode: .plan, planMode: true, isEphemeral: true,
+            permissionMode: purpose == .planning ? .plan : .default, planMode: purpose == .planning, isEphemeral: true,
             mcpClaudeConfigPath: model.provider == .claudeCode && bridge != nil
                 ? MCPConfigRenderer.claudeConfigJSON(servers: servers, toolServer: nil) : nil,
             mcpCodexOverrides: codexOverrides,

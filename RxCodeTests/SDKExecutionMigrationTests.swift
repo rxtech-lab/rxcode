@@ -311,6 +311,14 @@ final class ClientMCPTests: XCTestCase {
         }
     }
 
+    func testCodexDesignTurnsUseReadOnlySandboxWithoutPlanInstructions() async throws {
+        for resume in [false, true] {
+            let trace = try await launch(.codex, resume: resume, hasBridge: false, ephemeral: true)
+            XCTAssertEqual(trace["params"]?["sandbox"]?.stringValue, "read-only")
+            XCTAssertTrue((trace["params"]?["developerInstructions"]?.stringValue ?? "").isEmpty)
+        }
+    }
+
     func testRestrictedTurnsKeepTheirDedicatedToolSurface() {
         XCTAssertTrue(BackendToolPolicy(role: .mainAgent).isolatesClientMCP)
         XCTAssertTrue(BackendToolPolicy(role: .helper, isGroupTurn: true).isolatesClientMCP)
@@ -322,7 +330,7 @@ final class ClientMCPTests: XCTestCase {
         XCTAssertEqual(request.sdkMCPServers(for: .claudeCode).map(\.name), ["rxcode-ide"])
     }
 
-    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true) async throws -> RxCodeCore.JSONValue {
+    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true, ephemeral: Bool = false) async throws -> RxCodeCore.JSONValue {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -346,6 +354,10 @@ final class ClientMCPTests: XCTestCase {
             result = {}
             if method == "initialize":
                 result = {"protocolVersion":1, "agentCapabilities":{"loadSession":True}}
+            elif method == "config/read":
+                result = {"config":{"mcp_servers":{}}}
+            elif method == "mcpServerStatus/list":
+                result = {"data":[]}
             elif method in ("thread/start", "thread/resume", "session/new", "session/load"):
                 record(req)
                 result = {"thread":{"id":"session"}, "sessionId":"session"}
@@ -363,7 +375,7 @@ final class ClientMCPTests: XCTestCase {
         let spec = ACPClientSpec(displayName: "Fixture", launch: .binary(path: binary.path, args: ["--client-settings"], env: [:]))
         let request = BackendSendRequest(
             streamId: UUID(), prompt: "hello", cwd: dir.path, sessionId: resume ? "session" : nil,
-            model: nil, permissionMode: .default, acpSpec: spec, clientSessionKey: UUID().uuidString,
+            model: nil, permissionMode: .default, isEphemeral: ephemeral, acpSpec: spec, clientSessionKey: UUID().uuidString,
             mcpServers: [.init(name: "settings-only", transport: .stdio, command: "/usr/bin/false")],
             ideBridgeCommand: hasBridge ? .init(command: "/usr/bin/true", args: ["bridge"]) : nil
         )

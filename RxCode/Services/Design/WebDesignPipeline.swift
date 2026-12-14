@@ -56,6 +56,10 @@ nonisolated struct WebDesignCandidatePayload: Codable, Equatable, Sendable {
         guard seenPaths.contains(normalizedEntry) else {
             throw DesignFormatError("Entry route '\(normalizedEntry)' must appear in routes.")
         }
+        guard files.contains(where: { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                || images?.isEmpty == false || deletedFiles?.isEmpty == false else {
+            throw DesignFormatError("No prototype files were returned. Provide the complete implementation in files, even for a single route.")
+        }
         for file in files {
             _ = try WebDesignFingerprints.sanitizeEditableRelativePath(file.path)
         }
@@ -72,6 +76,24 @@ nonisolated struct WebDesignCandidatePayload: Codable, Equatable, Sendable {
         }
         for deleted in deletedFiles ?? [] {
             _ = try WebDesignFingerprints.sanitizeEditableRelativePath(deleted)
+        }
+    }
+
+    /// Check the actual draft before spending time on image generation or a Next.js build.
+    func validateDraft() throws {
+        let pages = files.filter {
+            $0.path.hasPrefix("src/app/") && $0.path.hasSuffix("/page.tsx")
+                && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !pages.isEmpty else {
+            throw DesignFormatError("Return working src/app/.../page.tsx files for the requested prototype.")
+        }
+        if routes.contains(where: { $0.path == "/" }) {
+            let page = pages.last(where: { $0.path == WebDesignTemplate.homePath })
+            let starter = try String(contentsOf: WebDesignTemplate.resolveDirectory().appending(path: WebDesignTemplate.homePath), encoding: .utf8)
+            guard let page, page.content.trimmingCharacters(in: .whitespacesAndNewlines) != starter.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                throw WebDesignTemplate.unchangedError
+            }
         }
     }
 
@@ -177,6 +199,16 @@ nonisolated enum WebDesignStorage {
 
 nonisolated enum WebDesignTemplate {
     static let starterTitle = "Untitled Web Design"
+    static let homePath = "src/app/page.tsx"
+    static let unchangedError = DesignFormatError("Replace the starter with the requested prototype. Implement the home page in src/app/page.tsx when listing /.")
+
+    static func validateAgentOutput(fingerprints: [String: String], routeElementIDs: [String: [String]]) throws {
+        let starter = try WebDesignFingerprints.compute(in: resolveDirectory())
+        guard fingerprints.contains(where: { $0.key.hasPrefix("src/") && starter[$0.key] != $0.value }),
+              !routeElementIDs.values.contains(where: { $0.contains("starter-interactive-card") && $0.contains("starter-counter-badge") }) else {
+            throw unchangedError
+        }
+    }
     static let starterEntryRoute = "/"
     static let starterRoutes: [WebDesignRoute] = [WebDesignRoute(name: "Home", path: "/")]
 

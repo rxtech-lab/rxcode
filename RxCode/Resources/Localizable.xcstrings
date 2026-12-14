@@ -10195,6 +10195,9 @@
     "Current engine: %@" : {
 
     },
+    "Current iteration" : {
+
+    },
     "Current name" : {
 
     },
@@ -32374,7 +32377,7 @@
         }
       }
     },
-    "Switch between design versions" : {
+    "Switch between design versions and their threads" : {
 
     },
     "Switch between the Markdown source and its preview" : {
@@ -34413,10 +34416,10 @@
     "This project no longer exists." : {
 
     },
-    "This publishes a blank screen as the next version, clears the refinement chat and removes any approval. Earlier versions stay in the version menu." : {
+    "This publishes a blank screen as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available." : {
 
     },
-    "This publishes a fresh Web starter as the next version, clears the refinement chat and removes any approval. Earlier versions stay in the version menu." : {
+    "This publishes a fresh Web starter as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available." : {
 
     },
     "This relationship will be removed from the graph." : {
@@ -35295,6 +35298,9 @@
           }
         }
       }
+    },
+    "Unpublished threads" : {
+
     },
     "Unread" : {
 

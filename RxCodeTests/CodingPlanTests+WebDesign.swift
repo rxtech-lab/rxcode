@@ -8,6 +8,76 @@ import RxCodeCore
 extension CodingPlanTests {
     // MARK: - Web Design Pipeline, Reproducibility, Comments & Verified Handoff
 
+    func testWebDraftRejectsEmptyAndStarterRepliesAndKeepsOriginalPlanOnRetry() async throws {
+        let storage = isolatedWebStoreRoot()
+        let markdown = "Project overview, Notes, chat, and settings.\n\nImplementation remains pending until Plan mode is disabled."
+        let room = try savedDesignRoom(markdown: markdown)
+        let selected = try XCTUnwrap(room.plan.versions.first)
+        room.designLaunchPlanVersionID = selected.id
+        room.plan.edit(markdown: "Unrelated later revision")
+        let speaker = backend(.codex)
+        let empty = makeWebPayload(title: "Notes", routes: [.init(name: "Overview", path: "/")], files: [:])
+        let starterURL = try WebDesignTemplate.resolveDirectory().appending(path: WebDesignTemplate.homePath)
+        var copy = empty
+        copy.files = [.init(path: WebDesignTemplate.homePath, content: try String(contentsOf: starterURL, encoding: .utf8))]
+        await answer(try fencedWeb(empty), using: speaker)
+        await answer(try fencedWeb(copy), using: speaker)
+        try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+        XCTAssertTrue(room.designVersions.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(room.designError).contains("Replace the starter"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: WebDesignStorage.publishedRoot(baseURL: storage).path))
+        let reopened = CodingPlanRoom(try XCTUnwrap(state.threadStore.codingPlan(for: room.plan.id.uuidString)))
+        state.loadDesigns(reopened)
+        XCTAssertEqual(reopened.designContext().version?.id, selected.id)
+        for _ in 0..<2 { await answer(try fencedWeb(empty), using: speaker) }
+        XCTAssertTrue(state.reworkDesign(room: reopened, commentIDs: [], message: "Keep only the home route.", cwd: repo.path))
+        await reopened.designTask?.value
+        XCTAssertTrue(reopened.designVersions.isEmpty)
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertTrue(requests.allSatisfy { $0.isEphemeral && !$0.planMode && $0.permissionMode == .default })
+        for request in requests {
+            XCTAssertTrue(request.prompt.contains(selected.markdown))
+            XCTAssertTrue(request.prompt.contains("Read the full original plan"))
+            XCTAssertFalse(request.prompt.contains("Unrelated later revision"))
+        }
+        XCTAssertTrue(requests.dropFirst().first?.prompt.contains("No prototype files") == true)
+        XCTAssertTrue(requests.last?.prompt.contains("Keep only the home route.") == true)
+    }
+
+    func testWebDraftWithEmptyRenderedPageDoesNotPublish() async throws {
+        _ = isolatedWebStoreRoot()
+        defer { WebDesignPreparedRegistry.shared.releaseAll() }
+        let room = try savedDesignRoom()
+        let speaker = backend(.codex)
+        let payload = makeWebPayload(title: "Empty", routes: [.init(name: "Home", path: "/")],
+                                     files: ["src/app/page.tsx": "export default function Home() { return null; }"])
+        await answer(try fencedWeb(payload), using: speaker)
+        try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
+        await room.designTask?.value
+        XCTAssertTrue(room.designVersions.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(room.designError).contains("empty document"), room.designError ?? "")
+    }
+
+    func testWebAgentOutputRejectsUnchangedSourceAndRenderedCounter() throws {
+        let starter = try WebDesignTemplate.resolveDirectory()
+        var fingerprints = try WebDesignFingerprints.compute(in: starter)
+        fingerprints["public/logo.svg"] = "new image"
+        XCTAssertThrowsError(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: [:]))
+        fingerprints[WebDesignTemplate.homePath] = "changed source"
+        let counter = ["/": ["starter-interactive-card", "starter-counter-badge"]]
+        XCTAssertThrowsError(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: counter))
+        XCTAssertNoThrow(try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: ["/": ["notes"]]))
+        var payload = makeWebPayload(title: "Notes", routes: [.init(name: "Home", path: "/")], files: [:])
+        XCTAssertThrowsError(try WebDesignCandidatePayload.decode(from: fencedWeb(payload)))
+        payload.files = [.init(path: WebDesignTemplate.homePath, content: " \n ")]
+        XCTAssertThrowsError(try payload.validate())
+        payload.files = [.init(path: "src/app/custom.css", content: "body { color: blue; }")]
+        XCTAssertNoThrow(try payload.validate())
+        XCTAssertThrowsError(try payload.validateDraft())
+    }
+
     func testWebWorkspaceAndImageContract() throws {
         let site = repo.appending(path: "website")
         try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
@@ -361,6 +431,8 @@ extension CodingPlanTests {
         XCTAssertEqual(requests.count, 2)
         let repair = try XCTUnwrap(requests.last)
         XCTAssertEqual(repair.sessionId, "mail-draft")
+        XCTAssertTrue(repair.prompt.contains("Show a library."))
+        XCTAssertFalse(repair.planMode)
         XCTAssertTrue(repair.prompt.contains("HTTP 404"))
         XCTAssertTrue(repair.prompt.contains("src/app/send/page.tsx"))
         XCTAssertTrue(repair.prompt.contains("src/app/mail/sent/page.tsx"))
@@ -380,7 +452,8 @@ extension CodingPlanTests {
         let room = try savedDesignRoom()
         let speaker = backend(.codex)
         var draft = makeWebPayload(title: "Compose", entryRoute: "/send",
-                                   routes: [.init(name: "Send", path: "/send")], files: [:])
+                                   routes: [.init(name: "Send", path: "/send")],
+                                   files: ["src/app/page.tsx": "export default function Home() { return <h1>Inbox</h1>; }"])
         for _ in 0..<2 { await answer(try fencedWeb(draft), using: speaker) }
         _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
         await room.designTask?.value
@@ -414,7 +487,8 @@ extension CodingPlanTests {
         XCTAssertFalse(room.canSubmitDesign)
         let speaker = backend(.codex)
         let draft = makeWebPayload(title: "Webhooks", entryRoute: "/dashboard/webhooks",
-                                   routes: [.init(name: "Webhooks", path: "/dashboard/webhooks")], files: [:])
+                                   routes: [.init(name: "Webhooks", path: "/dashboard/webhooks")],
+                                   files: ["src/app/page.tsx": "export default function Home() { return <h1>Inbox</h1>; }"])
         for _ in 0..<2 {
             await speaker.enqueueScript([
                 .init(delay: 0, event: .toolCallStarted(id: UUID().uuidString, name: "Read")),

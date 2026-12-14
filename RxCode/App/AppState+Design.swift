@@ -473,7 +473,7 @@ extension AppState {
             finishDesignRun(room)
             return
         }
-        room.prepareDesignSettings()
+        room.prepareDesignSettings(context: context)
         let plan = room.plan
         let platform = room.resolvedDesignPlatform ?? .iOS
         room.designProgress = String(localized: "Writing screen outline…")
@@ -525,12 +525,12 @@ extension AppState {
                 let affected = old?.screens.filter { redraw.contains($0.id) } ?? []
                 let prompt = old.map { context.designReworkPrompt(outline: .init($0), feedback: history + notes + "\n" + DesignReply.json(affected)) }
                     ?? (context.designOutlinePrompt + "\n" + history + notes)
-                outline = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run, feedback: notes) { text in
+                outline = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run) { text in
                     let outline = try DesignReply.decode(DesignOutline.self, from: text)
                     try outline.check()
                     return outline
                 }
-                room.designCheckpoint = DesignCheckpoint(outline: outline)
+                room.designCheckpoint = DesignCheckpoint(planVersionID: context.version?.id, outline: outline)
             }
             let reply = outline.reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             outline.reply = nil
@@ -558,8 +558,7 @@ extension AppState {
                 let prior = old?.screen(entry.id).map(DesignReply.json) ?? ""
                 let prompt = context.designScreenPrompt(entry, outline: outline, feedback: feedback + room.designFollowUpFeedback + "\n" + prior)
                 let existingIDs = used
-                let screen: DesignMock.Screen = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run,
-                                                                     feedback: notes) { text in
+                let screen: DesignMock.Screen = try await designReply(prompt, plan: plan, cwd: cwd, room: room, run: run) { text in
                     let screen = try DesignReply.decode(DesignMock.Screen.self, from: text)
                     guard screen.id == entry.id, screen.name == entry.name else { throw DesignFormatError("Expected screen \(entry.id) named \(entry.name).") }
                     var ids = existingIDs
@@ -569,7 +568,7 @@ extension AppState {
                     return screen
                 }
                 if room.designSteeredSubmissions.count != followUpCount {
-                    room.designCheckpoint = DesignCheckpoint()
+                    room.designCheckpoint = DesignCheckpoint(planVersionID: context.version?.id)
                     continue drawing
                 }
                 _ = DesignMock.issues(in: screen, screenIDs: outline.screenIDs, stateKeys: keys, visited: &used)
@@ -585,7 +584,6 @@ extension AppState {
     }
 
     func designReply<T>(_ original: String, plan: CodingPlan, cwd: String, room: CodingPlanRoom, run: UUID,
-                                feedback: String,
                                 repairFailure: String? = nil,
                                 validateText: @escaping @Sendable (String) throws -> Void = DesignReply.checkStreamingSize,
                                 parse: @MainActor (String) async throws -> T) async throws -> T {
@@ -604,7 +602,7 @@ extension AppState {
             var prompt = original
             if let failure {
                 let followUps = room.designSteeredSubmissions.dropFirst(initialSteerCount).map { $0.feedback(in: room) }
-                let context = ([usesSessionHistory ? feedback : original] + followUps).joined(separator: "\n\n")
+                let context = ([original] + followUps).joined(separator: "\n\n")
                 prompt = CodingPlan.designRetryPrompt(context, error: DesignFormatError(failure),
                                                       previousReply: usesSessionHistory ? "" : room.designCheckpoint.previousReply)
             }
@@ -621,7 +619,7 @@ extension AppState {
                     return Attachment(dto: file)
                 }
                 let request = buildPromptWithAttachments(prompt, attachments: files)
-                let reply = try await planningTurn(model: model, prompt: request, cwd: cwd,
+                let reply = try await planningTurn(purpose: .design, model: model, prompt: request, cwd: cwd,
                                                    effort: settings == nil ? plan.designEffort : settings?.effort, images: images,
                                                    validateText: validateText, streamID: streamID, session: session, onSessionID: { id in
                     guard room.designRunID == run else { return }

@@ -49,6 +49,7 @@ nonisolated enum WebDesignBuilder {
         onStage: @Sendable (String) async -> Void = { _ in }
     ) async throws -> WebDesignBuiltCandidate {
         try payload.validate()
+        if baseSourceFolder == nil { try payload.validateDraft() }
         let templateDir = try WebDesignTemplate.resolveDirectory()
         let toolchain = try await WebDesignToolchain.discover(onStage: onStage)
 
@@ -119,7 +120,8 @@ nonisolated enum WebDesignBuilder {
         candidate: WebDesignBuiltCandidate,
         snapshotPNG: Data?,
         routeElementIDs: [String: [String]],
-        elementLabels: [String: String]
+        elementLabels: [String: String],
+        mode: DesignCreationMode = .draftWithAgent
     ) throws -> WebDesignVersionMetadata {
         let fm = FileManager.default
         let planDir = WebDesignStorage.publishedRoot(baseURL: baseURL).appending(path: planID.uuidString, directoryHint: .isDirectory)
@@ -128,7 +130,6 @@ nonisolated enum WebDesignBuilder {
         let stagingDir = planDir.appending(path: ".staging-\(versionID.uuidString)", directoryHint: .isDirectory)
         let finalDir = planDir.appending(path: versionID.uuidString, directoryHint: .isDirectory)
         if fm.fileExists(atPath: stagingDir.path) { try? fm.removeItem(at: stagingDir) }
-        if fm.fileExists(atPath: finalDir.path) { try? fm.removeItem(at: finalDir) }
 
         do {
             let stagingSource = stagingDir.appending(path: "source", directoryHint: .isDirectory)
@@ -140,6 +141,9 @@ nonisolated enum WebDesignBuilder {
                 finalSnapshotPath = finalDir.appending(path: "snapshot.png").path
             }
             let fingerprints = try WebDesignFingerprints.compute(in: stagingSource)
+            if mode == .draftWithAgent {
+                try WebDesignTemplate.validateAgentOutput(fingerprints: fingerprints, routeElementIDs: routeElementIDs)
+            }
             let deps = WebDesignFingerprints.parseLockedDependencies(in: stagingSource)
             try fm.moveItem(at: stagingDir, to: finalDir)
             let finalSource = finalDir.appending(path: "source", directoryHint: .isDirectory)

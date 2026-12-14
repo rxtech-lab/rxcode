@@ -33,8 +33,9 @@ final class CodingPlanRoom {
     var designFiles: [Attachment.DTO] = []
     var designFileError: String?
 
-    func prepareDesignSettings() {
+    func prepareDesignSettings(context: DesignPlanContext) {
         designCheckpoint = lastDesignReworkRequest?.checkpoint ?? DesignCheckpoint()
+        designCheckpoint.planVersionID = context.version?.id
         activeDesignSettings = lastDesignReworkRequest?.settings ?? DesignRequestSettings(
             model: plan.designModel, effort: plan.designEffort, baseID: designVersions.last?.id, files: [])
     }
@@ -43,7 +44,8 @@ final class CodingPlanRoom {
     var designLaunchPlanVersionID: UUID?
 
     func designContext(for design: DesignVersion? = nil) -> DesignPlanContext {
-        let sourceID = design?.planVersionID ?? designLaunchPlanVersionID ?? designVersions.last?.planVersionID
+        let sourceID = design?.planVersionID ?? lastDesignReworkRequest?.checkpoint?.planVersionID
+            ?? designLaunchPlanVersionID ?? designVersions.last?.planVersionID
         return DesignPlanContext(plan: plan, versionID: sourceID)
     }
 

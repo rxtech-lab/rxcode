@@ -20,8 +20,10 @@ public struct AgentFallbackSettings: View {
             editing = true
         } label: {
             LabeledContent("Fallback models") {
-                Text(models.isEmpty ? String(localized: "None") : String(models.count))
-                Image(systemName: "chevron.right").font(.caption)
+                HStack(spacing: 8) {
+                    Text(models.isEmpty ? String(localized: "None") : String(models.count))
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                }
             }
             .contentShape(Rectangle())
         }

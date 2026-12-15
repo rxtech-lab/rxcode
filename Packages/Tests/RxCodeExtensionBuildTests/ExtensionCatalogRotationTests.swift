@@ -93,8 +93,13 @@ private actor RotationCatalog: ExtensionCatalog {
         let sources = tests.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Extensions")
         let dashboardURL = tests.appending(path: "Fixtures/BriefingUsageV1/usage-dashboard.json")
         let dashboard = try JSONDecoder().decode(UsageDashboard.self, from: Data(contentsOf: dashboardURL))
-        let providers = Set(dashboard.integrations.map(\.pluginID)).sorted()
-        #expect(providers.count == 9)
+        let allProviders = Set(dashboard.integrations.map(\.pluginID))
+        #expect(allProviders.count == 9)
+        // Each provider builds and signs two real apps. The extension workflow runs the
+        // full dashboard. Other CI runs need one restored and one uninstalled provider.
+        let providers = ProcessInfo.processInfo.environment["RXCODE_QUICK_ROTATION_TEST"] == "1"
+            ? ["ai-usage", "vercel"] : allProviders.sorted()
+        #expect(allProviders.isSuperset(of: providers))
         let scratch = fm.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? fm.removeItem(at: scratch) }
         let bundled = scratch.appending(path: "BundledExtensions")
@@ -139,7 +144,7 @@ private actor RotationCatalog: ExtensionCatalog {
             let updated = try build(source: updateSource, artifacts: published, keyID: "B", key: b)
             await catalog.publish(updated, archive: published.appending(component: updated.id + ".zip"))
         }
-        #expect(try await service.installed().count == 9)
+        #expect(try await service.installed().count == providers.count)
         #expect(await catalog.requests == 0)
 
         let integration = try #require(dashboard.integrations.first { $0.pluginID == "ai-usage" })
@@ -161,7 +166,7 @@ private actor RotationCatalog: ExtensionCatalog {
             #expect(installed.source == .flowcy && installed.envelope.keyId == "B")
             #expect(try await service.verifiedForActivation(id: release.id).envelope == release.envelope)
         }
-        #expect(await sessions.generations.count == 9)
+        #expect(await sessions.generations.count == providers.count)
 
         // Restoring the authentic A binary, envelope and metadata must still fail after restarting offline.
         let restored = BundledUsageExtensions.releaseID(for: "ai-usage")

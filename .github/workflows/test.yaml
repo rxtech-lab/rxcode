@@ -47,6 +47,9 @@ jobs:
 
       - name: Run package tests
         working-directory: Packages
+        env:
+          # extensions.yml exercises signing-key rotation with all nine providers.
+          RXCODE_QUICK_ROTATION_TEST: "1"
         # No xcpretty: it doesn't understand swift-testing's output and
         # the non-ASCII record marker (􁁛) crashes xcpretty 0.4.1 on Ruby 4
         # with "invalid byte sequence in US-ASCII", which pipefail turns
@@ -66,21 +69,28 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Install xcpretty
-        run: gem install xcpretty
-
       - name: Write Firebase config
         env:
           FIREBASE_MACOS_B64: ${{ secrets.FIREBASE_MACOS_B64 }}
         run: ./scripts/ci/write-firebase-config.sh
 
+      - name: Set up Bun for web preview tests
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
       - name: Run Xcode tests
         run: |
+          # Pass the installed runtime through to the macOS test host.
+          bun_path=$(command -v bun)
+          export TEST_RUNNER_RXCODE_WEB_DESIGN_BUN_OVERRIDE="${bun_path%/*}"
           set -o pipefail && xcodebuild \
             -project RxCode.xcodeproj \
             -scheme RxCode \
             -configuration Debug \
             -destination platform=macOS \
+            -showBuildTimingSummary \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             -testPlan UnitTestPlan \
             -resultBundlePath TestResults-macOS.xcresult \
             -enableCodeCoverage NO \
@@ -100,6 +110,9 @@ jobs:
   build-smoke:
     name: xcodebuild build (Release)
     runs-on: self-hosted
+    outputs:
+      bundle-id: ${{ steps.app.outputs.bundle-id }}
+      architectures: ${{ steps.app.outputs.architectures }}
 
     steps:
       - name: Checkout code
@@ -110,9 +123,6 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Install xcpretty
-        run: gem install xcpretty
-
       - name: Write Firebase config
         env:
           FIREBASE_MACOS_B64: ${{ secrets.FIREBASE_MACOS_B64 }}
@@ -120,13 +130,48 @@ jobs:
 
       - name: Build (no signing)
         run: |
-          set -o pipefail && xcodebuild \
+          # Keep DerivedData between checkouts on persistent runners.
+          derived="$HOME/Library/Developer/Xcode/DerivedData/RxCode-$RUNNER_NAME-Release"
+          echo "RELEASE_DERIVED_DATA=$derived" >> "$GITHUB_ENV"
+          # Release guards and linking still run. Only distribution needs a universal
+          # archive, dSYMs, signing, notarization and Sparkle packaging.
+          xcodebuild \
             -project RxCode.xcodeproj \
             -scheme RxCode \
             -configuration Release \
-            -destination platform=macOS \
+            -destination platform=macOS,arch=arm64 \
+            -derivedDataPath "$derived" \
+            -showBuildTimingSummary \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             CODE_SIGNING_ALLOWED=NO \
-            build | xcpretty
+            build
+
+      - name: Inspect built application
+        id: app
+        run: |
+          contents="$RELEASE_DERIVED_DATA/Build/Products/Release/RxCode.app/Contents"
+          bundle_id=$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")
+          archs=$(lipo -archs "$contents/MacOS/RxCode")
+          echo "bundle-id=$bundle_id" >> "$GITHUB_OUTPUT"
+          echo "architectures=$archs" >> "$GITHUB_OUTPUT"
+
+  macos-app:
+    # The repository requires both this check and the Release build check.
+    # Validate the product of that build instead of archiving it a second time.
+    name: Build macOS App
+    needs: build-smoke
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_ID: ${{ needs.build-smoke.outputs.bundle-id }}
+      ARCHS: ${{ needs.build-smoke.outputs.architectures }}
+    steps:
+      - name: Verify macOS bundle identity and Apple Silicon support
+        run: |
+          echo "Built $BUNDLE_ID for $ARCHS"
+          test "$BUNDLE_ID" = app.rxlab.flowcy.code
+          [[ " $ARCHS " == *" arm64 "* ]]
 
   build-mobile:
     name: xcodebuild build (RxCodeMobile)
@@ -162,6 +207,7 @@ jobs:
             -scheme RxCodeMobile \
             -configuration Release \
             -destination 'generic/platform=iOS' \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGNING_REQUIRED=NO \
@@ -235,6 +281,8 @@ jobs:
           xcrun simctl boot "${{ steps.sim.outputs.udid }}"
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
 
+      # Simulator sysdiagnose can time out after 600s even on a successful retry.
+      # Keep the xcresult, including failures and screenshot attachments.
       - name: Run UI tests
         run: |
           set -o pipefail && xcodebuild \
@@ -245,6 +293,8 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath "TestResults-${{ matrix.label }}.xcresult" \
             -enableCodeCoverage NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            -collect-test-diagnostics never \
             -retry-tests-on-failure \
             -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO \

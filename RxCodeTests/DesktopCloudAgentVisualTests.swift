@@ -137,6 +137,17 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         }
     }
 
+    func testAgentSettingsPanes() async throws {
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let agent = AgentProfile(name: "Workspace Planner", agent: .init(provider: .claudeCode, model: "sonnet"))
+        state.agentProfiles = [agent]
+        for pane in [AgentSettingsPane.profile, .models] {
+            try await checkAgentSheet("macOS Agent \(pane)", minimumSize: NSSize(width: 820, height: 600)) {
+                AgentProfileEditor(profile: agent, selectedPane: pane).environment(state)
+            }
+        }
+    }
+
     func testGroupRenameSheet() async throws {
         try await checkAgentSheet("macOS Rename Group", minimumSize: NSSize(width: 420, height: 300)) {
             CloudGroupRenameSheet(name: "Release Group") { _ in }

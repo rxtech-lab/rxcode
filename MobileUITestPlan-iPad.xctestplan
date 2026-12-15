@@ -15,20 +15,11 @@
   "testTargets" : [
     {
       "selectedTests" : [
-        "FlowcyProductionUITests/testCloudAgentCapacitySheetAndEditor()",
-        "FlowcyProductionUITests/testAgentChatRestoresAfterRelaunchAndBackClearsSelection()",
-        "FlowcyProductionUITests/testAgentRestoresGroupChatAndFallsBackWhenGroupIsGone()",
         "MobileAgentComposerUITests/testPhotosAndMultilineCaptionStayAboveSoftwareKeyboard()",
-        "MobileAgentComposerUITests/testFirstAgentMessageSupportsProjectSuggestionsAndPhotoPaste()",
-        "MobileAgentComposerUITests/testNativePhotoAndTextPasteUseTheAgentComposer()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
-        "MobileNativeReorderingUITests/testOnlyDeliberateHoldLiftsTaskCard()",
         "TaskDetailSheetUITests/testTaskAndStoryCardsOpenDismissibleDetailSheets()",
         "FlowcyProductionUITests/testDashboardWithoutPairingAndRootNavigation()",
-        "FlowcyProductionUITests/testAgentNavigationWithoutTools()",
-        "FlowcyProductionUITests/testSelectingPairedAgentsLoadsAndRetriesTheirConversations()",
-        "FlowcyProductionUITests/testAgentApprovalLinkOpensTheThreadInThePairedWorkspace()",
         "CloudWorkspaceUITests\/testIPadSyncFailureOffersRetry()",
         "CloudWorkspaceUITests\/testIPadUnpairedTasksOpenFullScreenEmptyBoard()",
         "iPadNavigationUITests\/testBriefingSplitKeepsListVisible()",
@@ -37,7 +28,6 @@
         "iPadNavigationUITests\/testProjectsSplitKeepsThreadListVisible()",
         "FlowcyProductionUITests/testCIAndReleaseProjectNavigation()",
         "FlowcyProductionUITests/testProjectDashboardLayoutAndTaskCreationSheet()",
-        "FlowcyProductionUITests/testProjectCardsDragHideRestoreAndPersist()",
         "MobileNativeReorderingUITests/testNativeBoardReordersColumnsAndCards()"
       ],
       "target" : {

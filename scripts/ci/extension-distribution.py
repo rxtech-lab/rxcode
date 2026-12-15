@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -104,8 +105,8 @@ def debug(cli, folder, scratch, keys):
                      DEBUG_REVOCATION_KEY=base64.b64encode(bytes([3]) * 32).decode())
     run(cli, "sign-revocation", "--document", policy, "--key-env", "DEBUG_REVOCATION_KEY",
         "--output", folder / "revocations.json.sig", env=debug_env)
-    pins = []
-    for provider in sorted(EXTENSIONS):
+
+    def build_provider(provider):
         ident = release_id(provider)
         archive = folder / (ident + ".zip")
         metadata = package(cli, provider, scratch / provider, archive, "-")
@@ -115,8 +116,13 @@ def debug(cli, folder, scratch, keys):
         run(cli, "sign", "--metadata", meta, "--key-env", "DEBUG_EXTENSION_KEY", "--key-id", "test-active",
             "--output", folder / (ident + ".sig.json"), env=debug_env)
         verify(cli, folder, ident, keys, vectors["revocationKey"])
-        pins.append({field: metadata[field] for field in ("id", "version", "sha256")})
         print("Verified Debug archive for " + provider, flush=True)
+        return {field: metadata[field] for field in ("id", "version", "sha256")}
+
+    # Each compiler uses its own workspace. Bound memory use and keep lockfile
+    # order stable regardless of which provider finishes first.
+    with ThreadPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as pool:
+        pins = list(pool.map(build_provider, sorted(EXTENSIONS)))
     write(folder / "bundled.lock.json", pins)
 
 

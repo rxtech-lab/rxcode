@@ -233,12 +233,22 @@ extension AppState {
         try await startTurn(delivery, jobID: job.id, threadID: nil, projectID: projectID, config: helperConfig(job, agent: agent))
     }
 
-    /// The model of a new helper: the one named for the job, else the agent's
-    /// helper model, else the agent's own.
+    /// Explicit jobs (such as project group assignments) keep their model.
+    /// Resolve preferences only for new helpers. Follow-ups use the thread.
     func helperConfig(_ job: AgentJob, agent: AgentProfile) -> TaskAgentConfig {
         if job.agent.isAssigned { return job.agent }
-        if let helper = agent.helperAgent, helper.isAssigned { return helper }
-        return resolvedAgentConfig(agent)
+        let parent = resolvedAgentConfig(agent)
+        if agent.helperFollowsAgent == true {
+            guard let key = job.parentSessionId else { return parent }
+            let session = sessionStates[resolveCurrentSessionId(key)] ?? sessionStates[key]
+            guard let provider = session?.agentProvider, let model = session?.model, !model.isEmpty else { return parent }
+            let sameModel = provider == parent.provider && model == parent.model
+            return TaskAgentConfig(provider: provider, model: model, effort: session?.effort ?? (sameModel ? parent.effort : nil),
+                                   permissionMode: parent.permissionMode)
+        }
+        var helper = agent.helperAgent.flatMap { $0.isAssigned ? $0 : nil } ?? defaultTaskAgent()
+        helper.permissionMode = helper.permissionMode ?? parent.permissionMode
+        return helper
     }
 
     private func startTurn(

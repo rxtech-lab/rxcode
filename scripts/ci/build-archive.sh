@@ -40,6 +40,8 @@ run_archive() {
     -scheme RxCode \
     -configuration Release \
     -archivePath output/output.xcarchive \
+    -showBuildTimingSummary \
+    COMPILER_INDEX_STORE_ENABLE=NO \
     -allowProvisioningUpdates \
     CODE_SIGN_IDENTITY="${SIGNING_CERTIFICATE_NAME}" \
     CODE_SIGN_STYLE=Manual \
@@ -60,6 +62,7 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
   run_archive || status=$?
 
   if [ "$status" -eq 0 ]; then
+    sed -n '/^Build Timing Summary/,$p' "$LOG_FILE"
     echo "Archive succeeded (attempt ${attempt}/${MAX_ATTEMPTS})"
     exit 0
   fi

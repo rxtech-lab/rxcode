@@ -171,13 +171,6 @@ extension AppState {
             for summary in await persistence.loadAllLegacySessionSummaries() { threadStore.upsert(summary) }
             await loadAgentHubFromDisk()
         }
-        if AppSupport.isUnitTesting, ProcessInfo.processInfo.environment["RXCODE_UI_TESTING"] == "1",
-           let title = ProcessInfo.processInfo.environment["RXCODE_UI_TEST_SAVED_THREAD"] {
-            let session = ChatSession(id: UUID().uuidString, projectId: Project.globalChatID, title: title,
-                                      messages: [ChatMessage(role: .user, content: "Saved conversation")], origin: .legacyRxCode)
-            try? await persistence.saveSession(session)
-            threadStore.upsert(session.summary)
-        }
         #endif
         projects = await loadDeduplicatedProjects()
         seedUITestBriefingIfRequested()

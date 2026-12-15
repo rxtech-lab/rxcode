@@ -57,7 +57,7 @@ extension IDEToolRegistry {
 
     public static let agentSpawnSubagentTool = IDETool(
         name: "ide__agent_spawn_subagent",
-        description: "Assign work to a helper, which does it in the background in its own thread and reports back to your conversation. Editing files, running commands and tests, and opening pull requests always go through this tool. Pass job_id to send a correction or follow-up to a helper you already assigned; it continues the same work. Pass thread_id to use a thread the user named: it keeps its history, branch, folder and permissions, and a busy thread takes the work next. Pass project_id for a new helper that works in that project. Otherwise a new helper starts in your own folder. Returns the job id immediately.",
+        description: "Assign work to a helper, which does it in the background in its own thread and reports back to your conversation. Editing files, running commands and tests, and opening pull requests always go through this tool. Pass job_id to send a correction or follow-up to a helper you already assigned; it continues the same work. Pass thread_id to use a thread the user named: it keeps its history, branch, folder and permissions, and a busy thread takes the work next. Pass project_id for a new helper that works in that project. Otherwise a new helper starts in your own folder. RxCode selects the model from the user’s subagent settings. Returns the job id immediately.",
         visibility: .alwaysIDEOnly,
         inputSchema: object([
             "title": string("Short name shown in the Subagents list. Required for new work."),
@@ -66,8 +66,6 @@ extension IDEToolRegistry {
             "job_id": string("An existing job to correct or continue."),
             "thread_id": string("An existing thread to assign the work to, from ide__get_threads."),
             "project_id": string("A project for a new helper to work in, from ide__get_projects."),
-            "provider": string("Optional provider for a new helper: claudeCode, codex, acp or localAgent."),
-            "model": string("Optional model id for that provider."),
         ], required: ["prompt"])
     )
 

@@ -120,8 +120,15 @@ struct MobileAgentEditorSheet: View {
                 }
 
                 Section {
-                    modelPicker
+                    AgentProfileModelPickers(profile: $profile, sections: modelSections)
                     AgentFallbackSettings(profile: $profile, sections: modelSections)
+                } header: {
+                    Text("Models")
+                } footer: {
+                    Text("Workspace Default follows Settings → Tasks on your Mac. Follow Agent uses the current conversation model. Changes apply only to new subagents.")
+                }
+
+                Section {
                     Picker("Tone", selection: $profile.tone) {
                         ForEach(AgentTone.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
@@ -196,34 +203,6 @@ struct MobileAgentEditorSheet: View {
                 Button("OK", role: .cancel) { error = nil }
             } message: { Text(error ?? "") }
         }
-    }
-
-    /// Every coding model the Mac offers: Claude, Codex and its ACP clients.
-    private var modelPicker: some View {
-        let models = modelSections.flatMap(\.models)
-        let currentKey = profile.agent.model.map { AgentModel.key(for: $0, provider: profile.agent.provider ?? .claudeCode) }
-        let currentIsListed = models.contains { $0.provider == profile.agent.provider && $0.id == profile.agent.model }
-        return Picker("Model", selection: Binding(get: {
-            models.first { $0.provider == profile.agent.provider && $0.id == profile.agent.model }?.key ?? currentKey ?? ""
-        }, set: { key in
-            guard let model = models.first(where: { $0.key == key }) else {
-                if key.isEmpty { profile.agent = TaskAgentConfig() }
-                return
-            }
-            // Effort and permission levels differ per model; the Mac falls back to its defaults.
-            profile.agent = TaskAgentConfig(provider: model.provider, model: model.id)
-        })) {
-            Text("Workspace Default").tag("")
-            if !currentIsListed, let currentKey, let model = profile.agent.model {
-                Text(model).tag(currentKey)
-            }
-            ForEach(modelSections) { section in
-                Section(section.title) {
-                    ForEach(section.models, id: \.key) { Text($0.displayName).tag($0.key) }
-                }
-            }
-        }
-        .pickerStyle(.navigationLink)
     }
 
     private func save() {

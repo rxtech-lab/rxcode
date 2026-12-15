@@ -2,32 +2,6 @@ import XCTest
 
 final class ChatHistoryTests: XCTestCase {
     @MainActor
-    func testSelectedThreadToolbarHasNoCallButton() throws {
-        continueAfterFailure = false
-        let title = "Thread toolbar verification"
-        let app = XCUIApplication()
-        defer { app.terminate() }
-        app.launchArguments = ["-onboardingCompleted", "YES", "-showMenuBarExtra", "NO", "-SUEnableAutomaticChecks", "NO",
-                               "-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)", "-agentHubSidebarVisible", "YES"]
-        app.launchEnvironment = [
-            "RXCODE_UI_TESTING": "1", "RXCODE_UNIT_TESTING": "1",
-            "RXCODE_UI_TEST_SAVED_THREAD": title
-        ]
-        app.launch()
-        let whatsNew = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
-        if whatsNew.waitForExistence(timeout: 3) { whatsNew.buttons["xmark"].click() }
-        let chat = app.buttons["general-route-agents"]
-        XCTAssertTrue(chat.waitForExistence(timeout: 20))
-        chat.click()
-        let saved = app.staticTexts[title].firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 10))
-        saved.click()
-        XCTAssertTrue(app.staticTexts["Saved conversation"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.toolbars.buttons["thread-voice-call"].firstMatch.exists)
-        XCTAssertFalse(app.buttons["agent-voice-call"].firstMatch.exists)
-    }
-
-    @MainActor
     func testWindowPreviewCommandFollowsChatNavigation() throws {
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
@@ -162,6 +136,7 @@ final class ChatHistoryTests: XCTestCase {
         XCTAssertTrue(repository.exists)
     }
 
+    @MainActor
     func testBrowseHistoryInsideAgents() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -203,6 +178,8 @@ final class ChatHistoryTests: XCTestCase {
         globalChat.click()
         XCTAssertTrue(app.staticTexts["Global transcript content"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(history.exists)
+        XCTAssertFalse(app.toolbars.buttons["thread-voice-call"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["agent-voice-call"].firstMatch.exists)
         let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         screenshot.name = "Agents conversation history"
         screenshot.lifetime = .keepAlways
@@ -211,7 +188,7 @@ final class ChatHistoryTests: XCTestCase {
         // The toggle collapses and restores the sidebar.
         let toggle = app.buttons["agent-hub-sidebar-toggle"]
         toggle.click()
-        XCTAssertFalse(history.waitForExistence(timeout: 2))
+        XCTAssertTrue(history.waitForNonExistence(timeout: 2))
         toggle.click()
         XCTAssertTrue(history.waitForExistence(timeout: 5))
 

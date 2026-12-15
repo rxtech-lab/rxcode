@@ -18,6 +18,7 @@ struct GeneratedImageToolView: View {
 
     private var output: [String: JSONValue] {
         guard let result = toolCall.result,
+              let first = result.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
               let value = try? JSONDecoder().decode(JSONValue.self, from: Data(result.utf8)) else { return [:] }
         if let structured = value["structuredContent"]?.objectValue, structured["savedPath"] != nil || structured["paths"] != nil {
             return structured
@@ -73,7 +74,7 @@ struct GeneratedImageToolView: View {
         .sensoryFeedback(.selection, trigger: showsPreview)
         .sensoryFeedback(.success, trigger: phase == .ready)
         #endif
-        .task(id: path) { await loadImage() }
+        .task(id: toolCall.result) { await loadImage() }
         .sheet(isPresented: $showsPreview) { previewSheet }
     }
 
@@ -200,21 +201,34 @@ struct GeneratedImageToolView: View {
 
     private func loadImage() async {
         image = nil
-        guard let path else { return }
+        isLoadingImage = false
+        guard let result = toolCall.result, !result.isEmpty, !toolCall.isError else { return }
         isLoadingImage = true
-        defer { isLoadingImage = false }
-        let thumbnail = await Task.detached(priority: .userInitiated) {
-            guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil as CGImage? }
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2400,
-                kCGImageSourceShouldCacheImmediately: true
-            ]
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        let thumbnail = await Task.detached(priority: .userInitiated) { [path] in
+            Self.thumbnail(path: path, result: result)
         }.value
         guard !Task.isCancelled else { return }
+        isLoadingImage = false
         if let thumbnail { image = Image(decorative: thumbnail, scale: 1) }
+    }
+
+    nonisolated static func thumbnail(path: String?, result: String) -> CGImage? {
+        let source: CGImageSource?
+        if let path {
+            source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)
+        } else {
+            // Older Codex threads stored the SDK's raw base64 instead of a file reference.
+            guard let data = Data(base64Encoded: result) else { return nil }
+            source = CGImageSourceCreateWithData(data as CFData, nil)
+        }
+        guard let source else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2400,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }
 

@@ -24,8 +24,16 @@ extension AppState {
         let role = agentToolRole(forSession: sessionKey)
         let tools = IDEToolRegistry.tools(for: caps, provider: provider) + agentHubTools(forSession: sessionKey)
             + agentMemoryDatabaseTools(forSession: sessionKey) + voiceCallTools(forSession: sessionKey) + (role == .helper ? IDEToolRegistry.helperTools : [])
-        return tools.filter { toolDenial($0.name, role: role, sessionKey: sessionKey) == nil || allowsScheduledEmail($0.name, sessionKey: sessionKey) }
+        let contributed = await extensionTools(for: sessionKey)
+        return (tools + contributed).filter { toolDenial($0.name, role: role, sessionKey: sessionKey) == nil || allowsScheduledEmail($0.name, sessionKey: sessionKey) }
             + (await managedMCPTools(sessionKey: sessionKey))
+    }
+
+    func extensionTools(for sessionKey: String) async -> [IDETool] {
+        guard ExtensionPluginAPI.v2Enabled, let turn = try? extensionDevelopmentTurn(for: sessionKey) else { return [] }
+        let tools = await ExtensionCatalogController.shared.tools(in: turn.workspace)
+        guard (try? extensionDevelopmentTurn(for: sessionKey).id) == turn.id else { return [] }
+        return tools
     }
 
     /// A schedule that asks for an email keeps sending it.
@@ -105,7 +113,7 @@ extension AppState {
         return jsonTextResult(.object(["call_id": .string(invite.id.uuidString), "status": .string("ringing")]))
     }
 
-    private func ideAgentProvider(for sessionKey: String) -> AgentProvider {
+    func ideAgentProvider(for sessionKey: String) -> AgentProvider {
         sessionStates[resolveCurrentSessionId(sessionKey)]?.agentProvider
             ?? sessionStates[sessionKey]?.agentProvider
             ?? .acp
@@ -133,6 +141,15 @@ extension AppState {
             return try await dispatchManagedMCP(name: name, arguments: arguments, sessionKey: sessionKey)
         }
         if !allowsScheduledEmail(name, sessionKey: sessionKey) { try checkToolRole(name, sessionKey: sessionKey) }
+        if name.hasPrefix("ide__x_") {
+            let turn = try extensionDevelopmentTurn(for: sessionKey)
+            let result = try await ExtensionCatalogController.shared.callTool(name, arguments: arguments,
+                workspace: turn.workspace, session: resolveCurrentSessionId(sessionKey)) { [weak self] in
+                    guard let self, let active = try? extensionDevelopmentTurn(for: sessionKey) else { return false }
+                    return active.id == turn.id && active.workspace == turn.workspace
+                }
+            return jsonTextResult(result)
+        }
         if IDEToolRegistry.memoryDatabaseReadTools.contains(name) || IDEToolRegistry.memoryDatabaseWriteTools.contains(name) {
             return try await handleMemoryDatabaseTool(name, arguments: arguments, sessionKey: sessionKey)
         }

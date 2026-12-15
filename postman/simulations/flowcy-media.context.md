@@ -19,7 +19,9 @@ Path routing confines traffic to the local stand-in. The client's injected endpo
 Contract assumptions:
 
 - A rejected account bearer returns 401 before media generation. The client refreshes once and preserves the idempotency key across that retry. `lib/ai/request.ts` uses this key to prevent duplicate paid work.
-- The catalog may repeat a model once per capability, retaining its original labels. RxCode deduplicates these entries while keeping image/video/audio labels.
+- The catalog may repeat a model once per capability, retaining its original labels. RxCode merges the capabilities for each ID. Music and speech share the audio label but use separate generation routes.
+- The image schema endpoint returns JSON Schema or HTTP 404 for a model without a schema. The fixture checks an encoded slash in the model ID.
+- Music submission follows `github-pm/app/api/v1/ai/music/route.ts` and returns an asynchronous job. The fixture reports 35% progress on polling.
 - Image results carry `images[].b64_json` and `mime_type`; video submission returns HTTP 202 with a job ID and poll URL.
 - Allowance errors return HTTP 429 and a readable error. They must not trigger an automatic new generation. Non-JSON errors still retain their HTTP failure status.
 - Pet speech uses the `speech` capability filter and Azure's region-specific voice list. The fixture follows `github-pm/app/api/v1/ai/{voices,speech}/route.ts` for Azure SSML, Gemini speaker names and Gateway voice IDs.

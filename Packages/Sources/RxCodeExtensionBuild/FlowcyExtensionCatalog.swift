@@ -14,6 +14,14 @@ public struct CatalogExtensionRelease: Decodable, Equatable, Sendable, Identifia
     public let signature: String
     public let keyId: String
     public let cdhashes: String
+    public let manifest: ExtensionManifest?
+    public struct Verification: Decodable, Equatable, Sendable { public let publisher: String }
+    public let signatureVerification: Verification?
+    public var compatible: Bool {
+        guard pluginApi == ExtensionManifest.apiVersion else { return false }
+        guard let manifest else { return true }
+        return manifest.id == id && manifest.version == version && manifest.isCompatible && (try? manifest.validate()) != nil
+    }
 
     public var envelope: ExtensionReleaseEnvelope {
         ExtensionReleaseEnvelope(keyId: keyId, id: id, version: version, pluginApi: pluginApi,
@@ -57,8 +65,17 @@ public struct FlowcyExtensionCatalog: ExtensionCatalog {
 
     public func releases() async throws -> [CatalogExtensionRelease] {
         struct Catalog: Decodable { let extensions: [CatalogExtensionRelease] }
-        let (data, response) = try await read(base.appending(queryItems: [URLQueryItem(name: "pluginApi", value: ExtensionManifest.apiVersion)]),
-                                              maximum: 2 * 1024 * 1024, requiresAdmin: true)
+        #if arch(arm64)
+        let architecture = "arm64"
+        #else
+        let architecture = "x86_64"
+        #endif
+        let url = base.appending(queryItems: [
+            URLQueryItem(name: "pluginApi", value: ExtensionManifest.apiVersion),
+            URLQueryItem(name: "marketplace", value: "1"),
+            URLQueryItem(name: "arch", value: architecture)
+        ])
+        let (data, response) = try await read(url, maximum: 2 * 1024 * 1024, includeAccount: true)
         guard response.statusCode == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(Catalog.self, from: data).extensions
     }
@@ -74,27 +91,28 @@ public struct FlowcyExtensionCatalog: ExtensionCatalog {
             throw ExtensionVerificationError.invalidPayload
         }
         let url = base.appending(component: release.id).appending(path: "releases")
-            .appending(component: release.version).appending(path: "download")
-        let (data, response) = try await read(url, maximum: release.size, requiresAdmin: true)
+            .appending(component: release.version).appending(path: "download").appending(queryItems: [URLQueryItem(name: "marketplace", value: "1")])
+        let (data, response) = try await read(url, maximum: release.size, includeAccount: true)
         guard response.statusCode == 200, data.count == release.size else { throw URLError(.badServerResponse) }
         try data.write(to: file, options: .withoutOverwriting)
     }
 
-    private func read(_ url: URL, maximum: Int, requiresAdmin: Bool = false,
+    private func read(_ url: URL, maximum: Int, includeAccount: Bool = false,
                       refreshingToken: Bool = false) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
-        if requiresAdmin, let accessToken {
-            guard let token = await accessToken(refreshingToken) else { throw CatalogAccessError.signInRequired }
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if includeAccount, let accessToken {
+            if let token = await accessToken(refreshingToken) {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
         }
         let (bytes, raw) = try await session.bytes(for: request)
         guard let response = raw as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         // Catalog responses and private bucket redirects only carry unsigned transport metadata.
         guard response.url?.scheme == base.scheme else { throw URLError(.secureConnectionFailed) }
-        if requiresAdmin, accessToken != nil, response.url?.host == base.host {
+        if includeAccount, accessToken != nil, response.url?.host == base.host {
             if response.statusCode == 401 {
                 guard !refreshingToken else { throw CatalogAccessError.signInRequired }
-                return try await read(url, maximum: maximum, requiresAdmin: true, refreshingToken: true)
+                return try await read(url, maximum: maximum, includeAccount: true, refreshingToken: true)
             }
             if response.statusCode == 403 { throw CatalogAccessError.adminRequired }
         }
@@ -114,8 +132,8 @@ private enum CatalogAccessError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .signInRequired: String(localized: "Sign in to Flowcy with an admin account to browse or download extensions.")
-        case .adminRequired: String(localized: "Only Flowcy admins can browse or download extensions.")
+        case .signInRequired: String(localized: "Sign in to Flowcy to access this release.")
+        case .adminRequired: String(localized: "Your Flowcy account cannot access this release.")
         }
     }
 }

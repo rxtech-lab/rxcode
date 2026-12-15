@@ -64,7 +64,7 @@ public final class ExtensionFileAccess: Sendable {
         return names.sorted()
     }
 
-    private func openPath(_ path: String, directory: Bool, unrestricted: Bool) throws -> FileHandle {
+    func openPath(_ path: String, directory: Bool, unrestricted: Bool) throws -> FileHandle {
         guard !path.utf8.contains(0), unrestricted || !path.hasPrefix("/") else { throw Failure.invalidPath }
         let components = path.split(separator: "/").map(String.init)
         guard !components.contains(".."), !components.contains(".") || path == "." else { throw Failure.invalidPath }
@@ -121,7 +121,7 @@ public final class ExtensionFileAccess: Sendable {
         return false
     }
 
-    private static func resolvedPath(_ fd: Int32) throws -> String {
+    static func resolvedPath(_ fd: Int32) throws -> String {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(fd, F_GETPATH, &buffer) == 0 else { throw posixError() }
         guard let path = buffer.withUnsafeBufferPointer({ String(validatingCString: $0.baseAddress!) }) else {

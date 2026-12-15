@@ -1,4 +1,5 @@
 import Foundation
+import RxCodeExtensionDistribution
 
 public enum ExtensionFeatures {
     public static var isV2Enabled: Bool {
@@ -7,7 +8,7 @@ public enum ExtensionFeatures {
         #elseif RXCODE_EXTENSION_RELEASE_GATE
         true
         #else
-        false
+        ExtensionProductionTrust.bundled != nil
         #endif
     }
 }

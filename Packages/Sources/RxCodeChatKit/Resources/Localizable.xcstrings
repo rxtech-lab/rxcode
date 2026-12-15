@@ -962,6 +962,9 @@
     "Agent Events" : {
 
     },
+    "Agent model" : {
+
+    },
     "Agent: %@" : {
 
     },
@@ -3516,6 +3519,9 @@
 
     },
     "Flowcy Tools" : {
+
+    },
+    "Follow Agent" : {
 
     },
     "Frame Rate (fps)" : {
@@ -7252,6 +7258,9 @@
         }
       }
     },
+    "Subagent model" : {
+
+    },
     "Submit feedback/bug report" : {
       "localizations" : {
         "en" : {
@@ -8313,6 +8322,9 @@
 
     },
     "Width: %lld px" : {
+
+    },
+    "Workspace Default" : {
 
     },
     "Write heap snapshot for memory diagnostics" : {

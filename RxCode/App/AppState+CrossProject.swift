@@ -535,6 +535,11 @@ extension AppState {
                         }
                     }
                     retryAllowed = false
+                    if agentProvider == .codex, !resultEvent.isError, !resultEvent.isTaskNotification {
+                        await reconcileCodexChanges(
+                            sessionKey: sessionKey, streamId: streamId, firstResponseIndex: firstResponseIndex
+                        )
+                    }
                     sessionKey = await handleStreamResult(
                         resultEvent, sessionKey: sessionKey, streamId: streamId, agentProvider: agentProvider,
                         projectId: projectId, cwd: cwd, eventCount: eventCount, reportedError: reportedError,

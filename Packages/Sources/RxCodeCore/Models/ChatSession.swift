@@ -264,6 +264,19 @@ public struct ChatSession: Identifiable, Codable, Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Capture the first turn's title input before ChatMessage drops attachment bodies.
+    /// Prefer the user's instruction. For paste-only turns, keep just the excerpt
+    /// used by the title providers, without the agent prompt's attachment wrappers.
+    public static func titleSource(from content: String, attachments: [Attachment]) -> String {
+        guard !attachments.isEmpty, stripAttachmentMarkers(from: content).isEmpty else { return content }
+        for attachment in attachments where attachment.type == .text && !attachment.isSelection {
+            guard let text = attachment.textContent else { continue }
+            let excerpt = String(text.drop(while: { $0.isWhitespace }).prefix(500))
+            if !stripAttachmentMarkers(from: excerpt).isEmpty { return excerpt }
+        }
+        return content
+    }
+
     /// Build a sidebar-friendly title from a user message. Strips attachment markers
     /// via `stripAttachmentMarkers` so the sidebar doesn't briefly show internal
     /// markers before the LLM-generated title arrives. Returns `defaultTitle` when

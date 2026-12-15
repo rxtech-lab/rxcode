@@ -127,7 +127,7 @@ extension AppState {
     /// detection and synchronizes the workspace rolling ledger so subsequent shell commands
     /// in the same turn only see deltas beyond the structured edit.
     func persistStructuredFileEdits(
-        _ infos: [(path: String, hunks: [PreviewFile.EditHunk], isWrite: Bool)],
+        _ infos: [(path: String, hunks: [PreviewFile.EditHunk], kind: DetectedFileChangeKind)],
         state: SessionStreamState,
         sessionKey: String
     ) {
@@ -138,7 +138,7 @@ extension AppState {
             let stepSnapshot = state.latestStepSnapshots[info.path] ?? nil
             let pathLocal = info.path
             let hunksLocal = info.hunks
-            let isWriteLocal = info.isWrite
+            let kind = info.kind
             let initialKey = sessionKey
             let taskId = UUID()
 
@@ -159,10 +159,11 @@ extension AppState {
                     sessionId: resolvedKey,
                     path: pathLocal,
                     hunks: hunksLocal,
-                    containsWrite: isWriteLocal,
+                    containsWrite: kind == .created,
                     originalContent: snapshot,
-                    modifiedContent: modified,
-                    stepBeforeContent: stepSnapshot
+                    modifiedContent: kind == .deleted ? "" : modified,
+                    stepBeforeContent: stepSnapshot,
+                    isDeleted: kind == .deleted
                 ) else { return }
                 self.recordThreadFileEdits(sessionId: resolvedKey, paths: [pathLocal])
                 self.broadcastMobileFileEditsChanged(sessionID: resolvedKey)
@@ -210,55 +211,92 @@ extension AppState {
                 extraScriptPath: scriptPath
             )
 
-            let visibleEdits = detected.filter { !PlanLogic.isPlanFilePath($0.path) }
-            guard !visibleEdits.isEmpty else { return }
+            self.persistDetectedEdits(
+                detected, toolUseId: toolUseId, isShell: true, sessionKey: self.resolveCurrentSessionId(initialKey)
+            )
+        }
+        registerPendingShellDetectionTask(task, id: taskId, sessionKey: sessionKey)
+        #endif
+    }
 
-            let resolvedKey = self.resolveCurrentSessionId(initialKey)
-            var persistedPaths: [String] = []
-            for edit in visibleEdits {
-                let persisted = self.threadStore.appendFileEdit(
-                    sessionId: resolvedKey,
-                    path: edit.path,
-                    hunks: edit.hunks,
-                    containsWrite: edit.kind == .created,
-                    originalContent: edit.beforeContent,
-                    modifiedContent: edit.afterContent ?? (edit.kind == .deleted ? "" : nil),
-                    stepBeforeContent: edit.beforeContent,
-                    isDeleted: edit.kind == .deleted,
-                    isAmbiguous: edit.chatChange.isAmbiguous
-                )
-                if persisted {
-                    persistedPaths.append(edit.path)
-                }
+    /// Codex can finish a turn without item/completed for nested exec commands and patches.
+    /// Drain genuine results first, then reconcile only this turn's outstanding items.
+    func reconcileCodexChanges(sessionKey: String, streamId: UUID, firstResponseIndex: Int) async {
+        flushPendingUpdates(for: sessionKey, forceText: true)
+        guard let state = sessionStates[sessionKey], state.activeStreamId == streamId,
+              let cwd = state.activeStreamCwd else { return }
+        let calls = state.messages.dropFirst(firstResponseIndex).flatMap(\.toolCalls).filter {
+            $0.result == nil && !$0.isError && ($0.isShellExecutionTool || !$0.fileChangeDiffs.isEmpty)
+        }
+        guard !calls.isEmpty else { return }
+        await shellTrackerBeginTasks[streamId]?.value
+        await awaitPendingShellDetections(for: sessionKey)
+        guard let tracker = await WorkspaceChangeTrackerRegistry.shared.tracker(for: cwd),
+              sessionStates[sessionKey]?.activeStreamId == streamId else { return }
+        let changes = await tracker.reconcileUnfinishedTools(calls, streamId: streamId, sessionKey: sessionKey)
+        guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
+        for call in calls {
+            guard let edits = changes[call.id] else { continue }
+            persistDetectedEdits(edits, toolUseId: call.id, isShell: call.isShellExecutionTool, sessionKey: sessionKey)
+        }
+    }
+
+    private func persistDetectedEdits(
+        _ detected: [WorkspaceDetectedEdit], toolUseId: String, isShell: Bool, sessionKey resolvedKey: String
+    ) {
+        let visibleEdits = detected.filter { !PlanLogic.isPlanFilePath($0.path) }
+        guard !visibleEdits.isEmpty else { return }
+
+        var persistedPaths: [String] = []
+        for edit in visibleEdits {
+            let persisted = threadStore.appendFileEdit(
+                sessionId: resolvedKey,
+                path: edit.path,
+                hunks: edit.hunks,
+                containsWrite: edit.kind == .created,
+                originalContent: edit.beforeContent,
+                modifiedContent: edit.afterContent ?? (edit.kind == .deleted ? "" : nil),
+                stepBeforeContent: edit.beforeContent,
+                isDeleted: edit.kind == .deleted,
+                isAmbiguous: edit.chatChange.isAmbiguous
+            )
+            if persisted {
+                persistedPaths.append(edit.path)
             }
+        }
 
-            let chatChanges = visibleEdits.map(\.chatChange)
-            self.threadStore.upsertDetectedToolChanges(
+        let chatChanges = visibleEdits.map(\.chatChange)
+        if isShell {
+            threadStore.upsertDetectedToolChanges(
                 sessionId: resolvedKey,
                 toolCallId: toolUseId,
                 changes: chatChanges
             )
-
-            self.updateState(resolvedKey) { sessionState in
-                for edit in visibleEdits {
-                    if sessionState.editingFileSnapshots[edit.path] == nil {
-                        sessionState.editingFileSnapshots[edit.path] = edit.beforeContent
-                    }
-                    sessionState.latestStepSnapshots[edit.path] = edit.afterContent
-                }
-                for msgIdx in sessionState.messages.indices.reversed() {
-                    guard let blockIdx = sessionState.messages[msgIdx].toolCallIndex(id: toolUseId) else {
-                        continue
-                    }
-                    sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.setDetectedShellFileChanges(chatChanges)
-                    break
-                }
-            }
-            self.recordThreadFileEdits(sessionId: resolvedKey, paths: persistedPaths)
-            self.broadcastMobileFileEditsChanged(sessionID: resolvedKey)
         }
-        registerPendingShellDetectionTask(task, id: taskId, sessionKey: sessionKey)
-        #endif
+
+        updateState(resolvedKey) { sessionState in
+            for edit in visibleEdits {
+                if sessionState.editingFileSnapshots[edit.path] == nil {
+                    sessionState.editingFileSnapshots[edit.path] = edit.beforeContent
+                }
+                sessionState.latestStepSnapshots[edit.path] = edit.afterContent
+            }
+            for msgIdx in sessionState.messages.indices.reversed() {
+                guard let blockIdx = sessionState.messages[msgIdx].toolCallIndex(id: toolUseId) else {
+                    continue
+                }
+                // Keep a recovered call through finalizeToolCalls without inventing command output.
+                if sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.result == nil {
+                    sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.result = ""
+                }
+                if isShell {
+                    sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.setDetectedShellFileChanges(chatChanges)
+                }
+                break
+            }
+        }
+        recordThreadFileEdits(sessionId: resolvedKey, paths: persistedPaths)
+        broadcastMobileFileEditsChanged(sessionID: resolvedKey)
     }
 
     /// Drains any in-flight shell/structured edit detection tasks for `sessionKey`

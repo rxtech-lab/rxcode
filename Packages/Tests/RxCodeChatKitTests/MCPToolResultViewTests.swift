@@ -18,6 +18,18 @@ struct MCPToolResultViewTests {
         #expect(labels.contains("Image not available"))
     }
 
+    @Test("Codex history loads inline PNGs and rejects invalid image results")
+    func inlineGeneratedImage() throws {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let tool = ToolCall(id: "image", name: "imageGeneration", result: png)
+        let view = GeneratedImageToolView(toolCall: tool, isStreaming: false)
+        let image = try #require(GeneratedImageToolView.thumbnail(path: view.path, result: png))
+        #expect(image.width == 1)
+        #expect(image.height == 1)
+        #expect(GeneratedImageToolView.thumbnail(path: nil, result: "invalid!") == nil)
+        #expect(GeneratedImageToolView.thumbnail(path: nil, result: "dGV4dA==") == nil)
+    }
+
     @Test("Generated images survive live Claude results and MCP result envelopes")
     func mediaResultPaths() throws {
         let payload = #"{"savedPath":"/tmp/a generated image.png"}"#

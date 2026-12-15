@@ -42,6 +42,41 @@ final class ACPModelDiscoveryTests: XCTestCase {
         ))
     }
 
+    func testComposerResolvesRegistryReadinessWithoutChangingSessionID() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = makeState(in: directory, persistence: MockAppStatePersistence())
+        let manager = state.agentClientManager
+        var profile = fixture()
+        try manager.saveProfile(profile)
+
+        let selection = try XCTUnwrap(state.acpSelectionParts(for: "fixture::vendor/one"))
+        let clientID = state.sdkClientID(for: .acp, acpClientID: selection.clientId)
+        XCTAssertEqual(clientID, .acp("opencode"))
+        XCTAssertEqual(manager.readiness(for: clientID).state, .ready)
+        let context = state.executionContext(for: .acp, acpClientID: selection.clientId, cwd: directory.path)
+        XCTAssertEqual(context.clientID, "fixture")
+
+        profile.enabled = false
+        try manager.saveProfile(profile)
+        XCTAssertEqual(manager.readiness(for: clientID).state, .disabled)
+        let missingID = state.sdkClientID(for: .acp, acpClientID: "missing")
+        XCTAssertEqual(manager.readiness(for: missingID).state, .notInstalled)
+    }
+
+    func testComposerUsesProfileIDForCustomClient() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = makeState(in: directory, persistence: MockAppStatePersistence())
+        let profile = ACPClientProfile(installation: ACPInstallation(
+            id: "custom", registryID: nil, name: "Custom", launch: .custom(command: "my-client", args: [])
+        ))
+        try state.agentClientManager.saveProfile(profile)
+        let clientID = state.sdkClientID(for: .acp, acpClientID: profile.id)
+        XCTAssertEqual(state.agentClientManager.readiness(for: clientID).state, .ready)
+        XCTAssertEqual(state.sdkClientID(for: .acp, acpClientID: "agy"), .antigravity)
+    }
+
     func testInstallDiscoversModelsBeforeFirstTurnAndPersistsLevels() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -107,6 +142,8 @@ final class ACPModelDiscoveryTests: XCTestCase {
         await state.syncFromAgentClientManager()
         await state.acpCatalogTasks[profile.id]?.value
         let models = state.availableAgentModelSections().flatMap(\.models).filter { $0.id.hasPrefix("live::") }
+        let clientID = state.sdkClientID(for: .acp, acpClientID: profile.id)
+        XCTAssertEqual(state.agentClientManager.readiness(for: clientID).state, .ready)
         XCTAssertFalse(models.isEmpty)
         XCTAssertFalse(models.contains { $0.id == "live::" })
         XCTAssertEqual(models.count, state.acpClients.first?.models.count)

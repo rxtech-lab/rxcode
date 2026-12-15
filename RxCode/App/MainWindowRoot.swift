@@ -9,6 +9,7 @@ struct MainWindowRoot: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var windowState = WindowState()
     @State private var chatBridge = ChatBridge()
+    @State private var missingRepository: String?
 
     private var appState: AppState { workspaceManager.appState(for: workspaceID) }
 
@@ -29,13 +30,41 @@ struct MainWindowRoot: View {
                     .transition(.opacity)
             }
         }
-        // Prefer the workspace's open window when WidgetKit delivers a URL.
-        // Without this preference SwiftUI creates a new WindowGroup instance.
+        // Keep external chat links in the frontmost workspace and widget links
+        // in the workspace named by the widget.
         .handlesExternalEvents(
-            preferring: ["rxcode://widget/tasks?workspace=\(workspaceID)", "rxcode://widget/usage?workspace=\(workspaceID)"],
+            preferring: preferredExternalEvents,
             allowing: ["*"]
         )
+        .alert("Project not found", isPresented: Binding(
+            get: { missingRepository != nil }, set: { if !$0 { missingRepository = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Add a local checkout of \(missingRepository ?? "") to FlowcyCode, then open the link again.")
+        }
         .onOpenURL { url in
+            if let link = ProjectChatLink(url) {
+                Task {
+                    await appState.initialize()
+                    guard let destination = await workspaceManager.chatDestination(for: link, preferredID: workspaceID) else {
+                        missingRepository = link.repository
+                        return
+                    }
+                    let target = workspaceManager.appState(for: destination.workspaceID)
+                    target.desktopChatDraft = destination.draft
+                    if destination.workspaceID == workspaceID {
+                        target.consumeProjectChatDraft(in: windowState)
+                    } else {
+                        openWindow(id: "workspace-window", value: WorkspaceWindowValue(workspaceID: destination.workspaceID))
+                    }
+                }
+                return
+            }
+            if let link = ThreadDeepLink(url) {
+                appState.openConversation(.thread(id: link.sessionID, projectID: link.projectID), in: windowState)
+                return
+            }
             if let request = LocalModelSheetRequest.parse(url) {
                 appState.localModelSheetRequest = request
                 return
@@ -63,6 +92,9 @@ struct MainWindowRoot: View {
                 appState.ciSetupRequest = request
             }
         }
+        .onChange(of: appState.desktopChatDraft) { _, _ in
+            appState.consumeProjectChatDraft(in: windowState)
+        }
         .onChange(of: appState.desktopWidgetNavigationURL) { _, _ in
             consumeDesktopWidgetNavigation()
         }
@@ -86,10 +118,22 @@ struct MainWindowRoot: View {
             appState.setupChatBridge(chatBridge, for: windowState)
             await appState.initializeWindow(windowState)
             consumeDesktopWidgetNavigation()
+            appState.consumeProjectChatDraft(in: windowState)
             if !AppSupport.isUnitTesting {
                 await NotificationService.shared.requestAuthorizationIfNeeded()
             }
         }
+    }
+
+    private var preferredExternalEvents: Set<String> {
+        var events: Set<String> = [
+            "rxcode://widget/tasks?workspace=\(workspaceID)",
+            "rxcode://widget/usage?workspace=\(workspaceID)",
+        ]
+        if workspaceManager.frontmostWorkspaceID == workspaceID {
+            events.formUnion(["rxcode://chat", "rxcode://thread"])
+        }
+        return events
     }
 
     private func consumeDesktopWidgetNavigation() {

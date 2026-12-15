@@ -3,14 +3,19 @@ import Observation
 import RxCodeCore
 
 nonisolated enum MediaGenerationKind: String, CaseIterable, Codable, Identifiable, Sendable {
-    case image, video, audio
+    case image, video, music, audio
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .audio ? "Narration" : rawValue.capitalized }
+
+    static func toolKind(_ value: String) -> Self? {
+        ["narration", "narrative", "speech"].contains(value) ? .audio : Self(rawValue: value)
+    }
+
     func supports(_ model: LocalModelInfo) -> Bool {
         model.studioKind == studio && (self != .audio || LocalAudioMode(model: model) == .speech)
     }
-    var studio: LocalStudioKind {
-        switch self { case .image: .image; case .video: .video; case .audio: .audio }
+    private var studio: LocalStudioKind? {
+        switch self { case .image: .image; case .video: .video; case .audio: .audio; case .music: nil }
     }
 }
 
@@ -29,9 +34,27 @@ final class MediaGenerationPreferences {
     var selections: [String: MediaGenerationSelection] {
         didSet { if let data = try? JSONEncoder().encode(selections) { defaults.set(data, forKey: Self.key) } }
     }
+    private static let optionsKey = "media.generation.flowcyOptions.v1"
+    private var options: [String: [String: JSONValue]] {
+        didSet {
+            if let data = try? JSONEncoder().encode(options) { defaults.set(data, forKey: Self.optionsKey) }
+        }
+    }
+
+    func options(for kind: MediaGenerationKind, model: String) -> [String: JSONValue] {
+        options["\(kind.rawValue):\(model)"] ?? [:]
+    }
+
+    func saveOptions(_ values: [String: JSONValue], for kind: MediaGenerationKind, model: String) {
+        options["\(kind.rawValue):\(model)"] = values.isEmpty ? nil : values
+    }
+
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        options = defaults.data(forKey: Self.optionsKey).flatMap {
+            try? JSONDecoder().decode([String: [String: JSONValue]].self, from: $0)
+        } ?? [:]
         selections = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: MediaGenerationSelection].self, from: $0) } ?? ["image": .codex]
     }
     func selection(_ kind: MediaGenerationKind) -> MediaGenerationSelection? {
@@ -44,7 +67,35 @@ nonisolated struct FlowcyMediaModel: Codable, Equatable, Identifiable, Sendable 
     let alias: String
     let provider: String
     let labels: [String]
+    // Optional for older saved pet voice selections.
+    var capabilities: [String]? = nil
     var id: String { modelId }
+
+    func supports(_ kind: MediaGenerationKind) -> Bool {
+        let values = capabilities ?? labels
+        switch kind {
+        case .audio: return values.contains("speech") || (values.contains("audio") && !values.contains("music"))
+        default: return values.contains(kind.rawValue)
+        }
+    }
+
+    static func catalog(_ response: JSONValue) throws -> [Self] {
+        guard let rows = response["models"]?.arrayValue else {
+            throw IDEToolError.handlerFailed("Invalid Flowcy model catalog.")
+        }
+        var models: [String: Self] = [:]
+        for row in rows {
+            guard let id = row["id"]?.stringValue, let provider = row["provider"]?.stringValue else { continue }
+            let labels = row["labels"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            var model = models[id] ?? Self(modelId: id, alias: row["displayName"]?.stringValue ?? id,
+                                           provider: provider, labels: labels)
+            let capabilities = row["capability"]?.stringValue.map { [$0] } ?? labels
+            model.capabilities = Set((model.capabilities ?? []) + capabilities).sorted()
+            models[id] = model
+        }
+        return models.values.filter { model in MediaGenerationKind.allCases.contains(where: model.supports) }
+            .sorted { ($0.alias, $0.id) < ($1.alias, $1.id) }
+    }
 }
 
 /// Uses the native account token; provider secrets stay on the Flowcy server.
@@ -69,6 +120,17 @@ struct FlowcyMediaClient {
     func request(_ path: String, queryItems: [URLQueryItem] = [], body: JSONValue? = nil, idempotencyKey: String = UUID().uuidString) async throws -> JSONValue {
         var url = baseURL.appendingPathComponent(path)
         if !queryItems.isEmpty { url.append(queryItems: queryItems) }
+        return try await request(url: url, body: body, idempotencyKey: idempotencyKey)
+    }
+
+    func optionsSchema(for model: FlowcyMediaModel) async throws -> JSONValue? {
+        let url = baseURL.appending(path: "models").appending(component: model.id).appending(path: "schema")
+        let schema = try await request(url: url, body: nil, idempotencyKey: nil, allowMissingSchema: true)
+        guard !schema.isNull else { return .none }
+        return schema
+    }
+
+    private func request(url: URL, body: JSONValue?, idempotencyKey: String?, allowMissingSchema: Bool = false) async throws -> JSONValue {
         for refresh in [false, true] {
             try Task.checkCancellation()
             guard let token = await accessToken(refresh) else {
@@ -84,6 +146,7 @@ struct FlowcyMediaClient {
             guard let http = response as? HTTPURLResponse else { throw IDEToolError.handlerFailed("Invalid Flowcy response.") }
             if http.statusCode == 401 && !refresh { continue }
             let payload = try await Self.readResponse(bytes, status: http.statusCode)
+            if allowMissingSchema, http.statusCode == 404 { return .null }
             guard (200..<300).contains(http.statusCode) else {
                 let error = payload["error"]?.stringValue
                 throw IDEToolError.handlerFailed(error ?? "Flowcy media request failed (HTTP \(http.statusCode)).")
@@ -108,12 +171,6 @@ struct FlowcyMediaClient {
     func allModels(capability: String? = nil) async throws -> [FlowcyMediaModel] {
         // The public catalog returns one row per capability, with the original labels.
         let response = try await request("models", queryItems: capability.map { [URLQueryItem(name: "capability", value: $0)] } ?? [])
-        struct Model: Decodable { let id: String; let displayName: String; let provider: String; let labels: [String] }
-        struct Catalog: Decodable { let models: [Model] }
-        let catalog = try JSONDecoder().decode(Catalog.self, from: JSONEncoder().encode(response))
-        var seen = Set<String>()
-        return catalog.models.filter { seen.insert($0.id).inserted }.map {
-            FlowcyMediaModel(modelId: $0.id, alias: $0.displayName, provider: $0.provider, labels: $0.labels)
-        }
+        return try FlowcyMediaModel.catalog(response)
     }
 }

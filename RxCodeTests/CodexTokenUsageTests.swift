@@ -255,6 +255,67 @@ final class CodexTokenUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testCodexTurnRecoversMissingCommandAndPatchResults() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scriptFile = root.appendingPathComponent("script.txt")
+        let patchFile = root.appendingPathComponent("patch.txt")
+        let completedFile = root.appendingPathComponent("completed.txt")
+        try "before\n".write(to: scriptFile, atomically: true, encoding: .utf8)
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let backend = MockAgentBackend(provider: .codex)
+        app.agentBackendOverrides[.codex] = backend
+        let project = Project(name: "Test", path: root.path)
+        app.projects = [project]
+        let thread = UUID().uuidString
+        func patch(_ url: URL) -> [String: JSONValue] {
+            ["type": "fileChange", "status": "inProgress", "changes": [
+                ["path": .string(url.path), "kind": ["type": "add"], "diff": "created\n"]
+            ]]
+        }
+        await backend.enqueueScript([
+            .systemInit(sessionId: thread),
+            .init(delay: 0, event: .toolCallStarted(id: "script", name: "Bash")),
+            .init(delay: 0, event: .toolCallInput(id: "script", input: [
+                "type": "commandExecution", "command": "python3 update.py", "status": "inProgress"
+            ])),
+            .init(delay: 0, event: .toolCallStarted(id: "patch", name: "Edit")),
+            .init(delay: 0, event: .toolCallInput(id: "patch", input: patch(patchFile))),
+            .init(delay: 0, event: .toolCallStarted(id: "completed", name: "Edit")),
+            .init(delay: 0, event: .toolCallInput(id: "completed", input: patch(completedFile))),
+            .init(delay: 0.02, event: .user(UserMessage(toolUseId: "completed", content: "", isError: false))) {
+                let registration = await MainActor.run { app.shellTrackerBeginTasks.values.first }
+                await registration?.value
+                try "after\n".write(to: scriptFile, atomically: true, encoding: .utf8)
+                try "created\n".write(to: patchFile, atomically: true, encoding: .utf8)
+                try "created\n".write(to: completedFile, atomically: true, encoding: .utf8)
+            },
+            .init(delay: 0, event: .textDelta("Finished.")),
+            .result(sessionId: thread, delay: 0)
+        ], forCwd: root.path)
+
+        let outcome = try await app.sendCrossProject(
+            projectId: project.id, threadId: nil, prompt: "Update files", agentProvider: .codex,
+            waitForResponse: true, timeoutSeconds: 45, includeIDEMCP: false
+        )
+        XCTAssertNil(outcome.error)
+        let key = outcome.threadId
+        XCTAssertTrue(app.threadHasDiffPreview(sessionId: key))
+        let preview = await app.loadThreadDiffPreview(sessionId: key)
+        XCTAssertEqual(Set(preview.map(\.name)), ["script.txt", "patch.txt", "completed.txt"])
+        XCTAssertEqual(Set(preview.filter(\.containsWrite).map(\.name)), ["patch.txt", "completed.txt"])
+        XCTAssertEqual(preview.first { $0.name == "completed.txt" }?.hunks.count, 1)
+        let script = try XCTUnwrap(preview.first { $0.name == "script.txt" })
+        XCTAssertEqual(script.originalContent, "before\n")
+        XCTAssertEqual(script.modifiedContent, "after\n")
+        let calls = app.stateForSession(key).messages.flatMap(\.toolCalls)
+        XCTAssertEqual(calls.first { $0.id == "script" }?.detectedShellFileChanges.map(\.fileName), ["script.txt"])
+        XCTAssertNotNil(calls.first { $0.id == "patch" }?.result)
+        XCTAssertEqual(app.threadStore.loadDetectedToolChanges(sessionId: key)["script"]?.count, 1)
+    }
+
+    @MainActor
     func testCodexOverlappingScriptExecutionsAcrossSplitMessagesRecordFileChanges() async throws {
         let repoURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("rxcode-codex-e2e-\(UUID().uuidString)", isDirectory: true)

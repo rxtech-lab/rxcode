@@ -31,6 +31,9 @@ final class ExtensionPermissionStore {
     func set(_ decision: ExtensionPermissionDecisions.Decision, permission: ExtensionPermission, identity: String) async throws {
         let previous = self.decision(for: permission, identity: identity)
         apply(try await file.update { $0.decide(decision, permission: permission, extensionID: identity) })
+        if permission.id == .projectExport, previous != decision, self === Self.shared {
+            ExtensionCatalogController.shared.notifyToolChange()
+        }
         if decision == .confirm, previous != .confirm, self === Self.shared {
             Task { await ExtensionCatalogController.shared.refreshUsageForExtension(identity) }
         }
@@ -38,11 +41,11 @@ final class ExtensionPermissionStore {
 
     func review(manifest: ExtensionManifest, identity: String, interactive: Bool = true) async throws {
         let prefix = identity + "/"
-        let current = Set(manifest.permissions.map { prefix + $0.id.rawValue + "/" + $0.scopeDigest })
+        let current = Set(manifest.effectivePermissions.map { prefix + $0.id.rawValue + "/" + $0.scopeDigest })
         for (key, prompt) in prompts where key.hasPrefix(prefix) && !current.contains(key) { prompt.cancel() }
         apply(try await file.update { $0.reconcile(manifest, identity: identity) })
         guard interactive else { return }
-        for permission in manifest.permissions where permission.risk == .high {
+        for permission in manifest.effectivePermissions where permission.risk == .high {
             try Task.checkCancellation()
             _ = try await authorize(permission.id, manifest: manifest, identity: identity, origin: .userInitiated)
         }
@@ -52,7 +55,7 @@ final class ExtensionPermissionStore {
                    origin: ExtensionPermissionDecisions.Origin) async throws -> ExtensionPermissionDecisions.Access {
         try await load()
         let access = snapshot.values.access(to: id, in: manifest, origin: origin, identity: identity)
-        guard access == .needsPrompt, let permission = manifest.permissions.first(where: { $0.id == id }) else { return access }
+        guard access == .needsPrompt, let permission = manifest.effectivePermissions.first(where: { $0.id == id }) else { return access }
         let key = identity + "/" + id.rawValue + "/" + permission.scopeDigest
         if let existing = prompts[key] { return try await existing.value }
         let prior = promptTail
@@ -141,6 +144,7 @@ private enum ExtensionPermissionPrompt {
 extension ExtensionPermission {
     var explanation: String {
         switch id {
+        case .projectExport: String(localized: "Create or replace a requested MP4 inside the selected project or worktree.")
         case .projectRead: String(localized: "Read project files, excluding sensitive files.")
         case .storage: String(localized: "Save settings for this extension.")
         case .network: String(localized: "Make network requests to the listed domains.")

@@ -303,6 +303,42 @@ struct WorkspaceChangeTrackerTests {
     // MARK: - Real Git Workspace Integration Tests
 
     #if os(macOS)
+    @Test("Unfinished Codex commands and patches share one scan and ignore unchanged and failed edits")
+    func reconcileUnfinishedTools() async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let tracker = WorkspaceChangeTracker(
+            preferredRootPath: repo.path, canonicalRootPath: repo.resolvingSymlinksInPath().standardizedFileURL.path
+        )
+        let stream = UUID()
+        try "dirty\n".write(to: repo.appendingPathComponent("untouched"), atomically: true, encoding: .utf8)
+        try "old\n".write(to: repo.appendingPathComponent("old"), atomically: true, encoding: .utf8)
+        try "before\n".write(to: repo.appendingPathComponent("edited"), atomically: true, encoding: .utf8)
+        await tracker.streamDidStart(streamId: stream, sessionKey: "test", cwd: repo.path)
+        let script = ToolCall(id: "script", name: "Bash", input: ["command": "python3 generate.py"])
+        let patch = ToolCall(id: "patch", name: "Edit", input: ["changes": [
+            ["path": "new", "kind": ["type": "add"], "diff": "new content\n"],
+            ["path": "old", "kind": ["type": "delete"], "diff": "old\n"],
+            ["path": "untouched", "diff": "-dirty\n+not applied"],
+            ["path": "edited", "kind": ["type": "update"], "diff": "@@ -1 +1 @@\n-before\n+after\n"],
+        ]])
+        #expect(patch.fileChangeDiffs.map(\.kind) == [.created, .deleted, nil, .modified])
+        try "after\n".write(to: repo.appendingPathComponent("edited"), atomically: true, encoding: .utf8)
+        try runShell("printf 'new content\\n' > new && rm old && printf generated > generated", cwd: repo.path)
+        let results = await tracker.reconcileUnfinishedTools([script, patch], streamId: stream, sessionKey: "test")
+        #expect(results["patch"]?.map(\.kind) == [.modified, .created, .deleted])
+        #expect(results["script"]?.map(\.chatChange.fileName) == ["generated"])
+        #expect(await tracker.reconcileUnfinishedTools([script, patch], streamId: stream, sessionKey: "test").isEmpty)
+
+        try "external".write(to: repo.appendingPathComponent("untouched"), atomically: true, encoding: .utf8)
+        #expect(await tracker.reconcileUnfinishedTools([patch], streamId: stream, sessionKey: "test").isEmpty)
+        var failed = patch
+        failed.isError = true
+        let read = ToolCall(id: "read", name: "Bash", input: ["command": "cat untouched"])
+        #expect(await tracker.reconcileUnfinishedTools([read, failed], streamId: stream, sessionKey: "test").isEmpty)
+        await tracker.streamDidEnd(streamId: stream)
+    }
+
     @Test("Flushing queued filesystem events completes and makes their paths visible", .timeLimit(.minutes(1)))
     func flushDeliversPendingPaths() async throws {
         let repoURL = try makeTemporaryGitRepo()

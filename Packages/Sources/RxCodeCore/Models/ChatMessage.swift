@@ -413,9 +413,12 @@ public extension ToolCall {
         public let path: String
         public let diff: String
 
-        public init(path: String, diff: String) {
+        public let kind: DetectedFileChangeKind?
+
+        public init(path: String, diff: String, kind: DetectedFileChangeKind? = nil) {
             self.path = path
             self.diff = diff
+            self.kind = kind
         }
 
         /// The changed lines flattened in the format used by older thread records.
@@ -532,10 +535,16 @@ public extension ToolCall {
 
         return changes.compactMap { entry in
             guard let obj = entry.objectValue,
-                  let path = obj["path"]?.stringValue,
-                  let diff = obj["diff"]?.stringValue,
-                  !diff.isEmpty else { return nil }
-            return FileChangeDiff(path: path, diff: diff)
+                  let path = obj["path"]?.stringValue, !path.isEmpty,
+                  let diff = obj["diff"]?.stringValue else { return nil }
+            let kind: DetectedFileChangeKind? = switch obj["kind"]?.objectValue?["type"]?.stringValue ?? obj["kind"]?.stringValue {
+            case "add": .created
+            case "delete": .deleted
+            case "update": .modified
+            default: nil
+            }
+            guard !diff.isEmpty || kind == .created || kind == .deleted else { return nil }
+            return FileChangeDiff(path: path, diff: diff, kind: kind)
         }
     }
 

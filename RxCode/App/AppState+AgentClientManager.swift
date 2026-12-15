@@ -97,7 +97,7 @@ extension AppState {
             ("codex", .codex, .codex),
             ("antigravity", .antigravity, .acp),
         ] + agentClientManager.profiles.map { profile in
-            (profile.id, .acp(profile.id), .acp)
+            (profile.id, .acp(profile.installation.registryID ?? profile.id), .acp)
         }
 
         var changedProviders: Set<RxCodeCore.AgentProvider> = []
@@ -253,10 +253,13 @@ extension AppState {
         case .claudeCode: .claudeCode
         case .codex: .codex
         case .acp:
-            if let acpClientID, !acpClientID.isEmpty {
-                Self.isAntigravityClientID(acpClientID) ? .antigravity : .acp(acpClientID)
+            if let acpClientID, Self.isAntigravityClientID(acpClientID) {
+                .antigravity
+            } else if let profile = agentClientManager.profiles.first(where: { $0.id == acpClientID }) {
+                // The SDK keys account and readiness rows by registry ID, while model keys use profile IDs.
+                .acp(profile.installation.registryID ?? profile.id)
             } else {
-                .acp("")
+                .acp(acpClientID ?? "")
             }
         case .localAgent: AgentClientID("local")
         case .flowcy: AgentClientID("flowcy")

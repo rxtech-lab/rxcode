@@ -12,9 +12,18 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
     public let pluginAPI: String
     public let readme: String
     public let permissions: [ExtensionPermission]
+    public let architectures: [String]?
+    public var isCompatible: Bool {
+        #if arch(arm64)
+        architectures?.contains("arm64") ?? true
+        #else
+        architectures?.contains("x86_64") ?? true
+        #endif
+    }
     public let contributes: Contributions
 
     public struct Contributions: Codable, Hashable, Sendable {
+        public let tools: [ExtensionChatTool]?
         public let usageProviders: [UsageProvider]?
         public let usageCard: Bool?
         public let usageDetail: Bool?
@@ -23,6 +32,7 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
         public let modelAdapters: [ModelAdapterDeclaration]?
 
         enum CodingKeys: String, CodingKey {
+            case tools
             case usageProviders = "usage.provider"
             case usageCard = "usage.card"
             case usageDetail = "usage.detail"
@@ -55,7 +65,11 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
 
     public var effectivePermissions: [ExtensionPermission] {
         let declared = Set(permissions.map(\.id))
-        return [.projectRead, .storage].filter { !declared.contains($0) }
+        var defaults: [ExtensionPermission.ID] = [.projectRead, .storage]
+        if contributes.tools?.contains(where: { $0.requiredPermissions.contains("project.export") }) == true {
+            defaults.append(.projectExport)
+        }
+        return defaults.filter { !declared.contains($0) }
             .map { ExtensionPermission(id: $0) } + permissions
     }
 
@@ -78,6 +92,23 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
             try permission.validate()
         }
 
+        if let architectures {
+            guard !architectures.isEmpty, Set(architectures).isSubset(of: ["arm64", "x86_64"]) else {
+                throw ValidationError.invalidMetadata
+            }
+        }
+        if id == "app.rxlab.extensions.motionswift" {
+            guard architectures == ["arm64"], contributes.tools?.contains(where: { $0.handler == "motionSwiftRender" }) == true else {
+                throw ValidationError.invalidMetadata
+            }
+        }
+        var names = Set<String>()
+        for tool in contributes.tools ?? [] {
+            guard names.insert(tool.name).inserted, tool.isValid(extensionID: id),
+                  Set(tool.requiredPermissions).isSubset(of: effectivePermissions.map(\.id.rawValue)) else {
+                throw ValidationError.invalidMetadata
+            }
+        }
         var seenProviders = Set<String>()
         for provider in contributes.usageProviders ?? [] {
             guard provider.pluginID.range(of: #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#, options: .regularExpression) != nil,

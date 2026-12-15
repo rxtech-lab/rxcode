@@ -25,7 +25,7 @@ extension AppState {
         }
     }
 
-    private func extensionDevelopmentTurn(for sessionKey: String) throws -> (id: UUID, workspace: URL) {
+    func extensionDevelopmentTurn(for sessionKey: String) throws -> (id: UUID, workspace: URL) {
         guard let state = sessionStates[resolveCurrentSessionId(sessionKey)],
               state.isStreaming, !state.planMode, state.permissionMode != .plan,
               let streamID = state.activeStreamId,

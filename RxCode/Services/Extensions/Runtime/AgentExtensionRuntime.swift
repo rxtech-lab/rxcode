@@ -163,6 +163,14 @@ final class AgentExtensionRuntime {
         }
     }
 
+    func invokeTool(_ invocation: ExtensionToolInvocation, panel: ActivatedExtension) async throws -> String {
+        let key = Key(panel.workspace, panel.bundleIdentifier)
+        try begin(key)
+        defer { busy.remove(key) }
+        guard let session = sessions[key], panel.revalidate != nil else { throw ExtensionCallError.extensionBlocked }
+        return try await session.invokeTool(invocation)
+    }
+
     func test(workspace: URL, bundleIdentifier: String, input: String) async throws -> String {
         let key = Key(workspace, bundleIdentifier)
         try begin(key)
@@ -370,6 +378,15 @@ private final class DevelopmentSession {
         process?.invalidate()
         connection = nil
         process = nil
+    }
+
+    func invokeTool(_ input: ExtensionToolInvocation) async throws -> String {
+        guard let activeGeneration, monitor.identities.contains(identity) else { throw ExtensionCallError.extensionBlocked }
+        if connection == nil { try await activate(generation: activeGeneration) }
+        defer { endIdleConnection() }
+        return try await response { reply in
+            try send(ExtensionRequest(.invokeTool, input), reply: reply) { (text: String) in text }
+        }
     }
 
     func test(_ input: String) async throws -> String {

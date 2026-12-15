@@ -270,8 +270,8 @@ extension AppState {
         let deadline = clock.now.advanced(by: .seconds(1800))
         while clock.now < deadline {
             try await Task.sleep(for: .seconds(3))
-            let status = try await handleMediaTool(name: "ide__generate_media",
-                arguments: .object(["kind": .string("video"), "job_id": .string(job)]), sessionKey: session)
+            // Storyboards store clips in the plan directory and handle their own download.
+            let status = try await FlowcyMediaClient(auth: rxAuth).pollMediaJob(job, kind: .video, download: false)
             switch status["status"]?.stringValue {
             case "submitting", "running", "queued", "pending": continue
             case "succeeded":

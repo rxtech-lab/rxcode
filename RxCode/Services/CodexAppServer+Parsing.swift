@@ -91,18 +91,24 @@ extension CodexAppServer {
         }
         if let encoded = item["result"]?.stringValue, !encoded.isEmpty,
            let data = Data(base64Encoded: encoded), !data.isEmpty {
-            do {
-                let folder = try directory ?? FileManager.default.url(
-                    for: .applicationSupportDirectory, in: .userDomainMask,
-                    appropriateFor: nil, create: true
-                ).appendingPathComponent("RxCode/GeneratedImages", isDirectory: true)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
-                try data.write(to: file, options: .atomic)
-                output["savedPath"] = .string(file.path)
-            } catch {
-                output["displayError"] = .string("Could not save generated image: \(error.localizedDescription)")
-            }
+            return savedImageOutput(data, metadata: output, directory: directory)
+        }
+        return prettyJSONString(.object(output)) ?? ""
+    }
+
+    static func savedImageOutput(_ data: Data, metadata: [String: JSONValue], directory: URL? = nil) -> String {
+        var output = metadata
+        do {
+            let folder = try directory ?? FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: true
+            ).appendingPathComponent("RxCode/GeneratedImages", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+            try data.write(to: file, options: .atomic)
+            output["savedPath"] = .string(file.path)
+        } catch {
+            output["displayError"] = .string("Could not save generated image: \(error.localizedDescription)")
         }
         return prettyJSONString(.object(output)) ?? ""
     }

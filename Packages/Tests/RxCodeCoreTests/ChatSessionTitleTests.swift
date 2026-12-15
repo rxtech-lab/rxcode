@@ -96,3 +96,38 @@ struct StripMarkdownEmphasisTests {
     }
 }
 
+
+@Suite("First message title source")
+struct ChatSessionTitleSourceTests {
+    @Test("Paste-only messages supply both the placeholder and the summarizer")
+    func longPaste() {
+        let text = "  **Fix** the [cache] invalidation bug\n" + String(repeating: "details ", count: 100)
+        let paste = AttachmentFactory.fromLongText(text)
+        let source = ChatSession.titleSource(from: "", attachments: [paste])
+        #expect(source == String(text.dropFirst(2).prefix(500)))
+        #expect(ChatSession.placeholderTitle(from: source) == ChatSession.placeholderTitle(from: text))
+        #expect(ChatSession.stripAttachmentMarkers(from: source).hasPrefix("Fix the [cache] invalidation bug details"))
+    }
+
+    @Test("Typed instructions take precedence over pasted material")
+    func typedInstruction() {
+        let paste = AttachmentFactory.fromLongText(String(repeating: "log line\n", count: 50))
+        let source = ChatSession.titleSource(from: "[Image1] Explain this failure", attachments: [paste])
+        #expect(ChatSession.placeholderTitle(from: source) == "Explain this failure")
+        #expect(ChatSession.stripAttachmentMarkers(from: source) == "Explain this failure")
+    }
+
+    @Test("Skip image tokens, conversation selections and blank pastes")
+    func mixedAttachments() {
+        let attachments: [RxCodeCore.Attachment] = [
+            RxCodeCore.Attachment(type: .image, name: "photo.png", path: "/photo.png"),
+            .selection("Quoted reply"),
+            AttachmentFactory.fromLongText(String(repeating: " ", count: 250))
+        ]
+        let empty = ChatSession.titleSource(from: "[Image1]", attachments: attachments)
+        #expect(ChatSession.placeholderTitle(from: empty) == ChatSession.defaultTitle)
+        let paste = AttachmentFactory.fromLongText(String(repeating: "\n", count: 600) + "Review the parser")
+        let source = ChatSession.titleSource(from: "[Image1]", attachments: attachments + [paste])
+        #expect(ChatSession.placeholderTitle(from: source) == "Review the parser")
+    }
+}

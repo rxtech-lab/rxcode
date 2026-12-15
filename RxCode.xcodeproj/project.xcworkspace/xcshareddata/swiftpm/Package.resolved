@@ -1,5 +1,5 @@
 {
-  "originHash" : "a0de6e9df9534e17e2bde978de64905066903f98911fd039886ac14e9a933ced",
+  "originHash" : "1433e7cc3c06071ec68d76a00fdeb90207169d874e85c1ffea5edc5a98769265",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -166,7 +166,7 @@
     {
       "identity" : "rxagentsdk",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/rxtech-lab/RxAgentSDK",
+      "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
         "revision" : "e21c54f0b826a73db2c5008ccb1b84945e19fbc0"
       }
@@ -176,8 +176,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAttachmentField.git",
       "state" : {
-        "revision" : "0aae1212435a17537431f6bf3fdf95dfdf3784ac",
-        "version" : "0.1.0"
+        "revision" : "ffddf10eba1a8c7295bcfbf8dcd03588aac666ba",
+        "version" : "0.1.1"
       }
     },
     {

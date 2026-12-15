@@ -22,12 +22,13 @@ public enum ExtensionArchive {
         let manifestData = try Data(contentsOf: bundle.appending(path: resource))
         let manifest = try JSONDecoder().decode(ExtensionManifest.self, from: manifestData)
         try manifest.validate()
-        guard manifest.id == envelope.id, manifest.version == envelope.version, manifest.pluginAPI == envelope.pluginApi,
+        guard manifest.isCompatible, manifest.id == envelope.id, manifest.version == envelope.version, manifest.pluginAPI == envelope.pluginApi,
               try Data(contentsOf: service.appending(path: resource)) == manifestData,
               try fm.contentsOfDirectory(atPath: service.deletingLastPathComponent().path) == ["Service.appex"],
               !fm.fileExists(atPath: bundle.appending(path: "Contents/PlugIns").path) else {
             throw ExtensionBuildError("The staged extension bundle differs from the signed release.")
         }
+        try ExtensionCompiler.verifyTools(manifest, service: service)
         try ExtensionCompiler.verifyContainer(bundle, requiresDeveloperID: requiresDeveloperID)
         guard try ExtensionCompiler.codeHashes(of: service) == envelope.cdhashes else {
             throw ExtensionVerificationError.codeHashMismatch

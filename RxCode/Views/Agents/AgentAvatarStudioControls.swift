@@ -9,7 +9,7 @@ struct LocalAvatarModels: View {
     @State private var models: [FlowcyMediaModel] = []
 
     var body: some View {
-        MediaModelMenu(kind: .image, selection: $session.imageSelection, appState: appState, cloudModels: models)
+        MediaModelMenu(kind: .image, selection: $session.imageSelection, installed: appState.localModels.installed, cloudModels: models)
             .task {
                 guard appState.rxAuth.isAuthenticated else { return }
                 do { models = try await FlowcyMediaClient(auth: appState.rxAuth).allModels() }

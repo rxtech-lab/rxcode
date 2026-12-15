@@ -969,6 +969,7 @@ final class AppState: IDEToolHandling {
         }
     }
     var desktopWidgetNavigationURL: URL?
+    var desktopChatDraft: ProjectChatDraft?
     var desktopThreadNotification: ThreadNotificationLink?
     @ObservationIgnored var desktopWidgetUpdateTask: Task<Void, Never>?
     @ObservationIgnored var desktopWidgetsActive = false

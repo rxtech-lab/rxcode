@@ -317,6 +317,7 @@ extension AppState {
         if ExtensionPluginAPI.v2Enabled {
             let catalog = ExtensionCatalogController.shared
             catalog.appState = self
+            try? await catalog.loadInstalledMetadata()
             #if RXCODE_EXTENSION_RELEASE_GATE && !DEBUG
             // The notarized discovery candidate seeds through the same installer as a bundled provider.
             let root = AppSupport.bundleScopedURL.appending(path: "DiscoveryProbeWorkspace")

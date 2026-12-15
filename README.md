@@ -66,6 +66,16 @@ If the contributor needs enablement, RxCode opens the macOS extension manager in
 
 Each extension folder also gets a `README.md`. If you add a square `icon.png`, RxCode packages it with the README on every reload. Settings → Extensions shows each enabled extension with its icon, or a default icon if it has none. Click an extension to read its README. The same page lists the plugin API this RxCode build supports. API 1.0 development contributors continue to use the legacy service point. Debug builds can opt into API 2.0 for manifest permissions, native scenes and signed archive development. See the [extension development and distribution guide](docs/extensions.md).
 
+## Open a project chat draft
+
+On macOS, a link navigates to a new chat in the project's workspace window and fills in an editable prompt. Review it and press Send when ready. If that project's new chat already has a draft, FlowcyCode keeps it and asks you to send or clear it before reopening the link.
+
+```text
+rxcode://chat?git=https%3A%2F%2Fgithub.com%2Fowner%2Frepo.git&prompt=Review%20the%20onboarding%20flow
+```
+
+Percent-encode each parameter separately, using `%20` for spaces. Supply exactly one `git` URL and one nonblank `prompt` of up to 32 KiB in UTF-8. FlowcyCode compares the GitHub owner and repository with each local project's Git origin, checking the current workspace first. HTTPS and SSH remotes can match each other. If no checkout matches, add the project and reopen the link.
+
 ## Concurrent Chatting With Git Worktrees
 
 RxCode is built for parallel agent work. You can open multiple project windows, keep streams running in the background, and attach sessions to Git worktrees so each agent can work on an isolated branch.

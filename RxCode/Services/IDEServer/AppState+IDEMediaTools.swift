@@ -14,11 +14,27 @@ extension AppState {
             return try await session.handlePreview(arguments, controller: PetController.shared)
         }
         if name == "ide__media_models" {
+            let client = FlowcyMediaClient(auth: rxAuth)
             var cloud: [FlowcyMediaModel] = []
             var catalogError: String?
-            do { cloud = try await FlowcyMediaClient(auth: rxAuth).allModels() }
+            do { cloud = try await client.allModels() }
             catch is CancellationError { throw CancellationError() }
             catch { catalogError = error.localizedDescription }
+            if let id = arguments["model"]?.stringValue {
+                guard let model = cloud.first(where: { $0.id == id }) else {
+                    throw IDEToolError.handlerFailed(catalogError ?? "Unknown Flowcy media model: \(id)")
+                }
+                let schema = model.supports(.image) ? try await client.optionsSchema(for: model) : nil
+                let voices = model.supports(.audio) ? try await client.speechVoices(for: model) : []
+                return .object([
+                    "model": .string(id), "options_schema": schema ?? .null,
+                    "capabilities": .array((model.capabilities ?? model.labels).map(RxCodeCore.JSONValue.string)),
+                    "voices": .array(voices.map { voice in
+                        .object(["id": .string(voice.id), "name": .string(voice.name),
+                                 "locale": voice.locale.map(RxCodeCore.JSONValue.string) ?? .null])
+                    })
+                ])
+            }
             return .object([
                 "flowcy_error": catalogError.map(RxCodeCore.JSONValue.string) ?? .null,
                 "configured": .object(MediaGenerationPreferences.shared.selections.mapValues {
@@ -28,7 +44,10 @@ extension AppState {
                 "local": .array(localModels.installed.filter { model in MediaGenerationKind.allCases.contains { $0.supports(model) } }.map {
                     .object(["id": .string($0.id), "name": .string($0.displayName), "kind": .string($0.studioKind.rawValue)])
                 }),
-                "flowcy": .array(cloud.map { .object(["id": .string($0.id), "name": .string($0.alias), "labels": .array($0.labels.map(RxCodeCore.JSONValue.string))]) })
+                "flowcy": .array(cloud.map { .object(["id": .string($0.id), "name": .string($0.alias),
+                    "provider": .string("flowcy"), "vendor": .string($0.provider),
+                    "capabilities": .array(($0.capabilities ?? $0.labels).map(RxCodeCore.JSONValue.string)),
+                    "labels": .array($0.labels.map(RxCodeCore.JSONValue.string))]) })
             ])
         }
         if let session = PetLookCreationSession.sessions[sessionKey] {
@@ -41,14 +60,11 @@ extension AppState {
     }
 
     private func handleMediaGeneration(arguments: RxCodeCore.JSONValue, sessionKey: String) async throws -> RxCodeCore.JSONValue {
-        guard let kind = arguments["kind"]?.stringValue.flatMap(MediaGenerationKind.init(rawValue:)) else {
-            throw IDEToolError.invalidArguments("Choose image, video, or audio.")
+        guard let kind = arguments["kind"]?.stringValue.flatMap(MediaGenerationKind.toolKind) else {
+            throw IDEToolError.invalidArguments("Choose image, video, music, or narration.")
         }
         if let job = arguments["job_id"]?.stringValue {
-            guard kind == .video, job.hasPrefix("flowcy-"), job.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
-                throw IDEToolError.invalidArguments("Use a Flowcy video job_id returned by this tool.")
-            }
-            return try await FlowcyMediaClient(auth: rxAuth).request("jobs/\(job)")
+            return try await FlowcyMediaClient(auth: rxAuth).pollMediaJob(job, kind: kind, download: true)
         }
         guard let prompt = arguments["prompt"]?.stringValue, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw IDEToolError.invalidArguments("A prompt is required.")
@@ -76,6 +92,7 @@ extension AppState {
             switch kind {
             case .image: tool = LocalAgentBackendFactory.imageTool(store: localModels, manager: localModels.manager, taskModel: taskModel)
             case .video: tool = LocalAgentBackendFactory.videoTool(store: localModels, manager: localModels.manager, taskModel: taskModel)
+            case .music: throw IDEToolError.notSupported("Choose a Flowcy music model.")
             case .audio: tool = LocalAgentBackendFactory.audioTool(store: localModels, manager: localModels.manager, taskModel: taskModel)
             }
             let fullPrompt = (sources.map { "[Attached image: \($0)]" } + [prompt]).joined(separator: "\n\n")
@@ -87,6 +104,9 @@ extension AppState {
         case .flowcy:
             guard source == nil || !studioReferences.isEmpty else { throw IDEToolError.notSupported("Use Avatar Studio to upload references for this Flowcy image model.") }
             var options = arguments["options"]
+            if let options, options.objectValue == nil {
+                throw IDEToolError.invalidArguments("Media options must be an object.")
+            }
             if kind == .image, PetLookCreationSession.sessions[sessionKey]?.designingLive2D == true {
                 var settings = options?.objectValue ?? [:]
                 settings["aspect_ratio"] = .string("3:4")
@@ -100,38 +120,22 @@ extension AppState {
     private func generateFlowcyMedia(kind: MediaGenerationKind, selection: MediaGenerationSelection, prompt: String, options: RxCodeCore.JSONValue?, references: [String]) async throws -> RxCodeCore.JSONValue {
         let client = FlowcyMediaClient(auth: rxAuth)
         let models = try await client.allModels()
-        guard let model = models.first(where: { $0.id == selection.model && $0.labels.contains(kind.rawValue) }) else {
-            throw IDEToolError.notSupported("The selected Flowcy model is not enabled for \(kind.rawValue). Refresh Settings → Media.")
+        guard let model = models.first(where: { $0.id == selection.model && $0.supports(kind) }) else {
+            throw IDEToolError.notSupported("The selected Flowcy model is not enabled for \(kind.title.lowercased()). Refresh Settings → Media.")
         }
-        var body = options?.objectValue ?? [:]
-        // Only studio-managed inputs may be uploaded. Reject caller-supplied storage keys.
-        for key in ["base64", "first_frame", "last_frame", "reference_images", "object_key"] where body[key] != nil {
-            throw IDEToolError.invalidArguments("This tool accepts text media prompts. File inputs require a presigned S3 upload flow.")
-        }
-        body["model"] = .string(model.id)
-        let route: String
-        switch kind {
-        case .image:
-            if !references.isEmpty {
-                var images: [RxCodeCore.JSONValue] = []
-                for path in references {
-                    images.append(try await client.uploadAvatarReference(path))
-                }
-                body["reference_images"] = .array(images)
+        let defaults = MediaGenerationPreferences.shared.options(for: kind, model: model.id)
+        let settings = defaults.merging(options?.objectValue ?? [:]) { _, supplied in supplied }
+        let schema = kind == .image && !settings.isEmpty ? try await client.optionsSchema(for: model) : nil
+        var request = try model.generationRequest(kind: kind, prompt: prompt, options: settings, schema: schema)
+        if kind == .image, !references.isEmpty {
+            var images: [RxCodeCore.JSONValue] = []
+            for path in references {
+                images.append(try await client.uploadAvatarReference(path))
             }
-            body["prompt"] = .string(prompt); route = "ai/images"
-        case .video:
-            body["prompt"] = .string(prompt)
-            body["aspect_ratio"] = body["aspect_ratio"] ?? .string("16:9")
-            body["duration_seconds"] = body["duration_seconds"] ?? .number(8)
-            body["person_generation"] = body["person_generation"] ?? .string("allow_adult")
-            route = "ai/videos"
-        case .audio:
-            route = "ai/speech"
-            body = try model.speechBody(text: prompt, options: body)
+            request.body["reference_images"] = .array(images)
         }
-        let result = try await client.request(route, body: .object(body))
-        if kind == .video { return result }
+        let result = try await client.request(request.path, body: .object(request.body))
+        if kind == .video || kind == .music { return result }
         return try await Task.detached {
             var paths: [RxCodeCore.JSONValue] = []
             if kind == .image {
@@ -145,15 +149,19 @@ extension AppState {
                 paths.append(.string(try Self.saveMedia(encoded, extension: mime.contains("mpeg") ? "mp3" : mime.contains("ogg") ? "ogg" : "wav").path))
             }
             guard !paths.isEmpty else { throw IDEToolError.handlerFailed("Flowcy returned no media files.") }
-            return .object(["savedPath": paths[0], "paths": .array(paths), "kind": .string(kind.rawValue), "provider": .string("flowcy"), "model": .string(model.id)])
+            var output: [String: RxCodeCore.JSONValue] = [
+                "savedPath": paths[0], "paths": .array(paths), "kind": .string(kind.rawValue),
+                "provider": .string("flowcy"), "model": .string(model.id)
+            ]
+            output["text"] = result["text"]
+            output["duration_seconds"] = result["duration_seconds"]
+            return .object(output)
         }.value
     }
 
     nonisolated private static func saveMedia(_ encoded: String, extension ext: String) throws -> URL {
         guard let data = Data(base64Encoded: encoded), !data.isEmpty else { throw IDEToolError.handlerFailed("Invalid generated media data.") }
-        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("RxCode/GeneratedMedia")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let url = root.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        let url = try FlowcyMediaClient.outputURL(extension: ext)
         try data.write(to: url, options: .atomic)
         return url
     }
@@ -204,7 +212,8 @@ extension MediaGenerationSelection {
         } else { selection = MediaGenerationPreferences.shared.selection(kind) }
         if let provider = arguments["provider"]?.stringValue {
             guard let provider = MediaGenerationSelection.Provider(rawValue: provider) else { throw IDEToolError.invalidArguments("Unknown media provider.") }
-            selection = .init(provider: provider, model: arguments["model"]?.stringValue ?? "")
+            let fallback = selection?.provider == provider ? selection?.model : nil
+            selection = .init(provider: provider, model: arguments["model"]?.stringValue ?? fallback ?? "")
         } else if let model = arguments["model"]?.stringValue { selection?.model = model }
         return selection
     }

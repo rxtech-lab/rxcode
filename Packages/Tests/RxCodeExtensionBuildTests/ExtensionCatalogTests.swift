@@ -27,22 +27,52 @@ private actor FixtureCatalog: ExtensionCatalog {
 
 private actor Registrations {
     var events: [String] = []
-    var rejectUpdate = false
-    func simulateFailure(_ value: Bool) { rejectUpdate = value }
+    private var failingVersion: String?
+    func simulateFailure(for version: String?) { failingVersion = version }
     func activate(_ release: InstalledRelease) throws {
         let version = release.envelope.version
         events.append("activate " + version)
-        if rejectUpdate && version == "2.0" { throw CocoaError(.executableNotLoadable) }
+        if version == failingVersion { throw CocoaError(.executableNotLoadable) }
     }
     func deactivate(_ release: InstalledRelease) throws {
         let version = release.envelope.version
         events.append("deactivate " + version)
-        if rejectUpdate && version == "2.0" { throw CocoaError(.fileNoSuchFile) }
+        if version == failingVersion { throw CocoaError(.fileNoSuchFile) }
     }
     func block(_ id: String) { events.append("block " + id) }
 }
 
 @Suite struct ExtensionCatalogTests {
+    @Test func packagedRenderer() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RXCODE_RENDER_FIXTURE"] else { return }
+        let root = URL(filePath: path)
+        let keys = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: root.appending(path: "keys.json")))
+        let release = try JSONDecoder().decode(ExtensionReleaseEnvelope.self, from: Data(contentsOf: root.appending(path: "signature.json")))
+        let support = root.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let store = try ExtensionRevocationStore(file: support.appending(path: "policy"), publicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
+        let monitor = Registrations()
+        func host() -> ExtensionCatalogService {
+            ExtensionCatalogService(support: support, keys: keys, revocations: store, catalog: FixtureCatalog(),
+                activate: { _ in }, deactivate: { try await monitor.deactivate($0) }, blocked: { _ in })
+        }
+        let installer = host()
+        let archive = root.appending(path: "MotionSwift.zip")
+        try await installer.install(archive, envelope: release, source: .flowcy, explicit: true)
+        let installed = try await installer.verifiedForActivation(id: release.id)
+        #expect(installed.manifest.contributes.tools?.first?.name == "render")
+        await monitor.simulateFailure(for: release.version)
+        await #expect(throws: (any Error).self) { try await installer.uninstall(id: release.id) }
+        let restarted = host()
+        #expect(try await restarted.pendingRemovals().contains(release.id))
+        await #expect(throws: (any Error).self) { try await restarted.verifiedForActivation(id: release.id) }
+        await monitor.simulateFailure(for: nil)
+        try await restarted.uninstall(id: release.id)
+        #expect(try await restarted.installed().isEmpty)
+        try await restarted.install(archive, envelope: release, source: .flowcy, explicit: true)
+        _ = try await restarted.verifiedForActivation(id: release.id)
+    }
+
     @Test func offlineSeedUpdateRollbackRevocationAndUserChoices() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let fm = FileManager.default
@@ -100,12 +130,12 @@ private actor Registrations {
         let seeded = try await host.seedUsageProvider("test-provider", from: bundled)
         #expect(seeded?.source == .bundled)
         #expect(await catalog.requests == 0)
-        await monitor.simulateFailure(true)
+        await monitor.simulateFailure(for: "2.0")
         await catalog.serve(update.0)
         await #expect(throws: CocoaError.self) { try await host.install(update.2, explicit: false) }
         #expect(try await host.verifiedForActivation(id: id).envelope == seed.1)
         #expect(await monitor.events.last == "activate 1.0")
-        await monitor.simulateFailure(false)
+        await monitor.simulateFailure(for: nil)
 
         _ = try await host.install(update.2, explicit: false)
         #expect(try await host.install(seed.0, envelope: seed.1, source: .bundled)?.envelope == update.1)

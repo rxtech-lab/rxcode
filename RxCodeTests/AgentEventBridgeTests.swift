@@ -66,6 +66,41 @@ final class AgentEventBridgeTests: XCTestCase {
 
     // MARK: - Blocks
 
+    func testGeneratedImageResultsAreSavedByCallID() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bridge = AgentEventBridge(generatedImageDirectory: directory)
+        let payload = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let calls: [AgentEvent] = [
+            .toolCallStarted(id: "image", name: "imageGeneration"),
+            .toolCallStarted(id: "other", name: "Read"),
+            .toolCallResult(id: "other", content: payload, isError: false),
+            .toolCallResult(id: "image", content: payload, isError: false),
+        ]
+        let events = calls.flatMap { bridge.translate($0) }
+        guard events.count == 4, case .user(let other) = events[2], case .user(let image) = events[3] else {
+            return XCTFail("Expected two tool results")
+        }
+        XCTAssertEqual(other.content, payload)
+        XCTAssertEqual(image.toolUseId, "image")
+        let output = try JSONDecoder().decode([String: String].self, from: Data(image.content.utf8))
+        let file = URL(fileURLWithPath: try XCTUnwrap(output["savedPath"]))
+        XCTAssertEqual(try Data(contentsOf: file).base64EncodedString(), payload)
+        XCTAssertFalse(image.content.contains(payload))
+    }
+
+    func testGeneratedImagePreservesErrorsAndStructuredResults() {
+        for (content, isError) in [(#"{"savedPath":"/generated.png"}"#, false), ("failed", true)] {
+            let events = translate([
+                .toolCallStarted(id: "image", name: "imageGeneration"),
+                .toolCallResult(id: "image", content: content, isError: isError),
+            ])
+            guard case .user(let image)? = events.last else { return XCTFail("Missing image result") }
+            XCTAssertEqual(image.content, content)
+            XCTAssertEqual(image.isError, isError)
+        }
+    }
+
     func testDeltasAndToolCallsMapOneToOne() {
         let events = translate([
             .textDelta("Hel"),

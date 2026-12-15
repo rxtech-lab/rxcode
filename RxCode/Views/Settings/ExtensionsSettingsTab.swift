@@ -9,6 +9,8 @@ struct ExtensionsSettingsTab: View {
     @Environment(AppState.self) private var appState
     @State private var installing: ExtensionCatalogItem?
     @State private var catalogError: String?
+    @State private var retryingRemoval = false
+    @State private var marketplace = true
     @State private var refreshing = false
     private let catalog = ExtensionCatalogController.shared
     @State private var monitor: AppExtensionPoint.Monitor?
@@ -34,7 +36,8 @@ struct ExtensionsSettingsTab: View {
                 if ExtensionPluginAPI.v2Enabled { await refreshCatalog() }
             }
             .overlay {
-                if refreshing { ProgressView().padding().background(.regularMaterial, in: Capsule()) }
+                if retryingRemoval { ProgressView("Uninstalling…").padding().background(.regularMaterial, in: Capsule()) }
+                if marketplace && refreshing { ProgressView().padding().background(.regularMaterial, in: Capsule()) }
             }
             .sheet(item: $installing) { item in
                 ExtensionInstallSheet(item: item, updating: catalog.installed[item.id] != nil)
@@ -69,7 +72,13 @@ struct ExtensionsSettingsTab: View {
                     if let failure {
                         Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     }
-                    PluginAPICard()
+                    if ExtensionPluginAPI.v2Enabled {
+                        Picker("Extensions", selection: $marketplace) {
+                            Text("Marketplace").tag(true)
+                            Text("Installed").tag(false)
+                        }
+                        .labelsHidden().pickerStyle(.segmented)
+                    }
                     if ExtensionPluginAPI.v2Enabled {
                         if let count = monitor?.state.unapprovedCount, count > 0 {
                             HStack {
@@ -80,9 +89,11 @@ struct ExtensionsSettingsTab: View {
                             .padding()
                             .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 8))
                         }
-                        availableSection
+                        if marketplace { availableSection } else { installedSection }
+                    } else {
+                        installedSection
                     }
-                    installedSection
+                    DisclosureGroup("Extension API") { PluginAPICard() }
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,29 +140,24 @@ struct ExtensionsSettingsTab: View {
 
     private var availableSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Available").font(.headline)
+            Text("Flowcy Marketplace").font(.headline)
             if let catalogError {
                 Label(catalogError, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
             ForEach(catalog.available) { release in
                 let installed = catalog.installed[release.id]
-                HStack {
-                    Text(verbatim: release.name)
-                    Text(verbatim: release.version).foregroundStyle(.secondary)
-                    Spacer()
-                    if installed?.manifest?.version == release.version {
-                        Text("Installed").foregroundStyle(.secondary)
-                    } else {
-                        Button { installing = release } label: {
-                            if installed == nil { Text("Install") } else { Text("Update") }
-                        }
-                    }
+                MarketplaceReleaseRow(name: release.name, version: release.version,
+                    publisher: release.signatureVerification?.publisher ?? release.keyId,
+                    compatibility: release.compatibilityText, access: release.accessText,
+                    action: installed?.manifest?.version == release.version ? "Installed" : installed == nil ? "Install…" : "Update…") {
+                    if installed?.manifest?.version == release.version { selected = installed }
+                    else { installing = release }
                 }
-                .padding(10)
-                .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 8))
+                .disabled(catalog.pendingRemovals.contains(release.id))
             }
             if catalog.available.isEmpty && catalogError == nil && !refreshing {
-                Text("No compatible releases available.").foregroundStyle(.secondary)
+                ContentUnavailableView("No compatible releases available", systemImage: "puzzlepiece.extension")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -212,7 +218,22 @@ struct ExtensionsSettingsTab: View {
                         .foregroundStyle(ClaudeTheme.statusWarning)
                 }
             }
-            if items.isEmpty {
+            ForEach(catalog.pendingRemovals.sorted(), id: \.self) { id in
+                HStack {
+                    Label("Uninstall incomplete", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Text(verbatim: catalog.installed[id]?.name ?? id)
+                    Spacer()
+                    Button("Retry Uninstall") {
+                        retryingRemoval = true
+                        Task {
+                            defer { retryingRemoval = false }
+                            do { try await catalog.uninstall(id) }
+                            catch { failure = error.localizedDescription }
+                        }
+                    }
+                }
+            }
+            if items.isEmpty && catalog.pendingRemovals.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Extensions", systemImage: "puzzlepiece.extension")
                 } description: {
@@ -346,6 +367,9 @@ private struct ExtensionRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
+            if let id = item.manifest?.id, let status = ExtensionCatalogController.shared.toolStatus(id) {
+                Text(verbatim: status).font(.callout)
+            }
             APIVersionBadge(version: item.pluginAPIVersion, compatible: item.compatibility.isCompatible)
                 .help(ExtensionPluginAPI.warning(for: item.compatibility) ?? "Compatible with this RxCode build.")
             Image(systemName: "chevron.right")

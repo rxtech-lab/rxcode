@@ -15,12 +15,27 @@ http.createServer(async (req, res) => {
     return json(200, {models: [
       {id: 'fixture-image', provider: 'gateway', displayName: 'Fixture Image', capability: 'image', labels: ['chat', 'image']},
       {id: 'fixture-image', provider: 'gateway', displayName: 'Fixture Image', capability: 'chat', labels: ['chat', 'image']},
+      {id: 'fixture-music', provider: 'google', displayName: 'Fixture Music', capability: 'music', labels: ['audio']},
       {id: 'fixture-video', provider: 'google', displayName: 'Fixture Video', capability: 'video', labels: ['video']},
       {id: 'fixture-audio', provider: 'gateway', displayName: 'Fixture Audio', capability: 'speech', labels: ['audio']},
       {id: 'azure-neural-tts', provider: 'azure', displayName: 'Azure Neural', capability: 'speech', labels: ['audio']},
       {id: 'azure-hd-tts', provider: 'azure', displayName: 'Azure HD', capability: 'speech', labels: ['audio']},
       {id: 'gemini-3.8-flash-tts', provider: 'google', displayName: 'Gemini Flash TTS', capability: 'speech', labels: ['audio']}
     ].filter(model => !url.searchParams.has('capability') || url.searchParams.get('capability') === model.capability)});
+  }
+  if (req.method === 'GET' && path.endsWith('/api/v1/models/fixture-image/schema')) {
+    return json(200, {type: 'object', properties: {resolution: {type: 'string', enum: ['1K','2K'], default: '1K'}}});
+  }
+  if (req.method === 'GET' && path.endsWith('/api/v1/models/provider%2Ftest/schema')) {
+    return json(404, {code: 'schema_not_available'});
+  }
+  if (req.method === 'POST' && path.endsWith('/api/v1/ai/music')) {
+    const body = req.body ?? JSON.parse(raw);
+    if (!key || !body.prompt || body.response_mime_type !== 'audio/wav') return json(400, {error: 'Invalid music request'});
+    return json(202, {job_id: 'flowcy-fixture-music', status: 'queued', poll_url: '/api/v1/jobs/flowcy-fixture-music'});
+  }
+  if (req.method === 'GET' && path.endsWith('/api/v1/jobs/flowcy-fixture-music')) {
+    return json(200, {id: 'flowcy-fixture-music', status: 'running', progress_percent: 35});
   }
   if (req.method === 'GET' && path.endsWith('/api/v1/ai/voices')) {
     if (url.searchParams.get('provider') !== 'azure') return json(400, {error: 'Only Azure has a remote voice catalog.'});

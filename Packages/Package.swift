@@ -38,6 +38,7 @@ let package = Package(
             name: "RxCodeCore",
             dependencies: [
                 "CExternalDataReader",
+                "RxCodeExtensionDistribution",
                 "RxCodeExtensionSDK",
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
                 .product(name: "libwebp", package: "libwebp-Xcode"),

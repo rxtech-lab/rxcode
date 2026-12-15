@@ -108,6 +108,15 @@ final class ExtensionBroker {
         return response ?? ExtensionResponse(replyingTo: request, error: .invalidRequest)
     }
 
+    func authorizeTool(_ tool: ExtensionChatTool, workspace: URL) async throws {
+        guard verifiedProvider, !blocked, projectRoot.path == workspace.path, identity == manifest.id,
+              manifest.contributes.tools?.contains(tool) == true else { throw ExtensionCallError.extensionBlocked }
+        for raw in tool.requiredPermissions {
+            guard let permission = ExtensionPermission.ID(rawValue: raw) else { throw ExtensionCallError.permissionDenied }
+            try await allow(permission, .background)
+        }
+    }
+
     private func allow(_ permission: ExtensionPermission.ID, _ origin: Origin) async throws {
         try Task.checkCancellation()
         let access = try await ExtensionPermissionStore.shared.authorize(permission, manifest: manifest,

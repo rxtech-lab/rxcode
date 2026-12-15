@@ -114,12 +114,19 @@ struct ExtensionDetailSheet: View {
                 if item.verification != nil, let id = item.manifest?.id {
                     ToolbarItem {
                         Menu("Manage Extension") {
-                            if catalog.disabledIDs.contains(id) {
+                            if catalog.pendingRemovals.contains(id) {
+                                Button("Retry Uninstall", role: .destructive) { confirmUninstall = true }
+                            } else if catalog.disabledIDs.contains(id) || catalog.needsSystemEnablement.contains(id) {
                                 Button("Enable…") { enableSheet = true }
                             } else {
+                                if item.manifest?.contributes.tools?.isEmpty == false {
+                                    Button("Choose Project or Worktree…") { enableSheet = true }
+                                }
                                 Button("Disable…") { confirmDisable = true }
                             }
-                            Button("Uninstall…", role: .destructive) { confirmUninstall = true }
+                            if !catalog.pendingRemovals.contains(id) {
+                                Button("Uninstall…", role: .destructive) { confirmUninstall = true }
+                            }
                         }
                     }
                 }
@@ -158,6 +165,10 @@ struct ExtensionDetailSheet: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            let names = catalog.jobs.values.filter { $0.running && $0.extensionID == item.manifest?.id }.map(\.composition)
+            Text(names.isEmpty ? "Project files and finished videos will be kept." :
+                "This stops rendering \(names.joined(separator: ", ")). Project files and finished videos will be kept.")
         }
         .overlay { if removing || disabling { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .alert("Extension update failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -183,6 +194,9 @@ struct ExtensionDetailSheet: View {
             header
             if let verification = item.verification {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let id = item.manifest?.id, let status = catalog.toolStatus(id) {
+                        Label(status, systemImage: catalog.ready(id) ? "checkmark.circle.fill" : "info.circle")
+                    }
                     if verification.blocked {
                         Label("Extension blocked · update required", systemImage: "nosign").foregroundStyle(.red)
                     } else if ["test-active", "test-backup"].contains(verification.keyId) {

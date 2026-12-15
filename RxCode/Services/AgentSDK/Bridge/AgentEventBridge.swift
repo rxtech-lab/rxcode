@@ -5,7 +5,7 @@ import RxCodeCore
 /// Translates the SDK's normalized `AgentEvent` stream into the `StreamEvent`
 /// stream `AppState` already consumes.
 ///
-/// Mostly one-to-one, with three places where it has to remember something:
+/// Mostly one-to-one, with a few places where it has to remember something:
 ///
 ///   * `sessionID` — RxCode's `ResultEvent` carries the session id, but the SDK
 ///     reports it once at `sessionStarted` and again (optionally) at
@@ -16,6 +16,8 @@ import RxCodeCore
 ///   * `usage` — same shape of problem, and additionally RxCode's `UsageInfo`
 ///     has no cost field while the SDK's does, so the cost is carried
 ///     separately into `ResultEvent.totalCostUsd`.
+///   * Image generation — the SDK reports the tool name at start and only
+///     the raw image payload at completion.
 ///
 /// Not a `Sendable` value type: one instance belongs to one turn, and is only
 /// ever touched from the actor draining that turn's stream.
@@ -32,8 +34,11 @@ nonisolated final class AgentEventBridge {
     private var sessionID: String?
     private var contextWindow: RxAgentCore.ContextWindowInfo?
     private var latestUsage: RxAgentCore.UsageInfo?
+    private let generatedImageDirectory: URL?
+    private var imageGenerationIDs: Set<String> = []
 
-    init(acpClientID: String? = nil, countAssistantRounds: Bool = false) {
+    init(acpClientID: String? = nil, countAssistantRounds: Bool = false, generatedImageDirectory: URL? = nil) {
+        self.generatedImageDirectory = generatedImageDirectory
         assistantRounds = countAssistantRounds ? 0 : nil
         self.acpClientID = acpClientID
     }
@@ -71,12 +76,20 @@ nonisolated final class AgentEventBridge {
             return [.thinkingDelta(text)]
 
         case .toolCallStarted(let id, let name):
+            if name == "imageGeneration" { imageGenerationIDs.insert(id) }
             return [.toolCallStarted(id: id, name: name)]
 
         case .toolCallInput(let id, let input):
             return [.toolCallInput(id: id, input: input.mapValues(AppJSON.init))]
 
         case .toolCallResult(let id, let content, let isError):
+            if imageGenerationIDs.remove(id) != nil, !isError, !content.isEmpty,
+               let data = Data(base64Encoded: content) {
+                let output = CodexAppServer.savedImageOutput(
+                    data, metadata: ["type": .string("imageGeneration")], directory: generatedImageDirectory
+                )
+                return [.user(UserMessage(toolUseId: id, content: output, isError: false))]
+            }
             return [.user(UserMessage(toolUseId: id, content: content, isError: isError))]
 
         case .messageEnded(let id, let usage):

@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import Security
+import RxCodeCore
 
 public struct ExtensionBuildError: LocalizedError {
     public let errorDescription: String?
@@ -63,6 +64,25 @@ public enum ExtensionCompiler {
             }
             return architecture + ":" + hash.map { String(format: "%02x", $0) }.joined()
         }.joined(separator: ",")
+    }
+
+    /// A universal service can carry an architecture-specific rendering payload.
+    static func verifyTools(_ manifest: ExtensionManifest, service: URL) throws {
+        guard manifest.contributes.tools?.contains(where: { $0.handler == "motionSwiftRender" }) == true else { return }
+        let root = service.appending(path: "Contents/Resources/Renderer")
+        let dependencies = try FileManager.default.contentsOfDirectory(at: root.appending(path: "lib"), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "dylib" }
+        let tools = ["motionswift", "ffmpeg", "ffprobe"].map { root.appending(component: $0) }
+        guard !dependencies.isEmpty else { throw ExtensionBuildError("The renderer has no bundled media libraries.") }
+        for file in tools + dependencies {
+            var code: SecStaticCode?
+            let attributes = [kSecCodeAttributeArchitecture as String: "arm64"]
+            guard FileManager.default.isExecutableFile(atPath: file.path),
+                  SecStaticCodeCreateWithPathAndAttributes(file as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
+                  let code, SecStaticCodeCheckValidity(code, [], nil) == errSecSuccess else {
+                throw ExtensionBuildError("Missing or invalid Apple Silicon renderer dependency: \(file.lastPathComponent)")
+            }
+        }
     }
 
     /// Apply the same signing requirement to a staged release and to its installed copy.

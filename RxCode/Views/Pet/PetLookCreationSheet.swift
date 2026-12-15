@@ -124,7 +124,7 @@ struct PetLookCreationSheet: View {
     private var modelControls: some View {
         HStack {
             PetLookAgentMenu(session: session)
-            MediaModelMenu(kind: .image, selection: $session.imageSelection, appState: appState, cloudModels: cloudModels)
+            MediaModelMenu(kind: .image, selection: $session.imageSelection, installed: appState.localModels.installed, cloudModels: cloudModels)
         }
         .disabled(session.isRunning)
     }

@@ -4,6 +4,7 @@ import Foundation
 public struct ExtensionPermission: Codable, Hashable, Sendable, Identifiable {
     public enum ID: String, CaseIterable, Codable, Sendable {
         case projectRead = "project.read"
+        case projectExport = "project.export"
         case storage, network
         case credentialsUse = "credentials.use"
         case usageLocalRead = "usage.local.read"
@@ -33,7 +34,7 @@ public struct ExtensionPermission: Codable, Hashable, Sendable, Identifiable {
         switch id {
         case .projectRead, .storage: .implicit
         case .network, .credentialsUse, .usageLocalRead: .standard
-        case .diskRead, .contactsRead, .vaultRead, .vaultCreate, .acpCredentialsUse: .high
+        case .projectExport, .diskRead, .contactsRead, .vaultRead, .vaultCreate, .acpCredentialsUse: .high
         }
     }
 
@@ -85,7 +86,7 @@ public struct ExtensionPermissionDecisions: Codable, Equatable, Sendable {
 
     public mutating func reconcile(_ manifest: ExtensionManifest, identity: String? = nil) {
         let owner = identity ?? manifest.id
-        let keys = Set(manifest.permissions.filter { $0.risk == .high }.map(key(for:)))
+        let keys = Set(manifest.effectivePermissions.filter { $0.risk == .high }.map(key(for:)))
         records[owner] = records[owner]?.filter { keys.contains($0.key) }
     }
 

@@ -36,6 +36,10 @@ struct ExtensionInstallSheet: View {
         case .enable: "Enable Extension"
         }
     }
+    private var status: String {
+        if case .install(let item, _) = operation { return catalog.installStatus[item.id] ?? "Activating…" }
+        return "Activating…"
+    }
     private var actionTitle: LocalizedStringKey {
         switch operation {
         case .install(_, true): "Update"
@@ -66,6 +70,15 @@ struct ExtensionInstallSheet: View {
             Form {
                 LabeledContent("Extension", value: name)
                 LabeledContent("Version", value: version)
+                if case .install(let release, _) = operation {
+                    LabeledContent("Publisher", value: release.signatureVerification?.publisher ?? release.keyId)
+                    LabeledContent("Compatibility", value: release.compatibilityText)
+                    Section("Requested access") {
+                        ForEach(release.manifest?.effectivePermissions ?? []) { permission in
+                            Text(permission.explanation)
+                        }
+                    }
+                }
                 if appWideAdapter {
                     LabeledContent("Availability", value: "Video Studio")
                 } else if let fixedWorkspace {
@@ -114,7 +127,7 @@ struct ExtensionInstallSheet: View {
             .frame(minWidth: 540, idealWidth: 620, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
         }
         .interactiveDismissDisabled(installing)
-        .overlay { if installing { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
+        .overlay { if installing { ProgressView(status).padding().background(.regularMaterial, in: Capsule()) } }
         .frame(minWidth: 500, idealWidth: 620, maxWidth: .infinity, minHeight: 380, idealHeight: 460, maxHeight: .infinity)
         .onAppear {
             if appWideAdapter { workspace = AppSupport.bundleScopedURL; return }

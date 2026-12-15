@@ -55,6 +55,7 @@ extension AppState {
             tools += agentHubTools(forSession: sessionKey) + voiceCallTools(forSession: sessionKey)
                 + (role == .helper ? IDEToolRegistry.helperTools : IDEToolRegistry.allTools.filter { lookups.contains($0.name) })
         }
+        tools += await extensionTools(for: sessionKey)
         let managed = await managedMCPTools(sessionKey: sessionKey)
         return .init(tools: tools.filter { toolDenial($0.name, role: role, sessionKey: sessionKey) == nil } + managed) { [weak self] name, arguments in
             if let handler { return try await handler.ideHandleToolCall(name: name, arguments: arguments, sessionKey: sessionKey) }

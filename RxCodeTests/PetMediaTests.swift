@@ -62,7 +62,20 @@ struct FlowcyMediaTransportTests {
         #expect(items(observed["requests"]).count == 2)
         #expect(items(observed["requests"]).allSatisfy { text($0["key"]) == key })
         let models = try await signedIn.allModels()
-        #expect(models.count == 6)
+        #expect(models.count == 7)
+        let music = try #require(models.first { $0.supports(.music) })
+        #expect(!music.supports(.audio))
+        let track = try music.generationRequest(kind: .music, prompt: "Piano", options: ["response_mime_type": "audio/wav"], schema: nil)
+        let submitted = try await signedIn.request(track.path, body: .object(track.body))
+        let jobID = try #require(submitted["job_id"]?.stringValue)
+        let progress = try await signedIn.pollMediaJob(jobID, kind: .music, download: true)
+        #expect(progress["progress_percent"] == 35)
+        let imageModel = try #require(models.first { $0.supports(.image) })
+        let schema = try await signedIn.optionsSchema(for: imageModel)
+        #expect(schema?["properties"]?["resolution"]?["default"] == "1K")
+        let legacy = FlowcyMediaModel(modelId: "provider/test", alias: "Test", provider: "gateway", labels: ["image"])
+        let missing = try await signedIn.optionsSchema(for: legacy)
+        #expect(missing == nil)
         #expect(models.filter { $0.id == "fixture-image" }.count == 1)
         #expect(models.first { $0.id == "fixture-image" }?.labels == ["chat", "image"])
         let video = try await signedIn.request("ai/videos", body: .object([
@@ -147,4 +160,92 @@ struct FlowcyMediaTransportTests {
         return items
     }
 
+}
+
+struct FlowcyMediaGenerationTests {
+    @Test func capabilityRowsDistinguishMusicAndNarration() throws {
+        let catalog = try FlowcyMediaModel.catalog(["models": [
+            ["id": "track", "provider": "google", "labels": ["audio"], "capability": "music"],
+            ["id": "voice", "provider": "google", "labels": ["audio"], "capability": "speech"],
+            ["id": "dual", "provider": "gateway", "labels": ["image", "video"], "capability": "video"],
+            ["id": "dual", "provider": "gateway", "labels": ["image", "video"], "capability": "image"],
+            ["id": "other", "provider": "gateway", "labels": ["chat"], "capability": "chat"]
+        ]])
+        #expect(catalog.count == 3)
+        let dual = try #require(catalog.first { $0.id == "dual" })
+        #expect(dual.supports(.video) && dual.supports(.image))
+        let music = try #require(catalog.first { $0.supports(.music) })
+        #expect(!music.supports(.audio))
+        let track = try music.generationRequest(kind: .music, prompt: "Piano", options: ["response_mime_type": "audio/wav"], schema: nil)
+        #expect(track.path == "ai/music")
+        #expect(track.body["response_mime_type"] == "audio/wav")
+        #expect(track.body["prompt"] == "Piano")
+        #expect(throws: (any Error).self) {
+            try music.generationRequest(kind: .audio, prompt: "Hello", options: [:], schema: nil)
+        }
+        let voice = try #require(catalog.first { $0.supports(.audio) })
+        let speech = try voice.generationRequest(kind: .audio, prompt: "Hello", options: ["voice": "Puck"], schema: nil)
+        #expect(speech.path == "ai/speech")
+        #expect(speech.body["transcript"] == "Hello")
+        #expect(speech.body["speakers"]?[0]?["voice"] == "Puck")
+        #expect(MediaGenerationKind.toolKind("narration") == .audio)
+        #expect(MediaGenerationKind.toolKind("audio") == .audio)
+    }
+
+    @Test func modelOptionsUseTheirEndpointContract() throws {
+        let model = FlowcyMediaModel(modelId: "provider/test", alias: "Test", provider: "gateway", labels: ["image", "video"])
+        let image = try model.generationRequest(kind: .image, prompt: "Blue", options: ["n": 2, "resolution": "2K"],
+                                                schema: ["properties": ["resolution": ["type": "string"]]])
+        #expect(image.body["options"]?["resolution"] == "2K")
+        #expect(image.body["resolution"] == nil)
+        #expect(image.body["n"] == 2)
+        let legacy = try model.generationRequest(kind: .image, prompt: "Blue", options: ["quality": "low"], schema: nil)
+        #expect(legacy.body["quality"] == "low")
+        #expect(legacy.body["options"] == nil)
+        let video = try model.generationRequest(kind: .video, prompt: "Ocean", options: ["duration_seconds": 5], schema: nil)
+        #expect(video.body["duration_seconds"] == 5)
+        #expect(video.body["aspect_ratio"] == "16:9")
+        #expect(video.body["options"] == nil)
+        for key in ["images", "first_frame", "reference_images", "object_key", "base64", "options"] {
+            #expect(throws: (any Error).self) {
+                try model.generationRequest(kind: .image, prompt: "Ocean", options: [key: "untrusted"], schema: nil)
+            }
+        }
+    }
+
+    @MainActor @Test func completedJobsReturnFilesAndMetadataWithoutSignedLinks() async throws {
+        let song: RxCodeCore.JSONValue = [
+            "result_url": "https://media.example/song?signature=private", "result_urls": [],
+            "result_meta": ["lyricsText": "Song", "mimeType": "audio/wav"]
+        ]
+        let audio = try await FlowcyMediaClient.saveJobResult(song, kind: .music) { url, ext in
+            "\(url.lastPathComponent).\(ext)"
+        }
+        #expect(audio["savedPath"] == "song.wav")
+        #expect(audio["result_meta"]?["lyricsText"] == "Song")
+        #expect(audio["result_url"] == nil)
+        let clips: RxCodeCore.JSONValue = [
+            "result_url": "https://media.example/one",
+            "result_urls": ["https://media.example/one", "https://media.example/two"]
+        ]
+        let video = try await FlowcyMediaClient.saveJobResult(clips, kind: .video) { url, ext in
+            "\(url.lastPathComponent).\(ext)"
+        }
+        #expect(video["paths"] == ["one.mp4", "two.mp4"])
+        #expect(video["result_urls"] == nil)
+    }
+
+    @MainActor @Test func savedOptionsAreScopedByKindAndModel() throws {
+        let suite = "MediaDefaults-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = MediaGenerationPreferences(defaults: defaults)
+        settings.saveOptions(["resolution": "2K"], for: .image, model: "one")
+        let restored = MediaGenerationPreferences(defaults: defaults)
+        #expect(restored.options(for: .image, model: "one")["resolution"] == "2K")
+        #expect(restored.options(for: .image, model: "two").isEmpty)
+        #expect(restored.options(for: .video, model: "one").isEmpty)
+        restored.saveOptions([:], for: .image, model: "one")
+        #expect(MediaGenerationPreferences(defaults: defaults).options(for: .image, model: "one").isEmpty)
+    }
 }

@@ -23,6 +23,15 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     private(set) var revocationsRefreshedAt: Date?
     private(set) var needsSystemEnablement = Set<String>()
     var enablementRequested = false
+    private(set) var pendingRemovals = Set<String>()
+    private(set) var jobs: [String: ExtensionRenderJob] = [:]
+    private(set) var installStatus: [String: String] = [:]
+    private(set) var toolRevision = 0
+    private var closing = Set<String>()
+    private var authorizedRoots: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "ExtensionToolRoots") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "ExtensionToolRoots") }
+    }
     @ObservationIgnored private var backgroundInstalls = Set<String>()
     @ObservationIgnored private var preparedSeeds = Set<String>()
     @ObservationIgnored private var sceneActivations: [URL: [String: Task<Void, Error>]] = [:]
@@ -89,7 +98,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             catalogKeys: catalogKeys, bundledPolicy: bundledPolicy, activate: { [weak self] release in
                 guard let self else { throw CancellationError() }
                 try await self.activateForInstall(release)
-            }, deactivate: { release in
+            }, deactivate: { [weak self] release in
+                try await self?.stopJobs(release.envelope.id)
                 await AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: release.envelope.id + ".service")
                 // LSRegisterURL registers an item. Launch Services' unregister operation is provided by lsregister.
                 let utility = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -117,6 +127,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     }
 
     private func blockUsageProvider(_ id: String) async {
+        try? await stopJobs(id)
         AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: id + ".service")
         for state in usageStates.allObjects {
             await state.markUsageExtension(id, manifest: installed[id]?.manifest, status: .blocked)
@@ -127,6 +138,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         if let refreshing { return try await refreshing.value }
         let task = Task<Void, Error> {
             let service = try await initialize()
+            try await loadInstalled(from: service)
             do { try await service.refreshRevocations() } catch {
                 logger.error("Revocation refresh failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -184,6 +196,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     }
 
     private func loadInstalled(from service: ExtensionCatalogService) async throws {
+        pendingRemovals = try await service.pendingRemovals()
         var items: [String: InstalledExtensionMetadata] = [:]
         var disabled = Set<String>()
         for release in try await service.installed() {
@@ -215,10 +228,17 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
 
     func install(_ item: ExtensionCatalogItem, workspace: URL) async throws {
         let service = try await initialize()
+        guard item.manifest != nil else { throw ExtensionVerificationError.invalidPayload }
         guard installationWorkspace[item.id] == nil else { throw ExtensionCatalogService.InstallError.busy }
         installationWorkspace[item.id] = workspace
         defer { installationWorkspace[item.id] = nil }
-        do { _ = try await service.install(item, explicit: true) }
+        installStatus[item.id] = "Downloading…"
+        defer { installStatus[item.id] = nil }
+        do {
+            _ = try await service.install(item, explicit: true) { [weak self] in
+                await self?.verifying(item.id)
+            }
+        }
         catch ExtensionVerificationError.unknownKey {
             unknownSigningKeyUpdates.insert(item.id)
             throw ExtensionVerificationError.unknownKey
@@ -226,6 +246,10 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         preparedSeeds.insert(item.id)
         unknownSigningKeyUpdates.remove(item.id)
         try await loadInstalled(from: service)
+        if installed[item.id]?.manifest?.contributes.tools?.isEmpty == false {
+            authorizedRoots[item.id] = workspace.standardizedFileURL.resolvingSymlinksInPath().path
+            notifyToolChange()
+        }
         await refreshUsageForExtension(item.id)
     }
 
@@ -243,6 +267,12 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         defer { if enabled { installationWorkspace[id] = nil } }
         try await service.setEnabled(enabled, id: id)
         try await loadInstalled(from: service)
+        if installed[id]?.manifest?.contributes.tools?.isEmpty == false {
+            if enabled {
+                authorizedRoots[id] = installationWorkspace[id]?.standardizedFileURL.resolvingSymlinksInPath().path
+            }
+            notifyToolChange()
+        }
         if enabled { await refreshUsageForExtension(id) }
         else {
             for state in usageStates.allObjects { await state.markUsageExtension(id, manifest: installed[id]?.manifest, status: .enable) }
@@ -252,16 +282,40 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     func uninstall(_ id: String) async throws {
         let service = try await initialize()
         let manifest = installed[id]?.manifest
-        try await service.uninstall(id: id)
+        guard closing.insert(id).inserted else { throw ExtensionCatalogService.InstallError.busy }
+        defer { closing.remove(id) }
+        if manifest?.contributes.tools?.isEmpty == false { notifyToolChange() }
+        do { try await service.uninstall(id: id) }
+        catch {
+            pendingRemovals = try await service.pendingRemovals()
+            throw error
+        }
+        authorizedRoots[id] = nil
         for state in usageStates.allObjects { await state.markUsageExtension(id, manifest: manifest, status: .install) }
         unknownSigningKeyUpdates.remove(id)
         needsSystemEnablement.remove(id)
         try await loadInstalled(from: service)
     }
 
+    private func verifying(_ id: String) { installStatus[id] = "Verifying…" }
+
+    func notifyToolChange() {
+        toolRevision += 1
+        for state in usageStates.allObjects { Task { await state.managedMCPToolsDidChange() } }
+    }
+
+    private func stopJobs(_ id: String) async throws {
+        let active = jobs.values.filter { $0.extensionID == id }
+        for job in active { job.cancel("Render stopped because the extension is being removed or disabled.") }
+        for job in active { try await job.drain() }
+    }
+
     func loadInstalledMetadata() async throws {
         let service = try await initialize()
         try await loadInstalled(from: service)
+        for (id, path) in authorizedRoots where installed[id] != nil && !ready(id) {
+            _ = await tools(in: URL(filePath: path))
+        }
     }
 
     func openScene(_ scene: String, item: InstalledExtensionMetadata, workspace: URL, state: AppState) async throws {
@@ -338,11 +392,12 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
                 guard current.envelope == checked.envelope else { throw ExtensionVerificationError.codeHashMismatch }
             }, requestEnablement: { enabled in
                 self.needsSystemEnablement.insert(id)
+                self.installStatus[id] = "Awaiting macOS enablement…"
                 guard interactive, !self.enablementRequested else { throw ExtensionCatalogService.InstallError.disabled }
                 self.enablementRequested = true
                 defer { self.enablementRequested = false }
                 while !enabled() {
-                    guard self.enablementRequested else { throw CancellationError() }
+                    guard self.enablementRequested else { throw ExtensionCatalogService.InstallError.disabled }
                     try await Task.sleep(for: .milliseconds(250))
                 }
             })
@@ -537,5 +592,121 @@ enum ModelAdapterActivationError: LocalizedError {
         case .timedOut: "The model adapter timed out. Check that it is enabled in Settings → Extensions, then try again."
         case .tied(let ids): "Multiple model adapters match this checkpoint. Disable the duplicate in Settings → Extensions: \(ids.joined(separator: ", "))."
         }
+    }
+}
+
+extension ExtensionCatalogController {
+    private func permitted(_ id: String, root: URL) -> Bool {
+        authorizedRoots[id] == root.path && !closing.contains(id) && !pendingRemovals.contains(id)
+            && !disabledIDs.contains(id) && installationWorkspace[id] == nil
+            && installed[id]?.verification?.blocked == false
+    }
+
+    private func activePanel(_ id: String, root: URL) -> ActivatedExtension? {
+        guard permitted(id, root: root) else { return nil }
+        return AgentExtensionRuntime.shared.panels.first {
+            $0.manifest.id == id && $0.workspace.path == root.path && $0.revalidate != nil
+        }
+    }
+
+    func ready(_ id: String) -> Bool {
+        guard let path = authorizedRoots[id], let panel = activePanel(id, root: URL(filePath: path)),
+              panel.manifest.contributes.tools?.isEmpty == false else { return false }
+        return panel.manifest.effectivePermissions.filter { $0.risk == .high }.allSatisfy {
+            ExtensionPermissionStore.shared.decision(for: $0, identity: id) == .confirm
+        }
+    }
+
+    func tools(in workspace: URL) async -> [IDETool] {
+        let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
+        var result: [IDETool] = []
+        for (id, item) in installed where permitted(id, root: root) {
+            guard let tools = item.manifest?.contributes.tools, !tools.isEmpty, let service else { continue }
+            do {
+                if activePanel(id, root: root) == nil {
+                    let release = try await service.verifiedForActivation(id: id)
+                    try await activate(release, workspace: root, interactive: false)
+                }
+                guard let panel = activePanel(id, root: root) else { continue }
+                try await panel.revalidate?()
+                for tool in tools {
+                    try await panel.broker.authorizeTool(tool, workspace: root)
+                    let schema = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(tool.inputSchema))
+                    if permitted(id, root: root) {
+                        result.append(IDETool(name: tool.qualifiedName(extensionID: id), description: tool.description,
+                                              visibility: .alwaysIDEOnly, inputSchema: schema))
+                    }
+                }
+            } catch { logger.debug("Extension tool unavailable: \(error.localizedDescription, privacy: .public)") }
+        }
+        return result
+    }
+
+    func callTool(_ name: String, arguments: JSONValue, workspace: URL, session: String,
+                  current: @escaping () -> Bool) async throws -> JSONValue {
+        let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
+        guard let (id, item) = installed.first(where: { id, item in
+            item.manifest?.contributes.tools?.contains { $0.qualifiedName(extensionID: id) == name } == true
+        }), let panel = activePanel(id, root: root), let container = item.containerURL,
+            let tool = panel.manifest.contributes.tools?.first(where: { $0.qualifiedName(extensionID: id) == name }),
+            tool.isValid(extensionID: id) else { throw IDEToolError.notSupported("Extension unavailable in this checkout.") }
+        guard let values = try? JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(arguments)),
+              tool.accepts(values) else {
+            throw IDEToolError.invalidArguments("Pass exactly the required, nonempty string arguments.")
+        }
+        let valid = { current() && self.activePanel(id, root: root)?.broker === panel.broker }
+        let verify = {
+            try await panel.revalidate?()
+            do { try await panel.broker.authorizeTool(tool, workspace: root) }
+            catch {
+                throw IDEToolError.notSupported("Review this extension’s access in Settings → Extensions → Installed → Permissions.")
+            }
+        }
+        try await verify()
+        guard valid(), jobs[session]?.running != true else { throw IDEToolError.notSupported("Render unavailable or already running.") }
+        if tool.handler == "service" {
+            let input = ExtensionToolInvocation(name: tool.name, arguments: values)
+            let text = try await AgentExtensionRuntime.shared.invokeTool(input, panel: panel)
+            try await verify()
+            guard valid() else { throw ExtensionCallError.extensionBlocked }
+            return .string(text)
+        }
+        guard let entry = values["entry"], let composition = values["composition"], !composition.hasPrefix("-"),
+              !entry.hasPrefix("-"), let output = values["output"] else {
+            throw IDEToolError.invalidArguments("Pass entry, composition and output as nonempty strings.")
+        }
+        let job = ExtensionRenderJob(extensionID: id, session: session, composition: composition)
+        jobs[session] = job
+        let bin = container.appending(path: "Contents/Extensions/Service.appex/Contents/Resources/Renderer").resolvingSymlinksInPath()
+        let file = try await withTaskCancellationHandler {
+            try await job.run(root: root, bin: bin, entry: entry, output: output, current: valid, verify: verify)
+        } onCancel: { Task { @MainActor in job.cancel() } }
+        return .object(["file": .string(file.path), "type": .string("video/mp4")])
+    }
+}
+
+extension CatalogExtensionRelease {
+    var compatibilityText: String {
+        let cpu = manifest?.architectures == ["arm64"] ? "Apple Silicon" : "Apple Silicon and Intel"
+        return "macOS 26+ · \(cpu) · API \(pluginApi)"
+    }
+
+    var accessText: String {
+        manifest?.effectivePermissions.map(\.id.rawValue).joined(separator: " · ") ?? "Review access during installation"
+    }
+}
+
+extension ExtensionCatalogController {
+    func toolStatus(_ id: String) -> String? {
+        if pendingRemovals.contains(id) { return "Uninstall incomplete" }
+        guard installed[id]?.manifest?.contributes.tools?.isEmpty == false else { return nil }
+        if disabledIDs.contains(id) { return "Disabled" }
+        if needsSystemEnablement.contains(id) { return "Awaiting macOS enablement" }
+        return ready(id) ? "Ready" : "Activation or permission required"
+    }
+
+    func dismissJob(_ session: String) {
+        guard jobs[session]?.running == false else { return }
+        jobs[session] = nil
     }
 }

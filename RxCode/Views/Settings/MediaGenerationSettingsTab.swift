@@ -4,7 +4,7 @@ import SwiftUI
 struct MediaModelMenu: View {
     let kind: MediaGenerationKind
     @Binding var selection: MediaGenerationSelection?
-    let appState: AppState
+    let installed: [LocalModelInfo]
     let cloudModels: [FlowcyMediaModel]
 
     var body: some View {
@@ -13,14 +13,20 @@ struct MediaModelMenu: View {
             if kind == .image {
                 Section("Codex") { Button("Codex Image Generation") { selection = .codex } }
             }
-            Section("Downloaded Models") {
-                ForEach(appState.localModels.installed.filter { kind.supports($0) }) { model in
-                    Button(model.displayName) { selection = .init(provider: .local, model: model.id) }
+            let downloaded = installed.filter { kind.supports($0) }
+            if !downloaded.isEmpty {
+                Section("Downloaded Models") {
+                    ForEach(downloaded) { model in
+                        Button(model.displayName) { selection = .init(provider: .local, model: model.id) }
+                    }
                 }
             }
-            Section("Flowcy") {
-                ForEach(cloudModels.filter { $0.labels.contains(kind.rawValue) }) { model in
-                    Button(model.alias) { selection = .init(provider: .flowcy, model: model.id) }
+            let available = cloudModels.filter { $0.supports(kind) }
+            ForEach(Set(available.map(\.provider)).sorted(), id: \.self) { provider in
+                Section("Flowcy · \(provider.capitalized)") {
+                    ForEach(available.filter { $0.provider == provider }) { model in
+                        Button(model.alias) { selection = .init(provider: .flowcy, model: model.id) }
+                    }
                 }
             }
         } label: {
@@ -33,8 +39,12 @@ struct MediaModelMenu: View {
         guard let selection else { return "Choose \(kind.title) Model" }
         switch selection.provider {
         case .codex: return "Codex Image Generation"
-        case .local: return appState.localModels.installed.first { $0.id == selection.model }?.displayName ?? "Unavailable: \(selection.model)"
-        case .flowcy: return "Flowcy · \(cloudModels.first { $0.id == selection.model }?.alias ?? selection.model)"
+        case .local: return installed.first { $0.id == selection.model }?.displayName ?? "Unavailable: \(selection.model)"
+        case .flowcy:
+            guard let model = cloudModels.first(where: { $0.id == selection.model && $0.supports(kind) }) else {
+                return "Unavailable: \(selection.model)"
+            }
+            return "Flowcy · \(model.alias)"
         }
     }
 }
@@ -46,30 +56,23 @@ struct MediaGenerationSettingsTab: View {
     @State private var loading = false
     @State private var error: String?
 
+    @State private var editing: MediaGenerationKind?
+
     var body: some View {
-        Form {
-            Section("Agent Media Tools") {
-                ForEach(MediaGenerationKind.allCases) { kind in
-                    LabeledContent("\(kind.title) Model") {
-                        MediaModelMenu(kind: kind, selection: Binding(
-                            get: { preferences.selection(kind) },
-                            set: { preferences.selections[kind.rawValue] = $0 }
-                        ), appState: appState, cloudModels: models)
-                    }
-                }
-                Text("Available to Claude, Codex, ACP clients, and local chat agents through IDE media tools. Codex and downloaded image models can refine attached images. Flowcy currently generates images from text.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Flowcy Catalog") {
-                if !appState.rxAuth.isAuthenticated { Text("Sign in to Flowcy to load cloud media models.").foregroundStyle(.secondary) }
-                Button("Refresh Models") { Task { await load() } }.disabled(loading)
-                Text("Models are grouped by their image, video, and audio labels. Flowcy uses your signed-in account and account allowance.")
-                    .font(.caption).foregroundStyle(.secondary)
+        MediaGenerationForm(preferences: preferences, installed: appState.localModels.installed,
+                            models: models, signedIn: appState.rxAuth.isAuthenticated,
+                            edit: { editing = $0 }, refresh: { Task { await load() } })
+        .disabled(loading)
+        .task(id: appState.rxAuth.isAuthenticated) {
+            models = []
+            if appState.rxAuth.isAuthenticated { await load() }
+        }
+        .sheet(item: $editing) { kind in
+            if let model = models.first(where: { $0.id == preferences.selection(kind)?.model }) {
+                FlowcyMediaOptionsSheet(kind: kind, model: model, preferences: preferences,
+                                        client: FlowcyMediaClient(auth: appState.rxAuth))
             }
         }
-        .formStyle(.grouped)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { if appState.rxAuth.isAuthenticated { await load() } }
         .overlay { if loading { PetActionStatusOverlay(message: "Loading media models…").allowsHitTesting(false) } }
         .alert("Unable to Load Media Models", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
@@ -79,8 +82,82 @@ struct MediaGenerationSettingsTab: View {
     private func load() async {
         loading = true
         defer { loading = false }
-        do { models = try await FlowcyMediaClient(auth: appState.rxAuth).allModels() }
+        do {
+            let catalog = try await FlowcyMediaClient(auth: appState.rxAuth).allModels()
+            try Task.checkCancellation()
+            models = appState.rxAuth.isAuthenticated ? catalog : []
+        }
         catch is CancellationError { }
         catch { self.error = error.localizedDescription }
+    }
+}
+
+struct MediaGenerationForm: View {
+    let preferences: MediaGenerationPreferences
+    let installed: [LocalModelInfo]
+    let models: [FlowcyMediaModel]
+    let signedIn: Bool
+    let edit: (MediaGenerationKind) -> Void
+    let refresh: () -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(MediaGenerationKind.allCases) { kind in
+                    let selected = preferences.selection(kind)
+                    LabeledContent {
+                        if kind == .music, selected == nil, !models.contains(where: { $0.supports(.music) }) {
+                            Text(signedIn ? "No music models available" : "Sign in to Flowcy")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            MediaModelMenu(kind: kind, selection: Binding(
+                                get: { preferences.selection(kind) },
+                                set: { preferences.selections[kind.rawValue] = $0 }
+                            ), installed: installed, cloudModels: models)
+                            .frame(maxWidth: 320)
+                        }
+                        Button { edit(kind) } label: {
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .help("Configure \(kind.title) Options")
+                        .accessibilityLabel("Configure \(kind.title) Options")
+                        .disabled(selected?.provider != .flowcy || !models.contains { $0.id == selected?.model && $0.supports(kind) })
+                    } label: {
+                        Label(kind.title, systemImage: kind.icon)
+                    }
+                }
+            } header: {
+                Text("Agent Media Tools")
+            } footer: {
+                Text("Claude, Codex, ACP clients and local agents use these defaults. Choose Music for songs and instrumental tracks, or Narration for spoken text.")
+            }
+            Section {
+                LabeledContent {
+                    Button("Refresh Models", action: refresh).disabled(!signedIn)
+                } label: {
+                    Label("Flowcy Cloud", systemImage: "cloud")
+                    if signedIn {
+                        Text("\(models.count) media models available")
+                    } else {
+                        Text("Sign in to Flowcy to load cloud models.")
+                    }
+                }
+            } footer: {
+                Text("Cloud generation uses your Flowcy account allowance. Agents can override model options for individual requests.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension MediaGenerationKind {
+    var icon: String {
+        switch self {
+        case .image: "photo"
+        case .video: "film"
+        case .music: "music.note"
+        case .audio: "waveform"
+        }
     }
 }

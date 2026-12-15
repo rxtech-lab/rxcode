@@ -9,6 +9,9 @@ struct ThreadComposerBanner: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
 
+    @State private var reconnectNeeded = false
+    private let catalog = ExtensionCatalogController.shared
+
     @State private var diffChanges: LoadedDiffChanges?
     @State private var presentedDiffThread: PresentedDiffThread?
 
@@ -126,11 +129,33 @@ struct ThreadComposerBanner: View {
         }
 
         // Keep a mounted host so tasks and sheets stay alive even when the banner hides.
-        ZStack {
+        let key = canonicalThreadID ?? windowState.newSessionKey
+        VStack(spacing: 6) {
+            if let job = catalog.jobs[key] ?? catalog.jobs.values.first(where: { appState.resolveCurrentSessionId($0.session) == key }) {
+                ExtensionRenderBanner(composition: job.composition, percent: job.progress, message: job.message,
+                                      file: job.result, running: job.running, cancel: { job.cancel() },
+                                      dismiss: { catalog.dismissJob(job.session) })
+            }
+            if reconnectNeeded {
+                HStack {
+                    Text("Extension tools changed. Reconnect if your agent still shows the old list.")
+                    Spacer()
+                    Button("Reconnect") {
+                        Task {
+                            await appState.releaseIDESession(sessionKey: key)
+                            reconnectNeeded = false
+                        }
+                    }.disabled(threadActivity?.isStreaming == true)
+                    Button("Dismiss", systemImage: "xmark") { reconnectNeeded = false }.labelsHidden()
+                }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
             if diff != nil || cleanup != nil {
                 ThreadComposerBannerCard(diff: diff, cleanup: cleanup)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+        .onChange(of: catalog.toolRevision) { _, _ in
+            reconnectNeeded = canonicalThreadID != nil && appState.ideAgentProvider(for: key) != .localAgent
         }
         .sheet(item: $presentedDiffThread) { thread in
             ThisThreadDiffView(sessionId: thread.id)

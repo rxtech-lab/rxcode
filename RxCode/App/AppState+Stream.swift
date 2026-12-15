@@ -74,19 +74,19 @@ extension AppState {
 
                 let completedCall = state.messages[idx].toolCallIndex(id: toolUseId)
                     .flatMap { state.messages[idx].blocks[$0].toolCall }
-                let editPersistInfos: [(path: String, hunks: [PreviewFile.EditHunk], isWrite: Bool)] = {
+                let editPersistInfos: [(path: String, hunks: [PreviewFile.EditHunk], kind: DetectedFileChangeKind)] = {
                     guard !isError,
                           let call = completedCall,
                           ["edit", "multiedit", "multi_edit", "write"].contains(call.name.lowercased())
                     else { return [] }
                     let claudeHunks = call.fileEditHunks
                     if !claudeHunks.isEmpty, let path = call.editedFilePath {
-                        return [(path, claudeHunks, call.name.lowercased() == "write")]
+                        return [(path, claudeHunks, call.name.lowercased() == "write" ? .created : .modified)]
                     }
                     // Codex `fileChange` shape: one tool call may touch multiple files.
-                    let codexDiffs = call.fileChangeDiffs
-                    guard !codexDiffs.isEmpty else { return [] }
-                    return codexDiffs.map { ($0.path, $0.anchoredHunks, false) }
+                    return call.fileChangeDiffs.map {
+                        ($0.path, $0.anchoredHunks, $0.kind ?? .modified)
+                    }
                 }()
                 // Preserve the user-decision summary on ExitPlanMode. After the user
                 // accepts/rejects the plan, the CLI emits its own follow-up tool_result

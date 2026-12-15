@@ -4,6 +4,18 @@ import Foundation
 import os
 @preconcurrency import XPC
 
+public typealias ExtensionToolHandler = @Sendable (String, [String: String], RxCodeHost) async throws -> String
+
+public struct ExtensionToolInvocation: Codable, Sendable {
+    public let name: String
+    public let arguments: [String: String]
+
+    public init(name: String, arguments: [String: String]) {
+        self.name = name
+        self.arguments = arguments
+    }
+}
+
 public typealias ExtensionUsageHandler = @Sendable (ExtensionUsageIntegration, RxCodeHost) async throws -> ExtensionUsageSnapshot
 
 public typealias ExtensionModelAdapterHandler = @Sendable (ModelAdapterRequest) async throws -> ModelAdapterResponse
@@ -24,11 +36,11 @@ public enum ExtensionService {
 
     @MainActor public static func configuration(
         scenes: [String], test: @escaping @Sendable (String) -> String, fetchUsage: ExtensionUsageHandler?,
-        modelAdapter: ExtensionModelAdapterHandler?
+        modelAdapter: ExtensionModelAdapterHandler?, tool: ExtensionToolHandler? = nil
     ) -> ConnectionHandler {
         let info = Bundle.main.infoDictionary
         let generation = (info?["RxCodeDevelopmentGeneration"] ?? info?["RxCodeSourceDigest"]) as? String
-        let service = ServiceDispatcher(scenes: scenes, generation: generation, test: test, fetchUsage: fetchUsage, modelAdapter: modelAdapter)
+        let service = ServiceDispatcher(scenes: scenes, generation: generation, test: test, fetchUsage: fetchUsage, modelAdapter: modelAdapter, tool: tool)
         return ConnectionHandler { (incoming: XPCListener.IncomingSessionRequest) in
             incoming.accept { connection in ServicePeer(connection: connection, service: service) }
         }
@@ -41,6 +53,7 @@ struct ServiceDispatcher: Sendable {
     let test: @Sendable (String) -> String
     let fetchUsage: ExtensionUsageHandler?
     let modelAdapter: ExtensionModelAdapterHandler?
+    let tool: ExtensionToolHandler?
 
     func reply(to request: ExtensionRequest, host: RxCodeHost) async -> ExtensionResponse {
         do {
@@ -51,6 +64,12 @@ struct ServiceDispatcher: Sendable {
                 return try ExtensionResponse(replyingTo: request, value: ExtensionHello(generation: generation, scenes: scenes))
             case .test:
                 return try ExtensionResponse(replyingTo: request, value: test(request.decode(String.self)))
+            case .invokeTool:
+                let input = try request.decode(ExtensionToolInvocation.self)
+                guard let tool else { throw ExtensionCallError.invalidRequest }
+                let value = try await tool(input.name, input.arguments, host)
+                guard value.utf8.count <= 1024 * 1024 else { throw ExtensionCallError.invalidRequest }
+                return try ExtensionResponse(replyingTo: request, value: value)
             case .fetchUsage:
                 guard let fetchUsage else { throw ExtensionCallError.invalidRequest }
                 let integration = try request.decode(ExtensionUsageIntegration.self)

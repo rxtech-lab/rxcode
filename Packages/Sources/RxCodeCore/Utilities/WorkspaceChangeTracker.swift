@@ -334,62 +334,10 @@ public actor WorkspaceChangeTracker {
     ) async -> [WorkspaceDetectedEdit] {
         await ensureInitialized()
 
-        let key = spanKey(streamId: streamId, toolUseId: toolUseId)
-        completedSpanKeys.insert(key)
-
-        let resolvedCwd = cwd.map {
-            URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path
-        } ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
-        let resolvedPid = rootPid ?? activeStreams[streamId]?.rootPid
-
-        var completingSpan: ActiveShellSpan
-        if var existing = activeSpans.removeValue(forKey: key) {
-            if existing.command.isEmpty, let fallbackCommand, !fallbackCommand.isEmpty {
-                let scripts = loadReferencedScripts(
-                    for: fallbackCommand,
-                    cwd: resolvedCwd,
-                    extraScriptPath: extraScriptPath
-                )
-                existing = ActiveShellSpan(
-                    spanId: existing.spanId,
-                    sessionKey: sessionKey,
-                    streamId: streamId,
-                    toolUseId: toolUseId,
-                    command: fallbackCommand,
-                    cwd: resolvedCwd,
-                    disposition: ShellCommandClassifier.classify(fallbackCommand),
-                    rootPid: resolvedPid ?? existing.rootPid,
-                    startedAt: existing.startedAt,
-                    endedAt: Date(),
-                    candidateTokens: ShellCommandClassifier.extractCandidatePathTokens(
-                        from: fallbackCommand,
-                        extraScriptContents: scripts
-                    )
-                )
-            } else {
-                existing.endedAt = Date()
-            }
-            completingSpan = existing
-        } else {
-            let cmd = fallbackCommand ?? ""
-            let scripts = loadReferencedScripts(for: cmd, cwd: resolvedCwd, extraScriptPath: extraScriptPath)
-            completingSpan = ActiveShellSpan(
-                sessionKey: sessionKey,
-                streamId: streamId,
-                toolUseId: toolUseId,
-                command: cmd,
-                cwd: resolvedCwd,
-                disposition: cmd.isEmpty ? .mutatingOrUnknown : ShellCommandClassifier.classify(cmd),
-                rootPid: resolvedPid,
-                startedAt: Date(),
-                endedAt: Date(),
-                candidateTokens: ShellCommandClassifier.extractCandidatePathTokens(
-                    from: cmd,
-                    extraScriptContents: scripts
-                )
-            )
-        }
-
+        let completingSpan = finishShellSpan(
+            streamId: streamId, sessionKey: sessionKey, toolUseId: toolUseId,
+            fallbackCommand: fallbackCommand, cwd: cwd, rootPid: rootPid, extraScriptPath: extraScriptPath
+        )
         updateProbeSamplerIfNeeded()
 
         // Fast-path skip: if this command is strictly readOnly (`ls`, `rg`, `git status`),
@@ -402,11 +350,78 @@ public actor WorkspaceChangeTracker {
             return []
         }
 
-        let candidates = await discoverModifiedPathsFromWorkspace()
-        guard !candidates.isEmpty else { return [] }
+        let edits = await collectChanges(completing: [completingSpan], explicitOwners: [:])
+        return edits[toolUseId] ?? []
+    }
 
-        let allCandidateSpans = [completingSpan] + Array(activeSpans.values)
-        var detectedEdits: [WorkspaceDetectedEdit] = []
+    private func finishShellSpan(
+        streamId: UUID, sessionKey: String, toolUseId: String, fallbackCommand: String?,
+        cwd: String?, rootPid: Int32?, extraScriptPath: String?
+    ) -> ActiveShellSpan {
+        let key = spanKey(streamId: streamId, toolUseId: toolUseId)
+        completedSpanKeys.insert(key)
+        let existing = activeSpans.removeValue(forKey: key)
+        if var span = existing, !span.command.isEmpty || (fallbackCommand ?? "").isEmpty {
+            span.endedAt = Date()
+            return span
+        }
+
+        // Input or span registration can still be in flight when the result arrives.
+        let resolvedCwd = cwd.map {
+            URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path
+        } ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
+        let command = fallbackCommand ?? ""
+        let scripts = loadReferencedScripts(for: command, cwd: resolvedCwd, extraScriptPath: extraScriptPath)
+        return ActiveShellSpan(
+            spanId: existing?.spanId ?? UUID(), sessionKey: sessionKey, streamId: streamId,
+            toolUseId: toolUseId, command: command, cwd: resolvedCwd,
+            disposition: command.isEmpty ? .mutatingOrUnknown : ShellCommandClassifier.classify(command),
+            rootPid: rootPid ?? activeStreams[streamId]?.rootPid ?? existing?.rootPid,
+            startedAt: existing?.startedAt ?? Date(), endedAt: Date(),
+            candidateTokens: ShellCommandClassifier.extractCandidatePathTokens(
+                from: command, extraScriptContents: scripts
+            )
+        )
+    }
+
+    /// Some clients end a turn without sending a result for every started item.
+    /// Check the outstanding tools together so each disk delta has one owner,
+    /// even when several commands overlapped a structured patch.
+    public func reconcileUnfinishedTools(
+        _ calls: [ToolCall], streamId: UUID, sessionKey: String
+    ) async -> [String: [WorkspaceDetectedEdit]] {
+        await ensureInitialized()
+        var owners: [String: (id: String, patch: ToolCall.FileChangeDiff)] = [:]
+        var spans: [ActiveShellSpan] = []
+        for call in calls where call.result == nil && !call.isError {
+            for patch in call.fileChangeDiffs {
+                owners[toCanonicalPath(patch.path)] = (call.id, patch)
+            }
+            guard call.isShellExecutionTool,
+                  !completedSpanKeys.contains(spanKey(streamId: streamId, toolUseId: call.id)) else { continue }
+            let span = finishShellSpan(
+                streamId: streamId, sessionKey: sessionKey, toolUseId: call.id,
+                fallbackCommand: call.shellCommandString, cwd: call.shellWorkingDirectory,
+                rootPid: nil, extraScriptPath: call.referencedScriptPath
+            )
+            if !span.command.isEmpty, span.disposition != .readOnly { spans.append(span) }
+        }
+        updateProbeSamplerIfNeeded()
+        guard !spans.isEmpty || !owners.isEmpty else { return [:] }
+        await flushFSEvents()
+        return await collectChanges(completing: spans, explicitOwners: owners)
+    }
+
+    private func collectChanges(
+        completing spans: [ActiveShellSpan], explicitOwners: [String: (id: String, patch: ToolCall.FileChangeDiff)]
+    ) async -> [String: [WorkspaceDetectedEdit]] {
+        var candidates = Set(explicitOwners.keys)
+        if !spans.isEmpty {
+            candidates.formUnion(await discoverModifiedPathsFromWorkspace())
+        }
+        let completingIDs = Set(spans.map(\.spanId))
+        let allCandidateSpans = spans + Array(activeSpans.values)
+        var detectedEdits: [String: [WorkspaceDetectedEdit]] = [:]
 
         for canonicalPath in candidates.sorted() {
             guard shouldTrackPathStructure(canonicalPath) else {
@@ -450,13 +465,19 @@ public actor WorkspaceChangeTracker {
 
             let writers = writerStreamsByPath[canonicalPath] ?? []
             let observers = observedSpanIdsByPath[canonicalPath] ?? []
-            guard let attribution = WorkspaceChangeAttribution.resolve(
+            let attribution = WorkspaceChangeAttribution.resolve(
                 filePath: canonicalPath,
                 rootPath: canonicalRootPath,
                 candidates: allCandidateSpans,
                 writerStreamIds: writers,
                 observedBySpanIds: observers
-            ) else {
+            )
+            // A proposed patch alone is not evidence of a write. An external editor
+            // may have changed the same file while the approval was outstanding.
+            let explicitOwner = explicitOwners[canonicalPath].flatMap { item in
+                item.patch.matchesDiskChange(extracted.kind, after: afterContent) ? item.id : nil
+            }
+            guard let owner = explicitOwner ?? attribution?.winningSpan.toolUseId else {
                 // External user/IDE edit while only read-only agent tools were active:
                 // advance ledger silently so no future agent command claims it.
                 ledger[canonicalPath] = LedgerEntry(content: afterContent, mtime: afterMtime, fileSize: afterSize)
@@ -466,7 +487,7 @@ public actor WorkspaceChangeTracker {
                 continue
             }
 
-            if attribution.winningSpan.spanId == completingSpan.spanId {
+            if explicitOwner != nil || attribution.map({ completingIDs.contains($0.winningSpan.spanId) }) == true {
                 // Owned by this completing span: advance ledger and emit!
                 ledger[canonicalPath] = LedgerEntry(content: afterContent, mtime: afterMtime, fileSize: afterSize)
                 pendingEventPaths.remove(canonicalPath)
@@ -480,9 +501,9 @@ public actor WorkspaceChangeTracker {
                     addedLines: extracted.addedLines,
                     removedLines: extracted.removedLines,
                     diff: extracted.unifiedDiff,
-                    isAmbiguous: attribution.isAmbiguous
+                    isAmbiguous: explicitOwner == nil && attribution?.isAmbiguous == true
                 )
-                detectedEdits.append(WorkspaceDetectedEdit(
+                detectedEdits[owner, default: []].append(WorkspaceDetectedEdit(
                     path: preferredPath,
                     kind: extracted.kind,
                     beforeContent: beforeContent,
@@ -708,6 +729,22 @@ public actor WorkspaceChangeTracker {
             if results.count >= Self.maxNonGitSeedFiles { break }
         }
         return results
+    }
+}
+
+private extension ToolCall.FileChangeDiff {
+    func matchesDiskChange(_ actual: DetectedFileChangeKind, after: String?) -> Bool {
+        // A later update in the same batch can target a newly created file.
+        if kind == .created, actual != .created { return false }
+        if kind == .deleted { return actual == .deleted }
+        guard let after else { return kind == nil && actual == .deleted }
+        if diff == after { return true }
+        return anchoredHunks.allSatisfy { hunk in
+            let new = hunk.newString.trimmingCharacters(in: .newlines)
+            if !new.isEmpty { return after.contains(new) }
+            let old = hunk.oldString.trimmingCharacters(in: .newlines)
+            return old.isEmpty ? after.isEmpty : !after.contains(old)
+        }
     }
 }
 #endif

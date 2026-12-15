@@ -2804,6 +2804,9 @@
         }
       }
     },
+    "Add a local checkout of %@ to FlowcyCode, then open the link again." : {
+
+    },
     "Add a preset (e.g. \"dev\", \"prod\") to configure environment variables." : {
       "localizations" : {
         "ko" : {
@@ -5646,9 +5649,6 @@
     "Availability" : {
 
     },
-    "Available" : {
-
-    },
     "Available to Claude, Codex, ACP clients, and local chat agents through IDE media tools. Codex and downloaded image models can refine attached images. Flowcy currently generates images from text." : {
 
     },
@@ -7138,6 +7138,9 @@
     "Choose Project" : {
 
     },
+    "Choose Project or Worktree…" : {
+
+    },
     "Choose Speech Voice" : {
 
     },
@@ -8450,6 +8453,9 @@
     "Compare" : {
 
     },
+    "Compatibility" : {
+
+    },
     "Compatibility Warning" : {
 
     },
@@ -9715,6 +9721,9 @@
           }
         }
       }
+    },
+    "Create or replace a requested MP4 inside the selected project or worktree." : {
+
     },
     "Create Pet Look" : {
 
@@ -14022,6 +14031,9 @@
     "Extension" : {
 
     },
+    "Extension API" : {
+
+    },
     "Extension blocked · update required" : {
 
     },
@@ -14032,6 +14044,9 @@
 
     },
     "Extension installation failed" : {
+
+    },
+    "Extension tools changed. Reconnect if your agent still shows the old list." : {
 
     },
     "Extension unavailable" : {
@@ -14699,6 +14714,9 @@
 
     },
     "Flowcy Default" : {
+
+    },
+    "Flowcy Marketplace" : {
 
     },
     "Flowcy project" : {
@@ -19670,6 +19688,9 @@
         }
       }
     },
+    "Model Selection" : {
+
+    },
     "Model usage" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19884,6 +19905,9 @@
 
     },
     "Moves the branch to %@. Later commits’ changes stay staged." : {
+
+    },
+    "MP4 · Render complete" : {
 
     },
     "Mute" : {
@@ -20849,7 +20873,7 @@
     "No commits yet" : {
 
     },
-    "No compatible releases available." : {
+    "No compatible releases available" : {
 
     },
     "No compatible simulators" : {
@@ -24815,6 +24839,9 @@
     "Project Default" : {
 
     },
+    "Project files and finished videos will be kept." : {
+
+    },
     "Project Groups" : {
 
     },
@@ -24891,6 +24918,9 @@
           }
         }
       }
+    },
+    "Project not found" : {
+
     },
     "Project not found on desktop." : {
       "localizations" : {
@@ -25153,6 +25183,9 @@
 
     },
     "Published v%lld." : {
+
+    },
+    "Publisher" : {
 
     },
     "Publishes the model, 11 textures and 8 motions. Reference images and your design conversation stay out of the upload." : {
@@ -26952,6 +26985,9 @@
     "Request Revision" : {
 
     },
+    "Requested access" : {
+
+    },
     "Required for requested window focus, clicks, scrolling and typing. Enable this copy of RxCode in System Settings. If authorization does not update, fully quit and reopen the same app. Screen Recording is a separate permission." : {
 
     },
@@ -27280,6 +27316,9 @@
 
     },
     "Retry Sync" : {
+
+    },
+    "Retry Uninstall" : {
 
     },
     "Retry with HTTP Callback" : {
@@ -34526,6 +34565,9 @@
         }
       }
     },
+    "This stops rendering %@. Project files and finished videos will be kept." : {
+
+    },
     "This storyboard is empty. Ask the agent for a draft, or open it and describe your own scenes." : {
 
     },
@@ -35243,6 +35285,9 @@
     "Uninstall Downloaded Chrome?" : {
 
     },
+    "Uninstall incomplete" : {
+
+    },
     "Uninstall this extension?" : {
 
     },
@@ -35250,6 +35295,9 @@
 
     },
     "Uninstalling Antigravity CLI…" : {
+
+    },
+    "Uninstalling…" : {
 
     },
     "Unknown count" : {
@@ -37142,13 +37190,13 @@
     "Workspace Agent" : {
 
     },
-    "Workspace Default" : {
-
-    },
     "Workspace Default (%@)" : {
 
     },
     "Workspace default model" : {
+
+    },
+    "Workspace Default uses %@ from Settings → Tasks. Follow Agent uses the current conversation model for new subagents. Existing threads keep their model." : {
 
     },
     "Workspace name" : {

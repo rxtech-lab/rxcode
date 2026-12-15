@@ -126,6 +126,7 @@ extension AppState {
     private func showAgentMessage(_ message: AgentMessageBatch.Message, sessionID: String, projectID: UUID) async {
         guard !stateForSession(sessionID).messages.contains(where: { $0.id == message.id }) else { return }
         let isFirst = !stateForSession(sessionID).messages.contains { $0.role == .user }
+        let attachments = message.attachments.map(Attachment.init(dto:))
         keepOwnTranscript(sessionID)
         flushPendingUpdates(for: sessionID, forceText: true)
         updateState(sessionID) { state in
@@ -135,15 +136,16 @@ extension AppState {
                 }
                 state.needsNewMessage = true
             }
-            var shown = ChatMessage(id: message.id, role: .user, content: message.text, attachments: message.attachments.map(Attachment.init(dto:)), referencedProjectIDs: message.referencedProjectIDs)
+            var shown = ChatMessage(id: message.id, role: .user, content: message.text, attachments: attachments, referencedProjectIDs: message.referencedProjectIDs)
             shown.agentHasRead = false
             state.messages.append(shown)
         }
         if isFirst {
-            updateMobilePlaceholderTitleIfNeeded(sessionID: sessionID, firstUserMessage: message.text)
+            let titleSource = ChatSession.titleSource(from: message.text, attachments: attachments)
+            updateMobilePlaceholderTitleIfNeeded(sessionID: sessionID, firstUserMessage: titleSource)
             if !stateForSession(sessionID).titleGenerationTriggered {
                 updateState(sessionID) { $0.titleGenerationTriggered = true }
-                Task { [weak self] in await self?.maybeGenerateLLMTitle(for: sessionID) }
+                Task { [weak self] in await self?.maybeGenerateLLMTitle(for: sessionID, firstUserMessage: titleSource) }
             }
         }
         await saveSession(sessionId: sessionID, projectId: projectID, messages: stateForSession(sessionID).messages)

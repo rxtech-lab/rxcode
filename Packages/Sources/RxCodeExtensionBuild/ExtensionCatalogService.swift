@@ -73,7 +73,7 @@ public actor ExtensionCatalogService {
         source == .flowcy ? catalogKeys : keys
     }
 
-    public func available() async throws -> [CatalogExtensionRelease] { try await catalog.releases() }
+    public func available() async throws -> [CatalogExtensionRelease] { try await catalog.releases().filter(\.compatible) }
 
     public static func validateID(_ id: String) throws {
         guard id.utf8.count <= 253,
@@ -96,6 +96,13 @@ public actor ExtensionCatalogService {
     public func isDisabled(id: String) throws -> Bool { try choices()[id] == .disabled }
     public func isUninstalled(id: String) throws -> Bool { try choices()[id] == .uninstalled }
 
+    public func pendingRemovals() throws -> Set<String> {
+        try Set(choices().compactMap { id, choice in
+            try Self.validateID(id)
+            return choice == .uninstalled && fm.fileExists(atPath: extensions.appending(component: id).path) ? id : nil
+        })
+    }
+
     private func begin(_ id: String) throws {
         try Self.validateID(id)
         guard inProgress.insert(id).inserted else { throw InstallError.busy }
@@ -106,6 +113,7 @@ public actor ExtensionCatalogService {
         let ids = try fm.contentsOfDirectory(atPath: extensions.path)
         return try ids.sorted().filter { !$0.hasPrefix(".") }.compactMap { id in
             try Self.validateID(id)
+            if try isUninstalled(id: id) { return try? release(id: id) }
             return try release(id: id)
         }
     }
@@ -140,13 +148,14 @@ public actor ExtensionCatalogService {
         try installed.envelope.verifySignature(keys: signingKeys(installed.source))
         try policy?.check(installed.envelope)
         try installed.manifest.validate()
-        guard installed.manifest.id == id, installed.manifest.version == installed.envelope.version,
+        guard installed.manifest.isCompatible, installed.manifest.id == id, installed.manifest.version == installed.envelope.version,
               installed.manifest.pluginAPI == installed.envelope.pluginApi else { throw ExtensionVerificationError.invalidPayload }
         let service = installed.container.appending(path: "Contents/Extensions/Service.appex")
         let resource = "Contents/Resources/" + ExtensionManifest.resourceName
         guard try Data(contentsOf: installed.container.appending(path: resource)) == Data(contentsOf: service.appending(path: resource)) else {
             throw ExtensionVerificationError.invalidPayload
         }
+        try ExtensionCompiler.verifyTools(installed.manifest, service: service)
         try ExtensionCompiler.verifyContainer(installed.container, requiresDeveloperID: developerIDSignedKeys.contains(installed.envelope.keyId))
         guard try ExtensionCompiler.codeHashes(of: service) == installed.envelope.cdhashes else {
             throw ExtensionVerificationError.codeHashMismatch
@@ -181,7 +190,9 @@ public actor ExtensionCatalogService {
     }
 
     @discardableResult
-    public func install(_ available: CatalogExtensionRelease, explicit: Bool, allowDowngrade: Bool = false) async throws -> InstalledRelease? {
+    public func install(_ available: CatalogExtensionRelease, explicit: Bool, allowDowngrade: Bool = false,
+                        verifying: @Sendable () async -> Void = {}) async throws -> InstalledRelease? {
+        guard available.compatible else { throw ExtensionVerificationError.invalidPayload }
         let envelope = available.envelope
         try begin(envelope.id)
         defer { finish(envelope.id) }
@@ -191,7 +202,8 @@ public actor ExtensionCatalogService {
         let zip = fm.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
         defer { try? fm.removeItem(at: zip) }
         try await catalog.download(available, to: zip)
-        return try await installArchive(zip, envelope: envelope, source: .flowcy, explicit: explicit, allowDowngrade: allowDowngrade)
+        await verifying()
+        return try await installArchive(zip, envelope: envelope, source: .flowcy, explicit: explicit, allowDowngrade: allowDowngrade, reviewed: available.manifest)
     }
 
     @discardableResult
@@ -208,9 +220,10 @@ public actor ExtensionCatalogService {
     }
 
     private func installArchive(_ archive: URL, envelope: ExtensionReleaseEnvelope, source: InstalledRelease.Source,
-                                explicit: Bool, allowDowngrade: Bool) async throws -> InstalledRelease? {
+                                explicit: Bool, allowDowngrade: Bool, reviewed: ExtensionManifest? = nil) async throws -> InstalledRelease? {
         let id = envelope.id
         let choice = try choices()[id]
+        if choice == .uninstalled, try pendingRemovals().contains(id) { throw InstallError.disabled }
         if choice != nil && !explicit { return nil }
         let policy = await self.policy(for: envelope).current
         try envelope.verifySignature(keys: signingKeys(source))
@@ -244,6 +257,7 @@ public actor ExtensionCatalogService {
                                              requiresDeveloperID: developerIDSignedKeys.contains(envelope.keyId))
         let data = try Data(contentsOf: app.appending(path: "Contents/Resources/" + ExtensionManifest.resourceName))
         let manifest = try JSONDecoder().decode(ExtensionManifest.self, from: data)
+        guard reviewed == nil || manifest == reviewed else { throw ExtensionVerificationError.invalidPayload }
         var providers = installingProviders
         for release in try installed() where release.envelope.id != id {
             for provider in release.manifest.contributes.usageProviders ?? [] { providers[provider.pluginID] = release.envelope.id }
@@ -292,6 +306,7 @@ public actor ExtensionCatalogService {
         defer { inProgress.remove(id) }
         guard let item = try release(id: id) else { throw InstallError.missingRelease }
         let choice = try choices()[id]
+        guard choice != .uninstalled else { throw InstallError.disabled }
         if enabled {
             try record(nil, id: id)
             do { try await activate(verifiedForActivation(id: id)) }
@@ -306,7 +321,12 @@ public actor ExtensionCatalogService {
         try begin(id)
         defer { inProgress.remove(id) }
         try record(.uninstalled, id: id)
-        if let item = try release(id: id) { try await deactivate(item) }
+        let current = extensions.appending(component: id).appending(path: "current")
+        let retired = extensions.appending(component: id).appending(path: ".removed")
+        if let item = try release(id: id) {
+            try await deactivate(item)
+            try fm.moveItem(at: current, to: retired)
+        }
         let parent = extensions.appending(component: id)
         if fm.fileExists(atPath: parent.path) { try fm.removeItem(at: parent) }
     }

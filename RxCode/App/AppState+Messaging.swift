@@ -320,7 +320,7 @@ extension AppState {
             updateState(key) { $0.titleGenerationTriggered = true }
             Task { [weak self] in
                 guard let self else { return }
-                await self.maybeGenerateLLMTitle(for: key)
+                await self.maybeGenerateLLMTitle(for: key, firstUserMessage: terminal.title)
             }
         }
         Task { await saveCurrentSession(in: window) }
@@ -544,11 +544,16 @@ extension AppState {
             }
         }
 
+        let isFirstSend = wasFirstUserMessage && !skipAppendingUserMessage
+        let titleSource = isFirstSend
+            ? ChatSession.titleSource(from: displayText ?? prompt, attachments: attachments)
+            : displayText ?? prompt
+
         // Insert the placeholder summary before kicking off title generation —
         // the Task below awaits and the lookup in maybeGenerateLLMTitle would
         // otherwise race the insertion at line ~1168 and bail with "no summary".
         if isNewSession {
-            let initialTitle = ChatSession.placeholderTitle(from: implementationPlan?.goal ?? displayText ?? prompt)
+            let initialTitle = ChatSession.placeholderTitle(from: implementationPlan?.goal ?? titleSource)
             let placeholder = ChatSession(
                 id: sessionKey,
                 projectId: project.id,
@@ -587,6 +592,9 @@ extension AppState {
             if newThreadSkipsHooks { threadsCreatedWithoutHooks.insert(sessionKey) }
             publishThreadCreated(placeholder.summary)
         } else if let index = allSessionSummaries.firstIndex(where: { $0.id == sessionKey }) {
+            if isFirstSend, allSessionSummaries[index].title == ChatSession.defaultTitle || allSessionSummaries[index].title.isEmpty {
+                allSessionSummaries[index].title = ChatSession.placeholderTitle(from: titleSource)
+            }
             // Bring resumed task chats back into the visible sidebar immediately,
             // before streaming defers summary updates until completion.
             allSessionSummaries[index].updatedAt = lastResponseDate(from: stateForSession(sessionKey).messages)
@@ -596,15 +604,12 @@ extension AppState {
         // Kick off LLM title generation as soon as the first user message lands —
         // the rename runs concurrently with the stream so the sidebar title updates
         // without waiting for the assistant to reply.
-        if wasFirstUserMessage,
-           !skipAppendingUserMessage,
-           !(sessionStates[sessionKey]?.titleGenerationTriggered ?? false)
-        {
+        if isFirstSend, !(sessionStates[sessionKey]?.titleGenerationTriggered ?? false) {
             updateState(sessionKey) { $0.titleGenerationTriggered = true }
             let titleKey = sessionKey
             Task { [weak self] in
                 guard let self else { return }
-                await self.maybeGenerateLLMTitle(for: titleKey)
+                await self.maybeGenerateLLMTitle(for: titleKey, firstUserMessage: titleSource)
             }
         }
 

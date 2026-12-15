@@ -27,11 +27,12 @@ public struct AgentProfile: Identifiable, Codable, Sendable, Hashable {
     /// Standing instructions: what the agent is for and how it should work.
     public var instructions: String
     /// Provider, model, effort and permission mode of the agent's conversation.
-    /// Helpers inherit it unless `helperAgent` or a spawn names another model.
     public var agent: TaskAgentConfig
-    /// What new helpers run with. `nil` uses `agent`. Any provider works here,
-    /// including ones that can't hold the conversation itself.
+    /// A pinned subagent model, including choices saved by older clients.
     public var helperAgent: TaskAgentConfig?
+    /// Missing on older clients. An explicit false with no pinned model resets
+    /// the choice to the workspace default, including when editing on a phone.
+    public var helperFollowsAgent: Bool?
     /// Nil means the editing client did not send this field. An empty list explicitly clears it.
     public var fallbackModels: [AgentModel]?
 
@@ -150,7 +151,7 @@ public struct AgentProfile: Identifiable, Codable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, subagentProjectId, name, symbol, colorHex, petLookId, voiceMode, tone, personality, instructions, agent
         case computerUse, notifiesPhone, callsPhone, workingDirectory, primarySessionId, phoneMessages, createdAt, updatedAt
-        case hookSubscriptions, helperAgent, fallbackModels, lastMessageClearID
+        case hookSubscriptions, helperAgent, helperFollowsAgent, fallbackModels, lastMessageClearID
     }
 
     /// Tolerates missing keys so records written by older or newer builds load.
@@ -175,6 +176,7 @@ public struct AgentProfile: Identifiable, Codable, Sendable, Hashable {
         phoneMessages = try c.decodeIfPresent([PhoneMessage].self, forKey: .phoneMessages) ?? []
         hookSubscriptions = (try? c.decodeIfPresent([String].self, forKey: .hookSubscriptions)) ?? []
         fallbackModels = try? c.decodeIfPresent([AgentModel].self, forKey: .fallbackModels)
+        helperFollowsAgent = try? c.decodeIfPresent(Bool.self, forKey: .helperFollowsAgent)
         helperAgent = try? c.decodeIfPresent(TaskAgentConfig.self, forKey: .helperAgent)
         primarySessionId = try? c.decodeIfPresent(String.self, forKey: .primarySessionId)
         createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? .now

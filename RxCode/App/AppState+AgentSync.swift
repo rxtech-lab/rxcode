@@ -135,14 +135,17 @@ extension AppState {
             let saved = upsertAgent(agent)
             return .init(clientRequestID: request.clientRequestID, ok: true, agentID: saved.id)
         case .updateAgent:
-            guard let profile = request.agent, agentProfile(id: profile.id) != nil else { throw AgentHubError.unknownAgent }
+            guard let profile = request.agent, let current = agentProfile(id: profile.id) else { throw AgentHubError.unknownAgent }
             guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AgentHubError.sendFailed(String(localized: "Give the agent a name."))
             }
             var edited = profile
-            // The helper model is chosen on the Mac; an older phone doesn't send it.
-            edited.helperAgent = agentProfile(id: profile.id)?.helperAgent
-            if edited.fallbackModels == nil { edited.fallbackModels = agentProfile(id: profile.id)?.fallbackModels }
+            // Older phones cannot edit the subagent model.
+            if edited.helperFollowsAgent == nil {
+                edited.helperFollowsAgent = current.helperFollowsAgent
+                edited.helperAgent = current.helperAgent
+            }
+            if edited.fallbackModels == nil { edited.fallbackModels = current.fallbackModels }
             let saved = upsertAgent(edited)
             return .init(clientRequestID: request.clientRequestID, ok: true, agentID: saved.id)
         case .clearMessages:

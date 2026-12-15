@@ -4,6 +4,25 @@ import Testing
 
 @Suite("Agent hub models")
 struct AgentHubModelTests {
+    @Test("Subagent preferences distinguish older profiles from an explicit workspace default")
+    func subagentPreferences() throws {
+        var profile = AgentProfile(name: "Atlas", agent: .init(provider: .codex, model: "main"))
+        func roundTrip(_ value: AgentProfile) throws -> AgentProfile {
+            try JSONDecoder().decode(AgentProfile.self, from: JSONEncoder().encode(value))
+        }
+        #expect(try roundTrip(profile).helperFollowsAgent == nil)
+        profile.helperAgent = .init(provider: .acp, model: "client:model")
+        #expect(try roundTrip(profile).helperAgent == profile.helperAgent)
+        profile.helperAgent = nil
+        for follows in [true, false] {
+            profile.helperFollowsAgent = follows
+            let saved = try roundTrip(profile)
+            #expect(saved.helperFollowsAgent == follows)
+            #expect(saved.helperAgent == nil)
+            #expect(saved.agent == profile.agent)
+        }
+    }
+
     @Test("Agent apps stay in the originating conversation across delegation")
     func nativeAgentApps() {
         let agent = AgentProfile(name: "Atlas")

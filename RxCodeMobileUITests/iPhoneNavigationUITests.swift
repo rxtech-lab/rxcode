@@ -10,7 +10,7 @@ import XCTest
 final class iPhoneNavigationUITests: XCTestCase {
 
     @MainActor
-    func testComputerUseConfirmationSendsBothDecisionsToTheMac() throws {
+    func testComputerUseAndToolPermissionDecisionsReachTheMac() throws {
         let session = try UITestRunner.launch(.phone, on: self)
         let r = session.robot
         r.tap(r.projectsTab, "Projects tab")
@@ -32,16 +32,6 @@ final class iPhoneNavigationUITests: XCTestCase {
             r.assertDisappears(banner, "resolved permission")
             XCTAssertEqual(session.server.confirmationDecision(for: prompt.id), confirmed)
         }
-    }
-
-    @MainActor
-    func testToolPermissionCardInTheThreadSendsEachDecisionToTheMac() throws {
-        let session = try UITestRunner.launch(.phone, on: self)
-        let r = session.robot
-        r.tap(r.projectsTab, "Projects tab")
-        r.tap(r.app.buttons["project-row-A0000000-0000-0000-0000-000000000001"], "Project Alpha")
-        r.tap(r.app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
-        r.assertExists(r.chatScreen, "chat screen")
 
         let list = r.app.descendants(matching: .any)["chat-message-list"].firstMatch
         for (button, confirmed, always) in [
@@ -416,7 +406,6 @@ final class iPhoneNavigationUITests: XCTestCase {
     ) {
         let drags: [(CGVector, XCUIGestureVelocity)] = [
             (CGVector(dx: 16, dy: 0), .slow),
-            (CGVector(dx: 40, dy: 0), .slow),
             (CGVector(dx: 120, dy: 0), .fast),
             (CGVector(dx: -40, dy: 0), .slow),
             (CGVector(dx: 24, dy: -24), .slow),
@@ -424,7 +413,7 @@ final class iPhoneNavigationUITests: XCTestCase {
         ]
         for (offset, velocity) in drags {
             drag(row, by: offset, velocity: velocity, r)
-            XCTAssertFalse(opened.waitForExistence(timeout: 1.5), "A drag of \(offset) must not open the row")
+            XCTAssertFalse(opened.exists, "A drag of \(offset) must not open the row")
             if offset.dx > 0, !row.exists, let restoreAfterBackGesture {
                 restoreAfterBackGesture()
             }

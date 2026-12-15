@@ -35,27 +35,34 @@ struct CloudProfileSheet<Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(title)
-                .disabled(action.label != nil)
-                .overlay {
-                    if let label = action.label {
-                        ProgressView(label)
-                            .padding(22)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                            .shadow(radius: 8)
-                            .accessibilityAddTraits(.updatesFrequently)
-                    }
-                }
         }
         .frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: max(minHeight, 680), maxHeight: .infinity)
-        .interactiveDismissDisabled(action.label != nil)
-        .alert("Cloud Agents", isPresented: Binding(
-            get: { action.error != nil },
-            set: { if !$0 { action.error = nil } }
-        )) {
-            Button("OK") { action.error = nil }
-        } message: {
-            Text(action.error ?? "")
-        }
+        .cloudProfileAction(action)
+    }
+}
+
+extension View {
+    func cloudProfileAction(_ action: CloudProfileAction) -> some View {
+        self
+            .disabled(action.label != nil)
+            .overlay {
+                if let label = action.label {
+                    ProgressView(label)
+                        .padding(22)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .shadow(radius: 8)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .interactiveDismissDisabled(action.label != nil)
+            .alert("Cloud Agents", isPresented: Binding(
+                get: { action.error != nil },
+                set: { if !$0 { action.error = nil } }
+            )) {
+                Button("OK") { action.error = nil }
+            } message: {
+                Text(action.error ?? "")
+            }
     }
 }
 

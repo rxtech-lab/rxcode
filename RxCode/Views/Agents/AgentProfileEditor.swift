@@ -37,11 +37,81 @@ private struct AgentIdentitySection: View {
     }
 }
 
+enum AgentSettingsPane: Hashable {
+    case profile, models, behavior, voice, capabilities, servers, manage
+
+    var label: (title: LocalizedStringKey, icon: String) {
+        switch self {
+        case .profile: ("Profile", "person.crop.circle")
+        case .models: ("Models", "cpu")
+        case .behavior: ("Behavior", "text.bubble")
+        case .voice: ("Voice Calls", "phone")
+        case .capabilities: ("Capabilities", "hand.raised")
+        case .servers: ("MCP Servers", "server.rack")
+        case .manage: ("Manage", "gearshape")
+        }
+    }
+}
+
+private struct AgentProfileSettingsSheet<Detail: View>: View {
+    let isNew: Bool
+    let panes: [AgentSettingsPane]
+    @Binding var selection: AgentSettingsPane
+    let canSave: Bool
+    let save: () -> Void
+    @ViewBuilder let detail: () -> Detail
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationSplitView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(isNew ? "New Agent" : "Edit Agent")
+                    .font(.headline)
+                    .foregroundStyle(ClaudeTheme.textPrimary)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
+                List(selection: Binding($selection)) {
+                    ForEach(panes, id: \.self) { pane in
+                        HStack(spacing: 10) {
+                            Image(systemName: pane.label.icon)
+                                .foregroundStyle(pane == selection ? ClaudeTheme.accent : ClaudeTheme.textSecondary)
+                                .frame(width: 18)
+                            Text(pane.label.title)
+                        }
+                        .themedListRow(pane, selected: pane == selection, usesAccent: false)
+                    }
+                }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 8)
+            }
+            .background(ClaudeTheme.sidebarBackground.ignoresSafeArea())
+            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
+        } detail: {
+            Form { detail() }
+                .id(selection)
+                .formStyle(.grouped)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scrollContentBackground(.hidden)
+                .background(ClaudeTheme.background.ignoresSafeArea())
+                .navigationTitle(selection.label.title)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!canSave) }
+                }
+        }
+        .frame(minWidth: 820, idealWidth: 940, minHeight: 620, idealHeight: 680, maxHeight: .infinity)
+        .background(ClaudeTheme.background)
+    }
+}
+
 /// Creates or edits an agent: its look, behavior and capabilities.
 struct AgentProfileEditor: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State var profile: AgentProfile
+    @State var selectedPane = AgentSettingsPane.profile
     @State private var avatarSession: PetLookCreationSession?
 
     private var isNew: Bool { state.agentProfile(id: profile.id) == nil }
@@ -50,83 +120,28 @@ struct AgentProfileEditor: View {
     private var looks: [PetLook] { PetController.shared.looks.looks }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                AgentIdentitySection(name: $profile.name, avatar: profile.managedAgent().avatar,
-                                     tint: Color(hex: profile.colorHex), previewsMotion: true, email: email)
-
+        AgentProfileSettingsSheet(
+            isNew: isNew, panes: [.profile, .models, .behavior, .voice, .capabilities] + (isNew ? [] : [.servers]),
+            selection: $selectedPane, canSave: !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            save: { state.upsertAgent(profile); dismiss() }
+        ) {
+            switch selectedPane {
+            case .profile:
+                profileSettings
+            case .models:
+                let sections = state.codingModelSections
                 Section {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 10)], spacing: 10) {
-                        ForEach(looks) { look in
-                            appearanceTile(selected: profile.petLookId == look.id, title: look.name) {
-                                PetSpriteView(
-                                    character: look.character, state: PetState(), size: 52,
-                                    isAnimationActive: profile.petLookId == look.id
-                                )
-                                .frame(width: 52, height: 52)
-                            } action: {
-                                profile.petLookId = look.id
-                            }
-                        }
-                        appearanceTile(selected: profile.petLookId == nil, title: String(localized: "Symbol")) {
-                            Image(systemName: profile.symbol)
-                                .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(Color(hex: profile.colorHex))
-                                .frame(width: 52, height: 52)
-                        } action: {
-                            profile.petLookId = nil
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    if profile.petLookId == nil {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 6)], spacing: 6) {
-                            ForEach(AgentProfile.symbols, id: \.self) { symbol in
-                                Button { profile.symbol = symbol } label: {
-                                    Image(systemName: symbol)
-                                        .font(.system(size: 14))
-                                        .frame(width: 32, height: 32)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 8)
-                                                .fill(profile.symbol == symbol ? Color(hex: profile.colorHex).opacity(0.2) : ClaudeTheme.surfaceSecondary)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(symbol)
-                            }
-                        }
-                    }
-
-                    LabeledContent("Color") {
-                        HStack(spacing: 8) {
-                            ForEach(AgentProfile.palette, id: \.self) { hex in
-                                Button { profile.colorHex = hex } label: {
-                                    Circle()
-                                        .fill(Color(hex: hex))
-                                        .frame(width: 20, height: 20)
-                                        .overlay(Circle().strokeBorder(.white, lineWidth: profile.colorHex == hex ? 2 : 0))
-                                        .shadow(color: profile.colorHex == hex ? Color(hex: hex).opacity(0.6) : .clear, radius: 3)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(hex)
-                                .accessibilityAddTraits(profile.colorHex == hex ? .isSelected : [])
-                            }
-                        }
-                    }
+                    AgentProfileModelPickers(profile: $profile, sections: sections)
                 } header: {
-                    HStack {
-                        Text("Appearance")
-                        Spacer()
-                        Button("Avatar Studio…", systemImage: "person.crop.square") {
-                            avatarSession = PetLookCreationSession.studio(for: profile, base: looks.first { $0.id == profile.petLookId })
-                        }
-                        .buttonStyle(.borderless)
-                    }
+                    Text("Model Selection")
+                } footer: {
+                    Text("Workspace Default uses \(state.taskAgentLabel(state.defaultTaskAgent())) from Settings → Tasks. Follow Agent uses the current conversation model for new subagents. Existing threads keep their model.")
                 }
-
                 Section {
-                    modelPicker
-                    AgentFallbackSettings(profile: $profile, sections: state.codingModelSections)
+                    AgentFallbackSettings(profile: $profile, sections: sections)
+                }
+            case .behavior:
+                Section {
                     Picker("Tone", selection: $profile.tone) {
                         ForEach(AgentTone.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
@@ -142,6 +157,7 @@ struct AgentProfileEditor: View {
                         .foregroundStyle(.secondary)
                 }
 
+            case .voice:
                 Section {
                     Picker("Voice mode", selection: $profile.voiceMode) {
                         ForEach(AgentVoiceMode.allCases, id: \.self) { Text($0.displayName).tag($0) }
@@ -164,6 +180,7 @@ struct AgentProfileEditor: View {
                     CallCalendarAvailabilitySection()
                 }
 
+            case .capabilities:
                 Section("Capabilities") {
                     Toggle("Notify paired phones", isOn: $profile.notifiesPhone)
                     Toggle("Allow computer use", isOn: $profile.computerUse.isEnabled)
@@ -174,28 +191,19 @@ struct AgentProfileEditor: View {
                         TextField("Fallback model", text: $profile.computerUse.openSourceModel)
                     }
                 }
-                if !isNew {
-                    AgentMCPServersSection(agentID: AppState.mcpAgentID(provider: .localAgent, profileID: profile.id))
-                }
-            }
-            .formStyle(.grouped)
-            .task(id: accountID) {
-                email = nil
-                guard !isNew, let accountID else { return }
-                let api = state.makeCloudAPI(accountID: accountID)
-                let info = try? await api.localMailbox(agentID: profile.id)
-                if !Task.isCancelled { email = info?.mailbox?.address }
-            }
-            .navigationTitle(isNew ? "New Agent" : "Edit Agent")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { state.upsertAgent(profile); dismiss() }
-                        .disabled(profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+            case .servers:
+                AgentMCPServersSection(agentID: AppState.mcpAgentID(provider: .localAgent, profileID: profile.id))
+            case .manage:
+                EmptyView()
             }
         }
-        .frame(minWidth: 540, idealWidth: 580, minHeight: 680, idealHeight: 760, maxHeight: .infinity)
+        .task(id: accountID) {
+            email = nil
+            guard !isNew, let accountID else { return }
+            let api = state.makeCloudAPI(accountID: accountID)
+            let info = try? await api.localMailbox(agentID: profile.id)
+            if !Task.isCancelled { email = info?.mailbox?.address }
+        }
         .sheet(item: $avatarSession) { session in
             AgentAvatarStudio(local: profile, session: session, save: saveLook)
         }
@@ -206,21 +214,76 @@ struct AgentProfileEditor: View {
         profile.petLookId = look.id
     }
 
-    /// Every coding model: Claude, Codex and the ACP and local clients.
-    private var modelPicker: some View {
-        Picker("Model", selection: Binding(get: {
-            state.codingModelSections.flatMap(\.models).first {
-                $0.provider == profile.agent.provider && $0.id == profile.agent.model
-            }?.key ?? ""
-        }, set: { key in
-            let model = state.codingModelSections.flatMap(\.models).first { $0.key == key }
-            profile.agent = TaskAgentConfig(provider: model?.provider, model: model?.id)
-        })) {
-            Text("Workspace Default").tag("")
-            ForEach(state.codingModelSections) { section in
-                Section(section.title) {
-                    ForEach(section.models, id: \.key) { Text($0.displayName).tag($0.key) }
+    @ViewBuilder private var profileSettings: some View {
+        AgentIdentitySection(name: $profile.name, avatar: profile.managedAgent().avatar,
+                             tint: Color(hex: profile.colorHex), previewsMotion: true, email: email)
+
+        Section {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 10)], spacing: 10) {
+                ForEach(looks) { look in
+                    appearanceTile(selected: profile.petLookId == look.id, title: look.name) {
+                        PetSpriteView(
+                            character: look.character, state: PetState(), size: 52,
+                            isAnimationActive: profile.petLookId == look.id
+                        )
+                        .frame(width: 52, height: 52)
+                    } action: {
+                        profile.petLookId = look.id
+                    }
                 }
+                appearanceTile(selected: profile.petLookId == nil, title: String(localized: "Symbol")) {
+                    Image(systemName: profile.symbol)
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(Color(hex: profile.colorHex))
+                        .frame(width: 52, height: 52)
+                } action: {
+                    profile.petLookId = nil
+                }
+            }
+            .padding(.vertical, 4)
+
+            if profile.petLookId == nil {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 6)], spacing: 6) {
+                    ForEach(AgentProfile.symbols, id: \.self) { symbol in
+                        Button { profile.symbol = symbol } label: {
+                            Image(systemName: symbol)
+                                .font(.system(size: 14))
+                                .frame(width: 32, height: 32)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(profile.symbol == symbol ? Color(hex: profile.colorHex).opacity(0.2) : ClaudeTheme.surfaceSecondary)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(symbol)
+                    }
+                }
+            }
+
+            LabeledContent("Color") {
+                HStack(spacing: 8) {
+                    ForEach(AgentProfile.palette, id: \.self) { hex in
+                        Button { profile.colorHex = hex } label: {
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .frame(width: 20, height: 20)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: profile.colorHex == hex ? 2 : 0))
+                                .shadow(color: profile.colorHex == hex ? Color(hex: hex).opacity(0.6) : .clear, radius: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(hex)
+                        .accessibilityAddTraits(profile.colorHex == hex ? .isSelected : [])
+                    }
+                }
+            }
+        } header: {
+            HStack {
+                Text("Appearance")
+                Spacer()
+                Button("Avatar Studio…", systemImage: "person.crop.square") {
+                    avatarSession = PetLookCreationSession.studio(for: profile, base: looks.first { $0.id == profile.petLookId })
+                }
+                .buttonStyle(.borderless)
             }
         }
     }
@@ -293,6 +356,7 @@ struct AgentRemoteAccessView: View {
 struct CloudAgentProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var agent: CloudAgentContact?
+    @State private var selectedPane = AgentSettingsPane.profile
     @State private var name: String
     @State private var bio: String
     @State private var instructions: String
@@ -366,9 +430,12 @@ struct CloudAgentProfileEditor: View {
     }
 
     var body: some View {
-        CloudProfileSheet(title: agent == nil ? "New Agent" : "Edit Agent", action: action, idealWidth: 580,
-                          minHeight: agent == nil ? 560 : 680) {
-            Form {
+        AgentProfileSettingsSheet(
+            isNew: agent == nil, panes: [.profile, .models, .behavior] + (agent == nil ? [.capabilities] : (fromSetup ? [] : [.manage])),
+            selection: $selectedPane, canSave: cloudOptional(name) != nil, save: save
+        ) {
+            switch selectedPane {
+            case .profile:
                 if let agent {
                     AgentIdentitySection(name: $name, avatar: agent.managedAgent(api: api).avatar,
                                          tint: ClaudeTheme.accent, previewsMotion: agent.avatarLive2D != nil || agent.avatarSticker != nil,
@@ -388,9 +455,18 @@ struct CloudAgentProfileEditor: View {
                     }
                 } else {
                     Section("Profile") { TextField("Name", text: $name) }
+                    Section("Avatar") {
+                        Toggle("Generate a Live2D avatar", isOn: $generateOnCreate)
+                        if generateOnCreate {
+                            TextField("Character description", text: $avatarPrompt, axis: .vertical)
+                        }
+                    }
                 }
+
+            case .models:
+                Section("Model Selection") { modelPicker }
+            case .behavior:
                 Section("Behavior") {
-                    modelPicker
                     if agent != nil {
                         Picker("Status", selection: $status) {
                             Text("Active").tag("active")
@@ -400,16 +476,9 @@ struct CloudAgentProfileEditor: View {
                     TextField("Bio", text: $bio, axis: .vertical).lineLimit(2...4)
                     TextField("Instructions", text: $instructions, axis: .vertical).lineLimit(3...8)
                 }
-                if agent == nil {
-                    FlowcyToolsSection(enabled: $flowcyTools, api: api)
-                    Section("Avatar") {
-                        Toggle("Generate a Live2D avatar", isOn: $generateOnCreate)
-                        if generateOnCreate {
-                            TextField("Character description", text: $avatarPrompt, axis: .vertical)
-                        }
-                    }
-                }
-
+            case .capabilities:
+                FlowcyToolsSection(enabled: $flowcyTools, api: api)
+            case .manage:
                 if agent != nil && !fromSetup {
                     Section("Manage") {
                         ForEach(ManagementSection.allCases.filter { agent?.allows($0.capacity) == true }) { item in
@@ -433,16 +502,11 @@ struct CloudAgentProfileEditor: View {
                         }
                     }
                 }
-            }
-            .formStyle(.grouped)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(cloudOptional(name) == nil)
-                }
+            case .voice, .servers:
+                EmptyView()
             }
         }
+        .cloudProfileAction(action)
         .task { await loadModels() }
         .task(id: isGenerating) {
             guard let agentID = agent?.id, isGenerating else { return }

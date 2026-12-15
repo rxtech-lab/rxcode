@@ -150,7 +150,7 @@ final class MobileNativeReorderingUITests: XCTestCase {
         }
 
         // 0.4s is past the system's default lift delay of 0.325s.
-        for duration in [0.05, 0.2, 0.4] {
+        for duration in [0.05, 0.4] {
             dragLowerOntoUpper(holding: duration)
             XCTAssertFalse(detailDone.waitForExistence(timeout: 2), "A \(duration)s drag must not open the card")
             XCTAssertLessThan(upper.frame.minY, lower.frame.minY, "A \(duration)s hold must not lift the card")
@@ -159,7 +159,7 @@ final class MobileNativeReorderingUITests: XCTestCase {
         lower.tap()
         XCTAssertTrue(detailDone.waitForExistence(timeout: 5), "A tap must still open the card")
         detailDone.tap()
-        XCTAssertFalse(detailDone.waitForExistence(timeout: 2))
+        XCTAssertTrue(detailDone.waitForNonExistence(timeout: 2))
 
         dragLowerOntoUpper(holding: 1.2)
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

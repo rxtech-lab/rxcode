@@ -241,27 +241,20 @@ extension AppState {
                 "note": .string("Passed on to the same helper. Its report arrives in this conversation."),
             ]))
         }
-        var config = TaskAgentConfig()
-        if let raw = text("provider") {
-            guard let provider = AgentProvider(rawValue: raw), provider != .flowcy else {
-                throw IDEToolError.invalidArguments("provider must be claudeCode, codex, acp or localAgent.")
-            }
-            config.provider = provider
-            config.model = text("model")
-            config.permissionMode = resolvedAgentConfig(agent).permissionMode
-        }
+        // Cached tool schemas may still pass a provider and model. New helpers
+        // always use the user's choice in Agent settings.
         var projectID: UUID?
         if let raw = text("project_id") {
             guard let id = UUID(uuidString: raw) else { throw IDEToolError.invalidArguments("project_id must be a project id from ide__get_projects.") }
             projectID = id
         }
         let threadID = text("thread_id")
-        guard threadID == nil || (projectID == nil && !config.isAssigned) else {
+        guard threadID == nil || (projectID == nil && text("provider") == nil && text("model") == nil) else {
             throw IDEToolError.invalidArguments("An existing thread keeps its own project and model. Pass thread_id alone.")
         }
         let job = try assignWork(agentId: agent.id, request: AgentWorkRequest(
             title: text("title") ?? String(prompt.prefix(60)), prompt: prompt, doneWhen: text("done_when"),
-            config: config.isAssigned ? config : nil, threadID: threadID, projectID: projectID
+            threadID: threadID, projectID: projectID
         ), parentSessionId: sessionKey)
         return jsonTextResult(.object([
             "job_id": .string(job.id.uuidString),

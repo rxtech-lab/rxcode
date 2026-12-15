@@ -4,8 +4,65 @@ import XCTest
 @testable import RxCode
 
 extension AgentHookTests {
+    func testSubagentModelPreferencesAndPhoneUpdates() async throws {
+        let owner = try addAgent("Nova")
+        state.workspaceDefaults = WorkspaceDefaults(workspaceID: UUID().uuidString)
+        state.setConfiguredDefaultTaskAgent(provider: .codex, model: "workspace")
+        defer { state.setConfiguredDefaultTaskAgent(provider: nil, model: nil) }
+        var agent = try XCTUnwrap(state.agentProfile(id: owner.id))
+        var job = AgentJob(agentId: owner.id, kind: .subagent, title: "Task", prompt: "Work", parentSessionId: owner.session)
+        XCTAssertEqual(state.helperConfig(job, agent: agent), .init(provider: .codex, model: "workspace"))
+        state.updateState(owner.session) {
+            $0.agentProvider = .claudeCode
+            $0.model = "sonnet"
+        }
+        agent.helperFollowsAgent = true
+        XCTAssertEqual(state.helperConfig(job, agent: agent).model, "sonnet")
+        agent.helperFollowsAgent = false
+        agent.helperAgent = .init(provider: .acp, model: "client:model")
+        XCTAssertEqual(state.helperConfig(job, agent: agent), agent.helperAgent)
+        job.agent = .init(provider: .localAgent, model: "group")
+        XCTAssertEqual(state.helperConfig(job, agent: agent), job.agent)
+
+        func update(_ profile: AgentProfile) async throws -> AgentProfile {
+            _ = try await state.performPhoneAgentRequest(.init(operation: .updateAgent, agent: profile, agentID: owner.id))
+            return try XCTUnwrap(state.agentProfile(id: owner.id))
+        }
+        let pinned = try await update(agent)
+        XCTAssertEqual(pinned.helperAgent, agent.helperAgent)
+        agent.helperAgent = nil
+        agent.helperFollowsAgent = nil
+        let legacy = try await update(agent)
+        XCTAssertEqual(legacy.helperAgent, pinned.helperAgent)
+        agent.helperFollowsAgent = true
+        let following = try await update(agent)
+        XCTAssertEqual(following.helperFollowsAgent, true)
+        XCTAssertNil(following.helperAgent)
+        agent.helperFollowsAgent = false
+        let reset = try await update(agent)
+        XCTAssertEqual(reset.helperFollowsAgent, false)
+        XCTAssertNil(reset.helperAgent)
+    }
+
+    func testSpawnToolUsesWorkspaceModelEvenWithCachedToolArguments() async throws {
+        let owner = try addAgent("Nova")
+        state.workspaceDefaults = WorkspaceDefaults(workspaceID: UUID().uuidString)
+        state.setConfiguredDefaultTaskAgent(provider: .claudeCode, model: "sonnet")
+        defer { state.setConfiguredDefaultTaskAgent(provider: nil, model: nil) }
+        let worker = UUID().uuidString
+        await backend.enqueueScript([.systemInit(sessionId: worker), .assistantText("Done."), .result(sessionId: worker)], forCwd: project.path)
+        _ = try await state.handleAgentHubTool(IDEToolRegistry.agentSpawnSubagentTool.name, arguments: .object([
+            "prompt": .string("Check the sidebar"), "project_id": .string(project.id.uuidString),
+            "provider": .string("claudeCode"), "model": .string("opus")
+        ]), sessionKey: owner.session)
+        try await waitUntil("helper report") { self.queued(owner.session).count == 1 }
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.map(\.model), ["sonnet"])
+    }
+
     func testNewHelperUsesWorkerToolsAndReportsToTheOriginatingConversation() async throws {
         let owner = try addAgent("Nova")
+        state.agentProfiles[0].helperFollowsAgent = true
         let worker = UUID().uuidString
         await backend.enqueueScript([.systemInit(sessionId: worker), .assistantText("Sidebar fixed."), .result(sessionId: worker)], forCwd: project.path)
         let job = try state.assignWork(agentId: owner.id, request: .init(title: "Fix sidebar", prompt: "Fix width", projectID: project.id),

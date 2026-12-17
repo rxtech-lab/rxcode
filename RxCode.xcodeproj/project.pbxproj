@@ -2633,8 +2633,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/rxtech-lab/RxAgentSDK";
 			requirement = {
-				kind = revision;
-				revision = e21c54f0b826a73db2c5008ccb1b84945e19fbc0;
+				kind = exactVersion;
+				version = 1.9.1;
 			};
 		};
 		E6A001002F8A000100000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {

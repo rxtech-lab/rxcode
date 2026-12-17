@@ -38,9 +38,13 @@ extension AppState {
     func handleExtensionDevelopmentTool(_ tool: String, arguments: JSONValue, sessionKey: String) async throws -> JSONValue {
         if tool == "ide__list_extensions" {
             guard arguments.objectValue?.isEmpty == true else { throw IDEToolError.invalidArguments("Pass an empty object.") }
-            let monitor = try await AppExtensionPoint.Monitor(appExtensionPoint: .workspaceServices)
-            try await monitor.addAppExtensionPoint(.workspaceContributions)
-            let rows = monitor.identities.sorted { $0.bundleIdentifier < $1.bundleIdentifier }.map {
+            let monitor = try await AgentExtensionRuntime.shared.discoveryMonitor()
+            let paused = AgentExtensionRuntime.shared.pausedDevelopment
+            let disabled = Set(ExtensionCatalogController.shared.disabledIDs.map { $0 + ".service" })
+            let rows = monitor.identities.filter {
+                $0.extensionPointIdentifier != AppExtensionPoint.modelAdapters.id &&
+                    !paused.contains($0.bundleIdentifier) && !disabled.contains($0.bundleIdentifier)
+            }.sorted { $0.bundleIdentifier < $1.bundleIdentifier }.map {
                 ["bundleIdentifier": $0.bundleIdentifier, "name": $0.localizedName]
             }
             return textResult(String(decoding: try JSONEncoder().encode(rows), as: UTF8.self))
@@ -59,6 +63,10 @@ extension AppState {
             guard fields.keys.allSatisfy({ ["name", "signing_identity"].contains($0) }),
                   fields["signing_identity"] == nil || fields["signing_identity"]?.stringValue != nil else {
                 throw IDEToolError.invalidArguments("Pass name and an optional signing_identity string.")
+            }
+            let identifier = try AgentExtensionBuilder.serviceIdentifier(in: workspace, name: name)
+            guard !AgentExtensionRuntime.shared.pausedDevelopment.contains(identifier) else {
+                throw IDEToolError.handlerFailed("Enable this development extension in Settings → Extensions before reloading.")
             }
             let identity = try await AgentExtensionBuilder.resolveSigningIdentity(
                 in: workspace, name: name, requested: fields["signing_identity"]?.stringValue

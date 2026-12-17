@@ -38,6 +38,39 @@ nonisolated struct InstalledExtensionMetadata: Identifiable, Hashable, Sendable 
     static let readmeFileName = "README.md"
     static let iconFileName = "Icon.png"
 
+    var canUninstall: Bool { isDevelopment || (verification != nil && manifest != nil) }
+
+    // macOS omits disabled and unapproved identities. Include local builds even before first approval.
+    static func inventory(enabled: [String: String], managed: Set<String>) -> [Self] {
+        let root = AppSupport.bundleScopedURL.appending(path: "DevelopmentExtensions")
+        let directories = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        var names = enabled
+        for directory in directories {
+            let id = directory + ".service"
+            if names[id] == nil, let app = AgentExtensionBuilder.developmentContainer(forServiceIdentifier: id) {
+                names[id] = app.deletingPathExtension().lastPathComponent
+            }
+        }
+        return names.compactMap { id, name in
+            guard !managed.contains(id) else { return nil }
+            if AgentExtensionBuilder.developmentContainer(forServiceIdentifier: id) != nil,
+               developmentBuild(id) == nil { return nil }
+            return load(bundleIdentifier: id, localizedName: name)
+        }
+    }
+
+    /// Resolve by host-generated identity only. Never accept a deletion path from a manifest or the UI.
+    static func developmentBuild(_ id: String) -> URL? {
+        guard let app = AgentExtensionBuilder.developmentContainer(forServiceIdentifier: id) else { return nil }
+        let root = AppSupport.bundleScopedURL.resolvingSymlinksInPath()
+        let relative = "DevelopmentExtensions/\(id.dropLast(".service".count))/\(app.lastPathComponent)"
+        guard app.resolvingSymlinksInPath().path == root.appending(path: relative).path,
+              infoDictionary(of: app)?["CFBundleIdentifier"] as? String == String(id.dropLast(".service".count)),
+              infoDictionary(of: app.appending(path: "Contents/Extensions/Service.appex"))?["CFBundleIdentifier"] as? String == id
+        else { return nil }
+        return app
+    }
+
     static func load(bundleIdentifier: String, localizedName: String) -> InstalledExtensionMetadata {
         let located = locate(bundleIdentifier: bundleIdentifier)
         let info = located.service.flatMap { infoDictionary(of: $0) } ?? [:]

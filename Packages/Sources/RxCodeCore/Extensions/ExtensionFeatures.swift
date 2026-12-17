@@ -4,11 +4,18 @@ import RxCodeExtensionDistribution
 public enum ExtensionFeatures {
     public static var isV2Enabled: Bool {
         #if DEBUG
-        UserDefaults.standard.bool(forKey: "RxCodeExtensionAPI2")
+        debugV2Enabled(in: .standard)
         #elseif RXCODE_EXTENSION_RELEASE_GATE
         true
         #else
         ExtensionProductionTrust.bundled != nil
         #endif
     }
+
+    #if DEBUG
+    static func debugV2Enabled(in defaults: UserDefaults) -> Bool {
+        let key = "RxCodeExtensionAPI2"
+        return defaults.object(forKey: key) == nil || defaults.bool(forKey: key)
+    }
+    #endif
 }

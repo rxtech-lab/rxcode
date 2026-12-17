@@ -15,6 +15,17 @@ public struct CatalogExtensionRelease: Decodable, Equatable, Sendable, Identifia
     public let keyId: String
     public let cdhashes: String
     public let manifest: ExtensionManifest?
+    private let iconUrl: String?
+    private let imageUrl: String?
+    public var iconURL: URL? { Self.artworkURL(iconUrl) }
+    public var imageURL: URL? { Self.artworkURL(imageUrl) }
+
+    private static func artworkURL(_ value: String?) -> URL? {
+        guard let value, let url = URL(string: value), url.scheme == "https",
+              url.host != nil, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
     public struct Verification: Decodable, Equatable, Sendable { public let publisher: String }
     public let signatureVerification: Verification?
     public var compatible: Bool {

@@ -46,6 +46,25 @@ private struct Vectors: Decodable {
 private typealias VerificationError = ExtensionVerificationError
 
 @Suite struct ExtensionDistributionTests {
+    @Test func dedicatedPublisherCannotReplaceUsageOrBackupSigner() {
+        let active = Data(repeating: 1, count: 32)
+        let backup = Data(repeating: 2, count: 32)
+        let renderer = Data(repeating: 3, count: 32)
+        func pins(_ motionKey: Data) -> ExtensionProductionTrust {
+            ExtensionProductionTrust(appleSigning: .developerID, active: "usage", backup: "reserve",
+                                     motionSwift: "studio", keys: ["usage": active, "reserve": backup, "studio": motionKey],
+                                     revocationKey: Data(repeating: 4, count: 32))
+        }
+        let trust = pins(renderer)
+        #expect(trust.valid)
+        #expect(!pins(backup).valid)
+        #expect(!pins(Data()).valid)
+        #expect(trust.permits(keyID: "studio", extensionID: "app.rxlab.extensions.motionswift"))
+        #expect(!trust.permits(keyID: "studio", extensionID: "app.rxlab.extensions.vercel"))
+        #expect(!trust.permits(keyID: "usage", extensionID: "app.rxlab.extensions.motionswift"))
+        #expect(trust.permits(keyID: "usage", extensionID: "app.rxlab.extensions.vercel"))
+    }
+
     @Test func crossLanguageVectors() throws {
         let vectors = try Vectors.load()
         let release = try vectors.release("good")

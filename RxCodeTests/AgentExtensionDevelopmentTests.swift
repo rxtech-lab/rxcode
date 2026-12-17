@@ -1,6 +1,10 @@
 import ExtensionFoundation
 import ImageIO
 import RxCodeCore
+import RxCodeExtensionBuild
+import RxCodeExtensionDistribution
+import RxCodeExtensionSDK
+import SwiftUI
 import XCTest
 @testable import RxCode
 
@@ -223,5 +227,384 @@ final class AgentExtensionDevelopmentTests: XCTestCase {
         guard let destination = CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? output as Data : nil
+    }
+
+    private func makeBuild(_ name: String) throws -> (id: String, app: URL) {
+        let id = try AgentExtensionBuilder.serviceIdentifier(in: root, name: name)
+        let app = try XCTUnwrap(AgentExtensionBuilder.developmentContainer(forServiceIdentifier: id))
+        let service = app.appending(path: "Contents/Extensions/Service.appex")
+        for (url, identifier) in [(app, String(id.dropLast(".service".count))), (service, id)] {
+            let contents = url.appending(path: "Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            let plist = ["CFBundleIdentifier": identifier, "CFBundleShortVersionString": "1.0",
+                         "CFBundlePackageType": url == app ? "APPL" : "XPC!",
+                         ExtensionPluginAPI.infoPlistKey: ExtensionPluginAPI.version]
+            try PropertyListEncoder().encode(plist).write(to: contents.appending(path: "Info.plist"))
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+        return (id, app)
+    }
+
+    func testUnapprovedBuildCanBeRemovedWithoutDeletingSource() async throws {
+        let source = try AgentExtensionBuilder.create(in: root, name: "hello-world")
+        let build = try makeBuild("hello-world")
+        let list = InstalledExtensionMetadata.inventory(enabled: [:], managed: [])
+        let item = try XCTUnwrap(list.first { $0.id == build.id })
+        let removal = try XCTUnwrap(ExtensionRemoval(item))
+        try await removal.uninstall()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: build.app.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        let stale = InstalledExtensionMetadata.inventory(enabled: [build.id: item.name], managed: [])
+        XCTAssertFalse(stale.contains { $0.id == build.id })
+    }
+
+    func testInventoryDeduplicatesAndRejectsRedirectedBuilds() throws {
+        let build = try makeBuild("local-example")
+        let list = InstalledExtensionMetadata.inventory(enabled: [build.id: "Local"], managed: [])
+        XCTAssertEqual(list.filter { $0.id == build.id }.count, 1)
+        XCTAssertFalse(InstalledExtensionMetadata.inventory(enabled: [:], managed: [build.id]).contains { $0.id == build.id })
+        let other = root.appending(path: "other.app")
+        try FileManager.default.moveItem(at: build.app, to: other)
+        try FileManager.default.createSymbolicLink(at: build.app, withDestinationURL: other)
+        XCTAssertNil(InstalledExtensionMetadata.developmentBuild(build.id))
+        XCTAssertNil(InstalledExtensionMetadata.developmentBuild("com.example.external.service"))
+    }
+
+    #if DEBUG
+    func testSignedUsageUpgradeFromDebugSeed() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RXCODE_USAGE_UPGRADE_FIXTURE"] else {
+            throw XCTSkip("Requires an older bundled install, the signed ZIP and its catalog entry.")
+        }
+        let directory = URL(filePath: path)
+        let release = try JSONDecoder().decode(CatalogExtensionRelease.self, from: Data(contentsOf: directory.appending(path: "release.json")))
+        let target = root.appending(path: "Extensions").appending(component: release.id)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: directory.appending(path: "current"), to: target.appending(path: "current"))
+        let pins = try XCTUnwrap(ExtensionProductionTrust.bundled)
+        let policy = try ExtensionRevocationStore(file: root.appending(path: "revocations.json"), publicKey: pins.revocationKey)
+        let service = ExtensionCatalogService(support: root, keys: ExtensionTrust.verificationKeys, revocations: policy,
+            catalog: FlowcyExtensionCatalog(testBaseURL: directory), developerIDSignedKeys: ExtensionTrust.developerIDSignedKeys,
+            catalogKeys: pins.keys, activate: { installed in
+                let info = try Data(contentsOf: installed.container.appending(path: "Contents/Info.plist"))
+                let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any])
+                let generation = try XCTUnwrap(plist["RxCodeSourceDigest"] as? String)
+                let point = "app.rxlab.flowcy.code.workspace"
+                let checked = try AgentExtensionRuntime.validateBuild(container: installed.container,
+                    bundleIdentifier: release.id + ".service", generation: generation, uiPoint: point,
+                    servicePoint: point + "-service", distributed: true, requiresDeveloperID: true)
+                XCTAssertFalse(checked.usesUIHost)
+            }, deactivate: { _ in }, blocked: { _ in })
+        let previous = try await service.verifiedForActivation(id: release.id)
+        XCTAssertEqual(previous.source, .bundled)
+        try await service.install(directory.appending(path: "release.zip"), envelope: release.envelope,
+            source: .flowcy, explicit: true, reviewed: release.manifest)
+        let updated = try await service.verifiedForActivation(id: release.id)
+        XCTAssertEqual(updated.envelope, release.envelope)
+        XCTAssertEqual(updated.source, .flowcy)
+    }
+    #endif
+
+    func testPublishedRendererActivationAndInstallSheet() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RXCODE_RENDER_FIXTURE"] else {
+            throw XCTSkip("Requires the signed MotionSwift 1.5.1 fixture.")
+        }
+        let directory = URL(filePath: path)
+        let signature = try Data(contentsOf: directory.appending(path: "signature.json"))
+        let envelope = try JSONDecoder().decode(ExtensionReleaseEnvelope.self, from: signature)
+        let pins = try XCTUnwrap(ExtensionProductionTrust.bundled)
+        let stage = root.appending(path: "stage")
+        let manifest = try await Task.detached {
+            let app = try ExtensionArchive.stage(directory.appending(path: "MotionSwift.zip"),
+                in: stage, envelope: envelope, keys: pins.keys,
+                revocations: nil, requiresDeveloperID: true)
+            let info = try Data(contentsOf: app.appending(path: "Contents/Info.plist"))
+            let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any])
+            let generation = try XCTUnwrap(plist["RxCodeSourceDigest"] as? String)
+            let point = "app.rxlab.flowcy.code.workspace"
+            let checked = try AgentExtensionRuntime.validateBuild(container: app, bundleIdentifier: envelope.id + ".service",
+                generation: generation, uiPoint: point, servicePoint: point + "-service", distributed: true, requiresDeveloperID: true)
+            XCTAssertTrue(checked.usesUIHost)
+            XCTAssertThrowsError(try AgentExtensionRuntime.validateBuild(container: app, bundleIdentifier: envelope.id + ".service",
+                generation: generation, uiPoint: point, servicePoint: point + "-service", distributed: true, requiresDeveloperID: false))
+            return try XCTUnwrap(checked.manifest)
+        }.value
+        XCTAssertTrue(manifest.isMotionSwiftRenderer)
+        let first = root.appending(path: "first")
+        let second = root.appending(path: "second")
+        for url in [first, second] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let broker = try ExtensionBroker(manifest: manifest, projectRoot: first, bundleIdentifier: manifest.id, verifiedProvider: true)
+        let tool = try XCTUnwrap(manifest.contributes.tools?.first)
+        do {
+            try await broker.authorizeTool(tool, workspace: second)
+            XCTFail("Renderer broker crossed checkout boundaries")
+        } catch ExtensionCallError.extensionBlocked {}
+
+        var metadata = try XCTUnwrap(JSONSerialization.jsonObject(with: signature) as? [String: Any])
+        metadata["manifest"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest))
+        metadata["name"] = manifest.name
+        metadata["signatureFormat"] = envelope.format
+        metadata["signatureVerification"] = ["publisher": "MotionSwift"]
+        let release = try JSONDecoder().decode(CatalogExtensionRelease.self, from: JSONSerialization.data(withJSONObject: metadata))
+        struct Host: View {
+            let release: CatalogExtensionRelease
+            @State private var showing = false
+
+            var body: some View {
+                Color.clear.frame(width: 760, height: 640)
+                    .onAppear { showing = true }
+                    .sheet(isPresented: $showing) { ExtensionInstallSheet(item: release, updating: false) }
+            }
+        }
+        let host = Host(release: release).environment(state).appThemeForeground()
+        let window = NSWindow(contentViewController: NSHostingController(rootView: host))
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        try await Task.sleep(for: .milliseconds(450))
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await capture(sheet, name: "MotionSwift Install")
+        let install = try await button("extension.install.confirm", in: window, sheet: true)
+        XCTAssertTrue(install.isAccessibilityEnabled?() == true)
+        for (title, enabled) in [("One Project", false), ("All Projects", true)] {
+            let segment = try await button(title, in: window, sheet: true)
+            _ = segment.accessibilityPerformPress?()
+            try await Task.sleep(for: .milliseconds(150))
+            let confirm = try await button("extension.install.confirm", in: window, sheet: true)
+            XCTAssertEqual(confirm.isAccessibilityEnabled?(), enabled)
+        }
+        try await choose("Cancel", in: window)
+        let progress = ExtensionInstallProgress(name: release.name, version: release.version, icon: nil, status: "Verifying…")
+            .frame(width: 540, height: 460)
+        window.contentViewController = NSHostingController(rootView: progress)
+        try await capture(window, name: "MotionSwift Verification", contentOnly: true)
+    }
+
+    func testVerifiedExtensionDetailsStayResponsiveWhenWindowsChange() async throws {
+        struct Host: View {
+            let item: InstalledExtensionMetadata
+            let state: AppState
+            @State private var showing = false
+
+            var body: some View {
+                Color.clear.frame(width: 780, height: 680)
+                    .onAppear { showing = true }
+                    .sheet(isPresented: $showing) { ExtensionDetailSheet(item: item, sceneState: state) }
+            }
+        }
+
+        let source = try AgentExtensionBuilder.create(in: root, name: "project-notes")
+        let manifest = try JSONDecoder().decode(ExtensionManifest.self, from:
+            Data(contentsOf: source.deletingLastPathComponent().appending(path: "extension.json")))
+        let item = InstalledExtensionMetadata(
+            bundleIdentifier: manifest.id + ".service", name: "Project Notes", version: manifest.version,
+            pluginAPIVersion: ExtensionPluginAPI.version, readme: "## Project Notes\n\nKeep notes for each project.",
+            readmeBaseURL: nil, icon: .none, containerURL: nil, isDevelopment: false, manifest: manifest,
+            verification: .init(keyId: "test-active", fingerprint: "test", sha256: "test", blocked: false, source: "test")
+        )
+        let project = Project(name: "Notes", path: root.path, gitHubRepo: nil)
+        state.projects = [project]
+        let live = WindowState()
+        live.selectedProject = project
+        state.registerLiveWindow(live)
+        let host = Host(item: item, state: state).appThemeForeground()
+        let window = NSWindow(contentViewController: NSHostingController(rootView: host))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        _ = try await button("Done", in: window, sheet: true)
+        let other = WindowState()
+        state.registerLiveWindow(other)
+        try await capture(XCTUnwrap(window.attachedSheet), name: "Verified extension details")
+        try await choose("Done", in: window)
+    }
+
+    func testLocalPauseSurvivesRuntimeRecreation() async throws {
+        let build = try makeBuild("pause-test")
+        let runtime = AgentExtensionRuntime.shared
+        defer { runtime.forgetDevelopmentBuild(build.id) }
+        try await runtime.setDevelopmentEnabled(false, identifier: build.id, state: state)
+        XCTAssertTrue(AgentExtensionRuntime().pausedDevelopment.contains(build.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: build.app.path))
+        try await runtime.setDevelopmentEnabled(true, identifier: build.id, state: state)
+        XCTAssertFalse(AgentExtensionRuntime().pausedDevelopment.contains(build.id))
+    }
+
+    #if DEBUG
+    func testEmbeddedAIUsageRoundTrip() async throws {
+        // Run with the AI Usage service embedded in an isolated signed XCTest host.
+        let container = Bundle.main.bundleURL
+        let service = container.appending(path: "Contents/Extensions/Service.appex")
+        guard let bundle = Bundle(url: service), let id = bundle.bundleIdentifier,
+              let generation = bundle.object(forInfoDictionaryKey: "RxCodeDevelopmentGeneration") as? String else {
+            throw XCTSkip("Requires an isolated host with the AI Usage test extension.")
+        }
+        let integration = UsageIntegration(pluginID: "ai-usage", title: "AI usage")
+        state.usageDashboard.integrations = [integration]
+        let runtime = AgentExtensionRuntime.shared
+        defer { runtime.closeSessions(bundleIdentifier: id) }
+        try await runtime.reload(workspace: root, bundleIdentifier: id, container: container, generation: generation,
+                                 usesManifest: true, appState: state) { _ in
+            throw ExtensionBuildError("The embedded test service was not enabled.")
+        }
+        let echo = try await runtime.test(workspace: root, bundleIdentifier: id, input: "usage-check")
+        XCTAssertEqual(echo, "usage-check")
+        let snapshot = try await runtime.fetchUsage(integration, bundleIdentifier: id, workspace: root, appState: state)
+        XCTAssertEqual(snapshot.id, integration.id)
+        XCTAssertTrue(snapshot.metrics.contains { $0.id == "tokens" })
+    }
+
+    func testBundledUsageSeedAndStaleBriefingAction() async throws {
+        let catalog = ExtensionCatalogController.shared
+        let resources = try XCTUnwrap(Bundle.main.resourceURL).appending(path: "BundledExtensions")
+        let bundled = BundledUsageExtensions(directory: resources)
+        for pluginID in AppState.usagePluginIDs {
+            let (_, envelope) = try XCTUnwrap(bundled.archivedRelease(for: pluginID))
+            try envelope.verifySignature(keys: ExtensionTrust.debugKeys)
+        }
+        let (_, usage) = try XCTUnwrap(bundled.archivedRelease(for: "ai-usage"))
+        let store = try ExtensionRevocationStore(file: root.appending(path: "policy"), publicKey: ExtensionTrust.debugRevocationKey)
+        let installer = ExtensionCatalogService(support: AppSupport.bundleScopedURL, keys: ExtensionTrust.debugKeys,
+            revocations: store, catalog: FlowcyExtensionCatalog(testBaseURL: URL(string: "http://127.0.0.1")!),
+            activate: { _ in }, deactivate: { _ in }, blocked: { _ in })
+        let beforeSeed = catalog.available
+        let seeded = try await installer.seedUsageProvider("ai-usage", from: bundled, explicit: true)
+        XCTAssertEqual(seeded?.envelope, usage)
+        try await catalog.loadInstalledMetadata()
+        XCTAssertEqual(catalog.available, beforeSeed, "Offline seeds must not change Marketplace results")
+        let integration = UsageIntegration(pluginID: "ai-usage", title: "AI usage")
+        state.usagePlugins.extensionStatuses[integration.id] = .enable
+        XCTAssertNil(state.usageExtensionStatus(for: integration))
+        try await installer.setEnabled(false, id: usage.id)
+        try await catalog.loadInstalledMetadata()
+        XCTAssertEqual(state.usageExtensionStatus(for: integration), .enable)
+        try await installer.setEnabled(true, id: usage.id)
+        try await catalog.loadInstalledMetadata()
+        XCTAssertNil(state.usageExtensionStatus(for: integration))
+        state.usagePlugins.extensionStatuses[integration.id] = .permissions
+        XCTAssertEqual(state.usageExtensionStatus(for: integration), .permissions)
+        if ProcessInfo.processInfo.environment["RXCODE_USAGE_TEST_CATALOG"] != nil {
+            try await catalog.refresh()
+            let expected = Set(AppState.usagePluginIDs.map(BundledUsageExtensions.releaseID))
+            XCTAssertEqual(Set(catalog.available.map(\.id)), expected)
+            XCTAssertNotNil(catalog.available.first { $0.id == usage.id }?.signatureVerification?.publisher)
+        }
+        for marketplace in [true, false] {
+            let view = ExtensionsSettingsTab(enabledIdentities: [usage.id + ".service": "AI usage"], marketplace: marketplace)
+                .environment(state).appThemeForeground()
+                .frame(width: 720, height: 620).background(ClaudeTheme.background)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Settings"
+            window.isReleasedWhenClosed = false
+            window.orderBack(nil)
+            defer { window.close() }
+            try await capture(window, name: marketplace ? "Usage Marketplace" : "Usage Installed")
+        }
+        try await installer.uninstall(id: usage.id)
+        try await catalog.loadInstalledMetadata()
+    }
+    #endif
+
+    func testExtensionsSettingsDisplaysUnapprovedBuilds() async throws {
+        let build = try makeBuild("hello-world")
+        let reminder = try makeBuild("reminder-review")
+        let usage = try makeBuild("usage-migration-probe")
+        let previousTheme = ThemeStore.shared.current
+        ThemeStore.shared.current = .claude
+        defer { ThemeStore.shared.current = previousTheme }
+        let rootView = ExtensionsSettingsTab(enabledIdentities: [reminder.id: "Reminder Review", usage.id: "Usage Migration Probe"])
+            .environment(state).appThemeForeground()
+            .frame(width: 700, height: 600).background(ClaudeTheme.background)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: rootView))
+        window.title = "Settings"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        try await capture(window, name: "Extensions")
+        let detail = try await button("extension.detail." + build.id, in: window)
+        XCTAssertTrue(detail.accessibilityPerformPress?() == true)
+        _ = try await button("Done", in: window, sheet: true)
+        try await capture(XCTUnwrap(window.attachedSheet), name: "Extension details")
+        try await choose("Done", in: window)
+        let uninstall = try await button("extension.uninstall." + build.id, in: window)
+        XCTAssertTrue(uninstall.accessibilityPerformPress?() == true)
+        try await choose("Cancel", in: window)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: build.app.path))
+        let retry = try await button("extension.uninstall." + build.id, in: window)
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        try await choose("Uninstall", in: window)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while FileManager.default.fileExists(atPath: build.app.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: build.app.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: reminder.app.path))
+    }
+
+    private func choose(_ title: String, in window: NSWindow) async throws {
+        let element = try await button(title, in: window, sheet: true)
+        if let native = element as? NSButton ?? element.accessibilityParent?() as? NSButton {
+            native.performClick(nil)
+        } else {
+            // Native alerts can return false after handling the press. Check dismissal and the file outcome.
+            _ = element.accessibilityPerformPress?()
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while window.attachedSheet != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertNil(window.attachedSheet)
+    }
+
+    private func button(_ name: String, in window: NSWindow, sheet: Bool = false) async throws -> AnyObject {
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        func findButton() -> AnyObject? {
+            var elements: [AnyObject] = (sheet ? window.attachedSheet : window).map { [$0] } ?? []
+            while let element = elements.popLast() {
+                if element.accessibilityIdentifier?() == name ||
+                    ((element.accessibilityRole?() == .button || element.accessibilityRole?() == .radioButton) &&
+                        (element.accessibilityLabel?() == name || element.accessibilityTitle?() == name)) {
+                    return element
+                }
+                if let children = element.accessibilityChildren?() {
+                    elements.append(contentsOf: children.map { $0 as AnyObject })
+                }
+            }
+            return nil
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        repeat {
+            if let match = findButton() { return match }
+            try await Task.sleep(for: .milliseconds(30))
+        } while ContinuousClock.now < deadline
+        return try XCTUnwrap(findButton(), "Missing button \(name)")
+    }
+
+    private func capture(_ window: NSWindow, name: String, contentOnly: Bool = false) async throws {
+        try await Task.sleep(for: .milliseconds(450))
+        let content = try XCTUnwrap(window.contentView)
+        let view = contentOnly ? content : content.superview ?? content
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

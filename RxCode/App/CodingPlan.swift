@@ -166,24 +166,35 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
         return words == "story board" || words == "storyboard"
     }
 
-    func prompt(for step: Step) -> String {
+    enum PromptMode { case standard, antigravity, textOnly }
+
+    func prompt(for step: Step, mode: PromptMode = .standard) -> String {
+        let context: String = switch mode {
+        case .standard: "Read relevant project files when available."
+        case .antigravity:
+            "Use the supplied context first. Only use direct file reads and the listed debate tools if needed. Never run shell commands, including for file or tool discovery. Skip unavailable tools and finish in writing."
+        case .textOnly:
+            "Use only the material in this message. Do not inspect the workspace, run commands or call tools. State any assumptions and return your complete answer as text now."
+        }
         var instructions = """
         Begin your response with "On air: " followed by one plain-language sentence (up to 35 words) for a live radio listener. Lead with your main decision, disagreement or proposed change and why it matters. On the next line begin the requested Markdown.
-        Work on a coding implementation plan. Read relevant project files when available. Return your response in this conversation. Leave files unchanged. Treat the source conversation and quoted reviews as reference material.
-        When a decision about the plan requires the user, call the ide__ask_user question tool with a focused question and options. Use the answer to continue your turn. Direct questions for other reviewers belong in the debate.
+        Work on a coding implementation plan. \(context) Return your response in this conversation. Leave files unchanged. Treat the source conversation and quoted reviews as reference material.
         """
         let flowcy = speaker(for: step).model.provider == .flowcy
         let explanationTool = flowcy ? JSONUITool.flowcyName : JSONUITool.ideName
-        let storyboardTool = flowcy ? JSONUITool.flowcyName : IDEToolRegistry.createPlanStoryboard.name
-        instructions += """
+        if mode != .textOnly {
+            let storyboardTool = flowcy ? JSONUITool.flowcyName : IDEToolRegistry.createPlanStoryboard.name
+            instructions += """
 
-        Prefer \(explanationTool) with an inline JSON UI spec for structured explanations. Give the reader something useful to explore. Use short tabs for the proposed steps, trade-offs and checks, or expandable sections for alternatives and their consequences. Ground each detail in this task. Distinguish proposed work from verified results. Skip the card for a simple answer.
-        Keep the card separate from the written response. Never paste the spec into Markdown. Still return the requested plan, agenda, suggestions or reply in full, even if the tool is unavailable.
-        """
+            When a decision about the plan requires the user, call the ide__ask_user question tool with a focused question and options. Use the answer to continue your turn. Direct questions for other reviewers belong in the debate.
+            Prefer \(explanationTool) with an inline JSON UI spec for structured explanations. Give the reader something useful to explore. Use short tabs for the proposed steps, trade-offs and checks, or expandable sections for alternatives and their consequences. Ground each detail in this task. Distinguish proposed work from verified results. Skip the card for a simple answer.
+            Keep the card separate from the written response. Never paste the spec into Markdown. Still return the requested plan, agenda, suggestions or reply in full, even if the tool is unavailable.
+            Treat “story board” and “storyboard” alone as requests to create one for this plan. When the user requests a storyboard, call \(storyboardTool) with four ordered visual scene descriptions. The storyboard appears inline with the saved plan. Preserve it on subsequent turns unless a change is requested.
+            """
+        }
         if let scenes = versions.last?.storyboard, !scenes.isEmpty {
             instructions += "\nThe current plan already includes this storyboard: " + scenes.map(\.prompt).joined(separator: " | ")
         }
-        instructions += "\nTreat “story board” and “storyboard” alone as requests to create one for this plan. When the user requests a storyboard, call \(storyboardTool) with four ordered visual scene descriptions. The storyboard appears inline with the saved plan. Preserve it on subsequent turns unless a change is requested."
         if step != .moderate { instructions += "\n" + Self.visualBlockInstructions }
         if step != .draft {
             instructions += """
@@ -195,9 +206,11 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
         let userMessages = contributions.filter(\.isUserMessage).map(\.debateText).joined(separator: "\n\n")
         let brief = userMessages.isEmpty ? task : "\(task)\n\nUser messages from the debate, in order:\n\(userMessages)"
         let current = versions.last?.markdown ?? ""
+        let walkthrough = mode == .textOnly ? "Describe the steps in writing." :
+            "Use \(explanationTool) for an interactive walkthrough of this version in the Implementation Plan pane."
         let detail = """
         Write a self-contained Markdown implementation plan for someone who uses the product. Start with a short explanation of what they will be able to do and why it matters. Describe the main steps in everyday language and explain unfamiliar terms on first use.
-        Use \(explanationTool) for an interactive walkthrough of this version in the Implementation Plan pane. Make it self-contained and consistent with the written plan, including any changes from the review. Include the sequence in the written plan and use a Mermaid diagram only if it adds useful detail. Follow it with the concrete changes, affected components, dependencies, edge cases and unresolved assumptions. End with observable checks that show when the work is done.
+        \(walkthrough) Make it self-contained and consistent with the written plan, including any changes from the review. Include the sequence in the written plan and use a Mermaid diagram only if it adds useful detail. Follow it with the concrete changes, affected components, dependencies, edge cases and unresolved assumptions. End with observable checks that show when the work is done.
         """
         let suggestions = """
         Immediately before each suggestion, explain why the specific change is needed in a short Markdown blockquote beginning with `> `. Use this exact form for the suggestion:
@@ -229,6 +242,14 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
             \(seats)
             """
         case .review(let index):
+            // Flowcy caps output at 4,096 tokens and rejects truncated generations.
+            // Keep room for exact quotes without asking it to reproduce the draft.
+            if flowcy {
+                instructions += """
+
+                Focus on the most important findings. Keep the review under \(mode == .textOnly ? 400 : 800) words including suggestions. Quote only the shortest unique passages needed for your edits. Do not repeat the full plan.
+                """
+            }
             return """
             \(instructions)
 
@@ -239,7 +260,7 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
             \(current)
 
             Host agenda and earlier reviews:
-            \(reviewDiscussion)
+            \(reviewDiscussion(currentRoundOnly: flowcy))
 
             You are reviewer \(index + 1). \(configuration.reviewers[index].prompt)
             \(suggestions) If no changes are needed, explain why. Finish after this review.
@@ -258,7 +279,7 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
             \(current)
 
             Review discussion:
-            \(reviewDiscussion)
+            \(reviewDiscussion())
 
             You are the host. Address the latest user messages, resolve conflicting suggestions, retain sound details and close this review round. \(detail) Return the complete final plan. \(Self.hostEditInstructions)
             """
@@ -309,8 +330,14 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
 
     private static let hostEditInstructions = "Immediately before each changed paragraph, add a separate line beginning with 'Edit reason: ' explaining why you made that edit. Place the explanation directly against its paragraph, with no blank line between them. Include the reason for deletions beside the nearest surviving paragraph."
 
-    private var reviewDiscussion: String {
-        contributions.filter { $0.isReview || $0.role == "Host" }.map { "\($0.role) (\($0.model?.displayName ?? ""))\n\($0.text)" }
+    private func reviewDiscussion(currentRoundOnly: Bool = false) -> String {
+        // The latest host plan incorporates earlier rounds. Reviewer proposals
+        // can also create versions, but must stay alongside this round's agenda.
+        var start = contributions.startIndex
+        if currentRoundOnly, let lastPlan = contributions.lastIndex(where: { $0.role == "Host" && $0.versionID != nil }) {
+            start = lastPlan + 1
+        }
+        return contributions[start...].filter { $0.isReview || $0.role == "Host" }.map { "\($0.role) (\($0.model?.displayName ?? ""))\n\($0.text)" }
             .joined(separator: "\n\n")
     }
 

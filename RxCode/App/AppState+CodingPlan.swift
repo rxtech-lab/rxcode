@@ -263,8 +263,7 @@ extension AppState {
                     }
                     let result: Result<PlanningTurn, Error>
                     do {
-                        let turn = try await debateTurn(model: speaker.model, prompt: room.plan.prompt(for: step),
-                                                          cwd: cwd, questions: questions) { update in
+                        let turn = try await debateTurn(room: room, step: step, cwd: cwd, questions: questions) { update in
                             guard room.runID == run else { return }
                             room.liveTurn = questions.includingExplanations(update)
                             if room.dispatch?.id != turnID {

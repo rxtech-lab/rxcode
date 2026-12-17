@@ -9,6 +9,7 @@ import SwiftUI
 nonisolated enum UsageExtensionStatus: String, LocalizedError, Identifiable {
     case install = "Install extension"
     case enable = "Enable extension"
+    case approval = "Review macOS access"
     case permissions = "Review permissions"
     case unavailable = "Extension unavailable"
     case blocked = "Extension blocked · update required"
@@ -112,11 +113,17 @@ extension AppState {
         let metadata = catalog.usageMetadata(integration.pluginID)
         if metadata?.verification?.blocked == true { return .blocked }
         let id = metadata?.manifest?.id ?? BundledUsageExtensions.releaseID(for: integration.pluginID)
-        if catalog.disabledIDs.contains(id) || catalog.needsSystemEnablement.contains(id) { return .enable }
+        if catalog.disabledIDs.contains(id) { return .enable }
+        if catalog.needsSystemEnablement.contains(id) { return .approval }
         if metadata == nil {
             guard let workspace = usageExtensionWorkspace(for: integration),
                   catalog.installedUsagePanel(pluginID: integration.pluginID, workspace: workspace) != nil else { return .install }
         }
-        return usagePlugins.extensionStatuses[integration.id]
+        // Live catalog state owns install, approval and enablement. A previous fetch
+        // may have failed before a different window granted access.
+        switch usagePlugins.extensionStatuses[integration.id] {
+        case .install, .enable, .approval, .blocked: return nil
+        case let status: return status
+        }
     }
 }

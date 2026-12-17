@@ -23,6 +23,25 @@ final class AppStateSnapshotTests: XCTestCase {
         persistence = nil
     }
 
+    func testReadingRegisteredWindowsDoesNotInvalidateExtensionDetails() {
+        appState.registerLiveWindow(window)
+        let invalidations = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            XCTAssertTrue(appState.registeredWindows().first === window)
+        } onChange: {
+            invalidations.withLock { $0 += 1 }
+        }
+        XCTAssertTrue(appState.registeredWindows().first === window)
+        XCTAssertEqual(invalidations.withLock { $0 }, 0)
+
+        let other = WindowState()
+        appState.registerLiveWindow(other)
+        XCTAssertEqual(invalidations.withLock { $0 }, 1)
+        window = nil
+        XCTAssertEqual(appState.registeredWindows().count, 1)
+        XCTAssertTrue(appState.registeredWindows().first === other)
+    }
+
     func testPreviewObservesWindowChangesIndependentlyOfStreamTraffic() {
         let session = "preview"
         appState.sessionStates[session] = streamState(isStreaming: true)

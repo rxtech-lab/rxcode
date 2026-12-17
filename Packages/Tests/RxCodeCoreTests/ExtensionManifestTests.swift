@@ -4,6 +4,22 @@ import XCTest
 @testable import RxCodeCore
 
 final class ExtensionManifestTests: XCTestCase {
+    #if DEBUG
+    func testDebugAPI2DefaultsOnAndHonorsOverrides() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertTrue(ExtensionFeatures.debugV2Enabled(in: defaults))
+        defaults.set(false, forKey: "RxCodeExtensionAPI2")
+        XCTAssertFalse(ExtensionFeatures.debugV2Enabled(in: defaults))
+        defaults.set("NO", forKey: "RxCodeExtensionAPI2")
+        XCTAssertFalse(ExtensionFeatures.debugV2Enabled(in: defaults))
+        defaults.set(true, forKey: "RxCodeExtensionAPI2")
+        XCTAssertTrue(ExtensionFeatures.debugV2Enabled(in: defaults))
+    }
+    #endif
+
     private func manifest(
         id: String = "app.rxlab.extensions.example", version: String = "1.2.0",
         api: String = "2.0", permissions: [[String: Any]] = []

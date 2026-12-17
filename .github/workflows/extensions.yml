@@ -2,10 +2,16 @@ name: Extension builds
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Publish the discovery probe or all nine Usage providers
+        type: choice
+        options: [probe, usage]
+        default: probe
+        required: true
       probe_version:
         description: Version of the discovery probe to publish from main (for example 1.0.0 or 2.0.0)
         type: string
-        required: true
+        required: false
         default: "2.0.0"
   pull_request:
     paths:
@@ -78,20 +84,23 @@ jobs:
         if: steps.signing.outputs.mode == 'developerID'
         uses: apple-actions/import-codesign-certs@v7
         with:
-          p12-file-base64: ${{ secrets.DEVELOPER_ID_P12 }}
-          p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          p12-file-base64: ${{ secrets.DEVELOPER_ID_P12 || secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.DEVELOPER_ID_P12_PASSWORD || secrets.P12_PASSWORD }}
       - name: Configure notarization on the ephemeral runner
         if: steps.signing.outputs.mode == 'developerID'
         env:
-          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
-          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
-        run: xcrun notarytool store-credentials rxcode-extension-notary --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id T7GYB573Y6
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID || secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD || secrets.APPLE_ID_PWD }}
+        run: |
+          NOTARY_APPLE_ID=$(printf %s "$NOTARY_APPLE_ID" | tr -d '\r\n')
+          NOTARY_PASSWORD=$(printf %s "$NOTARY_PASSWORD" | tr -d '\r\n')
+          xcrun notarytool store-credentials rxcode-extension-notary --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id T7GYB573Y6
       - name: Build requested discovery probe
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'probe'
         env:
           PROBE_VERSION: ${{ inputs.probe_version }}
           APPLE_SIGNING: ${{ steps.signing.outputs.mode }}
-          DEVELOPER_ID_IDENTITY: ${{ vars.DEVELOPER_ID_IDENTITY }}
+          DEVELOPER_ID_IDENTITY: ${{ vars.DEVELOPER_ID_IDENTITY || secrets.SIGNING_CERTIFICATE_NAME }}
         run: |
           [[ "$PROBE_VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
           args=(package "$PROBE_VERSION" "$RUNNER_TEMP/discovery-probe" "$RXCODE_EXTENSION_CLI")
@@ -103,18 +112,22 @@ jobs:
           Fixtures/ExtensionRuntime/build-probe.sh "${args[@]}"
       - name: Sign, verify and publish
         env:
-          RXCODE_EXTENSION_PRIVATE_KEY: ${{ secrets.RXCODE_EXTENSION_PRIVATE_KEY }}
-          RXCODE_EXTENSION_KEY_ID: ${{ secrets.RXCODE_EXTENSION_KEY_ID }}
-          FLOWCY_EXTENSIONS_TOKEN: ${{ secrets.FLOWCY_EXTENSIONS_TOKEN }}
-          DEVELOPER_ID_IDENTITY: ${{ vars.DEVELOPER_ID_IDENTITY }}
+          FLOWCY_EXTENSION_CERTIFICATE: ${{ secrets.FLOWCY_EXTENSION_CERTIFICATE }}
+          DEVELOPER_ID_IDENTITY: ${{ vars.DEVELOPER_ID_IDENTITY || secrets.SIGNING_CERTIFICATE_NAME }}
           APPLE_SIGNING: ${{ steps.signing.outputs.mode }}
+          TARGET: ${{ inputs.target }}
           BASE_COMMIT: ${{ github.event.before }}
           PROBE_VERSION: ${{ inputs.probe_version }}
         run: |
+          DEVELOPER_ID_IDENTITY=$(printf %s "$DEVELOPER_ID_IDENTITY" | tr -d '\r\n')
           signer=-
           if [[ "$APPLE_SIGNING" == developerID ]]; then signer="${DEVELOPER_ID_IDENTITY:?Developer ID identity is required}"; fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            args=(publish-probe --probe-version "$PROBE_VERSION" --probe-artifacts "$RUNNER_TEMP/discovery-probe")
+            case "$TARGET" in
+              probe) args=(publish-probe --probe-version "$PROBE_VERSION" --probe-artifacts "$RUNNER_TEMP/discovery-probe") ;;
+              usage) args=(publish-usage) ;;
+              *) exit 1 ;;
+            esac
           else
             args=(publish --since "$BASE_COMMIT")
           fi

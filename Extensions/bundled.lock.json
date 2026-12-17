@@ -1,0 +1,47 @@
+[
+  {
+    "id": "app.rxlab.extensions.acp-antigravity",
+    "version": "1.0.1",
+    "sha256": "f0bdba3a1f95025f4e003bd8e39bbaf55db9fb56c4b60aea946ccbaba6f2b885"
+  },
+  {
+    "id": "app.rxlab.extensions.acp-opencode",
+    "version": "1.0.1",
+    "sha256": "dcc46de5c9facdb5b9031808aa3e09c069ab98549e017f420c75917c15ebae58"
+  },
+  {
+    "id": "app.rxlab.extensions.ai-limits",
+    "version": "1.0.1",
+    "sha256": "d1e34afdd0f7a94d997b28097ab476b8092fe7b1de70392e110e77c418792d88"
+  },
+  {
+    "id": "app.rxlab.extensions.ai-usage",
+    "version": "1.0.1",
+    "sha256": "cba9bd12d7543e08c837ed71cd8c156a164df1f61d5e45638fc650d257764662"
+  },
+  {
+    "id": "app.rxlab.extensions.cloudflare",
+    "version": "1.0.1",
+    "sha256": "9b231d878b369bf0b17dcd6c8814c799f0f30a9c207a2494c79784b0231c2b79"
+  },
+  {
+    "id": "app.rxlab.extensions.github-ci",
+    "version": "1.0.1",
+    "sha256": "c76e1536e3ba40835524417c9c9ec587da9f7363aa6cb36b5986fd26e2709eb7"
+  },
+  {
+    "id": "app.rxlab.extensions.neon",
+    "version": "1.0.1",
+    "sha256": "dccb58f9bcbeda0976dffe4100d4d7b543264d1a6100501a83516632b9fb5954"
+  },
+  {
+    "id": "app.rxlab.extensions.turso",
+    "version": "1.0.1",
+    "sha256": "e2eda42f8f8fc55813238f1e4e2039f9eb3b39e9dbbed071f554896364e672c8"
+  },
+  {
+    "id": "app.rxlab.extensions.vercel",
+    "version": "1.0.1",
+    "sha256": "d330e2769432c129ddc3ff1fceb67c66179894928513ea9cf19fec5f85fe37e5"
+  }
+]

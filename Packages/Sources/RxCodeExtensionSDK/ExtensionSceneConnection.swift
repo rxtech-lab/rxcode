@@ -54,7 +54,7 @@ public final class ExtensionSceneConnection: NSObject, ExtensionSceneEndpoint {
     }
 }
 
-private final class SceneSender: @unchecked Sendable {
+final class SceneSender: @unchecked Sendable {
     weak var connection: NSXPCConnection?
     init(connection: NSXPCConnection) { self.connection = connection }
 

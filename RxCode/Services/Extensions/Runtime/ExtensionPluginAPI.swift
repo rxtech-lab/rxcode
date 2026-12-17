@@ -3,7 +3,7 @@ import RxCodeCore
 
 /// The plugin API that this RxCode build exposes to workspace extensions.
 ///
-/// The API 2.0 preview is opt-in until distributed first-party packages pass the release gate.
+/// Debug builds enable the API 2.0 preview by default. Release builds require the release gate or bundled trust.
 nonisolated enum ExtensionPluginAPI {
     /// Bump when the host/extension contract (bridge messages, entry points, packaging) changes.
     static let releaseVersion = ExtensionManifest.apiVersion

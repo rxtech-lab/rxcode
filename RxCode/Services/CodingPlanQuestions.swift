@@ -47,6 +47,7 @@ final class CodingPlanQuestions: IDEToolHandling {
     }
 
     static func owns(_ toolUseID: String) -> Bool { toolUseID.hasPrefix(idPrefix) }
+    var hasPendingQuestion: Bool { !pending.isEmpty }
     func isPending(_ toolUseID: String) -> Bool { pending[toolUseID] != nil }
 
     func ideAvailableTools(forSession sessionKey: String) async -> [IDETool] { DebateTools.all }

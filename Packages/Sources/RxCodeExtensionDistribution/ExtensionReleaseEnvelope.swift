@@ -91,6 +91,10 @@ public struct ExtensionReleaseEnvelope: Codable, Equatable, Sendable {
     public func verifySignature(keys: [String: Data]) throws {
         let payload = try canonicalPayload()
         guard let bytes = keys[keyId] else { throw ExtensionVerificationError.unknownKey }
+        if let pins = ExtensionProductionTrust.bundled, pins.keys[keyId] == bytes,
+           !pins.permits(keyID: keyId, extensionID: id) {
+            throw ExtensionVerificationError.unknownKey
+        }
         guard let key = try? Curve25519.Signing.PublicKey(rawRepresentation: bytes),
               let sig = Data(base64Encoded: signature), key.isValidSignature(sig, for: payload) else {
             throw ExtensionVerificationError.badSignature

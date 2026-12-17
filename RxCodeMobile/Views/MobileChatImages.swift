@@ -276,9 +276,9 @@ struct MobileChatImage: View {
         } else if let error {
             Button { attempt += 1 } label: { Label(error, systemImage: "arrow.clockwise") }
                 .font(.callout)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
         } else {
-            ProgressView().tint(.white)
+            ProgressView()
         }
     }
 
@@ -521,13 +521,12 @@ private struct MobileChatPhotoViewer: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Color(uiColor: .systemBackground)
             if let image = original ?? thumbnail {
                 MobileZoomableImage(image: image, label: title, allowsDoubleTapZoom: true)
             }
         }
         .ignoresSafeArea(.container)
-        .preferredColorScheme(.dark)
         .overlay(alignment: .top) {
             HStack {
                 Text(verbatim: title)

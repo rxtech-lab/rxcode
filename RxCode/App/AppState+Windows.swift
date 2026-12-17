@@ -14,8 +14,8 @@ extension AppState {
     }
 
     func registeredWindows() -> [WindowState] {
-        liveWindowRefs.removeAll { $0.window == nil }
-        return liveWindowRefs.compactMap(\.window)
+        // SwiftUI reads this during layout. Prune dead references only on registration.
+        liveWindowRefs.compactMap(\.window)
     }
 
     func registerOpenProjectWindow(_ projectId: UUID) {

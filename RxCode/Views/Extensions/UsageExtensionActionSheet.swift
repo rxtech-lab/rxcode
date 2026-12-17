@@ -10,7 +10,6 @@ struct UsageExtensionActionSheet: View {
     let action: UsageExtensionStatus
     @State private var busy = false
     @State private var error: String?
-    @State private var showSystemSettings = false
     private let catalog = ExtensionCatalogController.shared
 
     private var permissionContext: (manifest: ExtensionManifest, identity: String)? {
@@ -28,7 +27,7 @@ struct UsageExtensionActionSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(action == .permissions || showSystemSettings ? "Done" : "Continue") { perform() }.disabled(busy)
+                        Button(action == .permissions || action == .approval ? "Done" : "Continue") { perform() }.disabled(busy)
                     }
                 }
         }
@@ -39,7 +38,7 @@ struct UsageExtensionActionSheet: View {
             NavigationStack {
                 SystemExtensionBrowser()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("Enable Extension")
+                    .navigationTitle("Approve in macOS")
                     .toolbar { Button("Cancel") { catalog.enablementRequested = false } }
             }.frame(minWidth: 540, minHeight: 480, maxHeight: .infinity)
         }
@@ -58,7 +57,7 @@ struct UsageExtensionActionSheet: View {
     @ViewBuilder private var content: some View {
         if action == .permissions, let context = permissionContext {
             ExtensionPermissionsView(manifest: context.manifest, identity: context.identity, editable: true)
-        } else if showSystemSettings {
+        } else if action == .approval {
             SystemExtensionBrowser()
         } else {
             Form { LabeledContent("Integration", value: integration.title) }.formStyle(.grouped)
@@ -77,27 +76,19 @@ struct UsageExtensionActionSheet: View {
             return
         }
         let id = catalog.usageMetadata(integration.pluginID)?.manifest?.id ?? BundledUsageExtensions.releaseID(for: integration.pluginID)
-        if action == .enable, catalog.needsSystemEnablement.contains(id), !showSystemSettings {
-            showSystemSettings = true
-            return
-        }
         busy = true
         Task {
             defer { busy = false }
             do {
                 if integration.projectID == nil { try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true) }
                 switch action {
-                case .enable where !showSystemSettings: try await catalog.setEnabled(true, id: id, workspace: workspace)
+                case .enable: try await catalog.setEnabled(true, id: id, workspace: workspace)
                 case .install, .blocked:
-                    if action == .install {
-                        do { try await catalog.seedUsage(integration.pluginID, workspace: workspace, explicit: true) }
-                        catch ExtensionVerificationError.revoked { /* An online release may replace the revoked seed. */ }
+                    try await catalog.refresh()
+                    guard let release = catalog.available.first(where: { $0.id == id }) else {
+                        throw UsageExtensionStatus.unavailable
                     }
-                    if catalog.usageMetadata(integration.pluginID) == nil || action == .blocked {
-                        try await catalog.refresh()
-                        guard let release = catalog.available.first(where: { $0.id == id }) else { throw UsageExtensionStatus.unavailable }
-                        try await catalog.install(release, workspace: workspace)
-                    }
+                    try await catalog.install(release, workspace: workspace)
                 default: break
                 }
                 await refresh()

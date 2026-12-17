@@ -93,8 +93,14 @@ public enum ExtensionPackageBuilder {
         info["RxCodeDevelopmentGeneration"] = generation
         info["CFBundlePackageType"] = "XPC!"
         info["CFBundleExecutable"] = "Service"
-        let extensionPoint = manifest.contributes.modelAdapters?.isEmpty == false
-            ? "app.rxlab.flowcy.code.model-adapter" : workspacePoint
+        let extensionPoint: String
+        if manifest.contributes.modelAdapters?.isEmpty == false {
+            extensionPoint = "app.rxlab.flowcy.code.model-adapter"
+        } else if manifest.contributes.sceneIDs.isEmpty {
+            extensionPoint = workspacePoint + "-service"
+        } else {
+            extensionPoint = workspacePoint
+        }
         info["EXAppExtensionAttributes"] = ["EXExtensionPointIdentifier": extensionPoint]
         try writePlist(info, to: appex.appending(path: "Contents/Info.plist"))
         let entitlements = staging.appending(path: "Sandbox.plist")

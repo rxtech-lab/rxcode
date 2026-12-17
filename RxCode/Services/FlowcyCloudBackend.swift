@@ -4,6 +4,15 @@ import RxCodeCore
 
 nonisolated struct FlowcyCloudBackend: Sendable {
     static let productionURL = URL(string: "https://www.flowcy.dev/api/v1")!
+    // The SDK forwards HTTP client failures as localized strings. Keep these
+    // distinct from HTTP status failures and malformed protocol events.
+    enum StreamFailure: String, LocalizedError {
+        case incomplete = "Flowcy could not complete this response."
+        case interrupted = "Flowcy response was interrupted."
+
+        var errorDescription: String? { rawValue }
+    }
+
     let sdkBackend: SDKAgentBackend
     private let transport: FlowcyTransport
 
@@ -212,11 +221,12 @@ private actor FlowcyTransport {
                 try countPayload(line.utf8.count)
                 step.calls.append(call)
             case "finish": finished = true
-            default: throw IDEToolError.handlerFailed("Flowcy could not complete this response.")
+            case "error": throw FlowcyCloudBackend.StreamFailure.incomplete
+            default: throw IDEToolError.handlerFailed("Invalid Flowcy stream.")
             }
         }
         try Task.checkCancellation()
-        guard finished else { throw IDEToolError.handlerFailed("Flowcy response was interrupted.") }
+        guard finished else { throw FlowcyCloudBackend.StreamFailure.interrupted }
         return step
     }
 

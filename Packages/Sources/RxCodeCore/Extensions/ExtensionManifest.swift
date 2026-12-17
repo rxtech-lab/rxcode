@@ -63,6 +63,13 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
         public let symbol: String
     }
 
+    /// Only the reserved renderer runs entirely in the host's per-checkout file broker.
+    public var isMotionSwiftRenderer: Bool {
+        id == "app.rxlab.extensions.motionswift" && contributes.sceneIDs.isEmpty
+            && contributes.usageProviders?.isEmpty != false && contributes.modelAdapters?.isEmpty != false
+            && contributes.tools?.map(\.handler) == ["motionSwiftRender"]
+    }
+
     public var effectivePermissions: [ExtensionPermission] {
         let declared = Set(permissions.map(\.id))
         var defaults: [ExtensionPermission.ID] = [.projectRead, .storage]

@@ -303,6 +303,15 @@ struct RxCodeApp: App {
         .commandsRemoved()
         .defaultSize(width: 680, height: 580)
 
+        Window("Containers", id: ContainersWindow.id) {
+            ContainersWindow()
+                .frame(minWidth: 880, minHeight: 580)
+                .appThemeForeground()
+        }
+        .commandsRemoved()
+        .defaultSize(width: 1120, height: 740)
+        .defaultLaunchBehavior(.suppressed)
+
         // Desktop Pet voice companion window.
         PetCompanionScene(appState: appState, workspaceManager: workspaceManager)
 
@@ -499,6 +508,7 @@ struct LocalAgentCommands: Commands {
             Divider()
             Button("Manage Models…") { openWindow(id: LocalAgentWindows.modelsID) }
             Button("Manage Runtimes…") { openWindow(id: LocalAgentWindows.runtimesID) }
+            Button("Containers") { openWindow(id: ContainersWindow.id) }
         }
     }
 }

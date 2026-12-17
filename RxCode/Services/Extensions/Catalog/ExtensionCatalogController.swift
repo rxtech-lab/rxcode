@@ -1,4 +1,5 @@
 import AppKit
+import ExtensionFoundation
 import Foundation
 import Observation
 import os
@@ -14,15 +15,50 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     static let shared = ExtensionCatalogController()
     private var catalogReleases: [ExtensionCatalogItem] = []
     private var catalogAccountID: String?
+    private var onlineKeys = ExtensionTrust.rxlabPublicKeys
     var available: [ExtensionCatalogItem] {
         catalogAccountID == appState?.rxUser?.id ? catalogReleases : []
     }
+    func release(for item: InstalledExtensionMetadata) -> ExtensionCatalogItem? {
+        guard let verification = item.verification, !verification.blocked else { return nil }
+        return available.first { $0.id == item.manifest?.id && $0.sha256 == verification.sha256 }
+    }
+
     private(set) var installed: [String: InstalledExtensionMetadata] = [:]
     private(set) var disabledIDs = Set<String>()
     private(set) var unknownSigningKeyUpdates = Set<String>()
     private(set) var revocationsRefreshedAt: Date?
     private(set) var needsSystemEnablement = Set<String>()
     var enablementRequested = false
+    @ObservationIgnored private var approvalMonitor: AppExtensionPoint.Monitor?
+    @ObservationIgnored private var approvedBundles = Set<String>()
+
+    private func observeApprovals() {
+        guard let approvalMonitor else { return }
+        let current = withObservationTracking {
+            Set(approvalMonitor.identities.map(\.bundleIdentifier))
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeApprovals() }
+        }
+        let previous = approvedBundles
+        approvedBundles = current
+        for (id, item) in installed where !disabledIDs.contains(id) && !pendingRemovals.contains(id)
+            && item.verification?.blocked == false && installationWorkspace[id] == nil {
+            let bundle = item.bundleIdentifier
+            if current.contains(bundle) {
+                guard needsSystemEnablement.remove(id) != nil || !previous.contains(bundle) else { continue }
+                Task {
+                    if let root = activationRoot(id) { _ = await tools(in: root) }
+                    await refreshUsageForExtension(id)
+                    notifyToolChange()
+                }
+            } else if previous.contains(bundle) {
+                needsSystemEnablement.insert(id)
+                AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: bundle)
+                notifyToolChange()
+            }
+        }
+    }
     private(set) var pendingRemovals = Set<String>()
     private(set) var jobs: [String: ExtensionRenderJob] = [:]
     private(set) var installStatus: [String: String] = [:]
@@ -32,6 +68,26 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         get { UserDefaults.standard.dictionary(forKey: "ExtensionToolRoots") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "ExtensionToolRoots") }
     }
+    // Absolute paths remain single-checkout grants. This marker is never passed to a file API.
+    private static let allProjects = "*"
+    static var rendererRoot: URL { AppSupport.bundleScopedURL.appending(path: "ExtensionRendererRoot") }
+
+    func coversAllProjects(_ id: String) -> Bool {
+        authorizedRoots[id] == Self.allProjects && installed[id]?.manifest?.isMotionSwiftRenderer == true
+    }
+
+    private func activationRoot(_ id: String) -> URL? {
+        guard let path = authorizedRoots[id] else { return nil }
+        if coversAllProjects(id) { return Self.rendererRoot }
+        return path.hasPrefix("/") ? URL(filePath: path) : nil
+    }
+
+    @ObservationIgnored private var backgroundWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private func finishBackgroundInstall(_ id: String) {
+        backgroundInstalls.remove(id)
+        for waiter in backgroundWaiters.removeValue(forKey: id) ?? [] { waiter.resume() }
+    }
+
     @ObservationIgnored private var backgroundInstalls = Set<String>()
     @ObservationIgnored private var preparedSeeds = Set<String>()
     @ObservationIgnored private var sceneActivations: [URL: [String: Task<Void, Error>]] = [:]
@@ -63,6 +119,12 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     }
 
     private func makeService() async throws -> ExtensionCatalogService {
+        do {
+            approvalMonitor = try await AgentExtensionRuntime.shared.discoveryMonitor()
+            observeApprovals()
+        } catch {
+            logger.error("Cannot observe macOS approvals: \(error.localizedDescription, privacy: .public)")
+        }
         let support = AppSupport.bundleScopedURL
         let productionFile = support.appending(path: "extension-revocations.json")
         let primaryPolicy: ExtensionRevocationStore
@@ -93,6 +155,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         remote = authenticatedCatalog
         bundledPolicy = nil
         #endif
+        onlineKeys = catalogKeys
         let service = ExtensionCatalogService(support: support, keys: ExtensionTrust.verificationKeys,
             revocations: primaryPolicy, catalog: remote, developerIDSignedKeys: ExtensionTrust.developerIDSignedKeys,
             catalogKeys: catalogKeys, bundledPolicy: bundledPolicy, activate: { [weak self] release in
@@ -101,9 +164,10 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             }, deactivate: { [weak self] release in
                 try await self?.stopJobs(release.envelope.id)
                 await AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: release.envelope.id + ".service")
-                // LSRegisterURL registers an item. Launch Services' unregister operation is provided by lsregister.
-                let utility = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-                try await Task.detached { _ = try ExtensionCompiler.run(utility, ["-u", release.container.path]) }.value
+                try await Task.detached { try AgentExtensionDevelopment.unregister(release.container) }.value
+            }, suspend: { [weak self] release in
+                await AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: release.envelope.id + ".service")
+                try await self?.stopJobs(release.envelope.id)
             }, blocked: { [weak self] id in
                 await self?.blockUsageProvider(id)
             })
@@ -139,7 +203,9 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         let task = Task<Void, Error> {
             let service = try await initialize()
             try await loadInstalled(from: service)
-            do { try await service.refreshRevocations() } catch {
+            do {
+                if !onlineKeys.isEmpty { try await service.refreshRevocations() }
+            } catch {
                 logger.error("Revocation refresh failed: \(error.localizedDescription, privacy: .public)")
             }
             revocationsRefreshedAt = await policy?.lastRefreshed
@@ -184,7 +250,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         backgroundInstalls.insert(release.id)
         defer {
             installationWorkspace[release.id] = nil
-            backgroundInstalls.remove(release.id)
+            finishBackgroundInstall(release.id)
         }
         do {
             guard try await service.install(release, explicit: false) != nil else { return }
@@ -224,19 +290,36 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         }
         installed = items
         disabledIDs = disabled
+        needsSystemEnablement = needsSystemEnablement.filter { id in
+            guard let item = items[id], !disabled.contains(id) else { return false }
+            return !approvedBundles.contains(item.bundleIdentifier)
+        }
     }
 
-    func install(_ item: ExtensionCatalogItem, workspace: URL) async throws {
+    func install(_ item: ExtensionCatalogItem, workspace: URL, allProjects: Bool = false) async throws {
         let service = try await initialize()
-        guard item.manifest != nil else { throw ExtensionVerificationError.invalidPayload }
+        guard let manifest = item.manifest, !allProjects || manifest.isMotionSwiftRenderer else {
+            throw ExtensionVerificationError.invalidPayload
+        }
+        while backgroundInstalls.contains(item.id) {
+            installStatus[item.id] = "Finishing background update…"
+            await withCheckedContinuation { backgroundWaiters[item.id, default: []].append($0) }
+            installStatus[item.id] = nil
+            try Task.checkCancellation()
+        }
         guard installationWorkspace[item.id] == nil else { throw ExtensionCatalogService.InstallError.busy }
         installationWorkspace[item.id] = workspace
         defer { installationWorkspace[item.id] = nil }
         installStatus[item.id] = "Downloading…"
         defer { installStatus[item.id] = nil }
         do {
-            _ = try await service.install(item, explicit: true) { [weak self] in
-                await self?.verifying(item.id)
+            if installed[item.id]?.verification?.sha256 == item.sha256 {
+                // A background update may have just completed without interactive permission review.
+                try await service.setEnabled(true, id: item.id)
+            } else {
+                try await service.install(item, explicit: true) { [weak self] in
+                    await self?.verifying(item.id)
+                }
             }
         }
         catch ExtensionVerificationError.unknownKey {
@@ -247,13 +330,15 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         unknownSigningKeyUpdates.remove(item.id)
         try await loadInstalled(from: service)
         if installed[item.id]?.manifest?.contributes.tools?.isEmpty == false {
-            authorizedRoots[item.id] = workspace.standardizedFileURL.resolvingSymlinksInPath().path
+            authorizedRoots[item.id] = allProjects ? Self.allProjects : workspace.standardizedFileURL.resolvingSymlinksInPath().path
+            installationWorkspace[item.id] = nil
             notifyToolChange()
         }
         await refreshUsageForExtension(item.id)
     }
 
-    func setEnabled(_ enabled: Bool, id: String, workspace: URL? = nil) async throws {
+    func setEnabled(_ enabled: Bool, id: String, workspace: URL? = nil, allProjects: Bool = false) async throws {
+        guard !allProjects || installed[id]?.manifest?.isMotionSwiftRenderer == true else { throw ExtensionVerificationError.invalidPayload }
         let service = try await initialize()
         if enabled {
             let fallback = appState?.registeredWindows().compactMap { appState?.effectiveCwd(in: $0) }.first
@@ -265,15 +350,23 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             installationWorkspace[id] = root
         }
         defer { if enabled { installationWorkspace[id] = nil } }
-        try await service.setEnabled(enabled, id: id)
+        do { try await service.setEnabled(enabled, id: id) }
+        catch {
+            try? await loadInstalled(from: service)
+            throw error
+        }
         try await loadInstalled(from: service)
         if installed[id]?.manifest?.contributes.tools?.isEmpty == false {
             if enabled {
-                authorizedRoots[id] = installationWorkspace[id]?.standardizedFileURL.resolvingSymlinksInPath().path
+                authorizedRoots[id] = allProjects ? Self.allProjects : installationWorkspace[id]?.standardizedFileURL.resolvingSymlinksInPath().path
+                installationWorkspace[id] = nil
             }
             notifyToolChange()
         }
-        if enabled { await refreshUsageForExtension(id) }
+        if enabled {
+            preparedSeeds.insert(id)
+            await refreshUsageForExtension(id)
+        }
         else {
             for state in usageStates.allObjects { await state.markUsageExtension(id, manifest: installed[id]?.manifest, status: .enable) }
         }
@@ -313,8 +406,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     func loadInstalledMetadata() async throws {
         let service = try await initialize()
         try await loadInstalled(from: service)
-        for (id, path) in authorizedRoots where installed[id] != nil && !ready(id) {
-            _ = await tools(in: URL(filePath: path))
+        for id in authorizedRoots.keys where installed[id] != nil && !ready(id) {
+            if let root = activationRoot(id) { _ = await tools(in: root) }
         }
     }
 
@@ -368,6 +461,10 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     ) async throws {
         guard let service else { throw ExtensionCatalogService.InstallError.missingRelease }
         let id = release.envelope.id
+        if installStatus[id] != nil { installStatus[id] = "Activating…" }
+        if workspace == Self.rendererRoot {
+            try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        }
         let checked = try await service.verifiedForActivation(id: id)
         guard checked.envelope == release.envelope else { throw ExtensionVerificationError.codeHashMismatch }
         let generation = try await sourceGeneration(release)
@@ -392,7 +489,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
                 guard current.envelope == checked.envelope else { throw ExtensionVerificationError.codeHashMismatch }
             }, requestEnablement: { enabled in
                 self.needsSystemEnablement.insert(id)
-                self.installStatus[id] = "Awaiting macOS enablement…"
+                defer { self.installStatus[id] = nil }
+                self.installStatus[id] = "Awaiting macOS approval…"
                 guard interactive, !self.enablementRequested else { throw ExtensionCatalogService.InstallError.disabled }
                 self.enablementRequested = true
                 defer { self.enablementRequested = false }
@@ -448,7 +546,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         if !explicit { backgroundInstalls.insert(id) }
         defer {
             installationWorkspace[id] = nil
-            backgroundInstalls.remove(id)
+            finishBackgroundInstall(id)
         }
         if let root = Bundle.main.resourceURL {
             let resources = BundledUsageExtensions(directory: root.appending(path: "BundledExtensions"))
@@ -597,7 +695,7 @@ enum ModelAdapterActivationError: LocalizedError {
 
 extension ExtensionCatalogController {
     private func permitted(_ id: String, root: URL) -> Bool {
-        authorizedRoots[id] == root.path && !closing.contains(id) && !pendingRemovals.contains(id)
+        (coversAllProjects(id) || authorizedRoots[id] == root.path) && !closing.contains(id) && !pendingRemovals.contains(id)
             && !disabledIDs.contains(id) && installationWorkspace[id] == nil
             && installed[id]?.verification?.blocked == false
     }
@@ -610,7 +708,7 @@ extension ExtensionCatalogController {
     }
 
     func ready(_ id: String) -> Bool {
-        guard let path = authorizedRoots[id], let panel = activePanel(id, root: URL(filePath: path)),
+        guard let root = activationRoot(id), let panel = activePanel(id, root: root.standardizedFileURL.resolvingSymlinksInPath()),
               panel.manifest.contributes.tools?.isEmpty == false else { return false }
         return panel.manifest.effectivePermissions.filter { $0.risk == .high }.allSatisfy {
             ExtensionPermissionStore.shared.decision(for: $0, identity: id) == .confirm
@@ -686,6 +784,10 @@ extension ExtensionCatalogController {
 }
 
 extension CatalogExtensionRelease {
+    var publisherText: String {
+        signatureVerification?.publisher ?? keyId
+    }
+
     var compatibilityText: String {
         let cpu = manifest?.architectures == ["arm64"] ? "Apple Silicon" : "Apple Silicon and Intel"
         return "macOS 26+ · \(cpu) · API \(pluginApi)"
@@ -702,7 +804,7 @@ extension ExtensionCatalogController {
         guard installed[id]?.manifest?.contributes.tools?.isEmpty == false else { return nil }
         if disabledIDs.contains(id) { return "Disabled" }
         if needsSystemEnablement.contains(id) { return "Awaiting macOS enablement" }
-        return ready(id) ? "Ready" : "Activation or permission required"
+        return ready(id) ? (coversAllProjects(id) ? "Ready in all projects" : "Ready") : "Activation or permission required"
     }
 
     func dismissJob(_ session: String) {

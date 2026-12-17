@@ -36,6 +36,22 @@ struct ActivatedExtension: Identifiable {
 final class AgentExtensionRuntime {
     static let shared = AgentExtensionRuntime()
 
+    @ObservationIgnored private var discovery: Task<AppExtensionPoint.Monitor, Error>?
+
+    // Keep a single observation alive across Settings, approval changes and service reloads.
+    func discoveryMonitor() async throws -> AppExtensionPoint.Monitor {
+        if let discovery { return try await discovery.value }
+        let task = Task {
+            let monitor = try await AppExtensionPoint.Monitor(appExtensionPoint: .workspaceContributions)
+            try await monitor.addAppExtensionPoint(.workspaceServices)
+            try await monitor.addAppExtensionPoint(.modelAdapters)
+            return monitor
+        }
+        discovery = task
+        do { return try await task.value }
+        catch { discovery = nil; throw error }
+    }
+
     private struct Key: Hashable {
         let workspace: URL
         let bundleIdentifier: String
@@ -47,6 +63,43 @@ final class AgentExtensionRuntime {
     }
 
     private(set) var panels: [ActivatedExtension] = []
+    private(set) var pausedDevelopment = Set(UserDefaults.standard.stringArray(forKey: "PausedDevelopmentExtensions") ?? [])
+    @ObservationIgnored private var loadedBuilds: [String: (URL, String, Bool)] = [:]
+
+    func setDevelopmentEnabled(_ enabled: Bool, identifier: String, state: AppState) async throws {
+        guard let container = InstalledExtensionMetadata.developmentBuild(identifier) else {
+            throw ExtensionBuildError("Refresh Extensions to check this development build.")
+        }
+        guard !busy.contains(where: { $0.bundleIdentifier == identifier }) else {
+            throw ExtensionBuildError("Wait for this extension to finish reloading or testing.")
+        }
+        if enabled {
+            pausedDevelopment.remove(identifier)
+            // Only reconnect builds explicitly loaded in this process. After a restart
+            // the project chat must authorize a fresh load for its own workspace.
+            if let (workspace, generation, manifest) = loadedBuilds[identifier] {
+                do {
+                    try await reload(workspace: workspace, bundleIdentifier: identifier, container: container,
+                                     generation: generation, usesManifest: manifest, appState: state) { _ in
+                        throw ExtensionBuildError("Review macOS Approvals, then enable this extension again.")
+                    }
+                } catch {
+                    pausedDevelopment.insert(identifier)
+                    throw error
+                }
+            }
+        } else {
+            pausedDevelopment.insert(identifier)
+            closeSessions(bundleIdentifier: identifier)
+        }
+        UserDefaults.standard.set(Array(pausedDevelopment), forKey: "PausedDevelopmentExtensions")
+    }
+
+    func forgetDevelopmentBuild(_ identifier: String) {
+        loadedBuilds[identifier] = nil
+        pausedDevelopment.remove(identifier)
+        UserDefaults.standard.set(Array(pausedDevelopment), forKey: "PausedDevelopmentExtensions")
+    }
     @ObservationIgnored private var sessions: [Key: DevelopmentSession] = [:]
     @ObservationIgnored private let usageScheduler = ExtensionUsageScheduler()
     @ObservationIgnored private var fetchSessions: [Key: [UUID: DevelopmentSession]] = [:]
@@ -57,23 +110,28 @@ final class AgentExtensionRuntime {
                 modelAdapterOnly: Bool = false,
                 revalidate: (@MainActor @Sendable () async throws -> Void)? = nil,
                 requestEnablement: ExtensionEnablementHandler) async throws {
+        guard distributed || !pausedDevelopment.contains(bundleIdentifier) else {
+            throw ExtensionBuildError("Enable this development extension in Settings → Extensions before reloading.")
+        }
         let key = Key(workspace, bundleIdentifier)
         try begin(key)
         defer { busy.remove(key) }
         guard !usesManifest || ExtensionPluginAPI.v2Enabled else { throw ExtensionCallError.invalidRequest }
-        let extensionPoint: AppExtensionPoint = if modelAdapterOnly {
-            .modelAdapters
-        } else {
-            usesManifest ? .workspaceContributions : .workspaceServices
-        }
-        let point = extensionPoint.id
+        let uiPoint = AppExtensionPoint.workspaceContributions.id
+        let servicePoint = modelAdapterOnly ? AppExtensionPoint.modelAdapters.id : AppExtensionPoint.workspaceServices.id
         let validation = try await Task.detached(priority: .userInitiated) {
             try Self.validateBuild(container: container, bundleIdentifier: bundleIdentifier,
-                              generation: generation, extensionPoint: point, distributed: distributed, requiresDeveloperID: requiresDeveloperID)
+                              generation: generation, uiPoint: uiPoint, servicePoint: servicePoint,
+                              distributed: distributed, requiresDeveloperID: requiresDeveloperID)
         }.value
         try Task.checkCancellation()
 
         let manifest = validation.manifest
+        let extensionPoint: AppExtensionPoint = if modelAdapterOnly {
+            .modelAdapters
+        } else {
+            validation.usesUIHost ? .workspaceContributions : .workspaceServices
+        }
         guard (manifest != nil) == usesManifest else { throw ExtensionCallError.invalidRequest }
         if modelAdapterOnly {
             guard distributed, manifest?.contributes.modelAdapters?.isEmpty == false else {
@@ -91,6 +149,10 @@ final class AgentExtensionRuntime {
                 identity: distributed ? manifest.id : bundleIdentifier, interactive: reviewPermissions)
         }
 
+        let monitor = try await discoveryMonitor()
+        func matches(_ identity: AppExtensionIdentity) -> Bool {
+            identity.bundleIdentifier == bundleIdentifier && identity.extensionPointIdentifier == extensionPoint.id
+        }
         // Launch Services can record an unopened app without publishing its embedded extensions.
         // Open the generated, windowless container before querying the system extension browser.
         let configuration = NSWorkspace.OpenConfiguration()
@@ -99,11 +161,10 @@ final class AgentExtensionRuntime {
         _ = try await NSWorkspace.shared.openApplication(at: container, configuration: configuration)
         try Task.checkCancellation()
 
-        let monitor = try await AppExtensionPoint.Monitor(appExtensionPoint: extensionPoint)
         let deadline = ContinuousClock.now + .seconds(5)
         var candidates: [AppExtensionIdentity]
         repeat {
-            candidates = monitor.identities.filter { $0.bundleIdentifier == bundleIdentifier }
+            candidates = monitor.identities.filter { matches($0) }
             if !candidates.isEmpty { break }
             try await Task.sleep(for: .milliseconds(200))
         } while .now < deadline
@@ -113,14 +174,14 @@ final class AgentExtensionRuntime {
                 throw ExtensionRuntimeError("macOS has not discovered the service in \(container.path). Retry the reload.")
             }
             try await requestEnablement {
-                monitor.identities.contains { $0.bundleIdentifier == bundleIdentifier }
+                monitor.identities.contains { matches($0) }
             }
-            candidates = monitor.identities.filter { $0.bundleIdentifier == bundleIdentifier }
+            candidates = monitor.identities.filter { matches($0) }
         }
         try Task.checkCancellation()
         guard let identity = candidates.first else {
             throw ExtensionRuntimeError(
-                "macOS has not enabled \(bundleIdentifier). Open Settings → Extensions → Manage Extensions, enable the contributor, then reload it."
+                "macOS has not enabled \(bundleIdentifier). Open Settings → Extensions → macOS Approvals, approve the contributor, then reload it."
             )
         }
         guard candidates.count == 1 else {
@@ -140,6 +201,11 @@ final class AgentExtensionRuntime {
         }
         let session = DevelopmentSession(identity: identity, monitor: monitor, requirement: validation.requirement,
                                          manifest: manifest, broker: broker)
+        if manifest?.contributes.sceneIDs.isEmpty == false {
+            let hash = validation.hash.map { String(format: "%02x", $0) }.joined()
+            session.sceneRequirement = "cdhash H\"\(hash)\"" + (requiresDeveloperID
+                ? #" and anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6""# : "")
+        }
         sessions[key] = session
         session.onClose = { [weak self, weak session] in
             if self?.sessions[key] === session {
@@ -149,9 +215,14 @@ final class AgentExtensionRuntime {
             self?.panels.removeAll { $0.bundleIdentifier == bundleIdentifier && $0.generation == generation && $0.workspace == key.workspace }
         }
         do {
-            try await session.activate(generation: generation)
+            if distributed, validation.usesUIHost, manifest?.isMotionSwiftRenderer == true {
+                try session.observeRendererApproval()
+            } else {
+                try await session.activate(generation: generation)
+            }
             try await revalidate?()
             if distributed { session.endIdleConnection() }
+            else { loadedBuilds[bundleIdentifier] = (workspace, generation, usesManifest) }
             if let manifest, let broker {
                 panels.append(ActivatedExtension(identity: identity, permissionIdentity: distributed ? manifest.id : bundleIdentifier, manifest: manifest, generation: generation,
                                                  codeHash: validation.hash, requiresDeveloperID: requiresDeveloperID, workspace: key.workspace, broker: broker, project: project,
@@ -260,15 +331,14 @@ final class AgentExtensionRuntime {
     }
 
     /// Read the product from disk each time; Bundle can cache metadata across rebuilds.
-    private nonisolated static func validateBuild(container: URL, bundleIdentifier: String,
-                                             generation: String, extensionPoint: String, distributed: Bool, requiresDeveloperID: Bool) throws -> (requirement: XPCPeerRequirement, hash: Data, manifest: ExtensionManifest?) {
+    nonisolated static func validateBuild(container: URL, bundleIdentifier: String,
+                                             generation: String, uiPoint: String, servicePoint: String, distributed: Bool, requiresDeveloperID: Bool) throws -> (requirement: XPCPeerRequirement, hash: Data, manifest: ExtensionManifest?, usesUIHost: Bool) {
         let service = container.appending(path: "Contents/Extensions/Service.appex")
         let infoData = try Data(contentsOf: service.appending(path: "Contents/Info.plist"))
         let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any]
         let attributes = info?["EXAppExtensionAttributes"] as? [String: Any]
         guard info?["CFBundleIdentifier"] as? String == bundleIdentifier,
-              info?[distributed ? "RxCodeSourceDigest" : "RxCodeDevelopmentGeneration"] as? String == generation, !generation.isEmpty,
-              attributes?["EXExtensionPointIdentifier"] as? String == extensionPoint else {
+              info?[distributed ? "RxCodeSourceDigest" : "RxCodeDevelopmentGeneration"] as? String == generation, !generation.isEmpty else {
             throw ExtensionRuntimeError("The built extension identifier, extension point, or generation does not match the requested build.")
         }
 
@@ -294,6 +364,15 @@ final class AgentExtensionRuntime {
             manifest = try JSONDecoder().decode(ExtensionManifest.self, from: bytes)
             try manifest?.validate()
         }
+        // The notarized 1.5.1 renderer predates the headless point. Match its signed
+        // service hash, and never expose a broker to that legacy UI process.
+        let legacyRenderer = distributed && requiresDeveloperID && manifest?.isMotionSwiftRenderer == true
+            && manifest?.version == "1.5.1" && hash.map { String(format: "%02x", $0) }.joined() == "437e2596bf3773d696828ce6120ab3a22c00ef9c"
+        let usesUIHost = legacyRenderer || manifest?.contributes.sceneIDs.isEmpty == false
+        let point = usesUIHost ? uiPoint : servicePoint
+        guard attributes?["EXExtensionPointIdentifier"] as? String == point else {
+            throw ExtensionRuntimeError("Rebuild or update the extension. Its extension point does not match its declared scenes.")
+        }
         if requiresDeveloperID {
             guard values[kSecCodeInfoTeamIdentifier as String] as? String == "T7GYB573Y6" else {
                 throw ExtensionRuntimeError("The distributed extension requires the rxlab Developer ID.")
@@ -301,9 +380,24 @@ final class AgentExtensionRuntime {
             return (try .codeRequirement(.allOf {
                 CodeDirectoryHash(hash)
                 TeamIdentifier("T7GYB573Y6")
-            }), hash, manifest)
+            }), hash, manifest, usesUIHost)
         }
-        return (try .codeRequirement(.allOf { CodeDirectoryHash(hash) }), hash, manifest)
+        return (try .codeRequirement(.allOf { CodeDirectoryHash(hash) }), hash, manifest, usesUIHost)
+    }
+}
+
+@MainActor
+private final class ServiceHostEndpoint: NSObject, ExtensionSceneHostEndpoint {
+    let broker: ExtensionBroker
+    init(broker: ExtensionBroker) { self.broker = broker }
+
+    nonisolated func call(_ data: Data, reply: @escaping (Data?) -> Void) {
+        guard data.count <= 2 * 1024 * 1024,
+              let request = try? JSONDecoder().decode(ExtensionRequest.self, from: data) else { reply(nil); return }
+        Task { @MainActor in
+            let result = await broker.handle(request)
+            reply(try? JSONEncoder().encode(result))
+        }
     }
 }
 
@@ -313,6 +407,10 @@ private final class DevelopmentSession {
     private let monitor: AppExtensionPoint.Monitor
     private var process: AppExtensionProcess?
     private var connection: XPCSession?
+    var sceneRequirement: String?
+    private var bootstrap: NSXPCConnection?
+    private var sceneConnection: NSXPCConnection?
+    private var connected: Bool { connection != nil || sceneConnection != nil }
     private var cancelPending: ((Error) -> Void)?
     private var closed = false
     private var processID: UUID?
@@ -332,6 +430,12 @@ private final class DevelopmentSession {
         self.monitor = monitor
     }
 
+    func observeRendererApproval() throws {
+        observed = true
+        observeIdentity()
+        guard !closed else { throw ExtensionCallError.extensionBlocked }
+    }
+
     func activate(generation: String) async throws {
         if !observed {
             observed = true
@@ -349,11 +453,36 @@ private final class DevelopmentSession {
                     })
                     guard !self.closed, self.processID == processID else { process.invalidate(); return }
                     self.process = process
-                    let session = try process.makeXPCSession()
-                    session.setPeerRequirement(self.requirement)
-                    if let broker { Self.attach(broker, to: session) }
-                    try session.activate()
-                    self.connection = session
+                    if let sceneRequirement, let broker {
+                        // ExtensionKit can defer creation of its underlying XPC connection.
+                        // Never expose a broker or send payloads over that bootstrap channel.
+                        let bootstrap = try process.makeXPCConnection()
+                        self.bootstrap = bootstrap
+                        bootstrap.remoteObjectInterface = NSXPCInterface(with: ExtensionServiceBootstrap.self)
+                        bootstrap.resume()
+                        let endpoint: NSXPCListenerEndpoint = try await withCheckedThrowingContinuation { continuation in
+                            let proxy = bootstrap.remoteObjectProxyWithErrorHandler { continuation.resume(throwing: $0) }
+                            guard let service = proxy as? ExtensionServiceBootstrap else {
+                                continuation.resume(throwing: ExtensionCallError.invalidRequest)
+                                return
+                            }
+                            service.endpoint { continuation.resume(returning: $0) }
+                        }
+                        guard !self.closed, self.processID == processID else { return }
+                        let channel = NSXPCConnection(listenerEndpoint: endpoint)
+                        channel.setCodeSigningRequirement(sceneRequirement)
+                        channel.remoteObjectInterface = NSXPCInterface(with: ExtensionServiceEndpoint.self)
+                        channel.exportedInterface = NSXPCInterface(with: ExtensionSceneHostEndpoint.self)
+                        channel.exportedObject = ServiceHostEndpoint(broker: broker)
+                        self.sceneConnection = channel
+                        channel.resume()
+                    } else {
+                        let session = try process.makeXPCSession()
+                        session.setPeerRequirement(self.requirement)
+                        if let broker { Self.attach(broker, to: session) }
+                        try session.activate()
+                        self.connection = session
+                    }
                     if let manifest {
                         try self.send(ExtensionRequest(.hello, generation), reply: reply) { (hello: ExtensionHello) in
                             try manifest.validate(reportedScenes: Set(hello.scenes))
@@ -374,6 +503,10 @@ private final class DevelopmentSession {
     // A catalog identity and its scene broker can remain visible without a headless process.
     func endIdleConnection() {
         processID = nil
+        sceneConnection?.invalidate()
+        sceneConnection = nil
+        bootstrap?.invalidate()
+        bootstrap = nil
         connection?.cancel(reason: "Extension request finished.")
         process?.invalidate()
         connection = nil
@@ -382,7 +515,7 @@ private final class DevelopmentSession {
 
     func invokeTool(_ input: ExtensionToolInvocation) async throws -> String {
         guard let activeGeneration, monitor.identities.contains(identity) else { throw ExtensionCallError.extensionBlocked }
-        if connection == nil { try await activate(generation: activeGeneration) }
+        if !connected { try await activate(generation: activeGeneration) }
         defer { endIdleConnection() }
         return try await response { reply in
             try send(ExtensionRequest(.invokeTool, input), reply: reply) { (text: String) in text }
@@ -390,7 +523,7 @@ private final class DevelopmentSession {
     }
 
     func test(_ input: String) async throws -> String {
-        let wasIdle = connection == nil
+        let wasIdle = !connected
         if wasIdle, let activeGeneration { try await activate(generation: activeGeneration) }
         defer { if wasIdle { endIdleConnection() } }
         guard monitor.identities.contains(identity) else {
@@ -407,7 +540,9 @@ private final class DevelopmentSession {
     }
 
     func usageSession(broker: ExtensionBroker) -> DevelopmentSession {
-        DevelopmentSession(identity: identity, monitor: monitor, requirement: requirement, manifest: manifest, broker: broker)
+        let child = DevelopmentSession(identity: identity, monitor: monitor, requirement: requirement, manifest: manifest, broker: broker)
+        child.sceneRequirement = sceneRequirement
+        return child
     }
 
     func hasModelAdapter(generation: String) -> Bool {
@@ -452,6 +587,19 @@ private final class DevelopmentSession {
 
     private func send<T: Decodable & Sendable, Output: Sendable>(_ request: ExtensionRequest, reply: AsyncThrowingStream<Output, Error>.Continuation,
                                                                 transform: @escaping @Sendable (T) throws -> Output) throws {
+        if let sceneConnection {
+            let proxy = sceneConnection.remoteObjectProxyWithErrorHandler { reply.finish(throwing: $0) }
+            guard let endpoint = proxy as? ExtensionServiceEndpoint else { throw ExtensionCallError.invalidRequest }
+            endpoint.request(try JSONEncoder().encode(request)) { bytes in
+                do {
+                    guard let bytes else { throw ExtensionCallError.invalidRequest }
+                    let response = try JSONDecoder().decode(ExtensionResponse.self, from: bytes)
+                    reply.yield(try transform(response.decode(T.self, for: request)))
+                    reply.finish()
+                } catch { reply.finish(throwing: error) }
+            }
+            return
+        }
         guard let connection else { throw ExtensionCallError.extensionBlocked }
         try connection.send(request) { (result: Result<ExtensionResponse, any Error>) in
             do {
@@ -510,6 +658,10 @@ private final class DevelopmentSession {
         closed = true
         broker?.block()
         cancelPending?(ExtensionCallError.extensionBlocked)
+        sceneConnection?.invalidate()
+        sceneConnection = nil
+        bootstrap?.invalidate()
+        bootstrap = nil
         connection?.cancel(reason: "Extension session closed.")
         process?.invalidate()
         connection = nil

@@ -1,7 +1,12 @@
 {
-  "active": null,
-  "backup": null,
-  "keys": {},
-  "revocationKey": null,
-  "appleSigning": null
+  "active": "fc-79a4778cc709e5d95d043f20b4b2adc1",
+  "backup": "fc-72f1f25bbcff47ecb2c9d5619d5041d9",
+  "keys": {
+    "fc-79a4778cc709e5d95d043f20b4b2adc1": "CT66ceS2fI/aqjNxCoIbsrxKfJtVW8b0YBK8EwLFnEo=",
+    "fc-72f1f25bbcff47ecb2c9d5619d5041d9": "hUdtPTwKYF7ukepxud7AIexRMox8ROMFoTMfMNWwMtU=",
+    "fc-59d3148bb2ad79f06d83aa4671b4734b": "T/zYKvaf62WAAq1Bi0U6WoEVOgqmCkqiDsy5heox/kA="
+  },
+  "motionSwift": "fc-59d3148bb2ad79f06d83aa4671b4734b",
+  "revocationKey": "Clp4VjTBGr12QqwRpWfLzUVEviT4gaVULwxIM1lpNuQ=",
+  "appleSigning": "developerID"
 }

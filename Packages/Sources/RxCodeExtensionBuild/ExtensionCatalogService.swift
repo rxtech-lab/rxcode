@@ -25,8 +25,19 @@ public struct BundledExtensionPolicy: Sendable {
 }
 
 public actor ExtensionCatalogService {
-    public enum InstallError: Error, Equatable {
+    public enum InstallError: LocalizedError, Equatable {
         case busy, disabled, downgrade, invalidID, missingRelease, versionConflict
+
+        public var errorDescription: String? {
+            switch self {
+            case .busy: "Another change to this extension is in progress. Try again when it finishes."
+            case .disabled: "Check Installed for a disabled extension or an unfinished uninstall."
+            case .downgrade: "A newer version is already installed. Refresh the marketplace."
+            case .invalidID: "The extension identifier is invalid."
+            case .missingRelease: "The installed package is missing or incomplete. Reinstall the extension."
+            case .versionConflict: "This version has different contents from the installed copy. Check for a newer release."
+            }
+        }
     }
 
     private enum UserChoice: String, Codable { case disabled, uninstalled }
@@ -47,6 +58,7 @@ public actor ExtensionCatalogService {
     private let catalog: any ExtensionCatalog
     private let activate: @Sendable (InstalledRelease) async throws -> Void
     private let deactivate: @Sendable (InstalledRelease) async throws -> Void
+    private let suspend: @Sendable (InstalledRelease) async throws -> Void
     private let blocked: @Sendable (String) async -> Void
     private let fm = FileManager.default
     private var inProgress: Set<String> = []
@@ -56,6 +68,7 @@ public actor ExtensionCatalogService {
                 developerIDSignedKeys: Set<String> = [], catalogKeys: [String: Data]? = nil, bundledPolicy: BundledExtensionPolicy? = nil,
                 activate: @escaping @Sendable (InstalledRelease) async throws -> Void,
                 deactivate: @escaping @Sendable (InstalledRelease) async throws -> Void,
+                suspend: (@Sendable (InstalledRelease) async throws -> Void)? = nil,
                 blocked: @escaping @Sendable (String) async -> Void) {
         self.support = support
         self.keys = keys
@@ -66,6 +79,7 @@ public actor ExtensionCatalogService {
         self.catalog = catalog
         self.activate = activate
         self.deactivate = deactivate
+        self.suspend = suspend ?? deactivate
         self.blocked = blocked
     }
 
@@ -208,10 +222,11 @@ public actor ExtensionCatalogService {
 
     @discardableResult
     public func install(_ archive: URL, envelope: ExtensionReleaseEnvelope, source: InstalledRelease.Source,
-                        explicit: Bool = false, allowDowngrade: Bool = false) async throws -> InstalledRelease? {
+                        explicit: Bool = false, allowDowngrade: Bool = false,
+                        reviewed: ExtensionManifest? = nil) async throws -> InstalledRelease? {
         try begin(envelope.id)
         defer { finish(envelope.id) }
-        return try await installArchive(archive, envelope: envelope, source: source, explicit: explicit, allowDowngrade: allowDowngrade)
+        return try await installArchive(archive, envelope: envelope, source: source, explicit: explicit, allowDowngrade: allowDowngrade, reviewed: reviewed)
     }
 
     private func finish(_ id: String) {
@@ -238,6 +253,11 @@ public actor ExtensionCatalogService {
                 throw InstallError.downgrade
             }
             if envelope.version == old.envelope.version {
+                // Rebuilding a Debug seed can change the archive bytes without a version bump.
+                // Never replace a same-version installation or bypass verification.
+                if !explicit, source == .bundled, envelope.sha256 != old.envelope.sha256 {
+                    return try await verifiedForActivation(id: id)
+                }
                 guard envelope.sha256 == old.envelope.sha256 else { throw InstallError.versionConflict }
                 if explicit { try record(nil, id: id) }
                 do {
@@ -313,7 +333,8 @@ public actor ExtensionCatalogService {
             catch { try record(choice, id: id); throw error }
         } else {
             try record(.disabled, id: id)
-            try await deactivate(item)
+            // A local pause must preserve Launch Services registration and macOS approval.
+            try await suspend(item)
         }
     }
 
@@ -331,7 +352,7 @@ public actor ExtensionCatalogService {
         if fm.fileExists(atPath: parent.path) { try fm.removeItem(at: parent) }
     }
 
-    private static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
+    public static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
         func components(_ version: String) -> (String, Substring?) {
             let release = version.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
             let parts = release.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)

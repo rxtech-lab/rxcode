@@ -107,13 +107,12 @@ struct AgentImageDetail: View {
         #if os(iOS)
         // Overlay the controls so they reserve no space in the photo viewport.
         ZStack {
-            Color.black
+            Color(uiColor: .systemBackground)
             pages
         }
         .ignoresSafeArea(.container)
         .overlay(alignment: .top) { photoControls }
         .toolbar(.hidden, for: .navigationBar)
-        .environment(\.colorScheme, .dark)
         .sensoryFeedback(.selection, trigger: index)
         #else
         pages.navigationTitle(detailTitle)

@@ -55,3 +55,6 @@ android/.idea
 *.pyc
 /undefined/
 /.build/
+
+# Private Flowcy publisher certificates
+*.flowcy.json

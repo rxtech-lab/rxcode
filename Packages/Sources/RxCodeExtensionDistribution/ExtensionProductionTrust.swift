@@ -6,16 +6,27 @@ public struct ExtensionProductionTrust: Decodable, Sendable {
     public let appleSigning: AppleSigning
     public let active: String
     public let backup: String
+    public let motionSwift: String?
     public let keys: [String: Data]
     public let revocationKey: Data
+
+    var valid: Bool {
+        let ids = [active, backup] + (motionSwift.map { [$0] } ?? [])
+        let publicKeys = Array(keys.values) + [revocationKey]
+        return ids.allSatisfy { !$0.isEmpty } && keys.count == ids.count && Set(keys.keys) == Set(ids)
+            && publicKeys.allSatisfy { $0.count == 32 } && Set(publicKeys).count == publicKeys.count
+    }
+
+    func permits(keyID: String, extensionID: String) -> Bool {
+        guard let motionSwift else { return true }
+        return (keyID == motionSwift) == (extensionID == "app.rxlab.extensions.motionswift")
+    }
 
     public static let bundled: Self? = {
         guard let url = Bundle.module.url(forResource: "production-trust", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let pins = try? JSONDecoder().decode(Self.self, from: data),
-              pins.active != pins.backup, Set(pins.keys.keys) == [pins.active, pins.backup],
-              pins.revocationKey.count == 32, pins.keys.values.allSatisfy({ $0.count == 32 }),
-              Set(Array(pins.keys.values) + [pins.revocationKey]).count == 3 else { return nil }
+              pins.valid else { return nil }
         return pins
     }()
 }

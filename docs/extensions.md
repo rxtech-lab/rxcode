@@ -57,7 +57,11 @@ Use the actual previous release's persisted dashboard as the baseline, with all 
 
 ## Development API
 
-In a Debug build, pass the launch arguments `-RxCodeExtensionAPI2 YES` to opt into API 2.0. A project chat can create a development contributor with `ide__create_extension`. Edit its generated Swift source, run `ide__reload_extension`, then exercise the loaded code with `ide__test_extension`. A subsequent edit requires another reload. `ide__list_extensions` reads the enabled identities from ExtensionKit.
+Debug builds enable API 2.0 by default. Open **Settings → Extensions → Marketplace** to browse extensions. To disable the preview for one launch, pass `-RxCodeExtensionAPI2 NO`. A project chat can create a development contributor with `ide__create_extension`. Edit its generated Swift source, run `ide__reload_extension`, then exercise the loaded code with `ide__test_extension`. A subsequent edit requires another reload. `ide__list_extensions` lists identities enabled both in macOS and in RxCode.
+
+The Installed tab has a switch for each managed or development extension. Switching off closes its active sessions and preserves macOS registration. For an external contributor, use **macOS Approvals** for the initial system approval or to restore access revoked in macOS. RxCode observes approval changes and refreshes the affected Briefing cards. A development build that was loaded before a restart needs a fresh project chat reload.
+
+Opening Marketplace refreshes the compatible release list from Flowcy. Marketplace and Briefing install actions download the selected release from Flowcy and verify its signature, archive and manifest. Bundled Usage archives remain available for automatic offline startup and do not populate Marketplace. A Usage-only provider uses the isolated Briefing directory by default. A project-specific card still uses its assigned workspace.
 
 If a signed development probe is waiting for macOS approval, open **System Settings → General → Login Items & Extensions**. In **Extensions**, open the info button beside the probe’s name, turn on its workspace extension, and click **Done**. On macOS 27.2 the compatibility probe’s switch is labeled `app.rxlab.flowcy.code.workspace-service`. Wait for the active reload to finish before sending test input. If the reload already ended, start it again in the project chat.
 
@@ -79,6 +83,8 @@ The source folder contains `extension.json`, `README.md`, Swift sources and opti
 ```
 
 Declare each remote scene in both the manifest and the activation reply. The scene names are `inspector`, `settings`, `usage-card` and `usage-detail`. Usage providers declare a stable `pluginID`, a display title, authentication and optional account/resource field labels under `usage.provider`. A provider snapshot carries the values consumed by mobile clients and widgets.
+
+Use the current builder to rebuild existing contributors. With no declared scenes the builder selects the headless `workspace-service` point. Contributors with scenes use `workspace` and provide a dedicated, signature-checked service endpoint through their scene configuration. Model adapters keep their own extension point.
 
 Import `RxCodeExtensionSDK` in the contributor. A direct `AppExtension` entry point can return `ExtensionService.configuration(scenes:test:)` for a headless contributor. A UI contributor uses `AppExtensionSceneConfiguration` with its native scenes and the service connection handler. Connect a scene through `ExtensionSceneConnection.accept(_:apply:)` to receive its fixed project context and an `RxCodeHost` client. Broker requests carry a request ID, operation and JSON-encoded payload. Responses return the same ID and a value or typed error.
 
@@ -116,7 +122,8 @@ Supply the input below as the JSON payload in the SDK request. Foundation encode
 ```sh
 swift run --package-path Packages rxcode-extension build Extensions/example --output Contributor.app --sign -
 swift run --package-path Packages rxcode-extension package Contributor.app --output example.zip > metadata.json
-swift run --package-path Packages rxcode-extension sign --metadata metadata.json --key-env RXCODE_EXTENSION_PRIVATE_KEY --key-id "$RXCODE_EXTENSION_KEY_ID" --output example.sig.json
+swift run --package-path Packages rxcode-extension sign --metadata metadata.json --certificate "$FLOWCY_CERTIFICATE_PATH" --output example.sig.json
+jq '{(.keyId):.publicKey}' "$FLOWCY_CERTIFICATE_PATH" > public-keys.json
 swift run --package-path Packages rxcode-extension verify --archive example.zip --envelope example.sig.json --keys public-keys.json
 ```
 
@@ -126,11 +133,11 @@ The detached Ed25519 signature covers the key ID, extension ID, version, API ver
 
 ## Production key custody and bundling
 
-1. Run `rxcode-extension keygen` in the intended custody environments for three separate keys. Use the active key for publishing, reserve the unused backup for rotation, and keep the revocation signer offline. The command emits private material to standard output. Record the public fingerprints separately. Production keys must be distinct from Sparkle and other rxlab credentials.
-2. Pin the active and backup public halves in the release app and the independent revocation public half in its revocation verifier. Record the IDs and compare full fingerprints on both clients. The production ceremony is pending.
-3. Configure the protected, main-only GitHub environment `extensions-release` with the active signing key, its ID and a publisher token. Configure Flowcy's `RXCODE_EXTENSION_PUBLIC_KEYS`, `RXCODE_EXTENSION_REVOCATION_PUBLIC_KEY`, `EXTENSION_PUBLISHER_USER_IDS` and private `EXTENSIONS_S3_*` bucket. Use an explicit `extensions:write:all` token owned by an allowed admin. Configure the staging lifecycle to expire after 24 hours.
-4. On the offline machine, sign an empty sequence 1 document using `sign-revocation --document revocations.json --key-env OFFLINE_REVOCATION_KEY --output revocations.json.sig`. Upload the exact bytes and detached signature through the Flowcy admin dashboard. Verify the bytes served by the public revocation endpoint before publishing.
-5. After the signing-mode trial, publish each provider, pin its version and SHA-256, and bundle its verified archive and envelope with the signed revocation baseline in the candidate. Exercise the bundled seed and its subsequent Flowcy update on the clean test machines before enabling the production migration.
+1. In Flowcy, open **Dashboard → Extension publishing → Generate certificate**. Select the appropriate publisher. Store the downloaded JSON outside the repository. It includes a private seed and upload token. Keep separate certificates for RxCode and MotionSwift.
+2. Upload only the ZIP and detached release JSON in the dashboard. Manual publication holds a verified release for review. Automatic publication makes verified releases available immediately. Changing a certificate's mode affects future confirmations.
+3. For CI, store the complete JSON in the GitHub environment secret `FLOWCY_EXTENSION_CERTIFICATE` in RxCode’s `extensions-release` environment or MotionSwift’s `production` environment. For local RxCode publication on main, use `python3 scripts/ci/extension-distribution.py publish-usage --cli "$CLI" --certificate "$FLOWCY_CERTIFICATE_PATH" --sign "$IDENTITY"`. Set up the Keychain profile `rxcode-extension-notary` or pass `--prepared` with a directory containing notarized apps at `<provider>/Contributor.app`.
+4. Pin the public keys of both publishers, the unused RxCode backup and a separate revocation key in production-trust.json. Never upload the revocation signer to CI. Sign the initial policy with `sign-revocation` and verify that the public endpoint returns the exact bytes and detached signature. Flowcy publication does not grant a new signing key trust inside installed clients.
+5. Pin each public provider by version and SHA-256 before bundling. Check the downloaded bytes, detached signature, Apple team, code hashes and revocations on both release architectures.
 
 ## Leaked signing key
 
@@ -140,10 +147,10 @@ Activate the pinned backup key, bump the first-party provider versions and publi
 
 ## Building the bundled extensions
 
-Run `swift test --package-path Extensions` to check provider snapshots and parser fixtures. A Debug app build invokes the same universal compiler used by publishing CI. It writes the usage providers and both model adapter archives, their detached signature envelopes, a lock and a signed sequence 1 policy under `Contents/Resources/BundledExtensions`. Enable the preview with the Debug launch argument `-RxCodeExtensionAPI2 YES`. Debug test keys are public fixtures.
+Run `swift test --package-path Extensions` to check provider snapshots and parser fixtures. A Debug app build invokes the same universal compiler used by publishing CI. It writes the usage providers and both model adapter archives, their detached signature envelopes, a lock and a signed sequence 1 policy under `Contents/Resources/BundledExtensions`. Debug test keys are public fixtures.
 
-Set the launch environment variable `RXCODE_SIGNED_VIDEO_ADAPTERS=1` to exercise the signed LTX and Wan adapters. Debug also requires `-RxCodeExtensionAPI2 YES`. An installed Release candidate requires the Release gate, Developer ID signing and the production trust pins. Bundle both adapter releases through `Extensions/bundled.lock.json`, or include both signed adapter archives and envelopes alongside the discovery probe resources. The built-in video mappings provide the default generation settings.
+Set the launch environment variable `RXCODE_SIGNED_VIDEO_ADAPTERS=1` to exercise the signed LTX and Wan adapters. An installed Release candidate requires the Release gate, Developer ID signing and the production trust pins. Bundle both adapter releases through `Extensions/bundled.lock.json`, or include both signed adapter archives and envelopes alongside the discovery probe resources. The built-in video mappings provide the default generation settings.
 
 The protected publishing job reads `active`, `backup`, `keys`, `revocationKey` and `appleSigning` from `Packages/Sources/RxCodeExtensionDistribution/Resources/production-trust.json`. Set the provisional `adHoc` or `developerID` mode for the discovery-probe candidate. Confirm the production choice on both release machines before publishing the usage providers. Under the Developer ID fallback, set the protected environment’s `DEVELOPER_ID_IDENTITY`, `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_APPLE_ID` and `NOTARY_PASSWORD`. CI staples each contributor before measuring its final archive and code hashes.
 
-After publishing, record each exact ID, version and SHA-256 value in the array in `Extensions/bundled.lock.json`. The Release app build downloads the pinned bytes and signed revocation baseline from Flowcy and verifies every archive before code signing the app. Until the production ceremony and rollout gate finish, the production pins stay empty and Release uses its existing providers.
+After publishing, record each exact ID, version and SHA-256 value in the array in `Extensions/bundled.lock.json`. The Release app build downloads the pinned bytes and signed revocation baseline from Flowcy and verifies every archive before code signing the app.

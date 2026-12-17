@@ -70,7 +70,7 @@ extension AppState {
         let watchdogTask = startStreamWatchdog(streamId: streamId, sessionKey: sessionKey,
                                                agentProvider: agentProvider, projectID: projectId, in: window)
         defer { watchdogTask.cancel() }
-        if includeIDEMCP, permissionMode != .plan, projects.contains(where: { $0.id == projectId }) {
+        if includeIDEMCP, permissionMode != .plan, projects.contains(where: { $0.id == projectId && !$0.isGlobalChat }) {
             extensionDevelopmentWorkspaces[streamId] = URL(fileURLWithPath: cwd, isDirectory: true)
         }
         defer { extensionDevelopmentWorkspaces.removeValue(forKey: streamId) }

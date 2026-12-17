@@ -27,6 +27,7 @@
         "MobileAgentConversationUITests/testColdLaunchAgentNotificationOpensCurrentConversation()",
         "MobileAgentConversationUITests/testSelectAndDeleteMultipleAgentMessages()",
         "MobileAgentConversationUITests/testImageStackSwipesWithoutOpeningPhoto()",
+        "MobileAgentConversationUITests/testAgentSentPhotoRendersFromEncryptedStorage()",
         "MobileAgentConversationUITests/testLongPressDeletesOnlyTheSelectedAgentBubble()",
         "MobileAgentConversationUITests/testAssistantMenuKeepsScrollPositionDuringAgentUpdates()",
         "MobileAgentConversationUITests/testRemovingImagePreviewPreservesCaption()",

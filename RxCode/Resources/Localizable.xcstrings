@@ -786,9 +786,6 @@
         }
       }
     },
-    "%@ Model" : {
-
-    },
     "%@ models you upload to Hugging Face, including private ones, appear here." : {
 
     },
@@ -829,6 +826,9 @@
           }
         }
       }
+    },
+    "%@ Options" : {
+
     },
     "%@ Original notification text will be used until it is available." : {
 
@@ -1010,6 +1010,9 @@
           }
         }
       }
+    },
+    "%@?" : {
+
     },
     "%@'s tasks and stories will merge with the Flowcy project's board and sync to every device signed in to your account." : {
       "localizations" : {
@@ -1357,9 +1360,6 @@
         }
       }
     },
-    "%lld extensions need enabling in System Settings" : {
-
-    },
     "%lld files" : {
       "localizations" : {
         "ko" : {
@@ -1405,6 +1405,9 @@
           }
         }
       }
+    },
+    "%lld media models available" : {
+
     },
     "%lld messages queued" : {
       "localizations" : {
@@ -1645,6 +1648,9 @@
 
     },
     "%lld parts" : {
+
+    },
+    "%lld pending approvals" : {
 
     },
     "%lld percent" : {
@@ -2211,6 +2217,12 @@
         }
       }
     },
+    "1:1" : {
+
+    },
+    "1K" : {
+
+    },
     "5 minutes" : {
 
     },
@@ -2422,7 +2434,13 @@
         }
       }
     },
+    "9:16" : {
+
+    },
     "15 minutes" : {
+
+    },
+    "16:9" : {
 
     },
     "30 minutes" : {
@@ -4646,6 +4664,12 @@
     "Appearance" : {
 
     },
+    "Apple Container" : {
+
+    },
+    "Apple Container Setup" : {
+
+    },
     "Apple Foundation Model" : {
       "localizations" : {
         "ko" : {
@@ -4763,6 +4787,9 @@
           }
         }
       }
+    },
+    "Approve in macOS" : {
+
     },
     "Approve risky actions with context" : {
       "localizations" : {
@@ -5091,6 +5118,9 @@
     "Asking agent…" : {
 
     },
+    "Aspect ratio" : {
+
+    },
     "Assign an agent to a task and move it into a chat column to start work." : {
       "localizations" : {
         "ko" : {
@@ -5213,6 +5243,9 @@
       }
     },
     "Audio Devices" : {
+
+    },
+    "Audio format" : {
 
     },
     "Audio level" : {
@@ -5649,9 +5682,6 @@
     "Availability" : {
 
     },
-    "Available to Claude, Codex, ACP clients, and local chat agents through IDE media tools. Codex and downloaded image models can refine attached images. Flowcy currently generates images from text." : {
-
-    },
     "Avatar" : {
 
     },
@@ -5800,6 +5830,9 @@
       }
     },
     "Backdrop" : {
+
+    },
+    "Background" : {
 
     },
     "Bad" : {
@@ -6261,6 +6294,9 @@
     "Browse Flowcy Tools" : {
 
     },
+    "Browse Marketplace" : {
+
+    },
     "Browse Marketplace…" : {
 
     },
@@ -6273,6 +6309,9 @@
           }
         }
       }
+    },
+    "Browse Tags…" : {
+
     },
     "Browse tasks by project and story" : {
       "localizations" : {
@@ -6623,6 +6662,9 @@
     "Change list" : {
 
     },
+    "Change Project Access…" : {
+
+    },
     "Change status" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6845,6 +6887,9 @@
     "Checking setup…" : {
 
     },
+    "Checking tag…" : {
+
+    },
     "Checking threads…" : {
 
     },
@@ -6986,6 +7031,9 @@
 
     },
     "Choose a target" : {
+
+    },
+    "Choose a voice" : {
 
     },
     "Choose Agent…" : {
@@ -7430,6 +7478,9 @@
         }
       }
     },
+    "Claude, Codex, ACP clients and local agents use these defaults. Choose Music for songs and instrumental tracks, or Narration for spoken text." : {
+
+    },
     "Clear" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7569,6 +7620,9 @@
       }
     },
     "Clear Rating" : {
+
+    },
+    "Clear search" : {
 
     },
     "Clear Search" : {
@@ -7911,6 +7965,9 @@
 
     },
     "Cloud filter sync needs attention" : {
+
+    },
+    "Cloud generation uses your Flowcy account allowance. Agents can override model options for individual requests." : {
 
     },
     "Cloud project: syncs through Flowcy. Click to sync now or make it local." : {
@@ -8453,9 +8510,6 @@
     "Compare" : {
 
     },
-    "Compatibility" : {
-
-    },
     "Compatibility Warning" : {
 
     },
@@ -8611,6 +8665,9 @@
       }
     },
     "Configuration incomplete" : {
+
+    },
+    "Configure %@ Options" : {
 
     },
     "Configure a summarization provider in Settings to generate a commit message." : {
@@ -8983,6 +9040,21 @@
 
     },
     "Connections (%lld)" : {
+
+    },
+    "Container" : {
+
+    },
+    "Container Action Failed" : {
+
+    },
+    "Container Unavailable" : {
+
+    },
+    "Containers" : {
+
+    },
+    "Containers using a previous image" : {
 
     },
     "Contains…" : {
@@ -9405,6 +9477,9 @@
     "Couldn't Load Flowcy Voices" : {
 
     },
+    "Couldn’t Load Images" : {
+
+    },
     "Couldn’t Load Marketplace" : {
 
     },
@@ -9486,6 +9561,9 @@
         }
       }
     },
+    "Couldn’t update extension" : {
+
+    },
     "Couldn’t Update Task Model" : {
 
     },
@@ -9530,6 +9608,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "创建"
+          }
+        }
+      }
+    },
+    "Create %@ from the new image and keep %@ stopped?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create %1$@ from the new image and keep %2$@ stopped?"
           }
         }
       }
@@ -9595,6 +9683,9 @@
       }
     },
     "Create a second agent so they can work together." : {
+
+    },
+    "Create a stopped container using the new image defaults. The original stays intact for rollback." : {
 
     },
     "Create a token on Hugging Face…" : {
@@ -10056,6 +10147,9 @@
         }
       }
     },
+    "Created from" : {
+
+    },
     "Creates an isolated worktree so this chat works without touching the main checkout." : {
       "localizations" : {
         "zh-Hans" : {
@@ -10225,6 +10319,9 @@
           }
         }
       }
+    },
+    "Current tag" : {
+
     },
     "Current version" : {
       "localizations" : {
@@ -11061,6 +11158,9 @@
         }
       }
     },
+    "Delete Container…" : {
+
+    },
     "Delete Data" : {
 
     },
@@ -11459,6 +11559,9 @@
     "Deleted agent" : {
 
     },
+    "Deletes this container and its writable layer. Named volumes and bind mount sources remain." : {
+
+    },
     "Deleting \"%@\"…" : {
       "localizations" : {
         "ko" : {
@@ -11817,9 +11920,6 @@
         }
       }
     },
-    "Development" : {
-
-    },
     "Device" : {
 
     },
@@ -11843,6 +11943,9 @@
 
     },
     "Diff" : {
+
+    },
+    "Digest" : {
 
     },
     "Direct · LAN%@" : {
@@ -11896,6 +11999,9 @@
           }
         }
       }
+    },
+    "Disable this extension in RxCode?" : {
+
     },
     "Disable this extension?" : {
 
@@ -12045,6 +12151,15 @@
           }
         }
       }
+    },
+    "Docker Hub · Official images" : {
+
+    },
+    "Docker Hub · Search results" : {
+
+    },
+    "Docker Official Image" : {
+
     },
     "Docs" : {
       "localizations" : {
@@ -12709,6 +12824,9 @@
     "Duplicate…" : {
 
     },
+    "Duration · %lld seconds" : {
+
+    },
     "e.g. Priority board" : {
       "localizations" : {
         "zh-Hans" : {
@@ -12738,6 +12856,9 @@
           }
         }
       }
+    },
+    "Each render can only use files in the active project or worktree." : {
+
     },
     "Each run of this task and the agent's log will show here." : {
 
@@ -13309,6 +13430,9 @@
         }
       }
     },
+    "Enable in RxCode" : {
+
+    },
     "Enable MCP Server" : {
       "localizations" : {
         "zh-Hans" : {
@@ -13344,6 +13468,9 @@
           }
         }
       }
+    },
+    "Enable or disable in RxCode" : {
+
     },
     "Enable RxCode in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen RxCode." : {
 
@@ -13486,6 +13613,9 @@
       }
     },
     "Enter a provider voice ID" : {
+
+    },
+    "Enter a repository with an optional tag or SHA-256 digest, without a URL scheme." : {
 
     },
     "Enter a valid web address" : {
@@ -14008,6 +14138,9 @@
         }
       }
     },
+    "Exposed ports" : {
+
+    },
     "Expression" : {
       "localizations" : {
         "zh-Hans" : {
@@ -14040,10 +14173,10 @@
     "Extension Details" : {
 
     },
-    "Extension discovery failed" : {
+    "Extension installation failed" : {
 
     },
-    "Extension installation failed" : {
+    "Extension Preview" : {
 
     },
     "Extension tools changed. Reconnect if your agent still shows the old list." : {
@@ -14449,6 +14582,9 @@
         }
       }
     },
+    "Filter loaded tags" : {
+
+    },
     "Filter refs" : {
 
     },
@@ -14691,6 +14827,9 @@
         }
       }
     },
+    "Flowcy · %@" : {
+
+    },
     "Flowcy Account" : {
       "localizations" : {
         "ko" : {
@@ -14707,16 +14846,10 @@
         }
       }
     },
-    "Flowcy Catalog" : {
-
-    },
     "Flowcy Cloud" : {
 
     },
     "Flowcy Default" : {
-
-    },
-    "Flowcy Marketplace" : {
 
     },
     "Flowcy project" : {
@@ -15204,6 +15337,9 @@
 
     },
     "Generate and Create" : {
+
+    },
+    "Generate audio" : {
 
     },
     "Generate condition with AI" : {
@@ -16777,6 +16913,9 @@
         }
       }
     },
+    "Install an extension from Marketplace or create one in a project chat." : {
+
+    },
     "Install an extension in Chrome, or choose the folder that contains your Chrome profiles." : {
 
     },
@@ -18136,6 +18275,9 @@
     "Load more commits" : {
 
     },
+    "Load More Tags" : {
+
+    },
     "Load teams" : {
 
     },
@@ -18250,6 +18392,9 @@
 
     },
     "Loading history…" : {
+
+    },
+    "Loading images…" : {
 
     },
     "Loading mailbox…" : {
@@ -18448,7 +18593,13 @@
     "Local development build." : {
 
     },
+    "Local digest" : {
+
+    },
     "Local files and changes" : {
+
+    },
+    "Local image" : {
 
     },
     "Local Models" : {
@@ -18550,7 +18701,22 @@
         }
       }
     },
+    "macOS Access…" : {
+
+    },
+    "macOS approval required" : {
+
+    },
+    "macOS Approvals" : {
+
+    },
+    "macOS Approvals…" : {
+
+    },
     "macOS doesn't list Siri voices for apps. To use a Siri voice, select it as the System Voice in System Settings → Accessibility → Read & Speak, then choose Spoken Content System Voice here. Speech speed may not apply to every Siri voice." : {
+
+    },
+    "macOS Extension Access" : {
 
     },
     "macOS notifications are turned off for RxCode. Allow them in System Settings to see desktop banners." : {
@@ -18754,9 +18920,6 @@
       }
     },
     "Manage Extension" : {
-
-    },
-    "Manage Extensions" : {
 
     },
     "Manage Extensions…" : {
@@ -19300,6 +19463,9 @@
         }
       }
     },
+    "Media Options" : {
+
+    },
     "median %@ tokens" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19657,6 +19823,9 @@
         }
       }
     },
+    "Model default" : {
+
+    },
     "Model Default" : {
 
     },
@@ -19739,9 +19908,6 @@
           }
         }
       }
-    },
-    "Models are grouped by their image, video, and audio labels. Flowcy uses your signed-in account and account allowance." : {
-
     },
     "Models…" : {
 
@@ -19907,6 +20073,9 @@
     "Moves the branch to %@. Later commits’ changes stay staged." : {
 
     },
+    "MP3" : {
+
+    },
     "MP4 · Render complete" : {
 
     },
@@ -19934,6 +20103,9 @@
           }
         }
       }
+    },
+    "my-container" : {
+
     },
     "my-project" : {
       "extractionState" : "stale",
@@ -20000,9 +20172,6 @@
         }
       }
     },
-    "Native ExtensionKit contributors enabled for RxCode workspaces." : {
-
-    },
     "Needs approval" : {
 
     },
@@ -20026,6 +20195,9 @@
 
     },
     "needs your approval" : {
+
+    },
+    "Networking" : {
 
     },
     "Neutral" : {
@@ -21118,9 +21290,6 @@
     "No emails yet" : {
 
     },
-    "No Enabled Extensions" : {
-
-    },
     "No Entities Yet" : {
 
     },
@@ -21179,6 +21348,9 @@
 
     },
     "No Extensions" : {
+
+    },
+    "No Extensions Installed" : {
 
     },
     "No file changes" : {
@@ -21256,6 +21428,9 @@
           }
         }
       }
+    },
+    "No Local Images" : {
+
     },
     "No Local Models" : {
 
@@ -21443,6 +21618,12 @@
 
     },
     "No models downloaded" : {
+
+    },
+    "No mounts" : {
+
+    },
+    "No music models available" : {
 
     },
     "No neural local TTS models installed yet." : {
@@ -21869,6 +22050,9 @@
         }
       }
     },
+    "No Running Containers" : {
+
+    },
     "No running targets" : {
 
     },
@@ -21969,6 +22153,9 @@
           }
         }
       }
+    },
+    "No Stopped Containers" : {
+
     },
     "No stories in the default view." : {
       "localizations" : {
@@ -22103,6 +22290,9 @@
           }
         }
       }
+    },
+    "No tags listed. Open an exact reference to pull a version." : {
+
     },
     "No tags on this project yet." : {
       "localizations" : {
@@ -22816,6 +23006,9 @@
     "One of this agent's own jobs succeeds, fails or is cancelled. When off, the agent still hears about successes and failures, but not cancellations." : {
 
     },
+    "One Project" : {
+
+    },
     "One provider's limit. Its height is the share of that limit used at that moment; it drops when the limit resets." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -22911,6 +23104,9 @@
 
     },
     "Open a cloud project in a folder on this Mac to see and run its tasks." : {
+
+    },
+    "Open a local image to run a container." : {
 
     },
     "Open a new chat with this model selected" : {
@@ -23009,6 +23205,9 @@
 
     },
     "Open Git Window" : {
+
+    },
+    "Open Image Reference…" : {
 
     },
     "Open Implementation" : {
@@ -23266,6 +23465,9 @@
       }
     },
     "Open Read & Speak Settings…" : {
+
+    },
+    "Open Reference…" : {
 
     },
     "Open Repository" : {
@@ -24053,6 +24255,9 @@
         }
       }
     },
+    "Permanently delete %@ and its writable layer?" : {
+
+    },
     "Permanently delete all recorded coding analytics and ratings from this Mac. Your chats and previously exported files are kept." : {
 
     },
@@ -24480,6 +24685,9 @@
         }
       }
     },
+    "Platforms" : {
+
+    },
     "Play" : {
 
     },
@@ -24820,6 +25028,9 @@
         }
       }
     },
+    "Project access" : {
+
+    },
     "Project Cards" : {
 
     },
@@ -24837,9 +25048,6 @@
       }
     },
     "Project Default" : {
-
-    },
-    "Project files and finished videos will be kept." : {
 
     },
     "Project Groups" : {
@@ -25164,6 +25372,9 @@
     "Publish Branch…" : {
 
     },
+    "Publish Image…" : {
+
+    },
     "Publish this branch to its remote" : {
 
     },
@@ -25179,13 +25390,13 @@
     "Publish…" : {
 
     },
+    "Published port" : {
+
+    },
     "Published to Flowcy" : {
 
     },
     "Published v%lld." : {
-
-    },
-    "Publisher" : {
 
     },
     "Publishes the model, 11 textures and 8 motions. Reference images and your design conversation stay out of the upload." : {
@@ -25213,6 +25424,12 @@
         }
       }
     },
+    "Pull Again…" : {
+
+    },
+    "Pull an image from Discover or open a registry reference." : {
+
+    },
     "Pull and Push" : {
 
     },
@@ -25220,6 +25437,9 @@
 
     },
     "Pull from %@" : {
+
+    },
+    "Pull Image…" : {
 
     },
     "Pull request" : {
@@ -25235,6 +25455,9 @@
 
     },
     "Pulling %@…" : {
+
+    },
+    "Pulling a tag replaces its local image reference. Existing containers keep their original image until you explicitly recreate them." : {
 
     },
     "Pulling…" : {
@@ -25281,6 +25504,12 @@
         }
       }
     },
+    "Push to" : {
+
+    },
+    "Push to %@? This can replace a remote tag." : {
+
+    },
     "Push to the remote automatically, or keep the commit local." : {
       "localizations" : {
         "ko" : {
@@ -25310,6 +25539,9 @@
 
     },
     "Puts this prompt in the message box" : {
+
+    },
+    "Quality" : {
 
     },
     "Quantization" : {
@@ -25586,6 +25818,9 @@
         }
       }
     },
+    "Read and write" : {
+
+    },
     "Read contacts through RxCode." : {
 
     },
@@ -25593,6 +25828,9 @@
 
     },
     "Read local usage, rate limits and task costs." : {
+
+    },
+    "Read only" : {
 
     },
     "Read project files, excluding sensitive files." : {
@@ -25619,7 +25857,16 @@
     "Reading README…" : {
 
     },
+    "README" : {
+
+    },
+    "README and versions" : {
+
+    },
     "README not analyzed" : {
+
+    },
+    "README Unavailable" : {
 
     },
     "Reads Antigravity quota windows using your existing agy CLI login." : {
@@ -25793,6 +26040,12 @@
     "Records prompts, model history, usage-limit snapshots, session timing, reported tokens and ratings. Nothing is uploaded automatically." : {
 
     },
+    "Recreate to update" : {
+
+    },
+    "Recreate…" : {
+
+    },
     "Recurring (cron)" : {
 
     },
@@ -25828,6 +26081,9 @@
           }
         }
       }
+    },
+    "Reference" : {
+
     },
     "Referenced in /tmp" : {
 
@@ -25980,6 +26236,9 @@
     "Refreshing tools…" : {
 
     },
+    "Refreshing…" : {
+
+    },
     "Regenerate" : {
       "localizations" : {
         "ko" : {
@@ -26019,7 +26278,6 @@
       }
     },
     "Registry" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -26035,7 +26293,19 @@
         }
       }
     },
+    "Registry digest" : {
+
+    },
+    "Registry image" : {
+
+    },
     "Registry Unavailable" : {
+
+    },
+    "registry.example.com/team/app:1.0" : {
+
+    },
+    "registry.example.com/team/app:stable" : {
 
     },
     "Reindex all threads" : {
@@ -26360,6 +26630,9 @@
     "Remove %@ and its bubble" : {
 
     },
+    "Remove %@ from this Mac?" : {
+
+    },
     "Remove %@?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -26446,6 +26719,9 @@
 
     },
     "Remove integration…" : {
+
+    },
+    "Remove Local Image…" : {
 
     },
     "Remove MCP server?" : {
@@ -26596,6 +26872,9 @@
 
     },
     "Remove this look?" : {
+
+    },
+    "Remove this reference from this Mac. Remote tags and volumes are unchanged." : {
 
     },
     "Remove this release repository?" : {
@@ -26869,6 +27148,9 @@
     "Repeat" : {
 
     },
+    "Replace %@" : {
+
+    },
     "Replace RELEASE_TOKEN secret" : {
       "localizations" : {
         "ko" : {
@@ -27042,6 +27324,9 @@
     "Reset %@ to Here" : {
 
     },
+    "Reset Defaults" : {
+
+    },
     "Reset Desktop Position" : {
 
     },
@@ -27115,6 +27400,9 @@
       }
     },
     "Resetting…" : {
+
+    },
+    "Resolution" : {
 
     },
     "Resolve Conflict…" : {
@@ -27321,6 +27609,9 @@
     "Retry Uninstall" : {
 
     },
+    "Retry Uninstall…" : {
+
+    },
     "Retry with HTTP Callback" : {
 
     },
@@ -27350,6 +27641,9 @@
         }
       }
     },
+    "Reused resources" : {
+
+    },
     "Reveal in Finder" : {
       "localizations" : {
         "ko" : {
@@ -27376,6 +27670,9 @@
 
     },
     "Review" : {
+
+    },
+    "Review access required by macOS" : {
 
     },
     "Review approval" : {
@@ -27420,6 +27717,9 @@
 
     },
     "Review instructions" : {
+
+    },
+    "Review macOS Access…" : {
 
     },
     "Review model" : {
@@ -27669,7 +27969,13 @@
     "Run commands or built-in actions when a session starts or stops. Hooks are configured per project." : {
 
     },
+    "Run Container…" : {
+
+    },
     "Run Destination: %@" : {
+
+    },
+    "Run detached with the image’s default command and no published host ports." : {
 
     },
     "Run every action without asking." : {
@@ -28025,6 +28331,15 @@
       }
     },
     "Runtime" : {
+
+    },
+    "Runtime ready" : {
+
+    },
+    "Runtime unavailable" : {
+
+    },
+    "Runtime Unavailable" : {
 
     },
     "Runtimes" : {
@@ -28755,6 +29070,9 @@
     "Search agents and models" : {
 
     },
+    "Search Docker Hub" : {
+
+    },
     "Search Docs" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -28803,6 +29121,9 @@
           }
         }
       }
+    },
+    "Search extensions" : {
+
     },
     "Search Failed" : {
 
@@ -31022,7 +31343,7 @@
         }
       }
     },
-    "Sign in to Flowcy to load cloud media models." : {
+    "Sign in to Flowcy to load cloud models." : {
 
     },
     "Sign in to Flowcy to send notifications." : {
@@ -31871,6 +32192,12 @@
     "Start Voice Mode (%@)" : {
 
     },
+    "Start with the original image and launch settings." : {
+
+    },
+    "Start…" : {
+
+    },
     "Started" : {
 
     },
@@ -31942,6 +32269,9 @@
 
     },
     "Stashing changes…" : {
+
+    },
+    "State" : {
 
     },
     "Status" : {
@@ -32101,6 +32431,12 @@
     "Stop Speaking" : {
 
     },
+    "Stop the running process in this container." : {
+
+    },
+    "Stop this container and recreate it to apply the new image." : {
+
+    },
     "Stop Voice" : {
 
     },
@@ -32126,7 +32462,13 @@
     "Stop Window Preview" : {
 
     },
+    "Stop…" : {
+
+    },
     "Stopping current response…" : {
+
+    },
+    "Storage" : {
 
     },
     "Storage and Cache" : {
@@ -33999,6 +34341,9 @@
     "The worker’s folder is no longer accessible." : {
 
     },
+    "The writable layer, custom commands, environment, resource settings, networks, and routes are not copied." : {
+
+    },
     "Theme" : {
       "localizations" : {
         "en" : {
@@ -34063,6 +34408,9 @@
 
     },
     "These comments haven’t been sent yet." : {
+
+    },
+    "These defaults apply only to this model. Agents can override them for individual requests." : {
 
     },
     "These instructions are included with every agent turn in this project, after the global prompt." : {
@@ -34262,6 +34610,9 @@
 
     },
     "This command deletes files outside the project or has an unclear target." : {
+
+    },
+    "This container still uses the previous image. Recreate it to apply the update." : {
 
     },
     "This deletes all contents of selected folders, including any files shared with other threads. This cannot be undone." : {
@@ -34564,9 +34915,6 @@
           }
         }
       }
-    },
-    "This stops rendering %@. Project files and finished videos will be kept." : {
-
     },
     "This storyboard is empty. Ask the agent for a draft, or open it and describe your own scenes." : {
 
@@ -35279,16 +35627,16 @@
     "Uninstall %@?" : {
 
     },
+    "Uninstall %@…" : {
+
+    },
     "Uninstall CLI…" : {
 
     },
     "Uninstall Downloaded Chrome?" : {
 
     },
-    "Uninstall incomplete" : {
-
-    },
-    "Uninstall this extension?" : {
+    "Uninstall failed" : {
 
     },
     "Uninstall…" : {
@@ -35493,6 +35841,9 @@
     "Update %@" : {
 
     },
+    "Update available" : {
+
+    },
     "Update available: %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -35509,6 +35860,9 @@
     "Update Extension" : {
 
     },
+    "Update Image…" : {
+
+    },
     "Update to %@" : {
 
     },
@@ -35521,6 +35875,9 @@
           }
         }
       }
+    },
+    "Update…" : {
+
     },
     "Updated" : {
 
@@ -35705,7 +36062,13 @@
     "Use + in the toolbar to add a project." : {
 
     },
+    "Use 2–63 letters, digits, dots, underscores or hyphens. Start with a letter or digit." : {
+
+    },
     "Use a %@ API key with read access to the selected scope. Stored only in Keychain." : {
+
+    },
+    "Use a Docker Hub name or a registry host and repository. The default tag is latest. Pull uses Apple container’s saved registry login." : {
 
     },
     "Use a GitHub repository that exposes .claude-plugin/marketplace.json." : {
@@ -35809,9 +36172,6 @@
     "Use light appearance" : {
 
     },
-    "Use Manage Extensions to enable an installed contributor, or ask an agent to create one in a project chat." : {
-
-    },
     "Use plan host (%@)" : {
 
     },
@@ -35830,6 +36190,9 @@
           }
         }
       }
+    },
+    "Use Tags or open an exact image reference." : {
+
     },
     "Use the filter button to hide providers or limits. Your choice is remembered." : {
       "extractionState" : "stale",
@@ -36033,6 +36396,9 @@
       }
     },
     "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into RxCode." : {
+
+    },
+    "Uses Apple container’s registry login. A new local tag is kept even if the push fails." : {
 
     },
     "Uses existing agent connections" : {
@@ -36254,6 +36620,9 @@
         }
       }
     },
+    "Verified by RxCode" : {
+
+    },
     "Verifying" : {
       "localizations" : {
         "ko" : {
@@ -36470,6 +36839,15 @@
     "View History" : {
 
     },
+    "View Image" : {
+
+    },
+    "View Local" : {
+
+    },
+    "View Local Image" : {
+
+    },
     "View Migration" : {
 
     },
@@ -36504,6 +36882,9 @@
           }
         }
       }
+    },
+    "View preview image" : {
+
     },
     "View question" : {
 
@@ -36719,6 +37100,9 @@
           }
         }
       }
+    },
+    "WAV" : {
+
     },
     "We'll email a verification link to this address. It expires after 24 hours." : {
       "localizations" : {

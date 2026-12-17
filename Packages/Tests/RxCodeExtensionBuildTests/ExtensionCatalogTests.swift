@@ -39,10 +39,82 @@ private actor Registrations {
         events.append("deactivate " + version)
         if version == failingVersion { throw CocoaError(.fileNoSuchFile) }
     }
+    func suspend(_ release: InstalledRelease) { events.append("suspend " + release.envelope.version) }
     func block(_ id: String) { events.append("block " + id) }
 }
 
 @Suite struct ExtensionCatalogTests {
+    @Test func optionalArtworkAndInstallerErrors() throws {
+        func decode(_ extra: String) throws -> CatalogExtensionRelease {
+            let json = """
+            {"id":"dev.demo","name":"Demo","version":"1","pluginApi":"2.0","size":123,
+            "sha256":"","signatureFormat":"","signature":"","keyId":"","cdhashes":""\(extra)}
+            """
+            return try JSONDecoder().decode(CatalogExtensionRelease.self, from: Data(json.utf8))
+        }
+        #expect(try decode("").iconURL == nil)
+        let item = try decode(#","iconUrl":"https://assets.example/icon.webp","imageUrl":"file:///private/preview""#)
+        #expect(item.iconURL?.host == "assets.example")
+        #expect(item.imageURL == nil)
+        #expect(ExtensionCatalogService.InstallError.busy.localizedDescription.contains("in progress"))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_LIVE_MARKETPLACE"] == "1"))
+    func publishedUsageProviders() async throws {
+        let pins = try #require(ExtensionProductionTrust.bundled)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let policy = try ExtensionRevocationStore(file: root.appending(path: "revocations"), publicKey: pins.revocationKey)
+        let host = ExtensionCatalogService(support: root, keys: pins.keys, revocations: policy,
+            catalog: FlowcyExtensionCatalog(accessToken: { _ in nil }), developerIDSignedKeys: Set(pins.keys.keys),
+            activate: { _ in }, deactivate: { _ in }, blocked: { _ in })
+        try await host.refreshRevocations()
+        _ = try #require(await policy.current)
+        let releases = try await host.available()
+        #if arch(arm64)
+        let renderer = try #require(releases.first { $0.id == "app.rxlab.extensions.motionswift" })
+        try await host.install(renderer, explicit: true)
+        let verifiedRenderer = try await host.verifiedForActivation(id: renderer.id)
+        #expect(verifiedRenderer.manifest.isMotionSwiftRenderer)
+        #endif
+        for provider in ["github-ci", "vercel", "neon", "turso", "cloudflare", "ai-limits",
+                         "ai-usage", "acp-antigravity", "acp-opencode"] {
+            let release = try #require(releases.first { $0.id == "app.rxlab.extensions." + provider })
+            #expect(release.keyId == pins.active)
+            try await host.install(release, explicit: true)
+            let installed = try await host.verifiedForActivation(id: release.id)
+            #expect(installed.envelope == release.envelope)
+            #expect(!installed.manifest.isMotionSwiftRenderer)
+        }
+    }
+
+    #if DEBUG
+    @Test func signedUsageMarketplaceDownload() async throws {
+        guard let url = ProcessInfo.processInfo.environment["RXCODE_USAGE_TEST_CATALOG"].flatMap(URL.init(string:)),
+              url.host == "127.0.0.1" else { return }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vectors = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Extensions/TestVectors/verification.json")
+        struct Trust: Decodable { let keys: [String: Data]; let revocationKey: Data }
+        let trust = try JSONDecoder().decode(Trust.self, from: Data(contentsOf: vectors))
+        let policy = try ExtensionRevocationStore(file: root.appending(path: "revocations"), publicKey: trust.revocationKey)
+        let monitor = Registrations()
+        let host = ExtensionCatalogService(support: root, keys: trust.keys, revocations: policy,
+            catalog: FlowcyExtensionCatalog(testBaseURL: url), activate: { try await monitor.activate($0) },
+            deactivate: { try await monitor.deactivate($0) }, blocked: { await monitor.block($0) })
+        try await host.refreshRevocations()
+        let releases = try await host.available()
+        let usage = try #require(releases.first { $0.id == "app.rxlab.extensions.ai-usage" })
+        #expect(usage.manifest?.contributes.usageProviders?.first?.pluginID == "ai-usage")
+        try await host.install(usage, explicit: true)
+        let installed = try await host.verifiedForActivation(id: usage.id)
+        #expect(installed.source == .flowcy)
+        #expect(installed.envelope == usage.envelope)
+        #expect(await monitor.events == ["activate " + usage.version])
+    }
+    #endif
+
     @Test func packagedRenderer() async throws {
         guard let path = ProcessInfo.processInfo.environment["RXCODE_RENDER_FIXTURE"] else { return }
         let root = URL(filePath: path)
@@ -100,6 +172,10 @@ private actor Registrations {
             try Data(manifest.utf8).write(to: source.appending(path: "extension.json"))
             let bundle = root.appending(path: version + "/Lifecycle.app")
             try ExtensionPackageBuilder.build(directory: source, output: bundle, signer: "-")
+            let info = try Data(contentsOf: bundle.appending(path: "Contents/Extensions/Service.appex/Contents/Info.plist"))
+            let plist = try #require(try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any])
+            let attributes = try #require(plist["EXAppExtensionAttributes"] as? [String: String])
+            #expect(attributes["EXExtensionPointIdentifier"] == "app.rxlab.flowcy.code.workspace-service")
             let archive = root.appending(path: version + ".zip")
             let metadata = try ExtensionPackageBuilder.package(bundle: bundle, archive: archive)
             let signed = try ExtensionReleaseEnvelope(keyId: keyID, id: id, version: version, pluginApi: metadata.pluginApi,
@@ -121,7 +197,7 @@ private actor Registrations {
         func service() -> ExtensionCatalogService {
             ExtensionCatalogService(support: support, keys: keys, revocations: policy, catalog: catalog,
                                     activate: { try await monitor.activate($0) }, deactivate: { try await monitor.deactivate($0) },
-                                    blocked: { await monitor.block($0) })
+                                    suspend: { await monitor.suspend($0) }, blocked: { await monitor.block($0) })
         }
         let host = service()
         let bundled = BundledUsageExtensions(directory: root)
@@ -164,8 +240,13 @@ private actor Registrations {
         await #expect(throws: ExtensionVerificationError.badSignature) { try await host.verifiedForActivation(id: id) }
         try original.write(to: stored)
         try await host.setEnabled(false, id: id)
+        #expect(await monitor.events.last == "suspend 2.0")
+        #expect(try await service().isDisabled(id: id))
+        await #expect(throws: ExtensionCatalogService.InstallError.disabled) { try await host.verifiedForActivation(id: id) }
         #expect(try await service().install(update.0, envelope: update.1, source: .bundled) == nil)
         try await host.setEnabled(true, id: id)
+        #expect(await monitor.events.last == "activate 2.0")
+        #expect(try await !service().isDisabled(id: id))
         try await host.uninstall(id: id)
         let restarted = service()
         #expect(try await restarted.isUninstalled(id: id))

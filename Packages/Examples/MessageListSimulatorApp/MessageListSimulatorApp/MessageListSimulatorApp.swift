@@ -166,7 +166,7 @@ private struct DemoMessageRow: View {
     }
 }
 
-private struct DemoMessage: MessageListItem {
+private nonisolated struct DemoMessage: MessageListItem {
     let id = UUID()
     var text: String
     var isUserMessage: Bool

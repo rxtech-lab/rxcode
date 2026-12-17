@@ -168,7 +168,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
-        "revision" : "e21c54f0b826a73db2c5008ccb1b84945e19fbc0"
+        "revision" : "a9dbabc416d2751012cd64eabc258782fc19f14d",
+        "version" : "1.9.1"
       }
     },
     {
@@ -176,8 +177,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAttachmentField.git",
       "state" : {
-        "revision" : "ffddf10eba1a8c7295bcfbf8dcd03588aac666ba",
-        "version" : "0.1.1"
+        "revision" : "0aae1212435a17537431f6bf3fdf95dfdf3784ac",
+        "version" : "0.1.0"
       }
     },
     {

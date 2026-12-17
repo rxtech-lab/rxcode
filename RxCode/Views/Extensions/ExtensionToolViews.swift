@@ -1,6 +1,66 @@
 import SwiftUI
 
+struct MarketplaceIcon: View {
+    let name: String
+    let url: URL?
+    var size: CGFloat = 48
+    var fallback: InstalledExtensionMetadata.Icon = .none
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else if fallback != .none {
+                ExtensionIconView(icon: fallback, size: size)
+            } else {
+                Image(systemName: name == "MotionSwift" ? "film.stack" : "puzzlepiece.extension")
+                    .font(.system(size: size * 0.49, weight: .medium)).foregroundStyle(.tint)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(.tint.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+        .accessibilityHidden(true)
+    }
+}
+
+struct MarketplacePreview: View {
+    let url: URL
+    @State private var showing = false
+
+    var body: some View {
+        Button {
+            showing = true
+        } label: {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFit().frame(width: 86, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View preview image")
+        .sheet(isPresented: $showing) {
+            NavigationStack {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFit() }
+                    else if phase.error != nil {
+                        ContentUnavailableView("Preview unavailable", systemImage: "photo")
+                    } else { ProgressView() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding()
+                .navigationTitle("Extension Preview")
+                .toolbar { Button("Done") { showing = false } }
+            }
+            .frame(minWidth: 600, minHeight: 420)
+        }
+    }
+}
+
 struct MarketplaceReleaseRow: View {
+    let iconURL: URL?
     let name: String
     let version: String
     let publisher: String
@@ -11,10 +71,7 @@ struct MarketplaceReleaseRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: name == "MotionSwift" ? "film.stack" : "puzzlepiece.extension")
-                .font(.title).foregroundStyle(.tint)
-                .frame(width: 48, height: 48)
-                .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
+            MarketplaceIcon(name: name, url: iconURL)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(verbatim: name).font(.headline)

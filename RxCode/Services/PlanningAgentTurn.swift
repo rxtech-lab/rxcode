@@ -133,21 +133,37 @@ nonisolated struct AgentTurnBuffer {
 
 extension AppState {
     func debateTurn(
-        model: AgentModel, prompt: String, cwd: String, questions: CodingPlanQuestions? = nil,
+        room: CodingPlanRoom, step: CodingPlan.Step, cwd: String, questions: CodingPlanQuestions,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
     ) async throws -> PlanningTurn {
-        guard let parts = planningACPSelectionParts(for: model),
-              acpClients.contains(where: { $0.id == parts.clientId && Self.isAntigravityClient($0) }) else {
-            return try await planningTurn(model: model, prompt: prompt, cwd: cwd, questions: questions, onUpdate: onUpdate)
+        let model = room.plan.speaker(for: step).model
+        let antigravity = planningACPSelectionParts(for: model).map { parts in
+            acpClients.contains { $0.id == parts.clientId && Self.isAntigravityClient($0) }
+        } ?? false
+        func canRetry(_ error: PlanningTurnError) -> Bool {
+            if model.provider == .flowcy {
+                return error.isEmptyResponse || FlowcyCloudBackend.StreamFailure(rawValue: error.message) != nil
+            }
+            return antigravity && error.isEmptyResponse
         }
-        let instruction = "Return your complete contribution as a nonempty assistant text message in the requested format."
         do {
-            return try await planningTurn(model: model, prompt: prompt + "\n\n" + instruction,
+            return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: antigravity ? .antigravity : .standard),
                                           cwd: cwd, questions: questions, onUpdate: onUpdate)
-        } catch let error as PlanningTurnError where error.isEmptyResponse {
+        } catch let error as PlanningTurnError where canRetry(error) {
             try Task.checkCancellation()
-            let retry = prompt + "\n\nThe previous turn produced no visible answer. Answer directly without tools. " + instruction
-            return try await planningTurn(model: model, prompt: retry, cwd: cwd, questions: questions, onUpdate: onUpdate)
+            // Start a fresh stream from the saved debate and any answers. Never
+            // replay the failed stream's partial text or request its tools again.
+            guard !questions.hasPendingQuestion else { throw error }
+            onUpdate(PlanningTurn())
+            do {
+                return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: .textOnly),
+                                              cwd: cwd, onUpdate: onUpdate)
+            } catch let retry as PlanningTurnError where canRetry(retry) {
+                if model.provider == .flowcy {
+                    throw PlanningTurnError(message: "Flowcy could not finish this turn even after a text-only retry. Resume to retry this turn or change the model.")
+                }
+                throw PlanningTurnError(message: "Antigravity returned no text after a second attempt without debate tools. Resume to retry this turn or change the model.", isEmptyResponse: true)
+            }
         }
     }
 

@@ -202,13 +202,21 @@ final class CodingPlanTests: XCTestCase {
     }
 
     func testReviewerDisconnectingDuringQuestionRetriesWithAnswer() async throws {
+        try await checkInterruptedQuestion(reviewer: reviewer, isError: true)
+    }
+
+    func testAntigravityEmptyReplyWaitsForPendingAnswerBeforeRetrying() async throws {
+        try await checkInterruptedQuestion(reviewer: configureGeminiReviewer(), isError: false)
+    }
+
+    private func checkInterruptedQuestion(reviewer: AgentModel, isError: Bool) async throws {
         let observer = await observeQuestions()
         defer { observer.cancel() }
         let writer = backend(.codex), critic = backend(.acp)
         await answer("Draft", using: writer)
         await answer("Review retention", using: writer)
         let (disconnect, signal) = AsyncStream<Void>.makeStream()
-        await critic.enqueueScript([.result(sessionId: "disconnected", isError: true, sideEffect: {
+        await critic.enqueueScript([.result(sessionId: "disconnected", isError: isError, sideEffect: {
             for await _ in disconnect { break }
         })], forCwd: repo.path)
         await answer("Keep two copies.", using: critic)
@@ -241,25 +249,102 @@ final class CodingPlanTests: XCTestCase {
         let reviews = await critic.receivedRequests
         XCTAssertEqual(reviews.count, 2)
         XCTAssertTrue(reviews.last?.prompt.contains("How many copies?\n\nTwo") == true)
+        XCTAssertNotNil(reviews.last?.askUser)
         XCTAssertNil(room.plan.lastError)
         XCTAssertNil(room.plan.nextStep)
         XCTAssertEqual(room.plan.contributions.filter(\.isUserMessage).count, 1)
     }
 
-    func testAntigravityDebateRetriesEmptyReplyWithFreshStream() async throws {
+    private func configureGeminiReviewer() -> AgentModel {
         state.acpClients = [.init(id: "antigravity", displayName: "Antigravity",
-                                  launch: .binary(path: "/mock/agy", args: [], env: [:]), models: ["review"])]
-        let model = AgentModel(provider: .acp, id: "antigravity::review", displayName: "Review")
-        let critic = backend(.acp)
-        await critic.enqueueScript([.init(delay: 0, event: .thinkingDelta("Thinking")), .result(sessionId: "empty")],
-                                   forCwd: repo.path)
-        await answer("Review complete", using: critic)
-        let turn = try await state.debateTurn(model: model, prompt: "Review changes", cwd: repo.path)
-        XCTAssertEqual(turn.text, "Review complete")
+                                  launch: .binary(path: "/mock/agy", args: [], env: [:]), models: ["gemini-4-neon"])]
+        return AgentModel(provider: .acp, id: "antigravity::gemini-4-neon", displayName: "Gemini 4 Neon")
+    }
+
+    func testAntigravityDebateRetriesEmptyReplyWithFreshStream() async throws {
+        let model = configureGeminiReviewer()
+        let writer = backend(.codex), critic = backend(.acp)
+        for text in ["Keep backups", "Review retention", "First review", "Final plan"] {
+            await answer(text, using: writer)
+        }
+        await critic.enqueueScript([
+            .init(delay: 0, event: .thinkingDelta("Thinking")),
+            .init(delay: 0, event: .toolCallStarted(id: "cmd", name: "Bash")),
+            .result(sessionId: "empty")
+        ], forCwd: repo.path)
+        await answer("On air: Limit backup size.\nSecond review", using: critic)
+        let id = try await state.startCodingPlan(goal: "Plan backups", source: "",
+            configuration: .init(planner: planner, reviewers: [
+                .init(model: planner, prompt: "Check retention."), .init(model: model, prompt: "Check storage.")
+            ]), project: project, worktreePath: nil, worktreeBranch: nil, in: window)
+        let room = try XCTUnwrap(state.codingPlanRoom(for: id))
+        await room.task?.value
+        XCTAssertNil(room.plan.lastError)
+        XCTAssertNil(room.plan.nextStep)
+        XCTAssertEqual(room.plan.contributions.filter { $0.role == "Reviewer 2" }.map(\.text), ["Second review"])
+        XCTAssertEqual(room.plan.versions.last?.markdown, "Final plan")
         let requests = await critic.receivedRequests
         XCTAssertEqual(requests.count, 2)
-        XCTAssertNotEqual(requests.first?.streamId, requests.last?.streamId)
-        XCTAssertTrue(requests.allSatisfy { $0.planMode && $0.prompt.contains("Review changes") })
+        let first = try XCTUnwrap(requests.first), retry = try XCTUnwrap(requests.last)
+        XCTAssertNotEqual(first.streamId, retry.streamId)
+        XCTAssertTrue(requests.allSatisfy { $0.planMode && $0.permissionMode == .plan && $0.model == "gemini-4-neon" })
+        XCTAssertNotNil(first.ideBridgeCommand)
+        XCTAssertTrue(first.prompt.contains("Never run shell commands"))
+        XCTAssertNil(retry.ideBridgeCommand)
+        XCTAssertNil(retry.askUser)
+        XCTAssertTrue(retry.acpMCPServers.isEmpty)
+        for text in ["Keep backups", "Review retention", "First review", "You are reviewer 2", "Check storage.", "```suggestion"] {
+            XCTAssertTrue(retry.prompt.contains(text), text)
+        }
+        XCTAssertFalse(retry.prompt.contains("ide__"))
+        XCTAssertFalse(retry.prompt.contains("Read relevant project files"))
+    }
+
+    func testAntigravityStopsAfterOneTextOnlyRetryAndLeavesStepResumable() async throws {
+        let model = configureGeminiReviewer()
+        let agent = backend(.acp)
+        for _ in 0..<2 {
+            await agent.enqueueScript([.result(sessionId: "empty")], forCwd: repo.path)
+        }
+        let id = try await state.startCodingPlan(goal: "Plan backups", source: "",
+            configuration: .init(planner: model, reviewers: []), project: project,
+            worktreePath: nil, worktreeBranch: nil, in: window)
+        let room = try XCTUnwrap(state.codingPlanRoom(for: id))
+        await room.task?.value
+        XCTAssertEqual(room.plan.nextStep, .draft)
+        XCTAssertTrue(room.plan.lastError?.contains("Resume") == true)
+        XCTAssertTrue(room.plan.versions.isEmpty)
+        let requests = await agent.receivedRequests
+        XCTAssertEqual(requests.count, 2)
+        let retry = try XCTUnwrap(requests.last)
+        XCTAssertFalse(retry.prompt.contains("ide__"))
+        XCTAssertTrue(retry.prompt.contains("Return the plan itself"))
+    }
+
+    func testLiveAntigravityDebateTextOnlyRetry() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RXCODE_TEST_DEBATE_AGY"] else {
+            throw XCTSkip("Set RXCODE_TEST_DEBATE_AGY to an authenticated agy executable for a live Gemini retry.")
+        }
+        let model = configureGeminiReviewer()
+        state.acpClients[0].launch = .binary(path: path, args: ["acp"], env: [:])
+        // Reproduce the interrupted first stream, then send only the synthetic review to Gemini.
+        let interrupted = backend(.acp)
+        let app = try XCTUnwrap(state)
+        await interrupted.enqueueScript([.result(sessionId: "empty", sideEffect: {
+            await MainActor.run { app.agentBackendOverrides[.acp] = nil }
+        })], forCwd: repo.path)
+        let writer = backend(.codex)
+        for text in ["Keep every backup forever.", "Check disk usage.", "Keep the latest ten backups."] {
+            await answer(text, using: writer)
+        }
+        let id = try await state.startCodingPlan(goal: "Limit the disk space used by backups.", source: "",
+            configuration: .init(planner: planner, reviewers: [.init(model: model, prompt: "Check retention.")]),
+            project: project, worktreePath: nil, worktreeBranch: nil, in: window)
+        let room = try XCTUnwrap(state.codingPlanRoom(for: id))
+        await room.task?.value
+        XCTAssertNil(room.plan.lastError)
+        XCTAssertNil(room.plan.nextStep)
+        XCTAssertTrue(room.plan.contributions.contains { $0.isReview && $0.model == model && !$0.text.isEmpty })
     }
 
     func testReasoningAndToolEventsKeepLongPlanningTurnsAlive() async throws {

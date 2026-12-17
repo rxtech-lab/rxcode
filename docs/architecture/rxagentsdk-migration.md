@@ -2,18 +2,18 @@
 
 RxCode delegates reusable agent lifecycle management, downloads, account handling,
 process ownership, and conversation execution to
-[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK), pinned to **1.8.1**
-(`e1e50b33e73bc48f9ba4e044ccdfd85090298359`) across both `Packages/Package.swift`
+[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK), pinned to **1.9.1**
+(`a9dbabc416d2751012cd64eabc258782fc19f14d`) across both `Packages/Package.swift`
 and `RxCode.xcodeproj`.
 
 ## Ownership Boundaries
 
-| RxAgentSDK (`v1.8.1`) owns | RxCode owns |
+| RxAgentSDK (`v1.9.1`) owns | RxCode owns |
 | --- | --- |
 | `RxAgentManagement` & `AgentManagementUI` (profiles, avatars, Live2D, `AgentClientManager`, `AgentClientSettingsView`, install/account/editor sheets) | Projects, worktrees, conversation persistence, and search |
 | Native & ACP discovery, version catalog, staged downloads/updates, and interrupted-install recovery (`AgentRuntimeInstaller`, `AgentVersionCatalog`, `NativeAgentRuntime`, `ACPClientRegistry`, `ACPClientStore`, `AntigravityRuntime`) | `DownloadCenter` presentation and `LegacyAgentConfigImporter` (strict non-secret ACP config migration) |
 | Multi-account isolation (`sessionScope`, Keychain-backed ACP credentials, native account directories, non-secret `accountIdentity`) | `ChatThread.scopedSessions` and `SessionContinuityEvaluator` (preventing cross-account or unverified legacy continuation) |
-| Agent execution (`ClaudeCodeClient`, `CodexClient` with `CodexMCPVerificationPolicy`, `ACPClient`/`ACPRuntime` with startup cancellation, scope invalidation, and `session/load`) | `SDKAgentBackend`, `SDKBackendFactory`, `AgentEventBridge`, `SDKPermissionResolver`, and RxCode UI approval presentation |
+| Agent execution (`ClaudeCodeClient`, `CodexClient` with `CodexMCPVerificationPolicy`, `ACPClient`/`ACPRuntime` with startup cancellation, scope invalidation, and `session/resume` or `session/load`) | `SDKAgentBackend`, `SDKBackendFactory`, `AgentEventBridge`, `SDKPermissionResolver`, and RxCode UI approval presentation |
 | Parent-death process ownership (`ProcessLifetimeWatcher` integrated into `ManagedProcess`) | `InspectorProcessMonitor`, app lifecycle recovery, planning/review workflows, mobile sync, and IDE MCP tools |
 | Local model harness (`RxAgentHarness`), `AgentMarkdownUI`, and `AgentMessageListUI` | Local MLX/GGUF/media weight storage and `RxCodeChatKit` workspace surfaces |
 
@@ -24,7 +24,7 @@ and `RxCode.xcodeproj`.
    - Feeds Settings (`AgentSettingsTab` embedding `AgentClientSettingsView`), Onboarding (`OnboardingView`), the chat composer (`ChatModelControls` readiness & account sheets), and `SDKBackendFactory`.
    - Account switches bump `accountGenerationByClient` (discarding stale delayed discovery results), invalidate pooled connections, and refresh account-dependent models and rate limits without restarting RxCode.
 2. **Execution seam (`SDKAgentBackend` + `SDKBackendFactory`)**:
-   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.8.1` execution.
+   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.9.1` execution.
    - Each provider can be rolled back independently for subsequent requests without affecting in-flight turns:
      - `UseAgentSDK.claudeCode` (`Bool`)
      - `UseAgentSDK.acp` (`Bool`)

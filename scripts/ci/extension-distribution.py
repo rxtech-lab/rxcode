@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -47,11 +48,16 @@ def trust():
     require(pins.get("appleSigning") in ("adHoc", "developerID"), "Record the verified Apple signing mode first")
     keys = pins["keys"]
     vectors = read(SOURCE / "TestVectors/verification.json")
-    require(len(keys) == 2 and set(keys) == {pins["active"], pins["backup"]}, "Pin the active and unused backup keys first")
+    expected = [pins["active"], pins["backup"]]
+    if pins.get("motionSwift"):
+        expected.append(pins["motionSwift"])
+    require(all(expected) and len(keys) == len(expected) and set(keys) == set(expected),
+            "Pin distinct active, unused backup and optional MotionSwift keys")
     require(set(keys).isdisjoint(vectors["keys"]), "Debug key IDs are reserved")
     public = [*keys.values(), pins["revocationKey"]]
-    require(all(len(base64.b64decode(k, validate=True)) == 32 for k in public) and len(set(public)) == 3,
-            "Three distinct Ed25519 public keys are required")
+    require(all(isinstance(k, str) and len(base64.b64decode(k, validate=True)) == 32 for k in public)
+            and len(set(public)) == len(public),
+            "Distinct Ed25519 public keys are required")
     require(set(public).isdisjoint([*vectors["keys"].values(), vectors["revocationKey"]]), "Debug keys cannot sign releases")
     return pins
 
@@ -74,6 +80,22 @@ def release_id(provider):
     return "app.rxlab.extensions." + provider
 
 
+def test_certificate(cli, workspace, metadata, archive):
+    """Exercise the downloadable certificate format with an ephemeral publisher."""
+    key = json.loads(run(cli, "keygen"))
+    key_id = "fc-" + key["keyFingerprint"][:32]
+    certificate = workspace / "fixture.flowcy.json"
+    declaration = workspace / "release.json"
+    public_keys = workspace / "public.json"
+    write(certificate, dict(key, format="flowcy-extension-v1", keyId=key_id, token="fixture"))
+    write(public_keys, {key_id: key["publicKey"]})
+    run(cli, "sign", "--metadata", metadata, "--certificate", certificate, "--output", declaration)
+    release = read(declaration)
+    require(set(release) == set(read(metadata)) | {"signature", "format", "keyId"},
+            "Signed uploads must contain only public release fields")
+    run(cli, "verify", "--archive", archive, "--envelope", declaration, "--keys", public_keys)
+
+
 def verify(cli, folder, ident, keyfile, revocation_key):
     run(cli, "verify", "--archive", folder / (ident + ".zip"), "--envelope", folder / (ident + ".sig.json"),
         "--keys", keyfile, "--revocations", folder / "revocations.json", "--revocation-signature",
@@ -89,7 +111,14 @@ def package(cli, provider, workspace, archive, signer):
         pre_staple = workspace / "submit.zip"
         run("ditto", "-c", "-k", "--keepParent", bundle, pre_staple)
         run("xcrun", "notarytool", "submit", pre_staple, "--keychain-profile", "rxcode-extension-notary", "--wait")
-        run("xcrun", "stapler", "staple", bundle)
+        for attempt in range(5):
+            try:
+                run("xcrun", "stapler", "staple", bundle)
+                break
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 65 or attempt == 4:
+                    raise
+                time.sleep(10)
         run("xcrun", "stapler", "validate", bundle)
     return json.loads(run(cli, "package", bundle, "--output", archive))
 
@@ -113,6 +142,8 @@ def debug(cli, folder, scratch, keys):
         require(metadata["id"] == ident, "Unexpected provider ID")
         meta = scratch / provider / "metadata.json"
         write(meta, metadata)
+        if provider == "github-ci":
+            test_certificate(cli, scratch / provider, meta, archive)
         run(cli, "sign", "--metadata", meta, "--key-env", "DEBUG_EXTENSION_KEY", "--key-id", "test-active",
             "--output", folder / (ident + ".sig.json"), env=debug_env)
         verify(cli, folder, ident, keys, vectors["revocationKey"])
@@ -148,6 +179,16 @@ def probe(cli, folder, keyfile, source):
         verify(cli, folder, adapter_id, keyfile, pins["revocationKey"])
 
 
+def fetch_revocations(cli, folder, pins):
+    policy, headers = fetch(API + "/extensions/revocations")
+    (folder / "revocations.json").write_bytes(policy)
+    signature = headers.get("X-RxCode-Signature")
+    require(signature, "Missing revocation signature")
+    (folder / "revocations.json.sig").write_text(signature)
+    run(cli, "verify-revocation", "--document", folder / "revocations.json", "--signature", folder / "revocations.json.sig",
+        "--public-key", pins["revocationKey"])
+
+
 def bundle(cli, folder, keys):
     pins = trust()
     write(keys, pins["keys"])
@@ -158,31 +199,26 @@ def bundle(cli, folder, keys):
             "The lock must pin all usage providers and may pin both model adapters")
     if locked == expected[1]:
         require(pins["appleSigning"] == "developerID", "Bundled model adapters require Developer ID signing")
-    policy, headers = fetch(API + "/extensions/revocations")
-    (folder / "revocations.json").write_bytes(policy)
-    signature = headers.get("X-RxCode-Signature")
-    require(signature, "Missing revocation signature")
-    (folder / "revocations.json.sig").write_text(signature)
-    run(cli, "verify-revocation", "--document", folder / "revocations.json", "--signature", folder / "revocations.json.sig",
-        "--public-key", pins["revocationKey"])
+    fetch_revocations(cli, folder, pins)
     for pin in lock:
         ident, version = pin["id"], pin["version"]
         require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", version), "Invalid pinned version")
         url = API + "/extensions/" + ident + "/releases/" + version
-        meta = json.loads(fetch(url)[0])
+        suffix = "?marketplace=1" if ident in expected[0] else ""
+        meta = json.loads(fetch(url + suffix)[0])
         require(all(meta[k] == pin[k] for k in ("id", "version", "sha256")) and meta["pluginApi"] == "2.0",
                 "Pinned metadata mismatch")
         envelope = {k: meta[k] for k in ("id", "version", "pluginApi", "sha256", "cdhashes", "signature", "keyId")}
         envelope["format"] = meta["signatureFormat"]
         write(folder / (ident + ".sig.json"), envelope)
-        data, _ = fetch(url + "/download", LIMIT)
+        data, _ = fetch(url + "/download" + suffix, LIMIT)
         require(len(data) == meta["size"], "Archive length mismatch")
         (folder / (ident + ".zip")).write_bytes(data)
         verify(cli, folder, ident, keys, pins["revocationKey"])
     shutil.copyfile(SOURCE / "bundled.lock.json", folder / "bundled.lock.json")
 
 
-def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, probe_version=None):
+def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, probe_version=None, prepared=None):
     if probe_artifacts is not None:
         require(providers == {"discovery-probe"}, "The gate workflow publishes only the discovery probe")
         require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Probe publication requires manual dispatch")
@@ -192,10 +228,15 @@ def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, prob
     require((signer == "-") == (pins["appleSigning"] == "adHoc"), "Signer differs from the pinned Apple signing mode")
     require(not (providers & ADAPTERS.keys()) or pins["appleSigning"] == "developerID",
             "Publishing model adapters requires the pinned Developer ID signing mode")
-    require(os.environ["RXCODE_EXTENSION_KEY_ID"] == pins["active"], "CI must use the pinned active key")
-    require(os.environ.get("GITHUB_REF") == "refs/heads/main", "Publishing requires main")
-    token = os.environ["FLOWCY_EXTENSIONS_TOKEN"]
+    ref = os.environ.get("GITHUB_REF") if os.environ.get("GITHUB_ACTIONS") else run("git", "-C", ROOT, "symbolic-ref", "HEAD").decode().strip()
+    require(ref == "refs/heads/main", "Publishing requires main")
+    cert = json.loads(os.environ.pop("FLOWCY_EXTENSION_CERTIFICATE"))
+    require(cert["format"] == "flowcy-extension-v1" and cert["scope"] == "rxcode" and
+            cert["keyId"] == pins["active"] and cert["publicKey"] == pins["keys"][pins["active"]],
+            "Use the pinned RxCode Flowcy certificate")
+    token = cert["token"]
     write(keyfile, pins["keys"])
+    fetch_revocations(cli, scratch, pins)
     def post(path, body):
         # Do not follow redirects carrying a publisher token.
         import http.client
@@ -212,7 +253,14 @@ def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, prob
         dest = scratch / provider
         if probe_artifacts is None:
             archive = scratch / (provider + ".zip")
-            meta = package(cli, provider, dest, archive, signer)
+            if prepared:
+                dest.mkdir()
+                bundle = prepared / provider / "Contributor.app"
+                run("xcrun", "stapler", "validate", bundle)
+                meta = json.loads(run(cli, "package", bundle, "--output", archive))
+                require(meta["version"] == read(SOURCE / provider / "extension.json")["version"], "Unexpected version")
+            else:
+                meta = package(cli, provider, dest, archive, signer)
         else:
             dest.mkdir()
             archive = probe_artifacts / "probe.zip"
@@ -223,11 +271,14 @@ def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, prob
         envelope = dest / "signature.json"
         write(metadata, meta)
         run(cli, "sign", "--metadata", metadata, "--key-env", "RXCODE_EXTENSION_PRIVATE_KEY", "--key-id", pins["active"],
-            "--output", envelope)
-        run(cli, "verify", "--archive", archive, "--envelope", envelope, "--keys", keyfile)
+            "--output", envelope, env=dict(os.environ, RXCODE_EXTENSION_PRIVATE_KEY=cert["privateKey"]))
+        run(cli, "verify", "--archive", archive, "--envelope", envelope, "--keys", keyfile,
+            "--revocations", scratch / "revocations.json", "--revocation-signature", scratch / "revocations.json.sig",
+            "--revocation-key", pins["revocationKey"])
         pending = post("", {**meta, **read(envelope)})
         if pending.get("alreadyPublished"):
-            print(provider + " already published with the same source digest")
+            require(pending["release"]["sha256"] == meta["sha256"], "Unexpected release digest")
+            print(provider + " already confirmed: " + pending["release"]["releaseStatus"])
             continue
         headers = pending["headers"]
         require(headers == {"Content-Type": "application/zip", "Content-Length": str(meta["size"])}, "Invalid PUT headers")
@@ -235,13 +286,15 @@ def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, prob
         with urlopen(upload, timeout=60) as response:
             require(200 <= response.status < 300, "Archive upload failed")
         release = str(uuid.UUID(pending["releaseId"]))
-        post("/" + release + "/confirm", {})
-        print("Published " + provider)
+        result = post("/" + release + "/confirm", {})["release"]
+        require(result["sha256"] == meta["sha256"] and result["releaseStatus"] in ("candidate", "published"),
+                "Unexpected release confirmation")
+        print(provider, result["version"], result["releaseStatus"], result["sha256"], flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["debug", "bundle", "publish", "probe", "publish-probe"])
+    parser.add_argument("mode", choices=["debug", "bundle", "publish", "probe", "publish-probe", "publish-usage"])
     parser.add_argument("--cli", required=True, type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--probe-resources", type=Path)
@@ -249,9 +302,18 @@ def main():
     parser.add_argument("--probe-version", help="Exact version to publish in the manual gate workflow")
     parser.add_argument("--provider", choices=sorted(EXTENSIONS), action="append")
     parser.add_argument("--since", help="Publish providers affected since this Git commit")
+    parser.add_argument("--prepared", type=Path, help="Folder of notarized Usage provider apps for local publishing")
+    parser.add_argument("--certificate", type=Path, help="Private Flowcy certificate for local publishing")
     parser.add_argument("--sign", default="-")
     args = parser.parse_args()
     cli = args.cli.resolve(strict=True)
+    if args.certificate:
+        require(args.mode.startswith("publish"), "Certificates are for publishing only")
+        os.environ["FLOWCY_EXTENSION_CERTIFICATE"] = args.certificate.read_text()
+    if args.prepared:
+        require(args.mode in ("publish", "publish-usage") and not args.since and
+                (args.mode == "publish-usage" or (args.provider and set(args.provider) <= PROVIDERS)),
+                "Select Usage providers for prepared publishing")
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp)
         keys = scratch / "keys.json"
@@ -261,6 +323,10 @@ def main():
             publish(cli, scratch, keys, {"discovery-probe"}, args.sign, args.probe_artifacts, args.probe_version)
             return
         require(args.probe_artifacts is None and args.probe_version is None, "Probe publish options require publish-probe")
+        if args.mode == "publish-usage":
+            require(not (args.since or args.provider or args.output or args.probe_resources), "Usage publication takes no filters")
+            publish(cli, scratch, keys, PROVIDERS, args.sign, prepared=args.prepared)
+            return
         if args.mode == "publish":
             selected = set(args.provider or EXTENSIONS)
             if args.since and args.since != "0" * 40:
@@ -269,7 +335,7 @@ def main():
                 if not any(f.startswith("Packages/Sources/RxCodeExtensionSDK/") for f in files):
                     selected = {p for p in selected if any(f.startswith(f"Extensions/{ADAPTERS.get(p, p)}/") for f in files)}
             if selected:
-                publish(cli, scratch, keys, selected, args.sign)
+                publish(cli, scratch, keys, selected, args.sign, prepared=args.prepared)
             return
         require(args.output, "--output is required")
         output = args.output.resolve()

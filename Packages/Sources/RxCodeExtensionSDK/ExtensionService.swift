@@ -41,8 +41,73 @@ public enum ExtensionService {
         let info = Bundle.main.infoDictionary
         let generation = (info?["RxCodeDevelopmentGeneration"] ?? info?["RxCodeSourceDigest"]) as? String
         let service = ServiceDispatcher(scenes: scenes, generation: generation, test: test, fetchUsage: fetchUsage, modelAdapter: modelAdapter, tool: tool)
+        // AppExtensionSceneConfiguration delivers NSXPCConnection to its configuration.
+        // The session listener is only reachable on a headless configuration.
+        if !scenes.isEmpty {
+            return ConnectionHandler(onConnection: { connection in
+                connection.exportedInterface = NSXPCInterface(with: ExtensionServiceBootstrap.self)
+                connection.exportedObject = SceneServiceListener(service: service)
+                connection.resume()
+                return true
+            })
+        }
         return ConnectionHandler { (incoming: XPCListener.IncomingSessionRequest) in
             incoming.accept { connection in ServicePeer(connection: connection, service: service) }
+        }
+    }
+}
+
+@objc(RxCodeExtensionServiceBootstrapV2)
+public protocol ExtensionServiceBootstrap {
+    func endpoint(reply: @escaping (NSXPCListenerEndpoint) -> Void)
+}
+
+/// ExtensionKit supplies a deferred connection. Vend a dedicated endpoint so
+/// the host can pin the actual service connection before exchanging any data.
+private final class SceneServiceListener: NSObject, ExtensionServiceBootstrap, NSXPCListenerDelegate {
+    private let listener = NSXPCListener.anonymous()
+    private let service: ServiceDispatcher
+
+    init(service: ServiceDispatcher) {
+        self.service = service
+        super.init()
+        listener.delegate = self
+        listener.resume()
+    }
+
+    deinit { listener.invalidate() }
+
+    func endpoint(reply: @escaping (NSXPCListenerEndpoint) -> Void) { reply(listener.endpoint) }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.remoteObjectInterface = NSXPCInterface(with: ExtensionSceneHostEndpoint.self)
+        connection.exportedInterface = NSXPCInterface(with: ExtensionServiceEndpoint.self)
+        connection.exportedObject = SceneServicePeer(service: service, connection: connection)
+        connection.resume()
+        return true
+    }
+}
+
+@objc(RxCodeExtensionServiceV2)
+public protocol ExtensionServiceEndpoint {
+    func request(_ data: Data, reply: @escaping @Sendable (Data?) -> Void)
+}
+
+private final class SceneServicePeer: NSObject, ExtensionServiceEndpoint {
+    private let service: ServiceDispatcher
+    private let host: RxCodeHost
+
+    init(service: ServiceDispatcher, connection: NSXPCConnection) {
+        self.service = service
+        let sender = SceneSender(connection: connection)
+        host = RxCodeHost { try await sender.send($0) }
+    }
+
+    func request(_ data: Data, reply: @escaping @Sendable (Data?) -> Void) {
+        guard let request = try? JSONDecoder().decode(ExtensionRequest.self, from: data) else { reply(nil); return }
+        Task { [service, host] in
+            let response = await service.reply(to: request, host: host)
+            reply(try? JSONEncoder().encode(response))
         }
     }
 }
@@ -94,6 +159,7 @@ struct ServiceDispatcher: Sendable {
 private final class ServicePeer: XPCPeerHandler, Sendable {
     private struct State {
         var closed = false
+        var connection: XPCSession?
         var worker: Task<Void, Never>?
     }
     private let service: ServiceDispatcher
@@ -103,8 +169,12 @@ private final class ServicePeer: XPCPeerHandler, Sendable {
 
     init(connection: XPCSession, service: ServiceDispatcher) {
         self.service = service
-        host = RxCodeHost { [weak connection] request in
-            guard let connection else { throw ExtensionCallError.extensionBlocked }
+        // Retain the Swift session wrapper while the peer is live. The native listener
+        // can keep accepting requests after a weak wrapper has been released.
+        let state = self.state
+        state.withLock { $0.connection = connection }
+        host = RxCodeHost { request in
+            guard let connection = state.withLock({ $0.connection }) else { throw ExtensionCallError.extensionBlocked }
             let (stream, reply) = AsyncThrowingStream<ExtensionResponse, Error>.makeStream()
             defer { reply.finish() }
             try connection.send(request) { (result: Result<ExtensionResponse, Error>) in
@@ -149,6 +219,7 @@ private final class ServicePeer: XPCPeerHandler, Sendable {
     func handleCancellation(error: XPCRichError) {
         state.withLock {
             $0.closed = true
+            $0.connection = nil
             $0.worker?.cancel()
         }
     }

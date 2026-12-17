@@ -71,9 +71,9 @@ struct InstalledExtensionScene: View {
                     .id(ObjectIdentifier(panel.broker))
             } else if needsEnablement {
                 ContentUnavailableView {
-                    Label("Enable Extension", systemImage: "puzzlepiece.extension")
+                    Label("macOS approval required", systemImage: "lock.shield")
                 } actions: {
-                    Button("Manage Extensions…") { enabling = true }
+                    Button("Review macOS Access…") { enabling = true }
                 }
             } else if let failure {
                 ContentUnavailableView {
@@ -96,16 +96,16 @@ struct InstalledExtensionScene: View {
                 NavigationStack {
                     SystemExtensionBrowser()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .navigationTitle("Manage Extensions")
+                        .navigationTitle("macOS Approvals")
                         .toolbar { Button("Done") { enabling = false } }
                 }
                 .frame(minWidth: 540, minHeight: 480)
             }
         }
         .task(id: LoadID(item: item.id, sha256: item.verification?.sha256, blocked: item.verification?.blocked == true,
-                         disabled: disabled, workspace: workspace, retry: retry)) {
+                         disabled: disabled, approval: needsEnablement, workspace: workspace, retry: retry)) {
             failure = nil
-            guard item.verification?.blocked == false, !disabled else { return }
+            guard item.verification?.blocked == false, !disabled, !needsEnablement else { return }
             do { try await catalog.openScene(scene, item: item, workspace: workspace, state: state) }
             catch is CancellationError {} catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
@@ -116,6 +116,7 @@ struct InstalledExtensionScene: View {
         let sha256: String?
         let blocked: Bool
         let disabled: Bool
+        let approval: Bool
         let workspace: URL
         let retry: Int
     }

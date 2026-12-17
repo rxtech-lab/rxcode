@@ -8,6 +8,7 @@ Usage: rxcode-extension <command> [options]
   build <directory> --output <path> [--sign <identity>]
   package <bundle> --output <zip> [options]
   keygen
+  sign --metadata <json> --certificate <file.flowcy.json> --output <release.json>
   sign --metadata <json> --key-env <variable> --key-id <id> --output <signature.json>
   verify --archive <zip> --envelope <signature.json> --keys <public-key-map.json>
          [--revocations <json> --revocation-signature <file> --revocation-key <base64>]
@@ -68,7 +69,25 @@ private struct Options {
     }
 }
 
+private struct FlowcyCertificate: Decodable {
+    let format: String
+    let keyId: String
+    let privateKey: Data
+    let publicKey: Data
+
+    func signingKey() throws -> Curve25519.Signing.PrivateKey {
+        let key = try Curve25519.Signing.PrivateKey(rawRepresentation: privateKey)
+        guard format == "flowcy-extension-v1", key.publicKey.rawRepresentation == publicKey,
+              keyId == "fc-" + ExtensionReleaseVerifier.digest(publicKey).prefix(32) else {
+            throw CLIError("Invalid Flowcy signing certificate.")
+        }
+        return key
+    }
+}
+
 private struct ReleaseMetadata: Decodable {
+    let sourceDigest: String?
+    let size: Int?
     let id: String
     let version: String
     let pluginApi: String
@@ -95,13 +114,37 @@ private func run(_ arguments: [String]) throws {
                       "keyFingerprint": ExtensionReleaseVerifier.digest(publicKey)]
         print(String(decoding: try encoder.encode(output), as: UTF8.self))
     case "sign":
-        let options = try Options(arguments, allowed: ["--metadata", "--key-env", "--key-id", "--output"])
+        let options = try Options(arguments, allowed: ["--metadata", "--certificate", "--key-env", "--key-id", "--output"])
         let release = try JSONDecoder().decode(ReleaseMetadata.self, from: options.data("--metadata"))
-        let envelope = try ExtensionReleaseEnvelope(keyId: options.required("--key-id"), id: release.id,
+        let keyID: String
+        let key: Curve25519.Signing.PrivateKey
+        if options.values["--certificate"] != nil {
+            guard options.values["--key-env"] == nil, options.values["--key-id"] == nil else {
+                throw CLIError("Use either a Flowcy certificate or a legacy key.")
+            }
+            let cert = try JSONDecoder().decode(FlowcyCertificate.self, from: options.data("--certificate"))
+            keyID = cert.keyId
+            key = try cert.signingKey()
+        } else {
+            keyID = try options.required("--key-id")
+            key = try options.privateKey()
+        }
+        let envelope = try ExtensionReleaseEnvelope(keyId: keyID, id: release.id,
                                                     version: release.version, pluginApi: release.pluginApi,
                                                     sha256: release.sha256, cdhashes: release.cdhashes)
-            .signed(using: options.privateKey())
-        try encoder.encode(envelope).write(to: options.url("--output"), options: .atomic)
+            .signed(using: key)
+        var output = try encoder.encode(envelope)
+        if options.values["--certificate"] != nil {
+            guard let size = release.size, (1...ExtensionReleaseVerifier.maximumArchiveBytes).contains(size),
+                  let digest = release.sourceDigest, digest.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  var declaration = try JSONSerialization.jsonObject(with: output) as? [String: Any] else {
+                throw CLIError("Use metadata produced by the package command.")
+            }
+            declaration["size"] = size
+            declaration["sourceDigest"] = digest
+            output = try JSONSerialization.data(withJSONObject: declaration, options: [.prettyPrinted, .sortedKeys])
+        }
+        try output.write(to: options.url("--output"), options: .atomic)
     case "verify":
         let revocationOptions: Set<String> = ["--revocations", "--revocation-signature", "--revocation-key"]
         let options = try Options(arguments, allowed: revocationOptions.union(["--archive", "--envelope", "--keys"]))

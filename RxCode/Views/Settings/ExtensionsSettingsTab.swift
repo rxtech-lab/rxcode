@@ -1,4 +1,5 @@
 import ExtensionFoundation
+import ImageIO
 import RxAuthSwift
 import RxCodeChatKit
 import RxCodeCore
@@ -8,125 +9,173 @@ import SwiftUI
 struct ExtensionsSettingsTab: View {
     @Environment(AppState.self) private var appState
     @State private var installing: ExtensionCatalogItem?
-    @State private var catalogError: String?
-    @State private var retryingRemoval = false
-    @State private var marketplace = true
+    @State private var selected: InstalledExtensionMetadata?
+    @State private var removal: ExtensionRemoval?
+    @State private var showingBrowser = false
+    @State private var showingAPI = false
+    @State private var marketplace = false
     @State private var refreshing = false
-    private let catalog = ExtensionCatalogController.shared
+    @State private var query = ""
+    @State private var catalogError: String?
     @State private var monitor: AppExtensionPoint.Monitor?
     @State private var failure: String?
-    @State private var metadata: [String: InstalledExtensionMetadata] = [:]
-    @State private var showingBrowser = false
-    @State private var selected: InstalledExtensionMetadata?
+    @State private var revision = 0
+    @State private var installed: [InstalledExtensionMetadata]?
+    @State private var enabledIDs = Set<String>()
+    private let catalog = ExtensionCatalogController.shared
+    private let supportsCatalog = ExtensionPluginAPI.v2Enabled
+    private let suppliedIdentities: [String: String]?
+
+    init(enabledIdentities: [String: String]? = nil, marketplace: Bool = false) {
+        _marketplace = State(initialValue: marketplace)
+        suppliedIdentities = enabledIdentities
+    }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .sheet(isPresented: $showingBrowser) {
-                NavigationStack {
-                    SystemExtensionBrowser()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .navigationTitle("Manage Extensions")
-                        .toolbar { Button("Done") { showingBrowser = false } }
-                }
-                .frame(minWidth: 540, minHeight: 480)
+        let key = discoveryKey
+        VStack(spacing: 16) {
+            header
+            controls
+            if let failure {
+                warning("macOS extension access is unavailable.").help(failure)
             }
-            .task(id: appState.rxUser?.id) {
-                installing = nil
-                if ExtensionPluginAPI.v2Enabled { await refreshCatalog() }
-            }
-            .overlay {
-                if retryingRemoval { ProgressView("Uninstalling…").padding().background(.regularMaterial, in: Capsule()) }
-                if marketplace && refreshing { ProgressView().padding().background(.regularMaterial, in: Capsule()) }
-            }
-            .sheet(item: $installing) { item in
-                ExtensionInstallSheet(item: item, updating: catalog.installed[item.id] != nil)
-            }
-            .sheet(item: $selected) { item in
-                ExtensionDetailSheet(item: item)
-            }
-            .task {
-                do {
-                    let available = try await AppExtensionPoint.Monitor(appExtensionPoint: .workspaceContributions)
-                    try await available.addAppExtensionPoint(.workspaceServices)
-                    monitor = available
-                } catch {
-                    failure = error.localizedDescription
-                }
-            }
-            .task(id: identityKeys) { await loadMetadata() }
-    }
-
-    @ViewBuilder private var content: some View {
-        if let failure, !ExtensionPluginAPI.v2Enabled {
-            ContentUnavailableView("Extension discovery failed", systemImage: "exclamationmark.triangle",
-                                   description: Text(failure))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if monitor == nil && !ExtensionPluginAPI.v2Enabled {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    if let failure {
-                        Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            if let catalogError, marketplace || catalog.installed.isEmpty { warning(catalogError) }
+            if marketplace { availableSection } else { installedSection }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .extensionRemoval($removal) { revision += 1 }
+        .sheet(item: $installing) { item in
+            ExtensionInstallSheet(item: item, updating: catalog.installed[item.id] != nil)
+        }
+        .sheet(item: $selected) { item in
+            ExtensionDetailSheet(item: item, sceneState: appState, onUninstall: { revision += 1 })
+        }
+        .sheet(isPresented: $showingBrowser) {
+            NavigationStack {
+                SystemExtensionBrowser()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("macOS Extension Access")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showingBrowser = false } }
                     }
-                    if ExtensionPluginAPI.v2Enabled {
-                        Picker("Extensions", selection: $marketplace) {
-                            Text("Marketplace").tag(true)
-                            Text("Installed").tag(false)
-                        }
-                        .labelsHidden().pickerStyle(.segmented)
-                    }
-                    if ExtensionPluginAPI.v2Enabled {
-                        if let count = monitor?.state.unapprovedCount, count > 0 {
-                            HStack {
-                                Label("\(count) extensions need enabling in System Settings", systemImage: "puzzlepiece.extension")
-                                Spacer()
-                                Button("Manage Extensions…") { showingBrowser = true }
-                            }
-                            .padding()
-                            .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 8))
-                        }
-                        if marketplace { availableSection } else { installedSection }
-                    } else {
-                        installedSection
-                    }
-                    DisclosureGroup("Extension API") { PluginAPICard() }
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(minWidth: 560, idealWidth: 620, minHeight: 520, idealHeight: 640)
+        }
+        .sheet(isPresented: $showingAPI) {
+            NavigationStack {
+                ScrollView { PluginAPICard().padding() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("Extension API")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showingAPI = false } }
+                    }
+            }
+            .frame(minWidth: 560, minHeight: 460)
+        }
+        .task {
+            guard suppliedIdentities == nil else { return }
+            do {
+                monitor = try await AgentExtensionRuntime.shared.discoveryMonitor()
+            } catch { failure = error.localizedDescription }
+        }
+        .task(id: key) { await discover(key) }
+        .task(id: appState.rxUser?.id) {
+            installing = nil
+            if supportsCatalog, suppliedIdentities == nil { await refreshCatalog() }
         }
     }
 
-    // MARK: - Data
+    private var header: some View {
+        HStack(spacing: 12) {
+            Text("Extensions").font(.title2.bold())
+            Spacer()
+            Button("Extension API", systemImage: "info.circle") { showingAPI = true }
+                .labelStyle(.iconOnly).help("Extension API")
+            Button("Refresh", systemImage: "arrow.clockwise") {
+                revision += 1
+                if supportsCatalog { Task { await refreshCatalog() } }
+            }
+            .labelStyle(.iconOnly).help("Refresh").disabled(refreshing)
+            .overlay { if refreshing { ProgressView().controlSize(.small).background(ClaudeTheme.background) } }
+            Button("macOS Approvals…", systemImage: "lock.shield") { showingBrowser = true }
+                .buttonStyle(.bordered)
+                .help("Review access required by macOS")
+                .overlay(alignment: .topTrailing) {
+                    if let count = monitor?.state.unapprovedCount, count > 0 {
+                        Text("\(count)").font(.caption2.bold()).foregroundStyle(.white)
+                            .padding(4).background(ClaudeTheme.accent, in: Circle()).offset(x: 7, y: -8)
+                            .allowsHitTesting(false).accessibilityLabel("\(count) pending approvals")
+                    }
+                }
+        }
+        .buttonStyle(.borderless)
+    }
 
-    private var identities: [AppExtensionIdentity] {
-        (monitor?.identities ?? []).sorted {
-            $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending
+    private var controls: some View {
+        HStack(spacing: 14) {
+            if supportsCatalog {
+                Picker("Extensions", selection: $marketplace) {
+                    Text("Installed").tag(false)
+                    Text("Marketplace").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize()
+                .onChange(of: marketplace) { _, showingMarketplace in
+                    query = ""
+                    if showingMarketplace, suppliedIdentities == nil, !refreshing {
+                        Task { await refreshCatalog() }
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search extensions", text: $query).textFieldStyle(.plain)
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(ClaudeTheme.borderSubtle))
         }
     }
 
-    private var identityKeys: [String] {
-        identities.map { "\($0.bundleIdentifier)|\($0.localizedName)" } +
-            AgentExtensionRuntime.shared.panels.map { "\($0.bundleIdentifier)|\($0.generation)" }
+    private func warning(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var items: [InstalledExtensionMetadata] {
-        let discovered = identities.map { identity in
-            metadata[identity.bundleIdentifier] ?? InstalledExtensionMetadata(
-                bundleIdentifier: identity.bundleIdentifier, name: identity.localizedName, version: nil,
-                pluginAPIVersion: nil, readme: nil, readmeBaseURL: nil, icon: .none, containerURL: nil, isDevelopment: false
-            )
-        }
-        guard ExtensionPluginAPI.v2Enabled else { return discovered }
-        let verified = catalog.installed.values
-        let ids = Set(verified.map(\.bundleIdentifier))
-        return (discovered.filter { !ids.contains($0.bundleIdentifier) } + verified).sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+    private struct DiscoveryKey: Equatable {
+        let identities: [String: String]
+        let generations: [String]
+        let verified: [String: ExtensionVerificationDetails]
+        let revision: Int
+    }
+
+    private var discoveryKey: DiscoveryKey {
+        let names = (monitor?.identities ?? []).map { ($0.bundleIdentifier, $0.localizedName) }
+        return DiscoveryKey(
+            identities: suppliedIdentities ?? Dictionary(names, uniquingKeysWith: { first, _ in first }),
+            generations: AgentExtensionRuntime.shared.panels.map(\.generation),
+            verified: supportsCatalog ? catalog.installed.compactMapValues(\.verification) : [:],
+            revision: revision
+        )
+    }
+
+    private func discover(_ key: DiscoveryKey) async {
+        let verified = supportsCatalog ? Array(catalog.installed.values) : []
+        let result = await Task.detached(priority: .userInitiated) {
+            let managed = Set(verified.map(\.bundleIdentifier))
+            let local = InstalledExtensionMetadata.inventory(enabled: key.identities, managed: managed)
+            return (verified + local).sorted {
+                let order = $0.name.localizedStandardCompare($1.name)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        installed = result
+        enabledIDs = Set(key.identities.keys)
     }
 
     private func refreshCatalog() async {
@@ -138,123 +187,83 @@ struct ExtensionsSettingsTab: View {
         } catch { catalogError = error.localizedDescription }
     }
 
-    private var availableSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Flowcy Marketplace").font(.headline)
-            if let catalogError {
-                Label(catalogError, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-            }
-            ForEach(catalog.available) { release in
-                let installed = catalog.installed[release.id]
-                MarketplaceReleaseRow(name: release.name, version: release.version,
-                    publisher: release.signatureVerification?.publisher ?? release.keyId,
-                    compatibility: release.compatibilityText, access: release.accessText,
-                    action: installed?.manifest?.version == release.version ? "Installed" : installed == nil ? "Install…" : "Update…") {
-                    if installed?.manifest?.version == release.version { selected = installed }
-                    else { installing = release }
-                }
-                .disabled(catalog.pendingRemovals.contains(release.id))
-            }
-            if catalog.available.isEmpty && catalogError == nil && !refreshing {
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    @ViewBuilder private var availableSection: some View {
+        let term = search
+        let releases = catalog.available.filter {
+            term.isEmpty || $0.name.localizedStandardContains(term) || $0.id.localizedStandardContains(term)
+        }
+        if releases.isEmpty {
+            if refreshing { loading }
+            else if !search.isEmpty { noResults }
+            else {
                 ContentUnavailableView("No compatible releases available", systemImage: "puzzlepiece.extension")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-    }
-
-    private func loadMetadata() async {
-        let requests = identities.map { ($0.bundleIdentifier, $0.localizedName) }
-        let loaded = await Task.detached(priority: .userInitiated) {
-            requests.map { InstalledExtensionMetadata.load(bundleIdentifier: $0.0, localizedName: $0.1) }
-        }.value
-        guard !Task.isCancelled else { return }
-        metadata = Dictionary(loaded.map { ($0.bundleIdentifier, $0) }, uniquingKeysWith: { _, new in new })
-    }
-
-    // MARK: - Sections
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Extensions")
-                    .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                Text("Native ExtensionKit contributors enabled for RxCode workspaces.")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                Task {
-                    await loadMetadata()
-                    if ExtensionPluginAPI.v2Enabled { await refreshCatalog() }
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(releases) { release in
+                        let installed = catalog.installed[release.id]
+                        let current = installed?.manifest.map {
+                            ExtensionCatalogService.compareVersions($0.version, release.version) != .orderedAscending
+                        } ?? false
+                        MarketplaceReleaseRow(iconURL: release.iconURL, name: release.name, version: release.version,
+                            publisher: release.publisherText,
+                            compatibility: release.compatibilityText, access: release.accessText,
+                            action: current ? "Installed" : installed == nil ? "Install…" : "Update…") {
+                            if current { selected = installed }
+                            else { installing = release }
+                        }
+                        .disabled(catalog.pendingRemovals.contains(release.id))
+                    }
                 }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: ClaudeTheme.size(12)))
             }
-            .buttonStyle(.bordered)
-            .help("Refresh")
-
-            Button {
-                showingBrowser = true
-            } label: {
-                Label("Manage Extensions…", systemImage: "puzzlepiece.extension")
-                    .font(.system(size: ClaudeTheme.size(12)))
-            }
-            .buttonStyle(.borderedProminent)
         }
     }
 
     @ViewBuilder private var installedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Installed")
-                    .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                Spacer()
-                let incompatible = items.filter { !$0.compatibility.isCompatible }.count
-                if incompatible > 0 {
-                    Label("\(incompatible) need attention", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: ClaudeTheme.size(11)))
-                        .foregroundStyle(ClaudeTheme.statusWarning)
-                }
-            }
-            ForEach(catalog.pendingRemovals.sorted(), id: \.self) { id in
-                HStack {
-                    Label("Uninstall incomplete", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    Text(verbatim: catalog.installed[id]?.name ?? id)
-                    Spacer()
-                    Button("Retry Uninstall") {
-                        retryingRemoval = true
-                        Task {
-                            defer { retryingRemoval = false }
-                            do { try await catalog.uninstall(id) }
-                            catch { failure = error.localizedDescription }
-                        }
-                    }
-                }
-            }
-            if items.isEmpty && catalog.pendingRemovals.isEmpty {
+        let term = search
+        let all = installed ?? []
+        let items = term.isEmpty ? all : all.filter {
+            $0.name.localizedStandardContains(term) || $0.id.localizedStandardContains(term)
+        }
+        if items.isEmpty && catalog.pendingRemovals.isEmpty {
+            if installed == nil { loading }
+            else if !search.isEmpty { noResults }
+            else {
                 ContentUnavailableView {
-                    Label("No Enabled Extensions", systemImage: "puzzlepiece.extension")
+                    Label("No Extensions Installed", systemImage: "puzzlepiece.extension")
                 } description: {
-                    Text("Use Manage Extensions to enable an installed contributor, or ask an agent to create one in a project chat.")
+                    Text("Install an extension from Marketplace or create one in a project chat.")
                 } actions: {
-                    Button("Manage Extensions…") { showingBrowser = true }
+                    if supportsCatalog { Button("Browse Marketplace") { marketplace = true } }
+                    else { Button("macOS Access…") { showingBrowser = true } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 10))
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { ClaudeThemeDivider().padding(.leading, 64) }
-                        Button { selected = item } label: { ExtensionRow(item: item) }
-                            .buttonStyle(.plain)
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 9) {
+                    ForEach(catalog.pendingRemovals.sorted(), id: \.self) { id in
+                        HStack {
+                            warning("Uninstall incomplete · \(catalog.installed[id]?.name ?? id)")
+                            Button("Retry Uninstall…") { removal = ExtensionRemoval(retrying: id) }
+                        }
+                    }
+                    ForEach(items) { item in
+                        ExtensionRow(item: item, enabled: monitor == nil && suppliedIdentities == nil ? nil : enabledIDs.contains(item.id),
+                                     select: { selected = item }, uninstall: { removal = ExtensionRemoval(item) })
                     }
                 }
-                .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ClaudeTheme.borderSubtle))
             }
         }
+    }
+
+    private var loading: some View { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+    private var noResults: some View {
+        ContentUnavailableView.search(text: search).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -338,55 +347,124 @@ struct APIVersionBadge: View {
 
 private struct ExtensionRow: View {
     let item: InstalledExtensionMetadata
-    @State private var hovering = false
+    let enabled: Bool?
+    let select: () -> Void
+    let uninstall: () -> Void
+    @Environment(AppState.self) private var appState
+    @State private var disabling = false
+    @State private var confirmDisable = false
+    @State private var enabling = false
+    @State private var error: String?
+    private let catalog = ExtensionCatalogController.shared
+
+    private var locallyDisabled: Bool {
+        if item.isDevelopment { return AgentExtensionRuntime.shared.pausedDevelopment.contains(item.id) }
+        return item.manifest.map { catalog.disabledIDs.contains($0.id) } ?? false
+    }
+
+    private func changeEnabled(_ enabled: Bool) {
+        disabling = true
+        Task {
+            defer { disabling = false }
+            do {
+                if item.isDevelopment {
+                    try await AgentExtensionRuntime.shared.setDevelopmentEnabled(enabled, identifier: item.id, state: appState)
+                } else if let id = item.manifest?.id {
+                    try await catalog.setEnabled(enabled, id: id)
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private var status: (String, Color) {
+        if item.verification?.blocked == true { return ("Blocked", ClaudeTheme.statusWarning) }
+        if locallyDisabled { return ("Disabled", .secondary) }
+        if item.verification != nil, let id = item.manifest?.id {
+            if catalog.needsSystemEnablement.contains(id) { return ("Needs macOS approval", ClaudeTheme.statusWarning) }
+            if let text = catalog.toolStatus(id) {
+                return (text, catalog.ready(id) ? .green : ClaudeTheme.statusWarning)
+            }
+        }
+        guard let enabled else { return ("Installed", .secondary) }
+        return enabled ? ("Enabled", .green) : ("Needs macOS access", ClaudeTheme.statusWarning)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            ExtensionIconView(icon: item.icon, size: 40)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(verbatim: item.name)
-                        .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                        .lineLimit(1)
-                    if let verified = item.verification {
-                        Text(verbatim: verified.source)
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else if item.isDevelopment {
-                        Text("Development")
-                            .font(.system(size: ClaudeTheme.size(9.5), weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .overlay(Capsule().strokeBorder(ClaudeTheme.border))
+            Button(action: select) {
+                HStack(spacing: 12) {
+                    MarketplaceIcon(name: item.name, url: catalog.release(for: item)?.iconURL, size: 40, fallback: item.icon)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: item.name).font(.headline).lineLimit(1)
+                            if item.verification != nil {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(.tint).help("Verified by RxCode")
+                            }
+                            if !item.compatibility.isCompatible {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(ClaudeTheme.statusWarning)
+                                    .help(ExtensionPluginAPI.warning(for: item.compatibility) ?? "")
+                            }
+                        }
+                        Text(verbatim: [item.isDevelopment ? "Development" : item.verification?.source.capitalized ?? "External",
+                                        item.version].compactMap { $0 }.joined(separator: " · "))
+                            .font(.callout).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(1)
                     }
+                    Spacer(minLength: 4)
+                    let state = status
+                    HStack(spacing: 6) {
+                        Circle().fill(state.1).frame(width: 7, height: 7)
+                        Text(verbatim: state.0).font(.callout).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(2)
+                    }
+                    .frame(maxWidth: 165, alignment: .trailing)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                 }
-                Text(verbatim: item.bundleIdentifier)
-                    .font(.system(size: ClaudeTheme.size(10.5), design: .monospaced))
-                    .foregroundStyle(ClaudeTheme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
-            if let id = item.manifest?.id, let status = ExtensionCatalogController.shared.toolStatus(id) {
-                Text(verbatim: status).font(.callout)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("extension.detail." + item.id)
+            .help(item.bundleIdentifier)
+            if item.isDevelopment || (item.verification?.blocked == false && item.manifest.map({ !catalog.pendingRemovals.contains($0.id) }) == true) {
+                Toggle("Enable in RxCode", isOn: Binding(
+                    get: { !locallyDisabled },
+                    set: { enabled in
+                        if !enabled { confirmDisable = true }
+                        else if item.isDevelopment { changeEnabled(true) }
+                        else { enabling = true }
+                    }
+                ))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .help("Enable or disable in RxCode")
+                .accessibilityIdentifier("extension.toggle." + item.id)
+                .disabled(disabling)
+                .overlay { if disabling { ProgressView().controlSize(.small) } }
+                .sheet(isPresented: $enabling) { ExtensionInstallSheet(enabling: item) }
+                .confirmationDialog("Disable this extension in RxCode?", isPresented: $confirmDisable) {
+                    Button("Disable") { changeEnabled(false) }
+                    Button("Cancel", role: .cancel) {}
+                }
+                .alert("Couldn’t update extension", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(error ?? "") }
             }
-            APIVersionBadge(version: item.pluginAPIVersion, compatible: item.compatibility.isCompatible)
-                .help(ExtensionPluginAPI.warning(for: item.compatibility) ?? "Compatible with this RxCode build.")
-            Image(systemName: "chevron.right")
-                .font(.system(size: ClaudeTheme.size(11), weight: .semibold))
-                .foregroundStyle(ClaudeTheme.textTertiary)
+            if item.canUninstall {
+                Divider().frame(height: 22)
+                Button("Uninstall \(item.name)…", systemImage: "trash", role: .destructive, action: uninstall)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Uninstall \(item.name)…")
+                    .accessibilityIdentifier("extension.uninstall." + item.id)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-        .background(hovering ? ClaudeTheme.sidebarItemHover : .clear)
-        .onHover { hovering = $0 }
+        .padding(14)
+        .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(ClaudeTheme.borderSubtle))
     }
 }
 
 struct ExtensionIconView: View {
     let icon: InstalledExtensionMetadata.Icon
     let size: CGFloat
+    @State private var image: NSImage?
 
     var body: some View {
         Group {
@@ -408,13 +486,31 @@ struct ExtensionIconView: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+        .task(id: icon) {
+            image = nil
+            guard icon != .none else { return }
+            let source = icon
+            let thumbnail = await Task.detached(priority: .utility) {
+                Self.thumbnail(source)
+            }.value
+            guard !Task.isCancelled, let thumbnail else { return }
+            image = NSImage(cgImage: thumbnail, size: NSSize(width: size, height: size))
+        }
     }
 
-    private var image: NSImage? {
+    nonisolated private static func thumbnail(_ icon: InstalledExtensionMetadata.Icon) -> CGImage? {
         switch icon {
-        case .image(let url): NSImage(contentsOf: url)
-        case .application(let url): NSWorkspace.shared.icon(forFile: url.path)
-        case .none: nil
+        case .image(let url):
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128,
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary)
+        case .application(let url):
+            var rect = CGRect(x: 0, y: 0, width: 128, height: 128)
+            return NSWorkspace.shared.icon(forFile: url.path).cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        case .none: return nil
         }
     }
 }

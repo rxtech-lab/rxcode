@@ -221,6 +221,31 @@ final class MobileAgentConversationUITests: XCTestCase {
         add(attachment)
     }
 
+    // Sample the margins along the long axis, even when the screenshot stores rotation as metadata.
+    @MainActor
+    private func assertPhotoBackground(_ screenshot: XCUIScreenshot, edgeInset: CGFloat) throws {
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let sample = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                            bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                            bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        func brightness(at fraction: CGFloat) throws -> UInt8 {
+            let landscape = image.width > image.height
+            let x = CGFloat(image.width) * (landscape ? fraction : 0.5)
+            let y = CGFloat(image.height) * (landscape ? 0.5 : fraction)
+            let patch = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 8, height: 8)))
+            sample.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return try XCTUnwrap(sample.data).load(as: UInt8.self)
+        }
+        XCTAssertGreaterThan(try brightness(at: 0.5), 50, "Expected the photo in the center")
+        for edge in [edgeInset, 1 - edgeInset] {
+            if XCUIDevice.shared.appearance == .dark {
+                XCTAssertLessThan(try brightness(at: edge), 40, "Expected a dark photo background")
+            } else {
+                XCTAssertGreaterThan(try brightness(at: edge), 230, "Expected a light photo background")
+            }
+        }
+    }
+
     @MainActor
     func testImageStackSwipesWithoutOpeningPhoto() throws {
         continueAfterFailure = false
@@ -260,7 +285,7 @@ final class MobileAgentConversationUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-flowcy.assistant.selection", agent.id.uuidString,
-                               "-uitest-cached-photo", [first.id, second.id].map(\.uuidString).joined(separator: ",")]
+                               "-flowcy.appearance", "system", "-uitest-cached-photo", [first.id, second.id].map(\.uuidString).joined(separator: ",")]
         app.launchEnvironment["UITEST_PHOTO_PNG"] = png.base64EncodedString()
         app.launch()
         let agentTab = app.buttons["Agent"].firstMatch
@@ -323,24 +348,7 @@ final class MobileAgentConversationUITests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
 
-            // This tall photo leaves black space on both sides, including the side safe areas.
-            let image = try XCTUnwrap(screenshot.image.cgImage)
-            let sample = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
-                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
-                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
-            // The screen capture can store landscape rotation in the orientation metadata.
-            func brightness(at fraction: CGFloat) throws -> UInt8 {
-                let landscape = image.width > image.height
-                let x = CGFloat(image.width) * (landscape ? fraction : 0.5)
-                let y = CGFloat(image.height) * (landscape ? 0.5 : fraction)
-                let patch = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 8, height: 8)))
-                sample.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-                return try XCTUnwrap(sample.data).load(as: UInt8.self)
-            }
-            XCTAssertGreaterThan(try brightness(at: 0.5), 50, "Expected the teal photo in the center")
-            for edge: CGFloat in [0.025, 0.975] {
-                XCTAssertLessThan(try brightness(at: edge), 16, "Gap at the edge of the photo viewer")
-            }
+            try assertPhotoBackground(screenshot, edgeInset: 0.025)
         }
         back.tap()
         XCTAssertTrue(app.navigationBars["2 Images"].waitForExistence(timeout: 5))
@@ -371,7 +379,7 @@ final class MobileAgentConversationUITests: XCTestCase {
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex,
                                "-flowcy.assistant.selection", agent.id.uuidString,
-                               "-uitest-agent-photo-url", photoURL.absoluteString]
+                               "-flowcy.appearance", "system", "-uitest-agent-photo-url", photoURL.absoluteString]
         app.launch()
         let tab = app.buttons["Agent"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
@@ -391,6 +399,10 @@ final class MobileAgentConversationUITests: XCTestCase {
         bubble.tap()
         XCTAssertTrue(app.staticTexts[reference.filename].firstMatch.waitForExistence(timeout: 5))
         keepScreenshot("Single photo detail with glass title", in: app)
+        if UIDevice.current.userInterfaceIdiom == .phone,
+           ProcessInfo.processInfo.environment["RXCODE_SENT_PHOTO_FIXTURE"] == nil {
+            try assertPhotoBackground(app.screenshot(), edgeInset: 0.2)
+        }
         app.buttons["Done"].tap()
         XCTAssertTrue(bubble.waitForExistence(timeout: 5))
 

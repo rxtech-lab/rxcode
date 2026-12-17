@@ -1,3 +1,4 @@
+import RxCodeExtensionBuild
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -7,22 +8,23 @@ import SwiftUI
 struct ExtensionDetailSheet: View {
     let initialItem: InstalledExtensionMetadata
     let workspace: URL?
-    let sceneState: AppState?
-    @Environment(WorkspaceManager.self) private var workspaces
+    let state: AppState
+    let onUninstall: () -> Void
 
-    init(item: InstalledExtensionMetadata, workspace: URL? = nil, sceneState: AppState? = nil) {
-        self.sceneState = sceneState
+    init(item: InstalledExtensionMetadata, workspace: URL? = nil, sceneState: AppState, onUninstall: @escaping () -> Void = {}) {
+        self.onUninstall = onUninstall
+        self.state = sceneState
         initialItem = item
         self.workspace = workspace
     }
+    @State private var projectChoices: [URL] = []
     @State private var selectedWorkspace: URL?
     @State private var chosenFolder: URL?
     private let catalog = ExtensionCatalogController.shared
-    @State private var confirmUninstall = false
+    @State private var removal: ExtensionRemoval?
     @State private var confirmDisable = false
     @State private var enableSheet = false
     @State private var disabling = false
-    @State private var removing = false
     @State private var error: String?
 
     private var item: InstalledExtensionMetadata {
@@ -37,21 +39,21 @@ struct ExtensionDetailSheet: View {
         guard ExtensionPluginAPI.v2Enabled else { return [] }
         return AgentExtensionRuntime.shared.panels.filter { $0.bundleIdentifier == item.bundleIdentifier }
     }
-    private var state: AppState { sceneState ?? workspaces.frontmostAppState }
-    private var projectChoices: [URL] {
-        if let workspace { return [workspace] }
-        var paths: [String]
-        if item.verification != nil {
-            paths = []
-            paths += state.registeredWindows().compactMap { state.effectiveCwd(in: $0) }
-            paths += state.projects.filter { !$0.isGlobalChat }.map(\.path)
-            if let chosenFolder { paths.append(chosenFolder.path) }
-        } else {
-            paths = sessions.map { $0.workspace.path }
-        }
-        return Set(paths.map { URL(filePath: $0, directoryHint: .isDirectory).standardizedFileURL.resolvingSymlinksInPath() })
+
+    private var projectPaths: [String] {
+        guard workspace == nil, ExtensionPluginAPI.v2Enabled else { return [] }
+        guard item.verification != nil else { return sessions.map { $0.workspace.path } }
+        var paths = state.registeredWindows().compactMap { state.effectiveCwd(in: $0) }
+        paths += state.projects.filter { !$0.isGlobalChat }.map(\.path)
+        if let chosenFolder { paths.append(chosenFolder.path) }
+        return paths
+    }
+
+    @concurrent private static func resolveProjects(_ paths: [String]) async -> [URL] {
+        Set(paths.map { URL(filePath: $0, directoryHint: .isDirectory).standardizedFileURL.resolvingSymlinksInPath() })
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
+
     private var currentWorkspace: URL? {
         if let workspace { return workspace }
         if let selectedWorkspace, projectChoices.contains(selectedWorkspace) { return selectedWorkspace }
@@ -63,6 +65,7 @@ struct ExtensionDetailSheet: View {
     }
 
     var body: some View {
+        let paths = projectPaths
         NavigationStack {
             VStack(spacing: 0) {
                 if ExtensionPluginAPI.v2Enabled, let manifest = activated?.manifest ?? item.manifest {
@@ -115,19 +118,26 @@ struct ExtensionDetailSheet: View {
                     ToolbarItem {
                         Menu("Manage Extension") {
                             if catalog.pendingRemovals.contains(id) {
-                                Button("Retry Uninstall", role: .destructive) { confirmUninstall = true }
-                            } else if catalog.disabledIDs.contains(id) || catalog.needsSystemEnablement.contains(id) {
+                                Button("Retry Uninstall", role: .destructive) { removal = ExtensionRemoval(item) }
+                            } else if catalog.disabledIDs.contains(id) {
                                 Button("Enable…") { enableSheet = true }
                             } else {
-                                if item.manifest?.contributes.tools?.isEmpty == false {
-                                    Button("Choose Project or Worktree…") { enableSheet = true }
+                                if catalog.needsSystemEnablement.contains(id) {
+                                    Button("Review macOS Access…") { enableSheet = true }
+                                } else if item.manifest?.contributes.tools?.isEmpty == false {
+                                    Button(item.manifest?.isMotionSwiftRenderer == true ? "Change Project Access…" : "Choose Project or Worktree…") { enableSheet = true }
                                 }
                                 Button("Disable…") { confirmDisable = true }
                             }
                             if !catalog.pendingRemovals.contains(id) {
-                                Button("Uninstall…", role: .destructive) { confirmUninstall = true }
+                                Button("Uninstall…", role: .destructive) { removal = ExtensionRemoval(item) }
                             }
                         }
+                    }
+                }
+                if item.isDevelopment {
+                    ToolbarItem {
+                        Button("Uninstall…", systemImage: "trash", role: .destructive) { removal = ExtensionRemoval(item) }
                     }
                 }
                 if let container = item.containerURL {
@@ -141,7 +151,15 @@ struct ExtensionDetailSheet: View {
                 }
             }
         }
-        .sheet(isPresented: $enableSheet) { ExtensionInstallSheet(enabling: item, workspace: currentWorkspace) }
+        .task(id: paths) {
+            let choices = await Self.resolveProjects(paths)
+            guard !Task.isCancelled else { return }
+            projectChoices = choices
+        }
+        .sheet(isPresented: $enableSheet) {
+            ExtensionInstallSheet(enabling: item, workspace: item.manifest?.isMotionSwiftRenderer == true ? nil : currentWorkspace)
+                .environment(state)
+        }
         .confirmationDialog("Disable this extension?", isPresented: $confirmDisable) {
             Button("Disable") {
                 guard let id = item.manifest?.id else { return }
@@ -154,23 +172,8 @@ struct ExtensionDetailSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Uninstall this extension?", isPresented: $confirmUninstall) {
-            Button("Uninstall", role: .destructive) {
-                guard let id = item.manifest?.id else { return }
-                removing = true
-                Task {
-                    defer { removing = false }
-                    do { try await catalog.uninstall(id); dismiss() }
-                    catch { self.error = error.localizedDescription }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            let names = catalog.jobs.values.filter { $0.running && $0.extensionID == item.manifest?.id }.map(\.composition)
-            Text(names.isEmpty ? "Project files and finished videos will be kept." :
-                "This stops rendering \(names.joined(separator: ", ")). Project files and finished videos will be kept.")
-        }
-        .overlay { if removing || disabling { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
+        .extensionRemoval($removal) { onUninstall(); dismiss() }
+        .overlay { if disabling { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .alert("Extension update failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(error ?? "") }
@@ -257,7 +260,8 @@ struct ExtensionDetailSheet: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
-            ExtensionIconView(icon: item.icon, size: 64)
+            let release = catalog.release(for: item)
+            MarketplaceIcon(name: item.name, url: release?.iconURL, size: 64, fallback: item.icon)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: item.name)
                     .font(.system(size: ClaudeTheme.size(18), weight: .semibold))
@@ -279,6 +283,7 @@ struct ExtensionDetailSheet: View {
                 }
             }
             Spacer(minLength: 0)
+            if let url = release?.imageURL { MarketplacePreview(url: url) }
         }
         .padding(20)
     }
@@ -292,5 +297,75 @@ struct ExtensionDetailSheet: View {
                                    description: Text("This extension does not include a README.md."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+struct ExtensionRemoval {
+    let name: String
+    private let identifier: String
+    private let development: Bool
+
+    init?(_ item: InstalledExtensionMetadata) {
+        guard item.canUninstall else { return nil }
+        name = item.name
+        development = item.isDevelopment
+        if development { identifier = item.bundleIdentifier }
+        else if let id = item.manifest?.id { identifier = id }
+        else { return nil }
+    }
+
+    init(retrying id: String) {
+        identifier = id
+        name = ExtensionCatalogController.shared.installed[id]?.name ?? id
+        development = false
+    }
+
+    var message: String {
+        if development { return "This removes the local build. Your project and extension source files will be kept." }
+        let names = ExtensionCatalogController.shared.jobs.values.filter { $0.running && $0.extensionID == identifier }.map(\.composition)
+        return names.isEmpty ? "Project files and finished videos will be kept." :
+            "This stops rendering \(names.joined(separator: ", ")). Project files and finished videos will be kept."
+    }
+
+    func uninstall() async throws {
+        if development { try await AgentExtensionDevelopment.shared.uninstall(identifier: identifier) }
+        else { try await ExtensionCatalogController.shared.uninstall(identifier) }
+    }
+}
+
+extension View {
+    func extensionRemoval(_ request: Binding<ExtensionRemoval?>, onSuccess: @escaping () -> Void) -> some View {
+        modifier(ExtensionRemovalDialog(request: request, onSuccess: onSuccess))
+    }
+}
+
+private struct ExtensionRemovalDialog: ViewModifier {
+    @Binding var request: ExtensionRemoval?
+    let onSuccess: () -> Void
+    @State private var removing = false
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(removing)
+            .overlay {
+                if removing { ProgressView("Uninstalling…").padding().background(.regularMaterial, in: Capsule()) }
+            }
+            .confirmationDialog("Uninstall \(request?.name ?? "")?", isPresented: Binding(
+                get: { request != nil }, set: { if !$0 { request = nil } }
+            ), titleVisibility: .visible, presenting: request) { target in
+                Button("Uninstall", role: .destructive) {
+                    removing = true
+                    Task {
+                        defer { removing = false }
+                        do { try await target.uninstall(); onSuccess() }
+                        catch { failure = error.localizedDescription }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { target in Text(target.message) }
+            .alert("Uninstall failed", isPresented: Binding(
+                get: { failure != nil }, set: { if !$0 { failure = nil } }
+            )) { Button("OK", role: .cancel) {} } message: { Text(failure ?? "") }
     }
 }

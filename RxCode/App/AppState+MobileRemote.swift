@@ -28,7 +28,7 @@ extension AppState {
         return catalog.map { plugin in
             MobileSkillPlugin(
                 id: plugin.id,
-                name: plugin.name,
+                name: plugin.catalogName,
                 summary: plugin.description,
                 author: plugin.author,
                 category: plugin.category,

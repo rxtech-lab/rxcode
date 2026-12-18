@@ -149,6 +149,51 @@ final class ThreadStoreReaderTests: XCTestCase {
         XCTAssertEqual(count, edits.count)
     }
 
+    func testDiffPreviewAndBadgeExcludeIgnoredHistoryWithoutDeletingIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let repo = root.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent("build"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await GitHelper.readOutput(["init", "-q"], at: repo.path)
+        try "build/\n*.generated\n".write(to: repo.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+        let tracked = repo.appendingPathComponent("tracked.generated")
+        try "tracked".write(to: tracked, atomically: true, encoding: .utf8)
+        _ = try await GitHelper.readOutput(["add", "-f", "--", tracked.lastPathComponent], at: repo.path)
+
+        let store = makeStore()
+        let outside = root.appendingPathComponent("outside.generated")
+        for file in [repo.appendingPathComponent("build/old.swift"), tracked, outside] {
+            store.appendFileEdit(
+                sessionId: "session", path: file.path,
+                hunks: [PreviewFile.EditHunk(oldString: "", newString: "created")], containsWrite: true
+            )
+        }
+        let reader = ThreadStoreReader(container: store.container)
+        let edits = await reader.loadThreadDiffPreview(sessionId: "session", directory: repo.path)
+        let count = await reader.loadVisibleFileEditCount(sessionId: "session", directory: repo.path)
+        XCTAssertEqual(edits.map(\.path), [tracked.path, outside.path])
+        XCTAssertEqual(count, edits.count)
+        XCTAssertEqual(store.fileEditCount(sessionId: "session"), 3)
+
+        let nonGit = await reader.loadThreadDiffPreview(sessionId: "session", directory: root.path)
+        XCTAssertEqual(nonGit.count, 3)
+    }
+
+    func testLargeDiffPreviewRetainsFirstEditOrderAcrossBatches() async throws {
+        let store = makeStore()
+        let paths = (0..<502).map { "/project/File-\($0).swift" }
+        for (index, path) in paths.enumerated().reversed() {
+            store.context.insert(ThreadFileEdit(
+                sessionId: "session", path: path, name: "File-\(index).swift",
+                hunks: [], containsWrite: true, firstEditedAt: Date(timeIntervalSince1970: Double(index))
+            ))
+        }
+        try store.context.save()
+        let reader = ThreadStoreReader(container: store.container)
+        let edits = await reader.loadThreadDiffPreview(sessionId: "session")
+        XCTAssertEqual(edits.map(\.path), paths)
+    }
+
     func testLegacyDiffRestoresHunkPositionsFromCompletedToolOutput() {
         let patch = ToolCall.FileChangeDiff(path: "/tmp/file.swift", diff: """
         @@ -2,2 +2,2 @@

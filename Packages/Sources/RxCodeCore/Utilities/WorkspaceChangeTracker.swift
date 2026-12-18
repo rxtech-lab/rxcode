@@ -122,7 +122,7 @@ public actor WorkspaceChangeTracker {
     static let maxTrackedFileBytes = 1_500_000
     static let maxNonGitSeedFiles = 4_000
     static let ignoredDirectoryNames: Set<String> = [
-        ".git", ".hg", ".svn", "DerivedData", ".build", ".swiftpm",
+        ".git", ".hg", ".svn", "DerivedData", "SourcePackages", ".build", ".swiftpm",
         "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
         ".next", ".nuxt", ".turbo", ".parcel-cache", ".venv", "venv",
         "Pods", "Carthage", ".gradle",
@@ -144,7 +144,7 @@ public actor WorkspaceChangeTracker {
     let logger = Logger(subsystem: "com.claudework", category: "WorkspaceChangeTracker")
     let fsQueue = DispatchQueue(label: "com.claudework.WorkspaceChangeTracker.fsevents", qos: .userInitiated)
 
-    private var isInitialized = false
+    private var baselineTask: Task<Void, Error>?
     var gitRepoRoot: String?
     var ledger: [String: LedgerEntry] = [:]
 
@@ -183,13 +183,9 @@ public actor WorkspaceChangeTracker {
         cwd: String,
         rootPid: Int32? = nil
     ) async {
-        let wasIdle = activeStreams.isEmpty && activeSpans.isEmpty
-        await ensureInitialized()
-        if wasIdle {
-            await syncIdleWorkspaceToLedger()
-        }
         let resolvedCwd = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().standardizedFileURL.path
         activeStreams[streamId] = StreamRegistration(sessionKey: sessionKey, cwd: resolvedCwd, rootPid: rootPid)
+        _ = await ensureWorkspaceBaseline()
     }
 
     public func updateStreamRootPid(streamId: UUID, rootPid: Int32?) {
@@ -223,6 +219,8 @@ public actor WorkspaceChangeTracker {
         completedSpanKeys = completedSpanKeys.filter { !$0.hasPrefix(streamPrefix) }
         updateProbeSamplerIfNeeded()
         if activeStreams.isEmpty, activeSpans.isEmpty {
+            baselineTask?.cancel()
+            baselineTask = nil
             stopFSEventsIfIdle()
         }
     }
@@ -233,7 +231,7 @@ public actor WorkspaceChangeTracker {
     /// tool call modifies `path` so a subsequent `Bash` command in the same turn
     /// only sees deltas beyond the structured edit.
     public func recordStructuredEdit(path: String, modifiedContent: String?) async {
-        await ensureInitialized()
+        guard await ensureWorkspaceBaseline() else { return }
         let canonical = toCanonicalPath(path)
         guard isInsideWorkspace(canonical) else { return }
         if let modifiedContent {
@@ -260,7 +258,7 @@ public actor WorkspaceChangeTracker {
         rootPid: Int32? = nil,
         extraScriptPath: String? = nil
     ) async {
-        await ensureInitialized()
+        guard await ensureWorkspaceBaseline() else { return }
         startFSEventsIfNeeded()
 
         let key = spanKey(streamId: streamId, toolUseId: toolUseId)
@@ -299,7 +297,9 @@ public actor WorkspaceChangeTracker {
             // If no other shell span is currently active, flush FSEvents first so
             // any pre-span idle notifications don't get tagged with this new spanId.
             if activeSpans.isEmpty {
+                let baseline = baselineTask
                 await flushFSEvents()
+                guard baselineTask == baseline else { return }
             }
             // Re-check after awaiting `flushFSEvents()` in case `endShellSpan` ran concurrently.
             guard !completedSpanKeys.contains(key) else { return }
@@ -332,7 +332,7 @@ public actor WorkspaceChangeTracker {
         rootPid: Int32? = nil,
         extraScriptPath: String? = nil
     ) async -> [WorkspaceDetectedEdit] {
-        await ensureInitialized()
+        guard await ensureWorkspaceBaseline() else { return [] }
 
         let completingSpan = finishShellSpan(
             streamId: streamId, sessionKey: sessionKey, toolUseId: toolUseId,
@@ -390,7 +390,7 @@ public actor WorkspaceChangeTracker {
     public func reconcileUnfinishedTools(
         _ calls: [ToolCall], streamId: UUID, sessionKey: String
     ) async -> [String: [WorkspaceDetectedEdit]] {
-        await ensureInitialized()
+        guard await ensureWorkspaceBaseline() else { return [:] }
         var owners: [String: (id: String, patch: ToolCall.FileChangeDiff)] = [:]
         var spans: [ActiveShellSpan] = []
         for call in calls where call.result == nil && !call.isError {
@@ -525,44 +525,47 @@ public actor WorkspaceChangeTracker {
 
     // MARK: - Initialization & Baseline Seeding
 
-    private func ensureInitialized() async {
-        guard !isInitialized else { return }
-        isInitialized = true
-
-        if let topLevel = await GitHelper.run(["rev-parse", "--show-toplevel"], at: canonicalRootPath)?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !topLevel.isEmpty {
-            gitRepoRoot = URL(fileURLWithPath: topLevel).resolvingSymlinksInPath().standardizedFileURL.path
+    /// Stream registration and tool results can arrive concurrently. Share both
+    /// Git discovery and ledger seeding so an early result can't scan a Git
+    /// checkout as an uninitialized, non-Git directory.
+    private func ensureWorkspaceBaseline() async -> Bool {
+        let task = baselineTask ?? Task { try await syncIdleWorkspaceToLedger() }
+        baselineTask = task
+        do {
+            try await task.value
+            return baselineTask == task
+        } catch {
+            // Retry on the next tool, without invalidating a newer stream's scan.
+            guard baselineTask == task else { return false }
+            logger.error("Workspace baseline unavailable: \(error.localizedDescription)")
+            baselineTask = nil
+            return false
         }
-
-        await syncIdleWorkspaceToLedger()
-        startFSEventsIfNeeded()
     }
 
-    /// Absorbs any pre-existing dirty/untracked files into `ledger` when no
-    /// agent streams or spans are running.
-    private func syncIdleWorkspaceToLedger() async {
+    /// Absorbs pre-existing dirty/untracked files before the first span runs.
+    private func syncIdleWorkspaceToLedger() async throws {
+        let root = try await GitHelper.workingTreeRoot(at: canonicalRootPath)
+        let gitRoot = root.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path }
+        let dirtyPaths: Set<String>?
+        if let gitRoot {
+            dirtyPaths = try await gitPorcelainPaths(at: gitRoot)
+        } else {
+            dirtyPaths = nil
+        }
         await flushFSEvents()
+        // The last stream may have ended while Git or FSEvents was running.
+        try Task.checkCancellation()
+        gitRepoRoot = gitRoot
         pendingEventPaths.removeAll()
         observedSpanIdsByPath.removeAll()
         writerStreamsByPath.removeAll()
-
-        if gitRepoRoot != nil {
-            let dirtyPaths = Set(await gitPorcelainPaths().map(toCanonicalPath))
-            // If a previously-dirty ledger entry is no longer dirty in `git status`,
-            // drop its stale override so it falls back to clean `HEAD`/`:0:` again!
-            for existingKey in Array(ledger.keys) where !dirtyPaths.contains(existingKey) {
-                ledger.removeValue(forKey: existingKey)
-            }
-            for canonicalPath in dirtyPaths where shouldTrackPathStructure(canonicalPath) {
-                refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
-            }
-        } else {
-            ledger.removeAll(keepingCapacity: true)
-            for canonicalPath in scanNonGitTextFiles() {
-                refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
-            }
+        ledger.removeAll(keepingCapacity: true)
+        let paths = dirtyPaths?.map(toCanonicalPath) ?? scanNonGitTextFiles()
+        for canonicalPath in paths where shouldTrackPathStructure(canonicalPath) {
+            refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
         }
+        startFSEventsIfNeeded()
     }
 
     func refreshLedgerEntryFromDisk(canonicalPath: String) {
@@ -602,7 +605,7 @@ public actor WorkspaceChangeTracker {
     private func discoverModifiedPathsFromWorkspace() async -> Set<String> {
         var paths = pendingEventPaths
         if let gitRoot = gitRepoRoot {
-            let statusPaths = await gitPorcelainPaths()
+            guard let statusPaths = try? await gitPorcelainPaths(at: gitRoot) else { return [] }
             paths.formUnion(statusPaths.lazy.map(toCanonicalPath).filter(isInsideWorkspace))
             // Also include any file in `ledger` that might have been restored back
             // to clean HEAD (so `git status` no longer lists it, even though it
@@ -662,14 +665,11 @@ public actor WorkspaceChangeTracker {
         }
     }
 
-    private func gitPorcelainPaths() async -> Set<String> {
-        guard let gitRoot = gitRepoRoot,
-              let raw = await GitHelper.run(
-                  ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", canonicalRootPath],
-                  at: gitRoot
-              ) else {
-            return []
-        }
+    private func gitPorcelainPaths(at gitRoot: String) async throws -> Set<String> {
+        let raw = try await GitHelper.readOutput(
+            ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", canonicalRootPath],
+            at: gitRoot
+        )
 
         let tokens = raw.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
         var paths = Set<String>()

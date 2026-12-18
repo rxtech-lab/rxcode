@@ -108,22 +108,39 @@ nonisolated struct ThreadStoreReader: Sendable {
     }
 
     /// Load and decode one thread's visible edits for the change views.
-    func loadThreadDiffPreview(sessionId: String) async -> [FileEditSummary] {
-        await read { context in
-            let descriptor = ThreadStore.fileEditsDescriptor(sessionId: sessionId)
-            let rows = (try? context.fetch(descriptor)) ?? []
-            return rows.filter { !PlanLogic.isPlanFilePath($0.path) }.map { $0.toSummary() }
+    func loadThreadDiffPreview(sessionId: String, directory: String? = nil) async -> [FileEditSummary] {
+        let paths = await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory)
+        guard !paths.isEmpty else { return [] }
+        return await read { context in
+            // Keep the original edit order and bound the number of SQL parameters.
+            // Old shell detections can have thousands of ignored snapshots.
+            var edits: [FileEditSummary] = []
+            for start in stride(from: 0, to: paths.count, by: 500) {
+                let batch = Array(paths[start..<min(start + 500, paths.count)])
+                var descriptor = ThreadStore.fileEditsDescriptor(sessionId: sessionId)
+                descriptor.predicate = #Predicate { $0.sessionId == sessionId && batch.contains($0.path) }
+                let rows = (try? context.fetch(descriptor)) ?? []
+                edits.append(contentsOf: rows.map { $0.toSummary() })
+            }
+            return edits
         }
     }
 
-    /// The toolbar badge only needs paths to exclude plan files.
-    func loadVisibleFileEditCount(sessionId: String) async -> Int {
-        await read { context in
-            var descriptor = FetchDescriptor<ThreadFileEdit>(predicate: #Predicate { $0.sessionId == sessionId })
+    func loadVisibleFileEditCount(sessionId: String, directory: String? = nil) async -> Int {
+        await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory).count
+    }
+
+    /// Check paths against the thread's checkout before loading any file contents.
+    @concurrent func loadVisibleFileEditPaths(sessionId: String, directory: String?) async -> [String] {
+        let paths = await read { context in
+            var descriptor = ThreadStore.fileEditsDescriptor(sessionId: sessionId)
             descriptor.propertiesToFetch = [\.path]
             let rows = (try? context.fetch(descriptor)) ?? []
-            return rows.count { !PlanLogic.isPlanFilePath($0.path) }
+            return rows.map(\.path).filter { !PlanLogic.isPlanFilePath($0) }
         }
+        guard let directory, !directory.isEmpty, !paths.isEmpty else { return paths }
+        let ignored = await GitHelper.ignoredChangePaths(Set(paths), at: directory)
+        return paths.filter { !ignored.contains($0) }
     }
 
     /// Checkouts recorded at turn start, plus older branch observations from briefings.

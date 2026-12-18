@@ -1,5 +1,5 @@
 {
-  "originHash" : "34ea07dfdf3c6fbdde9ed5e635cd18e5f1634dda44630e042b1242b428f678c6",
+  "originHash" : "7bac01f80b76b339c517f72edb4d54e11b60e6505f4e09830bab90b7be9198ec",
   "pins" : [
     {
       "identity" : "h",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAgentSDK.git",
       "state" : {
-        "revision" : "a9dbabc416d2751012cd64eabc258782fc19f14d",
-        "version" : "1.9.1"
+        "revision" : "a0b8a479af04a66ca880370c00959b04553b8eac",
+        "version" : "1.9.2"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAttachmentField.git",
       "state" : {
-        "revision" : "0aae1212435a17537431f6bf3fdf95dfdf3784ac",
-        "version" : "0.1.0"
+        "revision" : "ffddf10eba1a8c7295bcfbf8dcd03588aac666ba",
+        "version" : "0.1.1"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tayloraswift/swift-png",
       "state" : {
-        "revision" : "2d17c6c51c098628574c0383f1119892655a73a2",
-        "version" : "4.5.2"
+        "revision" : "f4a0a2149fe46789dfea35794911dee7b086aff2",
+        "version" : "4.5.3"
       }
     },
     {

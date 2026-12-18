@@ -333,17 +333,29 @@ final class MCPOAuthTests: XCTestCase {
         )
     }
 
-    func testAuthorizationUsesSelectedLoopbackRedirect() async throws {
+    private func discoveryFixture() -> MCPOAuthService {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OAuthFixtureProtocol.self]
-        let service = MCPOAuthService(session: URLSession(configuration: configuration))
-        let redirect = "http://127.0.0.1:54321/oauth/callback"
-        let authorization = try await service.begin(
-            for: .init(serverName: "fixture", resource: URL(string: "https://oauth-fixture.example/mcp")!), clientID: nil, redirectURI: redirect
-        )
-        XCTAssertEqual(authorization.redirectURI, redirect)
-        let items = URLComponents(url: authorization.url, resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(items?.first(where: { $0.name == "redirect_uri" })?.value, redirect)
+        return MCPOAuthService(session: URLSession(configuration: configuration))
+    }
+
+    func testDefaultBrowserUsesRegisteredLoopbackRedirect() async throws {
+        let service = discoveryFixture()
+        let account = MCPOAuthService.Account(serverName: "fixture", resource: URL(string: "https://oauth-fixture.example/mcp")!)
+        let (authorization, callback) = try await MCPOAuthBrowser().authorizeWithLoopback(useDefaultBrowser: true, open: { url in
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            guard let redirect = items?.first(where: { $0.name == "redirect_uri" })?.value,
+                  let state = items?.first(where: { $0.name == "state" })?.value,
+                  let response = URL(string: redirect + "?state=\(state)&code=personal"),
+                  response.host == "127.0.0.1", response.port != nil else { return false }
+            XCTAssertEqual(url.path, "/authorize")
+            XCTAssertEqual(items?.first { $0.name == "code_challenge_method" }?.value, "S256")
+            URLSession.shared.dataTask(with: response).resume()
+            return true
+        }) { redirect in
+            try await service.begin(for: account, clientID: nil, redirectURI: redirect)
+        }
+        XCTAssertEqual(try MCPOAuthService.callbackCode(authorization, callback: callback), "personal")
     }
 
     func testLoopbackCallbackValidation() throws {
@@ -429,9 +441,7 @@ final class MCPOAuthTests: XCTestCase {
     }
 
     func testDiscoveryRegistrationAndPKCE() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OAuthFixtureProtocol.self]
-        let service = MCPOAuthService(session: URLSession(configuration: configuration))
+        let service = discoveryFixture()
         let authorization = try await service.begin(for: .init(serverName: "fixture", resource: URL(string: "https://oauth-fixture.example/mcp")!), clientID: nil)
         let items = try XCTUnwrap(URLComponents(url: authorization.url, resolvingAgainstBaseURL: false)?.queryItems)
         func item(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
@@ -449,9 +459,7 @@ final class MCPOAuthTests: XCTestCase {
     }
 
     func testDiscoveryUsesQuerylessAudienceForConfiguredEndpoint() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OAuthFixtureProtocol.self]
-        let service = MCPOAuthService(session: URLSession(configuration: configuration))
+        let service = discoveryFixture()
         let endpoint = try XCTUnwrap(URL(string: "https://oauth-fixture.example/mcp?tools=all"))
         let authorization = try await service.begin(for: .init(serverName: "fixture", resource: endpoint), clientID: nil)
         let items = URLComponents(url: authorization.url, resolvingAgainstBaseURL: false)?.queryItems
@@ -460,18 +468,14 @@ final class MCPOAuthTests: XCTestCase {
     }
 
     func testFallsBackToRootResourceMetadataAndOpenIDDiscovery() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OAuthFixtureProtocol.self]
-        let service = MCPOAuthService(session: URLSession(configuration: configuration))
+        let service = discoveryFixture()
         let authorization = try await service.begin(for: .init(serverName: "fixture", resource: URL(string: "https://oidc-fixture.example/mcp")!), clientID: "native-client")
         XCTAssertEqual(authorization.url.host, "oidc-fixture.example")
         XCTAssertEqual(authorization.url.path, "/authorize")
     }
 
     func testRejectsMetadataWithoutPKCE() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OAuthFixtureProtocol.self]
-        let service = MCPOAuthService(session: URLSession(configuration: configuration))
+        let service = discoveryFixture()
         do {
             _ = try await service.begin(for: .init(serverName: "fixture", resource: URL(string: "https://no-pkce.example/mcp")!), clientID: "registered")
             XCTFail("Authorization must fail when PKCE S256 is not advertised")

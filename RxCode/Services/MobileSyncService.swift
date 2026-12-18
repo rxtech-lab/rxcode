@@ -23,6 +23,15 @@ final class MobileSyncService: ObservableObject {
     /// Connection state per relay server (keyed by SavedRelayServer.id).
     @Published var relayConnectionStates: [UUID: RelayClient.ConnectionState] = [:]
 
+    @Published var awakeMode = MobileAwakeMode(
+        rawValue: UserDefaults.standard.string(forKey: MobileAwakeMode.defaultsKey) ?? ""
+    ) ?? .pluggedIn {
+        didSet { UserDefaults.standard.set(awakeMode.rawValue, forKey: MobileAwakeMode.defaultsKey) }
+    }
+    private let power = MobileSyncPower()
+    private var powerObservation: AnyCancellable?
+    private var wakeObservation: AnyCancellable?
+
     let logger = Logger(subsystem: "com.idealapp.RxCode", category: "MobileSync")
     let identity: DeviceIdentity
     var client: SyncClient
@@ -131,6 +140,7 @@ final class MobileSyncService: ObservableObject {
 
     /// Begin (or resume) the relay connection. Safe to call multiple times.
     func start() {
+        observePowerAndWake()
         Task { @MainActor in
             // Start all enabled relay servers
             for server in savedRelayServers where server.isEnabled {
@@ -143,6 +153,34 @@ final class MobileSyncService: ObservableObject {
             }
         }
         startPresenceProbeLoop()
+    }
+
+    private func observePowerAndWake() {
+        guard wakeObservation == nil else { return }
+
+        // Ignore presence, token and RTT updates. Only pairing and relay
+        // configuration affect whether a phone can initiate a connection.
+        let pairedURLs = $pairedDevices.map { devices in
+            Set(devices.compactMap(\.relayURL).map { Self.normalize($0) })
+        }.removeDuplicates()
+        let enabledURLs = $savedRelayServers.map { servers in
+            Set(servers.filter(\.isEnabled).map { Self.normalize($0.url) })
+        }.removeDuplicates()
+        powerObservation = Publishers.CombineLatest3($awakeMode, pairedURLs, enabledURLs)
+            .sink { [power] mode, paired, enabled in
+                power.update(mode: mode, hasPairedRelay: !paired.isDisjoint(with: enabled))
+            }
+
+        wakeObservation = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.power.refresh()
+                for server in self.savedRelayServers where server.isEnabled {
+                    guard let client = self.additionalClients[server.id] else { continue }
+                    Task { await client.recoverAfterWake() }
+                }
+            }
     }
 
     /// Start connection to a specific relay server.
@@ -240,6 +278,9 @@ final class MobileSyncService: ObservableObject {
     }
 
     func stop() {
+        wakeObservation = nil
+        powerObservation = nil
+        power.update(mode: .never, hasPairedRelay: false)
         eventTask?.cancel()
         eventTask = nil
         pendingJobsPushTask?.cancel()

@@ -93,7 +93,7 @@ struct AgentSettingsTab: View {
             Task { await appState.handleAgentClientManagerRevisionChange() }
         }
         .task {
-            await manager.refresh()
+            await appState.refreshAgentClientsFromView()
             await appState.handleAgentClientManagerRevisionChange()
         }
     }

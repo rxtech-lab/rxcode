@@ -33,6 +33,18 @@ final class ThreadStoreReaderTests: XCTestCase {
         )
     }
 
+    func testWorkspaceStorageLockExcludesOnlyTheSameDirectoryAndReleasesOnClose() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try withExtendedLifetime(WorkspaceStorageLock(directory: root)) {
+            XCTAssertThrowsError(try WorkspaceStorageLock(directory: root)) { error in
+                XCTAssertEqual((error as? POSIXError)?.code, .EAGAIN)
+            }
+            XCTAssertNoThrow(try WorkspaceStorageLock(directory: root.appendingPathComponent("isolated")))
+        }
+        XCTAssertNoThrow(try WorkspaceStorageLock(directory: root))
+    }
+
     // MARK: - Off-main execution
 
     /// The reader is built on the main actor in the app (`AppState.init`), so

@@ -72,11 +72,11 @@ public actor SyncClient: PeerManagerHost {
     }
 
     public func stop() async {
+        pathMonitor?.cancel(); pathMonitor = nil
         await relay.disconnect()
         for task in pumpTasks.values { task.cancel() }
         pumpTasks.removeAll()
         wanRenewTask?.cancel(); wanRenewTask = nil
-        pathMonitor?.cancel(); pathMonitor = nil
         hasReceivedNetworkPath = false
         lastNetworkPathSignature = nil
         await advertiser?.stop()
@@ -353,6 +353,17 @@ public actor SyncClient: PeerManagerHost {
         }
         logger.info("[SyncClient] network path changed from=\(self.lastNetworkPathSignature ?? "<nil>", privacy: .public) to=\(signature, privacy: .public) — reconnecting relay and re-gathering candidates")
         lastNetworkPathSignature = signature
+        await refreshConnections(monitor: monitor)
+    }
+
+    /// The same interface may still be active after sleep even though its
+    /// relay socket and peer connections have expired.
+    public func recoverAfterWake() async {
+        guard let monitor = pathMonitor else { return }
+        await refreshConnections(monitor: monitor)
+    }
+
+    private func refreshConnections(monitor: NWPathMonitor) async {
         currentWANMapping = nil
         for manager in managers.values {
             await manager.networkChanged()

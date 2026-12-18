@@ -3,11 +3,20 @@ import AuthenticationServices
 import RxCodeCore
 
 @MainActor
-private final class MCPOAuthBrowser: NSObject, ASWebAuthenticationPresentationContextProviding {
+final class MCPOAuthBrowser: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
     private var continuation: CheckedContinuation<URL, Error>?
 
-    func makeSession(url: URL, callbackScheme: String?,
+    static func prefersDefaultBrowser(for server: MCPServerInfo) -> Bool {
+        // Product Hunt can challenge fresh private sessions during browser verification.
+        guard let url = URL(string: server.endpoint), url.scheme == "https",
+              url.host?.lowercased() == "mcp.producthunt.com", url.path == "/mcp",
+              url.port == nil || url.port == 443 else { return false }
+        let oauth = server.marketplace?.oauth
+        return oauth?.mode != "static" && (oauth?.clientId ?? "").isEmpty
+    }
+
+    private func makeSession(url: URL, callbackScheme: String?,
                      completion: @escaping ASWebAuthenticationSession.CompletionHandler) -> ASWebAuthenticationSession {
         let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme, completionHandler: completion)
         session.presentationContextProvider = self
@@ -18,6 +27,28 @@ private final class MCPOAuthBrowser: NSObject, ASWebAuthenticationPresentationCo
     func retryWithHTTP() {
         session?.cancel()
         finish(.failure(MCPOAuthService.AuthError.invalid("Retrying with an HTTP callback.")))
+    }
+
+    func authorizeWithLoopback(
+        useDefaultBrowser: Bool,
+        open: (URL) -> Bool = { NSWorkspace.shared.open($0) },
+        begin: (String) async throws -> MCPOAuthService.Authorization
+    ) async throws -> (MCPOAuthService.Authorization, URL) {
+        let receiver = MCPOAuthCallbackServer()
+        defer { receiver.stop() }
+        let redirect = try await receiver.start()
+        let authorization = try await begin(redirect.absoluteString)
+        try Task.checkCancellation()
+        if useDefaultBrowser {
+            let callback = try await receiver.wait(for: authorization) { open(authorization.url) }
+            return (authorization, callback)
+        }
+        let session = makeSession(url: authorization.url, callbackScheme: nil) { _, error in
+            Task { @MainActor in receiver.stop(error: error ?? CancellationError()) }
+        }
+        defer { session.cancel() }
+        let callback = try await receiver.wait(for: authorization) { session.start() }
+        return (authorization, callback)
     }
 
     func authenticate(url: URL) async throws -> URL {
@@ -63,6 +94,7 @@ struct MCPOAuthSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
     @State private var clientID = ""
+    @State private var useDefaultBrowser: Bool
     @State private var browser = MCPOAuthBrowser()
     @State private var operation: Task<Void, Never>?
     @State private var error: String?
@@ -73,6 +105,7 @@ struct MCPOAuthSheet: View {
         self.server = server
         self.showAuthLater = showAuthLater
         self.onComplete = onComplete
+        _useDefaultBrowser = State(initialValue: MCPOAuthBrowser.prefersDefaultBrowser(for: server))
     }
 
     var body: some View {
@@ -80,13 +113,24 @@ struct MCPOAuthSheet: View {
             Text("MCP Authentication").font(.headline)
             Text(verbatim: server.name).font(.title3)
             Text(verbatim: server.endpoint).foregroundStyle(.secondary).textSelection(.enabled)
-            TextField("OAuth client ID (optional)", text: $clientID)
-                .textFieldStyle(.roundedBorder)
-                .disabled(operation != nil)
-            Text(server.marketplace?.oauth?.mode == "static"
-                 ? "Enter the client ID registered with this provider."
-                 : "Leave blank to register automatically when the server supports it.")
-                .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("OAuth client ID (optional)", text: $clientID)
+                    .textFieldStyle(.roundedBorder)
+                Text(server.marketplace?.oauth?.mode == "static"
+                     ? "Enter the client ID registered with this provider."
+                     : "Leave blank to register automatically when the server supports it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(operation != nil)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Use default browser", isOn: $useDefaultBrowser)
+                    .toggleStyle(.checkbox)
+                Text(useDefaultBrowser
+                     ? "Use your existing browser session. The server must support a local HTTP callback."
+                     : "Sign in with a private browser session.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(operation != nil)
             Spacer()
             HStack {
                 Button("Sign Out…", role: .destructive) { confirmSignOut = true }.disabled(operation != nil)
@@ -96,7 +140,7 @@ struct MCPOAuthSheet: View {
                     .buttonStyle(.borderedProminent).disabled(operation != nil)
             }
         }
-        .padding(24).frame(width: 480, height: 300)
+        .padding(24).frame(width: 480, height: 340)
         .overlay {
             if let status {
                 VStack(spacing: 16) {
@@ -158,6 +202,7 @@ struct MCPOAuthSheet: View {
     }
 
     private func authorize(account: MCPOAuthService.Account) async throws -> (MCPOAuthService.Authorization, URL) {
+        if useDefaultBrowser { return try await authorizeWithLoopback(account: account) }
         do {
             let authorization = try await appState.mcp.oauth.begin(for: account, clientID: clientID, configuration: server.marketplace?.oauth)
             try Task.checkCancellation()
@@ -174,21 +219,16 @@ struct MCPOAuthSheet: View {
             throw MCPOAuthService.AuthError.denied
         } catch {
             try Task.checkCancellation()
-            status = "Signing in with HTTP callback…"
-            let receiver = MCPOAuthCallbackServer()
-            defer { receiver.stop() }
-            let redirect = try await receiver.start()
-            let authorization = try await appState.mcp.oauth.begin(
-                for: account, clientID: clientID, redirectURI: redirect.absoluteString, configuration: server.marketplace?.oauth
+            return try await authorizeWithLoopback(account: account)
+        }
+    }
+
+    private func authorizeWithLoopback(account: MCPOAuthService.Account) async throws -> (MCPOAuthService.Authorization, URL) {
+        status = useDefaultBrowser ? "Continue in your default browser…" : "Signing in with HTTP callback…"
+        return try await browser.authorizeWithLoopback(useDefaultBrowser: useDefaultBrowser) { redirect in
+            try await appState.mcp.oauth.begin(
+                for: account, clientID: clientID, redirectURI: redirect, configuration: server.marketplace?.oauth
             )
-            try Task.checkCancellation()
-            // The loopback listener receives the redirect. Keep this browser session private as well.
-            let session = browser.makeSession(url: authorization.url, callbackScheme: nil) { _, error in
-                Task { @MainActor in receiver.stop(error: error ?? CancellationError()) }
-            }
-            defer { session.cancel() }
-            let callback = try await receiver.wait(for: authorization) { session.start() }
-            return (authorization, callback)
         }
     }
 }

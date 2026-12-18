@@ -2,13 +2,13 @@
 
 RxCode delegates reusable agent lifecycle management, downloads, account handling,
 process ownership, and conversation execution to
-[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK), pinned to **1.9.1**
-(`a9dbabc416d2751012cd64eabc258782fc19f14d`) across both `Packages/Package.swift`
+[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK), pinned to **1.9.2**
+(`a0b8a479af04a66ca880370c00959b04553b8eac`) across both `Packages/Package.swift`
 and `RxCode.xcodeproj`.
 
 ## Ownership Boundaries
 
-| RxAgentSDK (`v1.9.1`) owns | RxCode owns |
+| RxAgentSDK (`v1.9.2`) owns | RxCode owns |
 | --- | --- |
 | `RxAgentManagement` & `AgentManagementUI` (profiles, avatars, Live2D, `AgentClientManager`, `AgentClientSettingsView`, install/account/editor sheets) | Projects, worktrees, conversation persistence, and search |
 | Native & ACP discovery, version catalog, staged downloads/updates, and interrupted-install recovery (`AgentRuntimeInstaller`, `AgentVersionCatalog`, `NativeAgentRuntime`, `ACPClientRegistry`, `ACPClientStore`, `AntigravityRuntime`) | `DownloadCenter` presentation and `LegacyAgentConfigImporter` (strict non-secret ACP config migration) |
@@ -24,7 +24,7 @@ and `RxCode.xcodeproj`.
    - Feeds Settings (`AgentSettingsTab` embedding `AgentClientSettingsView`), Onboarding (`OnboardingView`), the chat composer (`ChatModelControls` readiness & account sheets), and `SDKBackendFactory`.
    - Account switches bump `accountGenerationByClient` (discarding stale delayed discovery results), invalidate pooled connections, and refresh account-dependent models and rate limits without restarting RxCode.
 2. **Execution seam (`SDKAgentBackend` + `SDKBackendFactory`)**:
-   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.9.1` execution.
+   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.9.2` execution.
    - Each provider can be rolled back independently for subsequent requests without affecting in-flight turns:
      - `UseAgentSDK.claudeCode` (`Bool`)
      - `UseAgentSDK.acp` (`Bool`)

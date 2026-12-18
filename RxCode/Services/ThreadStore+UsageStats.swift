@@ -50,6 +50,12 @@ extension ThreadStore {
         now: Date = .now,
         calendar: Calendar = .current
     ) -> [UsageStatBucketSnapshot] {
+        Self.usageBuckets(range: range, projectIds: projectIds, now: now, calendar: calendar, in: context)
+    }
+
+    nonisolated static func usageBuckets(
+        range: UsageStatsRange, projectIds: Set<UUID> = [], now: Date, calendar: Calendar, in context: ModelContext
+    ) -> [UsageStatBucketSnapshot] {
         let granularity = range.granularity.rawValue
         let cutoff = range.cutoff(now: now, calendar: calendar)
         let descriptor = FetchDescriptor<UsageStatBucket>(predicate: #Predicate {

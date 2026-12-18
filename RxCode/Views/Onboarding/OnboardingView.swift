@@ -447,7 +447,7 @@ struct OnboardingView: View {
         codexError = nil
         antigravityError = nil
 
-        await appState.agentClientManager.refresh(checkUpdates: false)
+        await appState.refreshAgentClientsFromView(checkUpdates: false)
         await appState.syncFromAgentClientManager()
 
         if let claude = appState.agentClientManager.nativeInstallation(for: .claude) {

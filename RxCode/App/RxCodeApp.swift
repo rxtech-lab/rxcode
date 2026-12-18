@@ -62,9 +62,25 @@ struct RxCodeApp: App {
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra: Bool = true
 
     private let updateService = UpdateService.shared
+    private static var storageLock: WorkspaceStorageLock?
 
     init() {
         ProcessResourceLimits.raiseOpenFileLimit()
+        if Self.storageLock == nil {
+            do {
+                Self.storageLock = try WorkspaceStorageLock(directory: AppSupport.bundleScopedURL)
+            } catch {
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = String(localized: "RxCode couldn’t open its data folder")
+                alert.informativeText = (error as? POSIXError)?.code == .EAGAIN
+                    ? String(localized: "Another copy of RxCode is using this folder. Quit that copy before opening this one.")
+                    : error.localizedDescription
+                alert.addButton(withTitle: String(localized: "Quit"))
+                alert.runModal()
+                exit(EXIT_FAILURE)
+            }
+        }
         if !AppSupport.isTestProcess {
             AppSupport.migrateSigningPreferencesIfNeeded()
         }

@@ -342,7 +342,7 @@
 			repositoryURL = "https://github.com/rxtech-lab/RxAgentSDK.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.9.1;
+				version = 1.9.2;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

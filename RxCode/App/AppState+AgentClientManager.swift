@@ -26,6 +26,13 @@ extension AppState {
 
     // MARK: - SDK AgentClientManager Sync & Account-Switch Isolation
 
+    /// Let shared discovery finish for other consumers when this view closes.
+    func refreshAgentClientsFromView(checkUpdates: Bool = true) async {
+        await Task { [agentClientManager] in
+            await agentClientManager.refresh(checkUpdates: checkUpdates)
+        }.value
+    }
+
     /// Synchronize RxCode's observable provider state from the shared SDK `AgentClientManager`.
     /// Whenever an active account changes, invalidates stale pooled connections and bumps
     /// `accountGenerationByClient` so delayed discovery results from the old account are discarded.

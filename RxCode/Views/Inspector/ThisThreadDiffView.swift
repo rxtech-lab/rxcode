@@ -3,12 +3,33 @@ import SwiftUI
 import RxCodeCore
 import RxCodeChatKit
 
+extension View {
+    func fileDiffSheet(_ window: WindowState, appState: AppState) -> some View {
+        sheet(item: Bindable(window).diffFile) { file in
+            FileDiffView(
+                filePath: file.path,
+                fileName: file.name,
+                editHunks: file.editHunks,
+                gitDiffMode: file.gitDiffMode,
+                showFullFileDiff: file.showFullFileDiff,
+                originalContent: file.originalContent,
+                modifiedContent: file.modifiedContent,
+                preferHunks: file.preferHunks,
+                onQueueFeedback: appState.diffFeedbackHandler(for: window.diffSessionID, in: window)
+            )
+            .frame(minWidth: 1000, idealWidth: 1400, maxWidth: 1920,
+                   minHeight: 600, idealHeight: 1000, maxHeight: 1200)
+        }
+    }
+}
+
 // MARK: - This Thread
 
 struct ThisThreadDiffView: View {
     let sessionId: String
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
+    @Environment(WindowState.self) private var windowState
     @State private var loaded: (sessionId: String, summaries: [FileEditSummary])?
     @State private var selectedFile: FileEditSummary?
 
@@ -42,6 +63,7 @@ struct ThisThreadDiffView: View {
                         originalContent: file.originalContent,
                         modifiedContent: file.modifiedContent,
                         preferHunks: file.hasExternalInterleaving,
+                        onQueueFeedback: appState.diffFeedbackHandler(for: sessionId, in: windowState),
                         onClose: { selectedFile = nil }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

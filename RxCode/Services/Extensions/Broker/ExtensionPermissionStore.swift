@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import RxCodeCore
+import RxCodeExtensionSDK
 
 /// The host chooses the identity. A development bundle and a signed package have
 /// separate grants even when their editable manifests declare the same ID.
@@ -31,11 +32,14 @@ final class ExtensionPermissionStore {
     func set(_ decision: ExtensionPermissionDecisions.Decision, permission: ExtensionPermission, identity: String) async throws {
         let previous = self.decision(for: permission, identity: identity)
         apply(try await file.update { $0.decide(decision, permission: permission, extensionID: identity) })
-        if permission.id == .projectExport, previous != decision, self === Self.shared {
-            ExtensionCatalogController.shared.notifyToolChange()
+        guard previous != decision, self === Self.shared else { return }
+        let catalog = ExtensionCatalogController.shared
+        let tools = catalog.installed[identity]?.manifest?.contributes.tools
+        if tools?.contains(where: { $0.requiredPermissions.contains(permission.id.rawValue) }) == true {
+            await catalog.refreshToolAvailability(identity)
         }
-        if decision == .confirm, previous != .confirm, self === Self.shared {
-            Task { await ExtensionCatalogController.shared.refreshUsageForExtension(identity) }
+        if decision == .confirm {
+            Task { await catalog.refreshUsageForExtension(identity) }
         }
     }
 

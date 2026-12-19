@@ -63,7 +63,8 @@ extension AppState {
                 planner: plan.configuration.planner,
                 implementationThreadIDs: threadStore.implementationThreads(for: plan.id).map(\.id),
                 reviewers: room.canEditParticipants ? plan.configuration.reviewers : nil,
-                hostOverride: plan.configuration.hostOverride, canEditHost: room.canEditParticipants
+                hostOverride: plan.configuration.hostOverride, canEditHost: room.canEditParticipants,
+                canSideChat: true
             ))
         case let .image(sessionID, imageID):
             let plan = try mobileDebateRoom(sessionID).plan
@@ -89,6 +90,8 @@ extension AppState {
             let room = try mobileDebateRoom(sessionID)
             try sendCodingPlanMessage(text, id: id, to: room, cwd: try mobileDebateDirectory(sessionID))
             return try encoder.encode(id)
+        case let .sideChat(sessionID, versionID, text):
+            return try encoder.encode(try await startMobilePlanSideChat(sessionID, versionID: versionID, text: text))
         case let .stop(sessionID):
             let room = try mobileDebateRoom(sessionID)
             room.stop()
@@ -103,6 +106,38 @@ extension AppState {
         case let .implement(sessionID, versionID, model, effort):
             return try encoder.encode(try await implementMobileDebate(sessionID, versionID: versionID, model: model, effort: effort))
         }
+    }
+
+    private func startMobilePlanSideChat(_ sessionID: String, versionID: UUID?, text: String) async throws -> RxCodeSync.SessionSummary {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else {
+            throw MobileRemoteConfigError.invalidRequest("Enter a question about the plan.")
+        }
+        let plan = try mobileDebateRoom(sessionID).plan
+        if let versionID, !plan.versions.contains(where: { $0.id == versionID }) {
+            throw MobileRemoteConfigError.invalidRequest("This plan version is no longer available.")
+        }
+        let planner = plan.configuration.planner
+        guard codingModelsAvailable([planner]) else {
+            throw MobileRemoteConfigError.invalidRequest("The planner model is no longer available on the Mac.")
+        }
+        guard let thread = threadStore.fetch(id: sessionID),
+              let project = (projects + [globalChatProject]).first(where: { $0.id == thread.projectId }) else {
+            throw MobileRemoteConfigError.invalidRequest("The project is unavailable.")
+        }
+        let window = WindowState()
+        window.selectedProject = project
+        window.sideChatParentSessionID = sessionID
+        window.sideChatPlanVersionID = versionID
+        window.pendingWorktreePath = thread.worktreePath
+        window.pendingWorktreeBranch = thread.worktreeBranch
+        setSideChatPlanner(planner, in: window)
+        guard await checkProjectFolder(in: window),
+              await sendPrompt(question, displayText: question, useProjectEffortForNewChat: true, in: window) != nil,
+              let id = window.currentSessionId, let summary = mobileSessionSummary(for: resolveCurrentSessionId(id)) else {
+            throw MobileRemoteConfigError.invalidRequest("The side chat could not be started.")
+        }
+        return summary
     }
 
     /// Runs the desktop Implement flow in a window of its own, so open desktop

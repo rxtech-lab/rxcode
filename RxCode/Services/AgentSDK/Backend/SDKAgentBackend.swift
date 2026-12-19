@@ -242,9 +242,10 @@ actor SDKAgentBackend: AgentBackend {
             })
         }
         if provider == .localAgent, let inProcess = request.inProcessTools {
+            let readOnly = IDEToolRegistry.memoryDatabaseReadTools.union(IDEContainerTool.readOnlyNames)
             localTools += inProcess.tools.map { tool in
                 AnyAgentTool(name: tool.name, description: tool.description, inputSchema: SDKJSON(tool.inputSchema),
-                             annotations: IDEToolRegistry.memoryDatabaseReadTools.contains(tool.name) ? .readOnly : .init()) { arguments, _ in
+                             annotations: readOnly.contains(tool.name) ? .readOnly : .init()) { arguments, _ in
                     let result = try await inProcess.call(tool.name, AppJSON(arguments))
                     if let text = result.stringValue { return .text(text) }
                     if MCPRouter.handles(tool.name) {

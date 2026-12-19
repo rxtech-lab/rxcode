@@ -61,6 +61,7 @@ struct ComposerActionRowIdealWidthLayout: Layout {
 
 struct InputBarView<Accessory: View, TopAccessory: View>: View {
     @Environment(\.isAgentConversation) var isAgentConversation
+    @Environment(\.projectFolderPicker) private var projectFolderPicker
     @Environment(\.offersCodingPlan) private var offersCodingPlan
     @Environment(ChatBridge.self) private var environmentChatBridge: ChatBridge?
     @Environment(WindowState.self) private var environmentWindowState: WindowState?
@@ -428,6 +429,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
         HStack(spacing: 8) {
             if !isAgentConversation, let id = chatBridge.interruptedSessionID {
                 Button {
+                    guard !requestMissingFolder() else { return }
                     Task { await chatBridge.resumeInterruptedTurnHandler?(id) }
                 } label: {
                     Label("Resume", systemImage: "play.fill")
@@ -640,10 +642,17 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
 
     // MARK: - Send / Return
 
+    private func requestMissingFolder() -> Bool {
+        guard windowState.isProjectFolderUnavailable, let projectFolderPicker else { return false }
+        projectFolderPicker.wrappedValue = true
+        return true
+    }
+
     private func sendMessage() {
         guard !awaitingPlanDecision, !needsVideoStartImage else { return }
         guard !windowState.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !windowState.attachments.isEmpty else { return }
+        guard !requestMissingFolder() else { return }
         messageHistory = ComposerMessageHistory()
         recalledHistoryText = nil
 

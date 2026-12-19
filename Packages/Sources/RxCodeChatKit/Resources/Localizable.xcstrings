@@ -1460,6 +1460,12 @@
         }
       }
     },
+    "Change project folder" : {
+
+    },
+    "Change project folder — %@" : {
+
+    },
     "Change: %lld%%" : {
 
     },
@@ -1470,6 +1476,9 @@
 
     },
     "Choose Files…" : {
+
+    },
+    "Choose Folder…" : {
 
     },
     "Choose Plan Mode in the Add menu to draft and review an implementation plan." : {
@@ -5569,6 +5578,9 @@
     "Project" : {
 
     },
+    "Project folder unavailable" : {
+
+    },
     "Project Groups" : {
 
     },
@@ -6570,6 +6582,9 @@
         }
       }
     },
+    "Send all now" : {
+
+    },
     "Send before the current response ends — steer it in, or interrupt" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6606,6 +6621,9 @@
     "Send Message" : {
 
     },
+    "Send now" : {
+
+    },
     "Send now — cancels current response" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6622,6 +6640,9 @@
           }
         }
       }
+    },
+    "Send this queued message now" : {
+
     },
     "Send Voice Message" : {
 

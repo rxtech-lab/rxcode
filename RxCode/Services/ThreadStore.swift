@@ -4,22 +4,25 @@ import RxCodeCore
 import os
 
 /// MainActor-scoped wrapper around the SwiftData store for `ChatThread`.
-/// File edit batches use a private context per write, ordered by session.
+/// Background readers and the file-edit writer each use a separate context.
 @MainActor
 final class ThreadStore {
     let logger = Logger(subsystem: "com.claudework", category: "ThreadStore")
     var onCodingPlansChanged: (() -> Void)?
     let context: ModelContext
-    var pendingFileEditWrites: [String: Task<Bool, Never>] = [:]
     /// Kept so background readers can open their own context over the same
     /// store — see `ThreadStoreReader`.
     let container: ModelContainer
+    let fileEditWriter: ThreadFileEditWriter
     let groupLedger: GroupLedger
     let storageRootURL: URL
+    /// Applied only to reads. Original edit rows and sidecars remain available.
+    var legacyShellEditFilters: [String: LegacyShellEditFilter] = [:]
 
     init(container: ModelContainer, storageRootURL: URL = AppSupport.bundleScopedURL) {
         groupLedger = GroupLedger(root: storageRootURL)
         self.container = container
+        self.fileEditWriter = ThreadFileEditWriter(container: container)
         self.storageRootURL = storageRootURL
         self.context = ModelContext(container)
     }
@@ -232,6 +235,7 @@ final class ThreadStore {
 
         for row in orphans { context.delete(row) }
         for id in orphanIds {
+            legacyShellEditFilters[id] = nil
             deleteTodoSnapshotRow(sessionId: id)
             deleteEditRecords(sessionId: id)
             deleteQueueRows(sessionKey: id)
@@ -482,11 +486,12 @@ final class ThreadStore {
                 existingAtNew.scopedSessionsJSON = row.scopedSessionsJSON
             }
             existingAtNew.implementationPlanID = row.implementationPlanID ?? existingAtNew.implementationPlanID
+            existingAtNew.sideChatPlanVersionID = row.sideChatPlanVersionID ?? existingAtNew.sideChatPlanVersionID
             existingAtNew.benchmarkID = row.benchmarkID ?? existingAtNew.benchmarkID
             existingAtNew.benchmarkBaseCommit = row.benchmarkBaseCommit ?? existingAtNew.benchmarkBaseCommit
             if let unfinished = row.hasUnfinishedTurn {
                 existingAtNew.hasUnfinishedTurn = unfinished
-                existingAtNew.unfinishedTranscript = row.unfinishedTranscript
+                existingAtNew.unfinishedTranscript = row.readableUnfinishedTranscript
             }
             if let data = row.readableCodingPlanData { existingAtNew.codingPlanData = data }
             existingAtNew.checkoutBranch = row.checkoutBranch ?? existingAtNew.checkoutBranch
@@ -512,6 +517,9 @@ final class ThreadStore {
         }
         renameTodoSnapshot(from: oldId, to: newId)
         renameEditRecords(from: oldId, to: newId)
+        if let filter = legacyShellEditFilters.removeValue(forKey: oldId) {
+            legacyShellEditFilters[newId, default: .init()].merge(filter)
+        }
         renameQueueKey(from: oldId, to: newId)
         renamePlanDecisions(from: oldId, to: newId)
         renameHookStatus(from: oldId, to: newId)
@@ -574,6 +582,7 @@ final class ThreadStore {
         do { try deleteDesignRecords(for: [row]) }
         catch { logger.error("Could not remove design records: \(error.localizedDescription)"); return }
         context.delete(row)
+        legacyShellEditFilters[id] = nil
         deleteTodoSnapshotRow(sessionId: id)
         deleteEditRecords(sessionId: id)
         deleteQueueRows(sessionKey: id)
@@ -599,6 +608,7 @@ final class ThreadStore {
             try deleteDesignRecords(for: rows)
             for row in rows { context.delete(row) }
             for id in ids {
+                legacyShellEditFilters[id] = nil
                 deleteTodoSnapshotRow(sessionId: id)
                 if projectId != nil { deleteEditRecords(sessionId: id) }
                 deleteQueueRows(sessionKey: id)
@@ -609,6 +619,7 @@ final class ThreadStore {
                 deleteEmbeddingChunkRows(threadId: id)
             }
             if projectId == nil {
+                legacyShellEditFilters.removeAll()
                 let allTodos = (try? context.fetch(FetchDescriptor<TodoSnapshot>())) ?? []
                 for row in allTodos { context.delete(row) }
                 deleteEditRecords(sessionId: nil)

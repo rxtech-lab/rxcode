@@ -87,6 +87,28 @@ final class InspectorSplitTests: XCTestCase {
         return app
     }
 
+    func testContainersSidebarSwitchesSections() throws {
+        let app = try launchInspector()
+        app.menuBarItems["Resources"].click()
+        app.menuItems["Containers"].click()
+
+        let window = app.windows.containing(.staticText, identifier: "Local Images").firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let sections = ["Local Images", "Running", "Stopped", "Volumes", "Registries", "Runtime", "Overview", "Discover"]
+        for section in sections {
+            window.outlines.staticTexts[section].firstMatch.click()
+            XCTAssertTrue(window.wait(for: \.title, toEqual: section, timeout: 5),
+                          "Clicking \(section) left the window on \(window.title)")
+            if section == "Discover" {
+                XCTAssertTrue(window.buttons["Open Reference…"].waitForExistence(timeout: 5))
+            }
+            let screenshot = XCTAttachment(screenshot: window.screenshot())
+            screenshot.name = section
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+    }
+
     func testModelAndThinkingStayVisibleWhenInspectorNarrowsTheComposer() throws {
         let project = FileManager.default.temporaryDirectory.appending(path: "Composer-\(UUID())")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)

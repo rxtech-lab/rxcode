@@ -1,4 +1,5 @@
 import RxCodeChatKit
+import RxCodeCore
 import SwiftUI
 
 struct ContainerCatalogView: View {
@@ -13,19 +14,12 @@ struct ContainerCatalogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search Docker Hub", text: $query).textFieldStyle(.plain)
-                    if !query.isEmpty {
-                        Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                            .labelStyle(.iconOnly).buttonStyle(.plain)
-                    }
-                }
-                .padding(9).background(.quaternary.opacity(0.55), in: .rect(cornerRadius: 10))
+            ContainerHeading(icon: "globe", title: "Docker Hub", subtitle: query.isEmpty ? "Official images" : "Search results") {
+                ContainerSearch(prompt: "Search Docker Hub", query: $query).frame(maxWidth: 300)
                 Button("Open Reference…", systemImage: "link") { model.sheet = .reference }
-                    .controlSize(.large)
-            }.padding(20)
+                    .buttonStyle(.borderedProminent)
+            }
+            ClaudeThemeDivider()
             if repositories.isEmpty, let error {
                 ContentUnavailableView {
                     Label("Couldn’t Load Images", systemImage: "wifi.exclamationmark")
@@ -41,16 +35,21 @@ struct ContainerCatalogView: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 14)], spacing: 14) {
                         ForEach(repositories) { repo in
-                            NavigationLink(value: ContainersModel.Page.online(repo.reference)) {
+                            Button { model.inspect(.online(repo.reference)) } label: {
                                 card(repo)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Browse Tags", systemImage: "tag") { model.inspect(.tags(repo.reference)) }
+                                Button("Pull…", systemImage: "arrow.down.circle") { model.sheet = .action(.pull(repo.reference)) }
+                                ContainerCopy(label: "Copy Reference", value: repo.reference.id)
+                            }
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(20)
                     if let error {
                         HStack {
-                            Text(error).foregroundStyle(.secondary)
+                            Text(error).foregroundStyle(ClaudeTheme.textSecondary)
                             Button("Retry") { retry = UUID() }
                         }.padding()
                     } else if loading {
@@ -91,28 +90,33 @@ struct ContainerCatalogView: View {
     private func card(_ item: CatalogRepository) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "shippingbox.fill").font(.title2).foregroundStyle(.tint)
+                ContainerSymbol(icon: "shippingbox.fill")
                 Text(item.reference.repository).font(.headline).lineLimit(1).truncationMode(.middle)
                 if item.reference.repository.hasPrefix("library/") {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).help("Docker Official Image")
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(ClaudeTheme.accent).help("Docker Official Image")
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").foregroundStyle(ClaudeTheme.textTertiary)
             }
-            Text(item.summary).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+            Text(item.summary).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(2, reservesSpace: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 14) {
                 Label(item.pulls.formatted(.number.notation(.compactName)), systemImage: "arrow.down.to.line")
                 Label(item.stars.formatted(.number.notation(.compactName)), systemImage: "star")
                 Spacer()
                 if model.inventory.images.contains(where: { $0.reference.title == item.reference.title }) {
-                    Label("Local", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label("Local", systemImage: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
                 }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
         }
         .padding(16)
-        .background(.background.secondary, in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.quaternary))
+        .claudeCard()
+        .overlay {
+            if model.selection?.page.matches(.online(item.reference)) == true {
+                RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium)
+                    .strokeBorder(ClaudeTheme.accent, lineWidth: 1.5)
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -120,12 +124,11 @@ struct ContainerCatalogView: View {
 struct ContainerRepositoryView: View {
     @Environment(ContainersModel.self) private var model
     let initial: ContainerImageReference
-    @State private var selection: ContainerImageReference?
+    @Bindable var inspection: ContainerInspection
     @State private var readme: String?
     @State private var tags: [String] = []
     @State private var page = 1
     @State private var more = false
-    @State private var tab = "README"
     @State private var manifest: RegistryManifest?
     @State private var issue: String?
     @State private var loading = true
@@ -133,7 +136,7 @@ struct ContainerRepositoryView: View {
     @State private var loadingReadme = true
     @State private var tagError: String?
     @State private var tagFilter = ""
-    private var image: ContainerImageReference { selection ?? initial }
+    private var image: ContainerImageReference { inspection.tag ?? initial }
     private var local: LocalContainerImage? { model.inventory.image(for: image) }
     private var changed: Bool { manifest.map { local?.hasUpdate($0) == true } ?? false }
 
@@ -141,11 +144,15 @@ struct ContainerRepositoryView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Label(image.repository, systemImage: "shippingbox").font(.title2.bold())
-                        .lineLimit(1).truncationMode(.middle)
+                    ContainerSymbol(icon: "shippingbox", size: 42)
+                    VStack(alignment: .leading) {
+                        Text(image.repository).font(.title2.bold()).lineLimit(1).truncationMode(.middle)
+                        Text(image.host).foregroundStyle(ClaudeTheme.textSecondary)
+                    }
                     Spacer()
                     if local != nil {
-                        NavigationLink("View Local", value: ContainersModel.Page.local(image))
+                        Button("View Local", systemImage: "internaldrive") { model.inspect(.local(image), related: true) }
+                            .labelStyle(.iconOnly).help("View Local Image")
                     }
                     Button(changed ? "Update…" : local == nil ? "Pull Image…" : "Pull Again…",
                            systemImage: "arrow.down.circle") {
@@ -156,34 +163,38 @@ struct ContainerRepositoryView: View {
                     Menu {
                         ForEach(tags, id: \.self) { tag in Button(tag) { select(tag) } }
                         Divider()
-                        Button("Browse Tags…") { tab = "Tags" }
+                        Button("Browse Tags…") { inspection.showTags = true }
                     } label: {
                         Label(image.version, systemImage: "tag").lineLimit(1).truncationMode(.middle)
                     }.frame(maxWidth: 240, alignment: .leading)
                     if changed {
-                        Label("Update available", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                        Label("Update available", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(ClaudeTheme.statusWarning)
                     } else if local != nil {
-                        Label("Downloaded", systemImage: "checkmark.circle").foregroundStyle(.green)
+                        Label("Downloaded", systemImage: "checkmark.circle").foregroundStyle(ClaudeTheme.statusSuccess)
                     }
                     Spacer()
                     if loading { ProgressView().controlSize(.small) }
                 }
                 if let digest = manifest?.digest {
-                    LabeledContent("Digest") { Text(digest).font(.caption.monospaced()).textSelection(.enabled) }
+                    LabeledContent("Digest") {
+                        Text(digest).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                            .help(digest).textSelection(.enabled)
+                    }
                 }
                 if let platforms = manifest?.platforms, !platforms.isEmpty {
                     LabeledContent("Platforms", value: platforms.joined(separator: " · ")).font(.callout)
+                        .lineLimit(2).help(platforms.joined(separator: " · "))
                 }
                 if let issue {
-                    Text(issue).foregroundStyle(.secondary).font(.callout)
+                    Text(issue).foregroundStyle(ClaudeTheme.textSecondary).font(.callout)
                 }
             }.padding(20)
-            Picker("Repository", selection: $tab) {
-                Text("README").tag("README")
-                Text("Tags").tag("Tags")
+            Picker("Repository", selection: $inspection.showTags) {
+                Text("README").tag(false)
+                Text("Tags").tag(true)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 230).padding(.bottom)
-            Divider()
-            if tab == "Tags" { tagList }
+            ClaudeThemeDivider()
+            if inspection.showTags { tagList }
             else if loadingReadme { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if let readme, !readme.isEmpty {
                 ScrollView {
@@ -196,7 +207,6 @@ struct ContainerRepositoryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(initial.host)
         .onChange(of: model.refreshID) { page = 1 }
         .task(id: model.refreshID) {
             let document = try? await model.registry.readme(initial)
@@ -229,24 +239,33 @@ struct ContainerRepositoryView: View {
     }
 
     private func select(_ tag: String) {
-        selection = initial.tagged(tag)
+        inspection.tag = initial.tagged(tag)
         manifest = nil
     }
 
     private var tagList: some View {
         List {
-            TextField("Filter loaded tags", text: $tagFilter)
+            ContainerSearch(prompt: "Filter loaded tags", query: $tagFilter)
             ForEach(tags.filter { tagFilter.isEmpty || $0.localizedCaseInsensitiveContains(tagFilter) }, id: \.self) { tag in
                 Button { select(tag) } label: {
                     HStack {
                         Label(tag, systemImage: "tag")
                         Spacer()
+                        if let ref = initial.tagged(tag), model.inventory.image(for: ref) != nil {
+                            ContainerBadge(text: "Local", color: ClaudeTheme.statusSuccess)
+                        }
                         if tag == image.version { Image(systemName: "checkmark").foregroundStyle(.tint) }
                     }.contentShape(Rectangle()).padding(.vertical, 5)
                 }.buttonStyle(.plain)
+                .contextMenu {
+                    if let ref = initial.tagged(tag) {
+                        Button("Pull…") { model.sheet = .action(.pull(ref)) }
+                        ContainerCopy(label: "Copy Reference", value: ref.id)
+                    }
+                }
             }
             if loadingTags { ProgressView() }
-            else if let tagError { Text(tagError).foregroundStyle(.secondary) }
+            else if let tagError { Text(tagError).foregroundStyle(ClaudeTheme.textSecondary) }
             else if more { Button("Load More Tags") { page += 1 } }
             else if tags.isEmpty { Text("No tags listed. Open an exact reference to pull a version.") }
         }

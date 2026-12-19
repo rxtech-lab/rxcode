@@ -213,7 +213,7 @@ extension AppState {
     }
 
     func mobileSessionSummaries() async -> [RxCodeSync.SessionSummary] {
-        let persisted = await threadStoreReader.loadMobileSessionData()
+        let persisted = await threadStoreReader.loadMobileSessionData(excluding: threadStore.legacyShellEditFilters)
         // Agent conversations and subagent threads show in the phone's Chat tab.
         let knownProjectIds = Set(sessionProjects.map(\.id))
         return allSessionSummaries
@@ -232,19 +232,19 @@ extension AppState {
             }
     }
 
-    func mobileSessionSummary(for sessionID: String) -> RxCodeSync.SessionSummary? {
+    func mobileSessionSummary(for sessionID: String, savedCount: Int? = nil) -> RxCodeSync.SessionSummary? {
         guard let summary = allSessionSummaries.first(where: { $0.id == sessionID }) else {
             return nil
         }
-        return mobileSessionSummary(from: summary)
+        return mobileSessionSummary(from: summary, savedCount: savedCount)
     }
 
-    func mobileSessionSummary(from summary: ChatSession.Summary) -> RxCodeSync.SessionSummary {
+    func mobileSessionSummary(from summary: ChatSession.Summary, savedCount: Int? = nil) -> RxCodeSync.SessionSummary {
         mobileSessionSummary(
             from: summary,
             todos: mobileTodoItems(forSessionId: summary.id),
             queued: threadStore.loadQueue(sessionKey: summary.id),
-            changedFileCount: threadStore.fileEditCount(sessionId: summary.id)
+            changedFileCount: threadStore.visibleFileEditCount(sessionId: summary.id, savedCount: savedCount)
         )
     }
 
@@ -252,7 +252,7 @@ extension AppState {
         from summary: ChatSession.Summary,
         todos: [TodoItem]?,
         queued: [QueuedMessage],
-        changedFileCount: Int
+        changedFileCount: Int?
     ) -> RxCodeSync.SessionSummary {
         let state = stateForSession(summary.id)
         let provider = state.agentProvider ?? summary.agentProvider ?? selectedAgentProvider
@@ -378,7 +378,7 @@ extension AppState {
 
     /// Detection may finish after streaming stops, so a streaming-status refresh
     /// alone can leave mobile's change overview and recorded-file count stale.
-    func broadcastMobileFileEditsChanged(sessionID: String) {
+    func broadcastMobileFileEditsChanged(sessionID: String, savedCount: Int? = nil) {
         if mobileFullMessageCache?.sessionID == sessionID {
             mobileFullMessageCache = nil
         }
@@ -387,7 +387,7 @@ extension AppState {
             kind: .statusChanged,
             message: nil,
             isStreaming: sessionStates[sessionID]?.isStreaming,
-            summary: mobileSessionSummary(for: sessionID),
+            summary: mobileSessionSummary(for: sessionID, savedCount: savedCount),
             fileEditsChanged: true
         )
     }

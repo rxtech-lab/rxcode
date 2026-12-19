@@ -1,15 +1,24 @@
+import RxCodeCore
 import SwiftUI
 
 struct ContainerActionSheet: View {
     @Environment(ContainersModel.self) private var model
     let action: ContainerAction
     @State private var input = ""
+    @State private var options = ContainerRunOptions()
     @State private var confirming = false
 
     private var resolved: ContainerAction? {
         switch action {
-        case .run(let image, _):
-            return AppleContainerLifecycle.validName(input) ? .run(image, name: input) : nil
+        case .createVolume:
+            return AppleContainerLifecycle.validName(input) ? .createVolume(input) : nil
+        case .tag(let image, _):
+            guard let target = image.reference.tagged(input), !target.pinned,
+                  model.inventory.image(for: target) == nil else { return nil }
+            return .tag(image, as: target)
+        case .run(let image, _, _):
+            guard AppleContainerLifecycle.validName(input), (try? options.arguments(in: model.inventory)) != nil else { return nil }
+            return .run(image, name: input, options: options)
         case let .recreate(item, image, _):
             guard AppleContainerLifecycle.validName(input), input != item.id else { return nil }
             return .recreate(item, with: image, name: input)
@@ -22,7 +31,7 @@ struct ContainerActionSheet: View {
 
     private var destructive: Bool {
         switch action {
-        case .delete, .removeImage: true
+        case .deleteVolume, .delete, .removeImage: true
         default: false
         }
     }
@@ -37,6 +46,25 @@ struct ContainerActionSheet: View {
                 }
             }
             switch action {
+            case .createVolume:
+                nameField
+                Text("Create a persistent local volume using the runtime’s default capacity.")
+            case .deleteVolume(let volume):
+                LabeledContent("Volume", value: volume.name)
+                Text("All files in this volume will be permanently deleted.")
+            case .tag(let image, _):
+                imageDetails(image)
+                Section("Local tag") {
+                    TextField("Tag", text: $input, prompt: Text("stable"))
+                    if case let .tag(_, target) = resolved {
+                        LabeledContent("New reference", value: target.id)
+                    } else {
+                        Text("Enter an unused tag for this repository.").foregroundStyle(ClaudeTheme.textSecondary)
+                    }
+                }
+            case .restart(let item):
+                instanceDetails(item)
+                Text("Stop and start this container with its current settings. Active connections will close.")
             case .pull(let reference):
                 Section("Registry image") {
                     LabeledContent("Reference", value: reference.id)
@@ -51,22 +79,40 @@ struct ContainerActionSheet: View {
             case .publish(let image, _):
                 imageDetails(image)
                 Section {
-                    TextField("Destination", text: $input, prompt: Text("registry.example.com/team/app:1.0"))
+                    RegistryImageField(title: "Destination", input: $input)
                     if case let .publish(_, target) = resolved {
                         LabeledContent("Push to", value: target.id)
                     }
                 } footer: {
                     Text("Uses Apple container’s registry login. A new local tag is kept even if the push fails.")
                 }
-            case .run(let image, _):
+            case .run(let image, _, _):
                 imageDetails(image)
                 nameField
-                Text("Run detached with the image’s default command and no published host ports.")
+                Section("Resource limits") {
+                    TextField("CPUs", text: $options.cpus, prompt: Text("Runtime default"))
+                    TextField("Memory (MiB)", text: $options.memory, prompt: Text("Runtime default"))
+                }
+                Section("Publish TCP on localhost") {
+                    TextField("Host port", text: $options.hostPort, prompt: Text("Optional"))
+                    TextField("Container port", text: $options.guestPort, prompt: Text("Optional"))
+                }
+                Section("Storage") {
+                    Picker("Volume", selection: $options.volume) {
+                        Text("None").tag("")
+                        ForEach(model.inventory.volumes) { Text($0.name).tag($0.name) }
+                    }
+                    if !options.volume.isEmpty {
+                        TextField("Mount path", text: $options.destination)
+                        Toggle("Read only", isOn: $options.readOnly)
+                    }
+                }
+                if let issue = optionsIssue { Text(issue).foregroundStyle(ClaudeTheme.statusWarning) }
             case let .recreate(item, image, _):
                 Section("Replace \(item.id)") {
                     Text("Create a stopped container using the new image defaults. The original stays intact for rollback.")
                     Label("The writable layer, custom commands, environment, resource settings, networks, and routes are not copied.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ClaudeTheme.statusWarning)
                 }
                 Section {
                     LabeledContent("Image", value: item.reference.id)
@@ -98,7 +144,7 @@ struct ContainerActionSheet: View {
                 Button(action.title, role: destructive ? .destructive : nil) {
                     guard let resolved else { return }
                     switch resolved {
-                    case .delete, .removeImage, .publish, .recreate: confirming = true
+                    case .deleteVolume, .delete, .removeImage, .publish, .recreate: confirming = true
                     default: model.perform(resolved)
                     }
                 }.disabled(resolved == nil || model.runtimeError != nil)
@@ -112,12 +158,18 @@ struct ContainerActionSheet: View {
         } message: {
             switch resolved {
             case .publish(_, let target): Text("Push to \(target.id)? This can replace a remote tag.")
+            case .deleteVolume(let volume): Text("Permanently delete all data in \(volume.name)?")
             case .delete(let item): Text("Permanently delete \(item.id) and its writable layer?")
             case .removeImage(let image): Text("Remove \(image.id) from this Mac?")
             case .recreate(let item, _, let name): Text("Create \(name) from the new image and keep \(item.id) stopped?")
             default: EmptyView()
             }
         }
+    }
+
+    private var optionsIssue: String? {
+        do { _ = try options.arguments(in: model.inventory); return nil }
+        catch { return error.localizedDescription }
     }
 
     private var nameField: some View {

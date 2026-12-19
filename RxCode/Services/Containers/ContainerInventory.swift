@@ -56,6 +56,10 @@ nonisolated struct ManagedContainerInfo: Identifiable, Sendable {
     var publishedPorts: [String] { mappings.map(\.description) }
     /// nil means there is no route provider. An empty result means no configured routes.
     let routes: [String]?
+    var cpus: Int?
+    var memory: Int64?
+    var started: String?
+    var networks: [String] = []
     var running: Bool { state == "running" }
 
     func needsRecreation(with image: LocalContainerImage) -> Bool {
@@ -63,9 +67,29 @@ nonisolated struct ManagedContainerInfo: Identifiable, Sendable {
     }
 }
 
+nonisolated struct ContainerVolume: Decodable, Identifiable, Equatable, Sendable {
+    let name: String
+    let driver, format, creationDate: String?
+    let sizeInBytes: Int64?
+    var id: String { name }
+}
+
 nonisolated struct ContainerInventory: Sendable {
     var images: [LocalContainerImage] = []
     var containers: [ManagedContainerInfo] = []
+
+    var volumes: [ContainerVolume] = []
+    var volumeError: String?
+
+    func users(of volume: ContainerVolume) -> [ManagedContainerInfo] {
+        containers.filter { item in
+            item.mounts.contains { $0.kind == "Named volume" && $0.source == volume.name }
+        }
+    }
+
+    func tags(for image: LocalContainerImage) -> [LocalContainerImage] {
+        images.filter { !$0.reference.pinned && $0.digest == image.digest }.sorted { $0.id < $1.id }
+    }
 
     func image(for reference: ContainerImageReference) -> LocalContainerImage? {
         images.first { $0.reference == reference }
@@ -121,14 +145,29 @@ nonisolated enum AppleContainerInventory {
                                  destination: destination, readOnly: options.contains("ro"))
                 }
             }
+            struct Resources: Decodable {
+                let cpus: Int?
+                let memoryInBytes: Int64?
+            }
+            let resources: Resources?
             let id: String
             let image: Source
             let mounts: [Mount]
             let publishedPorts: [ContainerPortMapping]
         }
-        struct Status: Decodable { let state: String }
+        struct Status: Decodable {
+            struct Network: Decodable { let network, ipv4Address, ipv6Address: String? }
+            let state: String
+            let startedDate: String?
+            let networks: [Network]?
+        }
         let configuration: Configuration
         let status: Status
+    }
+
+    static func volumes(_ data: Data) throws -> [ContainerVolume] {
+        struct Volume: Decodable { let configuration: ContainerVolume }
+        return try JSONDecoder().decode([Volume].self, from: data).map(\.configuration)
     }
 
     static func images(_ data: Data) throws -> [LocalContainerImage] {
@@ -149,7 +188,48 @@ nonisolated enum AppleContainerInventory {
             guard let reference = ContainerImageReference(config.image.reference) else { return nil }
             return .init(id: config.id, state: instance.status.state, reference: reference,
                          digest: config.image.descriptor.digest, mounts: config.mounts.map(\.info),
-                         mappings: config.publishedPorts, routes: routes.map { $0[config.id] ?? [] })
+                         mappings: config.publishedPorts, routes: routes.map { $0[config.id] ?? [] },
+                         cpus: config.resources?.cpus, memory: config.resources?.memoryInBytes,
+                         started: instance.status.startedDate, networks: instance.status.networks?.map {
+                             [$0.network, $0.ipv4Address, $0.ipv6Address].compactMap { $0 }.joined(separator: "  ·  ")
+                         } ?? [])
         }
+    }
+}
+
+nonisolated struct ContainerRunOptions: Sendable {
+    var cpus = ""
+    var memory = ""
+    var hostPort = ""
+    var guestPort = ""
+    var volume = ""
+    var destination = "/data"
+    var readOnly = false
+
+    func arguments(in inventory: ContainerInventory) throws -> [String] {
+        var args: [String] = []
+        if !cpus.isEmpty {
+            guard let count = UInt16(cpus), count > 0 else { throw ContainerServiceError("Enter a positive CPU count.") }
+            args += ["--cpus", String(count)]
+        }
+        if !memory.isEmpty {
+            guard let size = UInt32(memory), size > 0 else { throw ContainerServiceError("Enter memory in MiB.") }
+            args += ["--memory", "\(size)M"]
+        }
+        if !hostPort.isEmpty || !guestPort.isEmpty {
+            guard let host = UInt16(hostPort), host > 0, let guest = UInt16(guestPort), guest > 0 else {
+                throw ContainerServiceError("Enter both TCP ports between 1 and 65535.")
+            }
+            args += ["--publish", "127.0.0.1:\(host):\(guest)/tcp"]
+        }
+        if !volume.isEmpty {
+            guard inventory.volumes.contains(where: { $0.name == volume }), destination.hasPrefix("/"),
+                  !destination.contains(",") else {
+                throw ContainerServiceError("Choose an existing volume and an absolute mount path without commas.")
+            }
+            let mount = ContainerMount(kind: "Named volume", source: volume, destination: destination, readOnly: readOnly)
+            args += ["--mount", try mount.argument()]
+        }
+        return args
     }
 }

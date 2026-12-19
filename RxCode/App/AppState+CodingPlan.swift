@@ -95,6 +95,15 @@ final class CodingPlanRoom {
     }
     private(set) var liveBroadcast = CodingPlanBroadcast("", hostRevision: false)
     var liveText: String { liveBroadcast.body }
+    /// The document shared by the workspace and side chat while a speaker writes.
+    var livePlanDocument: (markdown: String, edits: [CodingPlanReview.Edit])? {
+        guard runID != nil, let step = plan.nextStep else { return nil }
+        if step.proposesEdits, let base = plan.versions.last {
+            let proposal = CodingPlanReview(liveText).applying(to: base.markdown)
+            return proposal.edits.isEmpty ? nil : proposal
+        }
+        return step.writesPlan && !liveText.isEmpty ? (liveText, []) : nil
+    }
     private(set) var dispatch: Dispatch?
     struct Dispatch: Identifiable {
         let id: UUID

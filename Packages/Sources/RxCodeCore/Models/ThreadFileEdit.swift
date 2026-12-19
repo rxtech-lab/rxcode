@@ -8,6 +8,8 @@ import SwiftData
 /// full message log.
 @Model
 public final class ThreadFileEdit {
+    #Index<ThreadFileEdit>([\.sessionId, \.path])
+
     public var sessionId: String
     public var path: String
     public var name: String

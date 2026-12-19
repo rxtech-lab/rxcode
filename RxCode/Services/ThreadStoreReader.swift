@@ -63,7 +63,7 @@ nonisolated struct ThreadStoreReader: Sendable {
             var query = FetchDescriptor<ChatThread>(predicate: #Predicate { $0.id == sessionID })
             query.fetchLimit = 1
             guard let row = try? context.fetch(query).first, row.hasUnfinishedTurn == true,
-                  let data = row.unfinishedTranscript,
+                  let data = row.readableUnfinishedTranscript,
                   var messages = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return nil }
             for index in messages.indices where messages[index].role == .assistant {
                 messages[index].markStreamInterrupted()
@@ -95,21 +95,27 @@ nonisolated struct ThreadStoreReader: Sendable {
 
     /// The full mobile snapshot needs the persisted list, queue, and edit count
     /// for each session. Fetch them together off the UI thread.
-    func loadMobileSessionData() async -> (
+    func loadMobileSessionData(excluding filters: [String: LegacyShellEditFilter] = [:]) async -> (
         todos: [String: TodoListSnapshot], queues: [String: [QueuedMessage]], fileEditCounts: [String: Int]
     ) {
         await read { context in
-            (
+            var counts = ThreadStore.fileEditCountsBySession(in: context)
+            for (sessionId, filter) in filters {
+                counts[sessionId] = try? filter.visiblePaths(sessionId: sessionId, in: context).count
+            }
+            return (
                 todos: ThreadStore.todoListsBySession(in: context),
                 queues: ThreadStore.queuesBySession(in: context),
-                fileEditCounts: ThreadStore.fileEditCountsBySession(in: context)
+                fileEditCounts: counts
             )
         }
     }
 
     /// Load and decode one thread's visible edits for the change views.
-    func loadThreadDiffPreview(sessionId: String, directory: String? = nil) async -> [FileEditSummary] {
-        let paths = await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory)
+    func loadThreadDiffPreview(
+        sessionId: String, directory: String? = nil, excluding filter: LegacyShellEditFilter? = nil
+    ) async -> [FileEditSummary] {
+        let paths = await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory, excluding: filter)
         guard !paths.isEmpty else { return [] }
         return await read { context in
             // Keep the original edit order and bound the number of SQL parameters.
@@ -126,13 +132,28 @@ nonisolated struct ThreadStoreReader: Sendable {
         }
     }
 
-    func loadVisibleFileEditCount(sessionId: String, directory: String? = nil) async -> Int {
-        await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory).count
+    func loadVisibleFileEditCount(
+        sessionId: String, directory: String? = nil, excluding filter: LegacyShellEditFilter? = nil
+    ) async -> Int {
+        await loadVisibleFileEditPaths(sessionId: sessionId, directory: directory, excluding: filter).count
     }
 
     /// Check paths against the thread's checkout before loading any file contents.
-    @concurrent func loadVisibleFileEditPaths(sessionId: String, directory: String?) async -> [String] {
+    @concurrent func loadVisibleFileEditPaths(
+        sessionId: String, directory: String?, excluding filter: LegacyShellEditFilter? = nil
+    ) async -> [String] {
         let paths = await read { context in
+            if let filter {
+                if let visible = filter.visiblePaths {
+                    guard !visible.isEmpty else { return [String]() }
+                    var descriptor = ThreadStore.fileEditsDescriptor(sessionId: sessionId, paths: visible)
+                    descriptor.propertiesToFetch = [\.path]
+                    let rows = (try? context.fetch(descriptor)) ?? []
+                    return rows.map(\.path).filter { visible.contains($0) && !PlanLogic.isPlanFilePath($0) }
+                }
+                let rows = (try? context.fetch(ThreadStore.fileEditsDescriptor(sessionId: sessionId))) ?? []
+                return rows.filter { !filter.excludes($0) && !PlanLogic.isPlanFilePath($0.path) }.map(\.path)
+            }
             var descriptor = ThreadStore.fileEditsDescriptor(sessionId: sessionId)
             descriptor.propertiesToFetch = [\.path]
             let rows = (try? context.fetch(descriptor)) ?? []

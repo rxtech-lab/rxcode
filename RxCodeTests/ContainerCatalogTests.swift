@@ -89,6 +89,143 @@ final class ContainerCatalogTests: XCTestCase {
         ])
     }
 
+    func testVolumeUsageAndDeletionAreRevalidated() async throws {
+        let runtime = CatalogRuntime()
+        let service = AppleContainerLifecycle(runtime: runtime)
+        let inventory = try await service.inventory()
+        let used = try XCTUnwrap(inventory.volumes.first)
+        XCTAssertEqual(used.sizeInBytes, 67108864)
+        XCTAssertEqual(inventory.users(of: used).map(\.id), ["web"])
+        do {
+            try await service.perform(.deleteVolume(used))
+            XCTFail("Volumes referenced by stopped containers are still in use.")
+        } catch is ContainerServiceError {}
+        try await service.perform(.createVolume("cache"))
+        try await service.perform(.deleteVolume(XCTUnwrap(inventory.volumes.last)))
+        let actions = await runtime.actions
+        XCTAssertEqual(actions, [["volume", "create", "cache"], ["volume", "delete", "unused"]])
+    }
+
+    func testTagsGroupSameDigestAndRejectOverwrite() async throws {
+        let runtime = CatalogRuntime()
+        let service = AppleContainerLifecycle(runtime: runtime)
+        var inventory = try await service.inventory()
+        let image = try XCTUnwrap(inventory.images.first)
+        let target = try XCTUnwrap(image.reference.tagged("stable"))
+        inventory.images.append(.init(reference: target, digest: image.digest, platforms: [], exposedPorts: []))
+        XCTAssertEqual(inventory.tags(for: image).map(\.id), [image.id, target.id])
+        try await service.perform(.tag(image, as: target))
+        do {
+            try await service.perform(.tag(image, as: image.reference))
+            XCTFail("Tagging must not replace an existing reference.")
+        } catch is ContainerServiceError {}
+        let actions = await runtime.actions
+        XCTAssertEqual(actions, [["image", "tag", image.id, target.id]])
+    }
+
+    func testRunWithVolumeLimitsAndLocalPort() async throws {
+        let runtime = CatalogRuntime()
+        let service = AppleContainerLifecycle(runtime: runtime)
+        let inventory = try await service.inventory()
+        let image = try XCTUnwrap(inventory.images.first)
+        var options = ContainerRunOptions(cpus: "2", memory: "1024", hostPort: "8080", guestPort: "80",
+                                          volume: "data", readOnly: true)
+        try await service.perform(.run(image, name: "server", options: options))
+        let commands = await runtime.actions
+        XCTAssertEqual(commands, [["run", "--detach", "--cpus", "2", "--memory", "1024M",
+            "--publish", "127.0.0.1:8080:80/tcp", "--mount", "type=volume,source=data,target=/data,readonly",
+            "--name", "server", image.id]])
+        options.destination = "/data,source=other"
+        XCTAssertThrowsError(try options.arguments(in: inventory))
+        options.volume = ""
+        options.hostPort = "70000"
+        XCTAssertThrowsError(try options.arguments(in: inventory))
+    }
+
+    func testConsoleCommandsDoNotUseHostShell() throws {
+        XCTAssertEqual(try ContainerConsole.exec("web", shell: "/bin/sh"), ["exec", "--interactive", "--tty", "web", "/bin/sh"])
+        XCTAssertEqual(try ContainerConsole.logs("web", follow: true, boot: true), ["logs", "-n", "500", "--follow", "--boot", "web"])
+        XCTAssertEqual(try ContainerConsole.logs("web", follow: false, boot: false), ["logs", "-n", "500", "web"])
+        XCTAssertThrowsError(try ContainerConsole.exec("--debug", shell: "/bin/sh"))
+        XCTAssertThrowsError(try ContainerConsole.logs("x; echo", follow: true, boot: false))
+    }
+
+    func testResourceSampleAndRuntimeStatus() throws {
+        let sample = try JSONDecoder().decode(ContainerSample.self, from: Data("""
+        {"id":"web","cpuUtilization":0.625,"memoryUsageBytes":1024,"memoryLimitBytes":4294967296,
+         "networkRxBytes":11,"networkTxBytes":12,"blockReadBytes":13,"blockWriteBytes":14,"numProcesses":3}
+        """.utf8))
+        XCTAssertEqual(sample.cpuUtilization, 0.625)
+        XCTAssertEqual(sample.memoryLimitBytes, 4294967296)
+        XCTAssertEqual(sample.numProcesses, 3)
+        let status = try JSONDecoder().decode(ContainerSystemStatus.self, from: Data("""
+        {"client":{"version":"1.7.1"},"server":{"version":"1.7.0"},"status":"running"}
+        """.utf8))
+        XCTAssertTrue(status.running)
+        XCTAssertEqual(status.server?.version, "1.7.0")
+        XCTAssertEqual(status.client?.version, "1.7.1")
+    }
+
+    func testSystemRestartSequenceAndDockerLoginArguments() async throws {
+        let runtime = CatalogRuntime()
+        let system = ContainerSystem(runtime: runtime)
+        try await system.start(restart: true)
+        let actions = await runtime.actions
+        XCTAssertEqual(actions, [["system", "stop"], ["system", "start", "--disable-kernel-install"]])
+        XCTAssertEqual(try ContainerSystem.loginArguments(for: .docker, username: "local-user"),
+                       ["registry", "login", "--username", "local-user", "--password-stdin", "docker.io"])
+        XCTAssertThrowsError(try ContainerSystem.loginArguments(for: .docker, username: "--debug"))
+    }
+
+    func testRegistrySelectionAndValidation() throws {
+        let custom = try XCTUnwrap(RegistryEndpoint("Registry.EXAMPLE.com:5443"))
+        XCTAssertEqual(custom.host, "registry.example.com:5443")
+        XCTAssertEqual(RegistryEndpoint("registry.example.com:05443"), custom)
+        XCTAssertNotNil(RegistryEndpoint("team--registry.example.com"))
+        let source = try XCTUnwrap(AppleContainerInventory.images(CatalogRuntime.images).first)
+        let target = try XCTUnwrap(ContainerImageReference(custom.qualifying("apps/web:stable")))
+        XCTAssertEqual(ContainerAction.publish(source, to: target).transferTarget, target)
+        XCTAssertEqual(ContainerAction.pull(target).transferTarget, target)
+        XCTAssertNil(ContainerAction.removeImage(source).transferTarget)
+        XCTAssertEqual(RegistryEndpoint.all(custom: [custom, .docker], logins: [custom, .github]), [.docker, .github, custom])
+        XCTAssertEqual(RegistryEndpoint.all(custom: [], logins: nil), [.docker, .github])
+        XCTAssertEqual(custom.qualifying("ghcr.io/org/image:v2"), "registry.example.com:5443/org/image:v2")
+        XCTAssertEqual(RegistryEndpoint.github.qualifying("team/server:stable"), "ghcr.io/team/server:stable")
+        XCTAssertEqual(RegistryEndpoint.docker.qualifying("localhost:5000/"), "docker.io/")
+        XCTAssertEqual(custom.qualifying(""), "registry.example.com:5443/")
+        for host in ["", "--debug", "https://ghcr.io", "user@host.test", "org", "a..b", "host:0",
+                     "host:65536", "host:443/path", "host.test\n", "x.test?other"] {
+            XCTAssertNil(RegistryEndpoint(host), host)
+        }
+    }
+
+    func testRegistryCredentialsAreScopedAndOnlySentOnStdin() async throws {
+        let runtime = CatalogRuntime()
+        let system = ContainerSystem(runtime: runtime)
+        let custom = try XCTUnwrap(RegistryEndpoint("localhost:5000"))
+        let logins = await system.registryLogins()
+        XCTAssertEqual(logins, [.docker, .github, custom])
+        try await system.login(to: .github, username: "octocat", token: "first-secret")
+        try await system.login(to: custom, username: "robot$ci", token: "second-secret")
+        try await system.logout(from: custom)
+        let actions = await runtime.actions
+        let inputs = await runtime.inputs
+        XCTAssertEqual(actions, [
+            ["registry", "login", "--username", "octocat", "--password-stdin", "ghcr.io"],
+            ["registry", "login", "--username", "robot$ci", "--password-stdin", "localhost:5000"],
+            ["registry", "logout", "localhost:5000"]
+        ])
+        XCTAssertEqual(inputs, [Data("first-secret\n".utf8), Data("second-secret\n".utf8)])
+        for token in ["", "bad\ninput", "bad\0input"] {
+            do {
+                try await system.login(to: .docker, username: "test", token: token)
+                XCTFail("Invalid token accepted")
+            } catch is ContainerServiceError {}
+        }
+        let after = await runtime.actions
+        XCTAssertEqual(after, actions)
+    }
+
     func testRecreateRejectsOriginalNameWithoutDestructiveFallback() async throws {
         let runtime = CatalogRuntime()
         let service = AppleContainerLifecycle(runtime: runtime)
@@ -119,9 +256,17 @@ private actor CatalogRuntime: ContainerRuntime {
     """.utf8)
     var actions: [[String]] = []
 
-    func execute(_ arguments: [String]) async throws -> Data {
+    var inputs: [Data] = []
+    func execute(_ arguments: [String], input: Data?) async throws -> Data {
+        if let input { inputs.append(input) }
+        if arguments == ["registry", "list", "--quiet"] {
+            return Data("registry-1.docker.io\nghcr.io\nlocalhost:5000\ninvalid/path\n".utf8)
+        }
         if arguments == ["image", "list", "--format", "json"] { return Self.images }
         if arguments == ["list", "--all", "--format", "json"] { return Self.instances }
+        if arguments == ["volume", "list", "--format", "json"] {
+            return Data(#"[{"configuration":{"name":"data","sizeInBytes":67108864,"format":"ext4"}},{"configuration":{"name":"unused"}}]"#.utf8)
+        }
         actions.append(arguments)
         return Data()
     }

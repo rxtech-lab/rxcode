@@ -98,6 +98,131 @@ final class AppStateSteeringTests: XCTestCase {
 
     // MARK: - The default: queue
 
+    func testDiffFeedbackQueuesWhileIdleWithoutReplacingTheDraft() async throws {
+        window.inputText = "Finish my draft"
+        window.attachments = [.selection("Draft attachment")]
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        let comment = "Handle nil.\n\n`Model.swift` · New line 3\n```diff\n+let model = value!\n```"
+        XCTAssertFalse(enqueue("   \n"))
+        XCTAssertTrue(enqueue(comment))
+
+        let message = try XCTUnwrap(window.messageQueue.first)
+        XCTAssertEqual(window.messageQueue.map(\.text), [comment])
+        XCTAssertTrue(message.attachments.isEmpty)
+        XCTAssertEqual(window.draftQueues[sessionKey]?.map(\.id), [message.id])
+        XCTAssertEqual(appState.threadStore.loadQueue(sessionKey: sessionKey).map(\.text), [comment])
+        XCTAssertEqual(window.inputText, "Finish my draft")
+        XCTAssertEqual(window.attachments.first?.textContent, "Draft attachment")
+        let requests = await mockBackend.receivedRequests
+        XCTAssertTrue(requests.isEmpty)
+
+        appState.removeQueuedMessage(id: message.id, in: window)
+        XCTAssertTrue(window.messageQueue.isEmpty)
+        XCTAssertTrue(appState.threadStore.loadQueue(sessionKey: sessionKey).isEmpty)
+    }
+
+    func testSendingIdleDiffFeedbackPreservesDraftAndMentions() async throws {
+        project.path = FileManager.default.temporaryDirectory.path
+        appState.projects = [project]
+        window.selectedProject = project
+        let mention = ProjectMentionSelection(id: UUID().uuidString, name: "Notes", scope: .macWorkspace)
+        window.inputText = "Look at @Notes"
+        window.selectedProjectMentions = [mention]
+        window.attachments = [.selection("Draft attachment")]
+        window.draftTexts[sessionKey] = window.inputText
+        window.draftProjectMentions[sessionKey] = [mention]
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        let comment = "Check @Notes in this diff"
+        XCTAssertTrue(enqueue(comment))
+        let id = try XCTUnwrap(window.messageQueue.first?.id)
+
+        await appState.sendQueuedNow(id: id, in: window)
+
+        let sent = try XCTUnwrap(appState.messages(in: window).last { $0.role == .user })
+        XCTAssertEqual(sent.content, comment)
+        XCTAssertTrue(sent.referencedProjectIDs?.isEmpty ?? true)
+        XCTAssertTrue(sent.attachmentPaths.isEmpty)
+        XCTAssertTrue(window.messageQueue.isEmpty)
+        XCTAssertTrue(appState.threadStore.loadQueue(sessionKey: sessionKey).isEmpty)
+        XCTAssertEqual(window.inputText, "Look at @Notes")
+        XCTAssertEqual(window.attachments.first?.textContent, "Draft attachment")
+        XCTAssertEqual(window.selectedProjectMentions, [mention])
+        XCTAssertEqual(window.draftTexts[sessionKey], window.inputText)
+        XCTAssertEqual(window.draftProjectMentions[sessionKey], [mention])
+    }
+
+    func testIdleDiffFeedbackSurvivesMissingFolderAndSendsTogetherOnRetry() async throws {
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        XCTAssertTrue(enqueue("First comment"))
+        XCTAssertTrue(enqueue("Second comment"))
+        let ids = window.messageQueue.map(\.id)
+        await appState.sendAllQueuedAsOne(in: window)
+        XCTAssertEqual(window.unavailableProjectPath, project.path)
+        XCTAssertEqual(window.messageQueue.map(\.id), ids)
+        XCTAssertEqual(appState.threadStore.loadQueue(sessionKey: sessionKey).map(\.id), ids)
+        XCTAssertFalse(appState.stateForSession(sessionKey).queueDispatchInProgress)
+        XCTAssertTrue(appState.messages(in: window).isEmpty)
+
+        project.path = FileManager.default.temporaryDirectory.path
+        appState.projects = [project]
+        window.selectedProject = project
+        await appState.sendAllQueuedAsOne(in: window)
+
+        XCTAssertNil(window.unavailableProjectPath)
+        let messages = appState.messages(in: window).filter { $0.role == .user }
+        XCTAssertEqual(messages.map(\.content), ["First comment\n\nSecond comment"])
+        XCTAssertTrue(window.messageQueue.isEmpty)
+        XCTAssertTrue(appState.threadStore.loadQueue(sessionKey: sessionKey).isEmpty)
+    }
+
+    func testDiffFeedbackAppendsDuringStreamingWithoutSteering() async throws {
+        beginStreaming()
+        let stream = appState.stateForSession(sessionKey).activeStreamId
+        appState.enqueueMessage(text: "Earlier", attachments: [], in: window)
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        XCTAssertTrue(enqueue("Consider these lines"))
+
+        XCTAssertEqual(window.messageQueue.map(\.text), ["Earlier", "Consider these lines"])
+        XCTAssertEqual(appState.threadStore.loadQueue(sessionKey: sessionKey).map(\.id), window.messageQueue.map(\.id))
+        XCTAssertTrue(appState.isStreaming(in: window))
+        XCTAssertEqual(appState.stateForSession(sessionKey).activeStreamId, stream)
+        let steered = await mockBackend.steeredPrompts
+        XCTAssertTrue(steered.isEmpty)
+    }
+
+    func testDiffFeedbackFollowsSessionRenameButCannotSwitchThreads() throws {
+        let pending = "pending-\(UUID().uuidString)"
+        window.currentSessionId = pending
+        window.diffFile = PreviewFile(path: "Model.swift", name: "Model.swift")
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: window.diffSessionID, in: window))
+        appState.sessionIdRedirect[pending] = sessionKey
+        window.currentSessionId = sessionKey
+        XCTAssertTrue(enqueue("After rename"))
+        XCTAssertEqual(appState.threadStore.loadQueue(sessionKey: sessionKey).map(\.text), ["After rename"])
+
+        let other = "other-\(UUID().uuidString)"
+        window.currentSessionId = other
+        XCTAssertEqual(window.diffSessionID, pending)
+        XCTAssertNil(appState.diffFeedbackHandler(for: window.diffSessionID, in: window))
+        XCTAssertFalse(enqueue("Stale comment"))
+        XCTAssertTrue(appState.threadStore.loadQueue(sessionKey: other).isEmpty)
+        window.diffFile = nil
+        XCTAssertNil(window.diffSessionID)
+    }
+
+    func testDiffFeedbackRequiresAWritableChatWithQueueControls() throws {
+        XCTAssertNil(appState.diffFeedbackHandler(for: nil, in: window))
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        appState.sessionsRemovingWorktree.insert(sessionKey)
+        XCTAssertNil(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        XCTAssertFalse(enqueue("Worktree is being removed"))
+        appState.sessionsRemovingWorktree.remove(sessionKey)
+        appState.agentProfiles = [AgentProfile(id: project.id, name: "Named agent")]
+        XCTAssertNil(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        XCTAssertFalse(enqueue("No queue controls"))
+        XCTAssertTrue(window.messageQueue.isEmpty)
+    }
+
     /// Sending mid-turn queues. Steering is an override the user reaches for on
     /// the queued row, not something that happens to them on send.
     func testSendWhileStreamingQueuesAndDoesNotSteer() async {
@@ -408,5 +533,27 @@ final class AppStateSteeringTests: XCTestCase {
     /// The queue UI offers steering when the active transport can reach a running turn.
     func testCanSteerFollowsTheBackendsTransport() {
         XCTAssertTrue(appState.canSteer(in: window), "The mock backend's transport supports steering")
+    }
+
+    func testEditAndResendLeavesDiffFeedbackInOriginalConversation() async throws {
+        project.path = FileManager.default.temporaryDirectory.path
+        appState.projects = [project]
+        window.selectedProject = project
+        let prompt = ChatMessage(role: .user, content: "First version")
+        appState.updateState(sessionKey) { $0.messages = [prompt] }
+        let enqueue = try XCTUnwrap(appState.diffFeedbackHandler(for: sessionKey, in: window))
+        XCTAssertTrue(enqueue("Review the original diff"))
+        let originalID = try XCTUnwrap(window.messageQueue.first?.id)
+
+        await appState.editAndResend(messageId: prompt.id, newContent: "Second version", in: window)
+
+        let forkID = try XCTUnwrap(window.currentSessionId)
+        XCTAssertNotEqual(forkID, sessionKey)
+        XCTAssertEqual(appState.messages(in: window).first?.content, "Second version")
+        XCTAssertTrue(window.messageQueue.isEmpty)
+        XCTAssertTrue(appState.threadStore.loadQueue(sessionKey: forkID).isEmpty)
+        XCTAssertFalse(enqueue("Stale comment"))
+        XCTAssertEqual(window.draftQueues[sessionKey]?.map(\.id), [originalID])
+        XCTAssertEqual(appState.threadStore.loadQueue(sessionKey: sessionKey).map(\.id), [originalID])
     }
 }

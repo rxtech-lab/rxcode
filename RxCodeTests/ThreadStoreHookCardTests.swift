@@ -1,4 +1,6 @@
 import XCTest
+import SwiftData
+import os
 import RxCodeCore
 @testable import RxCode
 
@@ -120,6 +122,63 @@ final class ThreadStoreHookCardTests: XCTestCase {
 /// deletion/ambiguity flags on `ThreadFileEdit`, and `ToolDetectedChangeRecord` sidecar lifecycle.
 @MainActor
 final class ThreadStoreShellEditsTests: XCTestCase {
+
+    func testLargeShellResultUsesOneBackgroundSaveAndPreservesEdits() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configuration = ModelConfiguration(url: directory.appendingPathComponent("edits.store"))
+        let container = try ModelContainer(for: ThreadFileEdit.self, ToolDetectedChangeRecord.self,
+                                           configurations: configuration)
+        let writer = ThreadFileEditWriter(container: container)
+        let saves = OSAllocatedUnfairLock(initialState: [Bool]())
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) {
+            guard let context = $0.object as? ModelContext, context.container === container else { return }
+            saves.withLock { $0.append(Thread.isMainThread) }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let edits = (0..<3_731).map { index -> WorkspaceDetectedEdit in
+            let path = "/repo/source-\(index).swift"
+            return WorkspaceDetectedEdit(
+                path: path, kind: .created, beforeContent: nil, afterContent: "original",
+                hunks: [.init(oldString: "", newString: "original")],
+                chatChange: .init(path: path, kind: .created, addedLines: 1, removedLines: 0, diff: "+original")
+            )
+        }
+        let batch = await writer.recordDetected(edits, sessionId: "bulk", shellToolId: "generate")
+        XCTAssertEqual(batch?.savedPaths, edits.map(\.path))
+        XCTAssertEqual(batch?.fileCount, edits.count)
+        XCTAssertEqual(batch?.toolInput?.arrayValue?.count, edits.count)
+        XCTAssertEqual(saves.withLock { $0 }, [false])
+
+        let path = edits[256].path
+        let next = PendingFileEdit(
+            path: path, hunks: [.init(oldString: "external", newString: "updated")],
+            containsWrite: false, originalContent: "external", modifiedContent: "updated",
+            stepBeforeContent: "external", isDeleted: false, isAmbiguous: true
+        )
+        let deletion = PendingFileEdit(
+            path: path, hunks: [], containsWrite: false, originalContent: nil,
+            modifiedContent: "", stepBeforeContent: "updated", isDeleted: true, isAmbiguous: false
+        )
+        let updated = try await writer.record([next, deletion], sessionId: "bulk")
+        XCTAssertEqual(updated.count, edits.count)
+        XCTAssertEqual(saves.withLock { $0 }, [false, false])
+        let context = ModelContext(container)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<ThreadFileEdit>()), edits.count)
+        let record = try XCTUnwrap(context.fetch(FetchDescriptor<ToolDetectedChangeRecord>()).first)
+        XCTAssertEqual(record.changes.count, edits.count)
+        let row = try XCTUnwrap(context.fetch(FetchDescriptor<ThreadFileEdit>(
+            predicate: #Predicate { $0.path == path }
+        )).first)
+        XCTAssertEqual(row.hunks.count, 2)
+        XCTAssertTrue(row.containsWrite)
+        // The file deletion flag is distinct from PersistentModel.isDeleted.
+        XCTAssertTrue(row.toSummary().isDeleted)
+        XCTAssertEqual(row.isAmbiguous, true)
+        XCTAssertEqual(row.hasExternalInterleaving, true)
+        XCTAssertEqual(row.modifiedContent, "")
+    }
 
     func testMobileHistoryRehydratesLateScriptChangesFromLiveAndCachedMessages() async throws {
         let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)

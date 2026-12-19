@@ -1,176 +1,154 @@
+import RxCodeCore
 import SwiftUI
+
+func containerBytes(_ value: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: value, countStyle: .binary)
+}
 
 struct ContainerLibraryView: View {
     @Environment(ContainersModel.self) private var model
     let section: ContainersWindow.Section
+    @State private var query = ""
+    private var monitor: ContainerMonitor { model.monitor }
+
     private var items: [ManagedContainerInfo] {
         model.inventory.containers.filter { $0.running == (section == .running) }
     }
+    private var subtitle: String {
+        switch section {
+        case .images: "\(model.inventory.images.count) local references"
+        case .volumes: "\(model.inventory.volumes.count) named volumes"
+        case .running: monitor.issue ?? "\(items.count) active containers · Live usage"
+        default: "\(items.count) inactive containers"
+        }
+    }
 
     var body: some View {
-        if section == .images {
-            if model.inventory.images.isEmpty {
-                ContentUnavailableView("No Local Images", systemImage: "square.stack.3d.up",
-                    description: Text("Pull an image from Discover or open a registry reference."))
-            } else {
-                List(model.inventory.images) { image in
-                    NavigationLink(value: ContainersModel.Page.local(image.reference)) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label(image.id, systemImage: "shippingbox").font(.headline)
-                            Text(image.digest).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            if model.inventory.containers.contains(where: { $0.needsRecreation(with: image) }) {
-                                Label("Containers using a previous image", systemImage: "arrow.triangle.2.circlepath")
-                                    .foregroundStyle(.orange)
-                            }
-                        }.padding(.vertical, 7)
-                    }
+        VStack(spacing: 0) {
+            ContainerHeading(icon: section.icon, title: section.rawValue, subtitle: subtitle) {
+                ContainerSearch(prompt: "Filter \(section.rawValue.lowercased())", query: $query).frame(maxWidth: 220)
+                if section == .volumes {
+                    Button("Create…", systemImage: "plus") { model.sheet = .action(.createVolume("")) }
+                        .buttonStyle(.borderedProminent).disabled(model.inventory.volumeError != nil)
+                } else if section == .images {
+                    Button("Open Reference…", systemImage: "plus") { model.sheet = .reference }
                 }
             }
-        } else if items.isEmpty {
+            ClaudeThemeDivider()
+            Group {
+                if section == .images { images }
+                else if section == .volumes { volumes }
+                else { containers }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .listStyle(.inset)
+        }
+        .onChange(of: section) { query = "" }
+    }
+
+    private func matches(_ value: String) -> Bool {
+        query.isEmpty || value.localizedCaseInsensitiveContains(query)
+    }
+
+    @ViewBuilder private var images: some View {
+        let rows = model.inventory.images.filter { matches($0.id) || matches($0.digest) }
+        if model.inventory.images.isEmpty {
+            ContentUnavailableView("No Local Images", systemImage: section.icon,
+                                   description: Text("Pull an image from Discover or open a registry reference."))
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+        else {
+            List(rows) { image in
+                ContainerRow(page: .local(image.reference), icon: "shippingbox", name: image.reference.title,
+                             subtitle: ([String(image.digest.prefix(19))] + image.platforms).joined(separator: "  ·  ")) {
+                    if model.inventory.containers.contains(where: { $0.needsRecreation(with: image) }) {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(ClaudeTheme.statusWarning)
+                            .help("Containers using a previous image")
+                    }
+                    ContainerBadge(text: image.reference.pinned ? "Pinned" : image.reference.version, color: ClaudeTheme.accent)
+                        .frame(maxWidth: 145, alignment: .trailing)
+                } actions: { ContainerImageCommands(image: image) }
+            }
+        }
+    }
+
+    @ViewBuilder private var containers: some View {
+        let rows = items.filter { matches($0.id) || matches($0.reference.id) }
+        if items.isEmpty {
             ContentUnavailableView(section == .running ? "No Running Containers" : "No Stopped Containers",
                                    systemImage: section.icon, description: Text("Open a local image to run a container."))
-        } else {
-            List(items) { item in
-                NavigationLink(value: ContainersModel.Page.container(item.id)) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label(item.id, systemImage: "cube").font(.headline)
-                            Text(item.reference.id).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
-                            Label("Recreate to update", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
-                        }
-                        Text(item.state.capitalized).foregroundStyle(item.running ? .green : .secondary)
-                    }.padding(.vertical, 7)
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+        else {
+            List(rows) { item in
+                ContainerRow(page: .container(item.id), icon: "cube", color: item.running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary,
+                             name: item.id, subtitle: item.reference.id) {
+                    if let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(ClaudeTheme.statusWarning).help("Recreate to update")
+                    }
+                    ContainerRowStatus(item: item)
+                } actions: { ContainerCommands(item: item) }
+            }
+        }
+    }
+
+    @ViewBuilder private var volumes: some View {
+        let rows = model.inventory.volumes.filter { matches($0.name) }
+        if let error = model.inventory.volumeError {
+            ContentUnavailableView("Volumes Unavailable", systemImage: section.icon, description: Text(error))
+        } else if model.inventory.volumes.isEmpty {
+            ContentUnavailableView("No Volumes", systemImage: section.icon,
+                                   description: Text("Create a volume to keep data across container replacements."))
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+        else {
+            List(rows) { volume in
+                let used = !model.inventory.users(of: volume).isEmpty
+                ContainerRow(page: .volume(volume.name), icon: section.icon, color: ClaudeTheme.statusRunning, name: volume.name,
+                             subtitle: [volume.driver, volume.format].compactMap { $0 }.joined(separator: " · ")) {
+                    if let size = volume.sizeInBytes { Text(containerBytes(size)).foregroundStyle(ClaudeTheme.textSecondary) }
+                    ContainerBadge(text: used ? "In use" : "Unused", color: used ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
+                } actions: {
+                    Button("Inspect") { model.inspect(.volume(volume.name)) }
+                    ContainerCopy(label: "Copy Name", value: volume.name)
+                    Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }.disabled(used)
                 }
             }
         }
     }
 }
 
-struct LocalImageDetail: View {
+struct ContainerVolumeDetail: View {
     @Environment(ContainersModel.self) private var model
-    let reference: ContainerImageReference
-    @State private var manifest: RegistryManifest?
-    @State private var issue: String?
-    @State private var checking = false
-
+    let name: String
     var body: some View {
         Group {
-            if let image = model.inventory.image(for: reference) {
-                Form {
-                    Section("Local image") {
-                        LabeledContent("Reference", value: image.id)
-                        LabeledContent("Digest", value: image.digest).font(.callout.monospaced())
-                        LabeledContent("Platforms", value: image.platforms.joined(separator: ", "))
-                        LabeledContent("Exposed ports", value: image.exposedPorts.isEmpty ? "None declared" : image.exposedPorts.joined(separator: ", "))
-                    }.textSelection(.enabled)
-                    Section("Registry") {
-                        NavigationLink("README and versions", value: ContainersModel.Page.online(reference))
-                        if !reference.pinned {
-                            if checking { ProgressView("Checking tag…") }
-                            else if let manifest, let digest = manifest.digest {
-                                LabeledContent("Registry digest", value: digest).font(.callout.monospaced()).textSelection(.enabled)
-                                if image.hasUpdate(manifest) {
-                                    Button("Update Image…") { model.sheet = .action(.pull(reference)) }
-                                } else {
-                                    Label("Up to date", systemImage: "checkmark.circle").foregroundStyle(.green)
+            if let volume = model.inventory.volumes.first(where: { $0.name == name }) {
+                let users = model.inventory.users(of: volume)
+                VStack(spacing: 0) {
+                    ContainerHeading(icon: "externaldrive", title: name, subtitle: users.isEmpty ? "Unused" : "In use") {
+                        Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }
+                            .disabled(!users.isEmpty)
+                    }
+                    ClaudeThemeDivider()
+                    Form {
+                        Section("Storage") {
+                            LabeledContent("Driver", value: volume.driver ?? "—")
+                            LabeledContent("Format", value: volume.format ?? "—")
+                            LabeledContent("Capacity", value: volume.sizeInBytes.map(containerBytes) ?? "—")
+                            LabeledContent("Created", value: volume.creationDate ?? "—")
+                        }.textSelection(.enabled)
+                        Section("Container mounts") {
+                            if users.isEmpty { Text("No containers use this volume.").foregroundStyle(ClaudeTheme.textSecondary) }
+                            ForEach(users) { item in
+                                let mounts = item.mounts.filter { $0.kind == "Named volume" && $0.source == name }
+                                Button { model.inspect(.container(item.id), related: true) } label: {
+                                    LabeledContent(item.id, value: mounts.map {
+                                        $0.destination + ($0.readOnly ? " (read only)" : "")
+                                    }.joined(separator: "\n"))
                                 }
-                            } else {
-                                if let issue { Text(issue).foregroundStyle(.secondary) }
-                                Button("Pull Again…") { model.sheet = .action(.pull(reference)) }
                             }
                         }
-                        Button("Publish Image…") { model.sheet = .action(.publish(image, to: reference)) }
-                    }
-                    Section("Containers") {
-                        ForEach(model.inventory.containers.filter { $0.reference == reference }) { item in
-                            NavigationLink(value: ContainersModel.Page.container(item.id)) {
-                                LabeledContent(item.id, value: item.needsRecreation(with: image) ? "Recreate to update" : item.state.capitalized)
-                            }
-                        }
-                        Button("Run Container…") { model.sheet = .action(.run(image, name: "")) }
-                    }
-                    Button("Remove Local Image…", role: .destructive) { model.sheet = .action(.removeImage(image)) }
-                }.formStyle(.grouped)
-            } else {
-                ContentUnavailableView("Image Unavailable", systemImage: "shippingbox")
-            }
-        }
-        .navigationTitle(reference.title)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: model.refreshID) {
-            guard !reference.pinned else { return }
-            checking = true
-            issue = nil
-            manifest = nil
-            defer { if !Task.isCancelled { checking = false } }
-            do {
-                let value = try await model.registry.manifest(reference)
-                try Task.checkCancellation()
-                manifest = value
-            } catch { if !Task.isCancelled { issue = error.localizedDescription } }
-        }
-    }
-}
-
-struct ContainerDetail: View {
-    @Environment(ContainersModel.self) private var model
-    let id: String
-
-    var body: some View {
-        Group {
-            if let item = model.inventory.containers.first(where: { $0.id == id }) {
-                let local = model.inventory.image(for: item.reference)
-                let source = model.inventory.images.first { $0.digest == item.digest }
-                Form {
-                    Section("Container") {
-                        LabeledContent("State", value: item.state.capitalized)
-                        LabeledContent("Image", value: item.reference.id)
-                        LabeledContent("Created from", value: item.digest).font(.callout.monospaced()).textSelection(.enabled)
-                        if let local {
-                            NavigationLink("View Local Image", value: ContainersModel.Page.local(local.reference))
-                            if item.needsRecreation(with: local) {
-                                LabeledContent("Current tag", value: local.digest).font(.callout.monospaced()).textSelection(.enabled)
-                                Text(item.running ? "Stop this container and recreate it to apply the new image." :
-                                     "This container still uses the previous image. Recreate it to apply the update.")
-                                Button("Recreate…") { model.sheet = .action(.recreate(item, with: local, name: "")) }
-                                    .disabled(item.state != "stopped")
-                            }
-                        }
-                    }
-                    Section("Networking") {
-                        values("Image-exposed ports", source?.exposedPorts, empty: "None declared")
-                        values("Host-published ports", item.publishedPorts, empty: "None published")
-                        values("Local domain routes", item.routes, empty: "None reported")
-                    }.textSelection(.enabled)
-                    Section("Storage") {
-                        if item.mounts.isEmpty { Text("No mounts").foregroundStyle(.secondary) }
-                        ForEach(item.mounts.indices, id: \.self) { index in
-                            let mount = item.mounts[index]
-                            VStack(alignment: .leading, spacing: 6) {
-                                LabeledContent(mount.kind, value: mount.readOnly ? "Read only" : "Read and write")
-                                Text("\(mount.source) → \(mount.destination)").font(.callout.monospaced()).textSelection(.enabled)
-                            }
-                        }
-                    }
-                    Section("Actions") {
-                        if item.running {
-                            Button("Stop…") { model.sheet = .action(.stop(item)) }
-                        } else if item.state == "stopped" {
-                            Button("Start…") { model.sheet = .action(.start(item)) }
-                            Button("Delete Container…", role: .destructive) { model.sheet = .action(.delete(item)) }
-                        }
-                    }
-                }.formStyle(.grouped)
-            } else {
-                ContentUnavailableView("Container Unavailable", systemImage: "cube")
-            }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle(id)
-    }
-
-    private func values(_ title: String, _ values: [String]?, empty: String) -> some View {
-        LabeledContent(title, value: values.map { $0.isEmpty ? empty : $0.joined(separator: "\n") } ?? "Unavailable")
+                    }.formStyle(.grouped)
+                }
+            } else { ContentUnavailableView("Volume Unavailable", systemImage: "externaldrive") }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

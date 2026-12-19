@@ -431,6 +431,16 @@
         }
       }
     },
+    "%@ · %@:%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@:%3$lld"
+          }
+        }
+      }
+    },
     "%@ · %@…" : {
       "localizations" : {
         "en" : {
@@ -590,6 +600,16 @@
         }
       }
     },
+    "%@ / %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ / %2$@"
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -691,6 +711,9 @@
       }
     },
     "%@ couldn't generate a commit message. Try again or choose another model." : {
+
+    },
+    "%@ Failed" : {
 
     },
     "%@ gets a message in its conversation when a selected event happens. You can also ask it to start or stop following one." : {
@@ -1010,6 +1033,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@: %2$@ (unavailable)"
+          }
+        }
+      }
+    },
+    "%@:%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@:%2$lld"
           }
         }
       }
@@ -1653,9 +1686,6 @@
     "%lld parts" : {
 
     },
-    "%lld pending approvals" : {
-
-    },
     "%lld percent" : {
 
     },
@@ -2223,6 +2253,9 @@
     "1:1" : {
 
     },
+    "1h" : {
+
+    },
     "1K" : {
 
     },
@@ -2336,6 +2369,9 @@
         }
       }
     },
+    "5m" : {
+
+    },
     "7-day allowance" : {
 
     },
@@ -2443,10 +2479,19 @@
     "15 minutes" : {
 
     },
+    "15m" : {
+
+    },
     "16:9" : {
 
     },
     "30 minutes" : {
+
+    },
+    "80" : {
+
+    },
+    "8080" : {
 
     },
     "A column that triggers a chat needs an “On session stop” column that doesn't trigger a chat itself." : {
@@ -3074,6 +3119,9 @@
     "Add Claude Code, Codex, Antigravity or an ACP client…" : {
 
     },
+    "Add Cluster…" : {
+
+    },
     "Add Column" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3231,6 +3279,9 @@
       }
     },
     "Add items to context menus" : {
+
+    },
+    "Add Local Tag…" : {
 
     },
     "Add Manually…" : {
@@ -3412,6 +3463,12 @@
         }
       }
     },
+    "Add Registry" : {
+
+    },
+    "Add Registry…" : {
+
+    },
     "Add Relationship" : {
 
     },
@@ -3484,6 +3541,9 @@
           }
         }
       }
+    },
+    "Add Repository…" : {
+
     },
     "Add Reviewer" : {
 
@@ -3766,6 +3826,9 @@
     "Address preview" : {
 
     },
+    "Adjust replicas" : {
+
+    },
     "Affects %lld agents following the default: %@" : {
       "localizations" : {
         "en" : {
@@ -3840,6 +3903,9 @@
           }
         }
       }
+    },
+    "Age" : {
+
     },
     "Agent" : {
       "localizations" : {
@@ -4164,7 +4230,16 @@
     "All Commits" : {
 
     },
+    "All files in this volume will be permanently deleted." : {
+
+    },
     "All metrics" : {
+
+    },
+    "All Namespaces" : {
+
+    },
+    "All nodes · Samples collected by RxCode" : {
 
     },
     "All Processes" : {
@@ -4471,6 +4546,9 @@
     "America/Los_Angeles" : {
 
     },
+    "An agent can read this chart's values.yaml and README and build a form for the settings you should review." : {
+
+    },
     "An agent can't send a request to itself." : {
 
     },
@@ -4587,6 +4665,9 @@
     "Another device claimed this run. The card moves on when that run finishes." : {
 
     },
+    "Another forward already uses this local port." : {
+
+    },
     "Answering a request from %@" : {
 
     },
@@ -4673,6 +4754,9 @@
     "Apple Container" : {
 
     },
+    "Apple container saves this login for pulls and pushes. Registry browsing remains public." : {
+
+    },
     "Apple Container Setup" : {
 
     },
@@ -4722,6 +4806,12 @@
 
     },
     "Apple Voice" : {
+
+    },
+    "Apple’s updater checks for the latest release and may ask for your Mac administrator password in the terminal. Decline any unsigned package." : {
+
+    },
+    "Applications are grouped by namespace and the app.kubernetes.io/part-of, app.kubernetes.io/name or app labels." : {
 
     },
     "Applied automatically to newly created repositories." : {
@@ -4794,9 +4884,6 @@
         }
       }
     },
-    "Approve in macOS" : {
-
-    },
     "Approve risky actions with context" : {
       "localizations" : {
         "ko" : {
@@ -4828,6 +4915,9 @@
           }
         }
       }
+    },
+    "Approve this extension in macOS" : {
+
     },
     "Approve to run %@" : {
       "comment" : "Notification body when Claude queues a tool approval. %@ is the tool name.",
@@ -5049,6 +5139,9 @@
     "Arranging Graph…" : {
 
     },
+    "Ask about the plan without posting to the debate" : {
+
+    },
     "Ask before edits, commands, and MCP tools." : {
       "localizations" : {
         "ko" : {
@@ -5069,6 +5162,9 @@
 
     },
     "Ask Host" : {
+
+    },
+    "Ask in Side Chat" : {
 
     },
     "Ask the agent about this run…" : {
@@ -5600,6 +5696,9 @@
         }
       }
     },
+    "Auto-refresh every 30 seconds" : {
+
+    },
     "Auto-Rotate" : {
 
     },
@@ -6058,6 +6157,9 @@
         }
       }
     },
+    "Boot" : {
+
+    },
     "Boot %@" : {
       "localizations" : {
         "ko" : {
@@ -6281,6 +6383,9 @@
     "Bring App to Front" : {
 
     },
+    "Browse Charts" : {
+
+    },
     "Browse Flowcy projects" : {
       "localizations" : {
         "ko" : {
@@ -6315,6 +6420,12 @@
           }
         }
       }
+    },
+    "Browse Registry Tags" : {
+
+    },
+    "Browse Tags" : {
+
     },
     "Browse Tags…" : {
 
@@ -6436,6 +6547,9 @@
           }
         }
       }
+    },
+    "Built-in" : {
+
     },
     "Built-in Kokoro voices. Analyze the README to load every voice this model lists." : {
 
@@ -6650,6 +6764,9 @@
     "Capabilities" : {
 
     },
+    "Capacity" : {
+
+    },
     "Card size" : {
 
     },
@@ -6666,6 +6783,9 @@
 
     },
     "Change list" : {
+
+    },
+    "Change Login…" : {
 
     },
     "Change Project Access…" : {
@@ -6703,6 +6823,12 @@
         }
       }
     },
+    "Changes are written into the values YAML." : {
+
+    },
+    "Changes are written into the values YAML. %lld value(s) not in the YAML are passed to Helm as overrides." : {
+
+    },
     "Changes since %@" : {
 
     },
@@ -6717,6 +6843,12 @@
       }
     },
     "Character description" : {
+
+    },
+    "Chart" : {
+
+    },
+    "Chart: %@" : {
 
     },
     "Chat" : {
@@ -6971,6 +7103,9 @@
     "Choose a cloud agent" : {
 
     },
+    "Choose a cluster first" : {
+
+    },
     "Choose a collection to inspect." : {
 
     },
@@ -6991,6 +7126,9 @@
 
     },
     "Choose a model to fill in empty properties" : {
+
+    },
+    "Choose a namespace" : {
 
     },
     "Choose a planner and reviewer models, then follow their debate and plan revisions." : {
@@ -7072,6 +7210,9 @@
           }
         }
       }
+    },
+    "Choose an existing namespace" : {
+
     },
     "Choose an existing value" : {
       "localizations" : {
@@ -7195,6 +7336,9 @@
     "Choose Project or Worktree…" : {
 
     },
+    "Choose Registry" : {
+
+    },
     "Choose Speech Voice" : {
 
     },
@@ -7216,6 +7360,9 @@
           }
         }
       }
+    },
+    "Choose the folder to use for this project and its existing threads." : {
+
     },
     "Choose the model for Design Studio" : {
 
@@ -7669,6 +7816,9 @@
     "Clear Terminal" : {
 
     },
+    "CLI version" : {
+
+    },
     "Click + in the toolbar to add one." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7868,7 +8018,16 @@
     "Close image" : {
 
     },
+    "Close inspector" : {
+
+    },
+    "Close Inspector" : {
+
+    },
     "Close interactive view" : {
+
+    },
+    "Close macOS extension access" : {
 
     },
     "Close music player" : {
@@ -7931,6 +8090,9 @@
 
     },
     "Close. The view stays in this thread's Views list in the inspector." : {
+
+    },
+    "Close. Your entries are kept as a draft." : {
 
     },
     "Closed" : {
@@ -8060,6 +8222,12 @@
       }
     },
     "Cloudflare account" : {
+
+    },
+    "Cluster" : {
+
+    },
+    "Cluster Details" : {
 
     },
     "Code Review" : {
@@ -8914,6 +9082,9 @@
         }
       }
     },
+    "Connect to" : {
+
+    },
     "Connect to a relay server before pairing a device." : {
       "localizations" : {
         "ko" : {
@@ -9000,6 +9171,9 @@
         }
       }
     },
+    "Connecting" : {
+
+    },
     "Connecting…" : {
       "localizations" : {
         "ko" : {
@@ -9048,10 +9222,22 @@
     "Connections (%lld)" : {
 
     },
+    "Connections to %@ will close." : {
+
+    },
     "Container" : {
 
     },
     "Container Action Failed" : {
+
+    },
+    "Container mounts" : {
+
+    },
+    "Container port" : {
+
+    },
+    "Container Stopped" : {
 
     },
     "Container Unavailable" : {
@@ -9340,7 +9526,13 @@
         }
       }
     },
+    "Copy Logs" : {
+
+    },
     "Copy the selected text" : {
+
+    },
+    "cores" : {
 
     },
     "Could Not Change Event" : {
@@ -9449,6 +9641,9 @@
     "Couldn't Build Voice Settings" : {
 
     },
+    "Couldn’t change the project folder" : {
+
+    },
     "Couldn’t Complete Action" : {
 
     },
@@ -9489,6 +9684,9 @@
     "Couldn’t Load Marketplace" : {
 
     },
+    "Couldn’t Load Output" : {
+
+    },
     "Couldn’t load page" : {
 
     },
@@ -9517,6 +9715,9 @@
           }
         }
       }
+    },
+    "Couldn’t read saved logins. Check Apple container in Runtime." : {
+
     },
     "Couldn’t reopen the project folder" : {
 
@@ -9602,6 +9803,12 @@
     "CPU is per core. Power uses macOS energy counters between samples. A dash means no reading is available." : {
 
     },
+    "CPU usage in cores" : {
+
+    },
+    "CPUs" : {
+
+    },
     "Create" : {
       "localizations" : {
         "ko" : {
@@ -9634,7 +9841,13 @@
     "Create a branch from HEAD" : {
 
     },
+    "Create a classic GitHub token" : {
+
+    },
     "Create a design" : {
+
+    },
+    "Create a Docker Hub token" : {
 
     },
     "Create a Flowcy agent before publishing a look." : {
@@ -9655,6 +9868,9 @@
           }
         }
       }
+    },
+    "Create a persistent local volume using the runtime’s default capacity." : {
+
     },
     "Create a plan, task, or story from this chat" : {
 
@@ -9695,6 +9911,9 @@
 
     },
     "Create a token on Hugging Face…" : {
+
+    },
+    "Create a volume to keep data across container replacements." : {
 
     },
     "Create an agent in the Agents tab to give it a memory database." : {
@@ -9768,6 +9987,9 @@
 
     },
     "Create Group" : {
+
+    },
+    "Create if missing" : {
 
     },
     "Create Mock UI" : {
@@ -10127,6 +10349,12 @@
     "Create your first agent" : {
 
     },
+    "Create…" : {
+
+    },
+    "Created" : {
+
+    },
     "Created %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -10301,6 +10529,9 @@
     "Current Call" : {
 
     },
+    "Current context" : {
+
+    },
     "Current engine: %@" : {
 
     },
@@ -10359,7 +10590,6 @@
       }
     },
     "Custom" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -10427,6 +10657,9 @@
 
     },
     "Custom Range…" : {
+
+    },
+    "Custom registry" : {
 
     },
     "Custom script" : {
@@ -11018,6 +11251,9 @@
     "Delete %@" : {
 
     },
+    "Delete %@?" : {
+
+    },
     "Delete %lld Branches…" : {
 
     },
@@ -11173,6 +11409,9 @@
     "Delete Data" : {
 
     },
+    "Delete Deployment…" : {
+
+    },
     "Delete Document" : {
       "localizations" : {
         "ko" : {
@@ -11302,6 +11541,9 @@
 
     },
     "Delete Permanently…" : {
+
+    },
+    "Delete Pod…" : {
 
     },
     "Delete Preset" : {
@@ -11614,6 +11856,12 @@
     "Deleting temporary files…" : {
 
     },
+    "Deleting this deployment also removes its managed replica sets and pods. Traffic to this workload may stop." : {
+
+    },
+    "Deleting this pod stops its containers and discards ephemeral data. A controller may create a replacement." : {
+
+    },
     "Deleting worktree…" : {
 
     },
@@ -11641,6 +11889,19 @@
           }
         }
       }
+    },
+    "Deploying **%@** %@ from the **%@** repository into namespace **%@** on **%@**" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deploying **%1$@** %2$@ from the **%3$@** repository into namespace **%4$@** on **%5$@**"
+          }
+        }
+      }
+    },
+    "Describe" : {
+
     },
     "Describe a task…" : {
       "localizations" : {
@@ -11825,6 +12086,12 @@
     "Designer Model" : {
 
     },
+    "Desired" : {
+
+    },
+    "Desired replicas" : {
+
+    },
     "Desktop" : {
 
     },
@@ -11877,6 +12144,9 @@
           }
         }
       }
+    },
+    "Details Unavailable" : {
+
     },
     "Detect CI Issues" : {
       "localizations" : {
@@ -12046,6 +12316,12 @@
     "Discard Changes…" : {
 
     },
+    "Discard Draft" : {
+
+    },
+    "Discard Draft…" : {
+
+    },
     "Discard Follow-up" : {
       "localizations" : {
         "zh-Hans" : {
@@ -12066,10 +12342,16 @@
         }
       }
     },
+    "Discard this draft?" : {
+
+    },
     "Discard…" : {
 
     },
     "Discarding changes…" : {
+
+    },
+    "Disconnect" : {
 
     },
     "Disconnected" : {
@@ -12089,6 +12371,9 @@
       }
     },
     "Disconnected Device" : {
+
+    },
+    "Discover" : {
 
     },
     "Dismiss" : {
@@ -12165,6 +12450,9 @@
 
     },
     "Docker Hub · Search results" : {
+
+    },
+    "Docker ID" : {
 
     },
     "Docker Official Image" : {
@@ -12490,6 +12778,9 @@
         }
       }
     },
+    "Download updated chart indexes for all Helm repositories" : {
+
+    },
     "Download…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -12568,6 +12859,9 @@
         }
       }
     },
+    "Downtime" : {
+
+    },
     "Draft" : {
       "localizations" : {
         "zh-Hans" : {
@@ -12577,6 +12871,9 @@
           }
         }
       }
+    },
+    "Draft restored" : {
+
     },
     "Draft with Agent" : {
 
@@ -12688,6 +12985,9 @@
           }
         }
       }
+    },
+    "Driver" : {
+
     },
     "Drop" : {
 
@@ -13605,6 +13905,12 @@
         }
       }
     },
+    "Enter a domain, localhost or a host with a valid port." : {
+
+    },
+    "Enter a namespace name if you only have access to specific namespaces." : {
+
+    },
     "Enter a new name for this device." : {
       "localizations" : {
         "ko" : {
@@ -13652,10 +13958,22 @@
     "Enter a web address or a local development URL above." : {
 
     },
+    "Enter a whole number from 0 through 2,147,483,647." : {
+
+    },
     "Enter a whole number from 0 to 2147483647." : {
 
     },
     "Enter an address name" : {
+
+    },
+    "Enter an HTTPS repository or archive URL without credentials, query parameters or fragments. Use a version such as v1.2.3 to pin the plugin. Helm uses its default signature checks." : {
+
+    },
+    "Enter an unused tag for this repository." : {
+
+    },
+    "Enter Namespace…" : {
 
     },
     "Enter one pattern per line. Rules apply to untracked files." : {
@@ -13668,6 +13986,9 @@
 
     },
     "Enter the repositories whose workflow queue times you want to monitor." : {
+
+    },
+    "Enter the repository after the registry host." : {
 
     },
     "Entities (%lld)" : {
@@ -13946,6 +14267,9 @@
     "Exchange stopped" : {
 
     },
+    "Exec" : {
+
+    },
     "Executable" : {
 
     },
@@ -13964,6 +14288,9 @@
           }
         }
       }
+    },
+    "Exit %d" : {
+
     },
     "exit 0" : {
       "localizations" : {
@@ -14027,6 +14354,9 @@
       }
     },
     "Expand chats in %@" : {
+
+    },
+    "Expand Details" : {
 
     },
     "Expand the pending confirmation" : {
@@ -14581,6 +14911,12 @@
         }
       }
     },
+    "Filter by name, namespace or status" : {
+
+    },
+    "Filter by Namespace" : {
+
+    },
     "Filter Columns" : {
       "localizations" : {
         "zh-Hans" : {
@@ -14591,7 +14927,7 @@
         }
       }
     },
-    "Filter loaded tags" : {
+    "Filter namespaced resources" : {
 
     },
     "Filter refs" : {
@@ -15188,6 +15524,12 @@
     "Forward" : {
 
     },
+    "Forward a port from a pod or service to this Mac. Connections stop when you switch contexts or close this window." : {
+
+    },
+    "Forward Port…" : {
+
+    },
     "Found and saved" : {
 
     },
@@ -15383,6 +15725,9 @@
         }
       }
     },
+    "Generate Form…" : {
+
+    },
     "Generate Title" : {
       "localizations" : {
         "ko" : {
@@ -15404,6 +15749,16 @@
     },
     "Generate with Agent" : {
 
+    },
+    "Generated by %@ for version %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Generated by %1$@ for version %2$@"
+          }
+        }
+      }
     },
     "Generates notification summaries and translations independently of the General Agent. Defaults to Apple Intelligence. Supports Claude Code, Codex, ACP clients, and installed local text models (MLX / GGUF). During calls, the voice assistant announces updates. If generation fails, the original text is preserved." : {
 
@@ -15807,6 +16162,12 @@
       }
     },
     "Hearing you" : {
+
+    },
+    "Helm %@ Unavailable" : {
+
+    },
+    "Helm plugins run locally and may access your files and credentials. Verify the source before installing." : {
 
     },
     "hf_…" : {
@@ -16249,6 +16610,9 @@
     "Host" : {
 
     },
+    "Host port" : {
+
+    },
     "Hour" : {
       "localizations" : {
         "zh-Hans" : {
@@ -16338,6 +16702,9 @@
         }
       }
     },
+    "https://github.com/owner/plugin" : {
+
+    },
     "https://github.com/owner/repo" : {
       "localizations" : {
         "ko" : {
@@ -16370,6 +16737,9 @@
           }
         }
       }
+    },
+    "https://prometheus-community.github.io/helm-charts" : {
+
     },
     "Hue" : {
 
@@ -16826,6 +17196,12 @@
         }
       }
     },
+    "Inspect" : {
+
+    },
+    "Inspect the current cluster" : {
+
+    },
     "Install" : {
       "localizations" : {
         "en" : {
@@ -16857,6 +17233,19 @@
           }
         }
       }
+    },
+    "Install %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Install %@?" : {
+
     },
     "Install a DOCS_UPLOAD_TOKEN secret so this repo's CI can upload docs. RxCode mints the token and stores it as the repository's GitHub Actions secret for you — no terminal needed." : {
       "localizations" : {
@@ -16972,6 +17361,9 @@
     "Install Extension" : {
 
     },
+    "Install Failed" : {
+
+    },
     "Install GitHub App" : {
       "localizations" : {
         "ko" : {
@@ -17028,6 +17420,9 @@
       }
     },
     "Install only clients you trust. ACP clients can run commands on your Mac." : {
+
+    },
+    "Install Plugin…" : {
 
     },
     "Install RELEASE_TOKEN secret" : {
@@ -17252,6 +17647,16 @@
         }
       }
     },
+    "Installs %@ %@ into namespace %@ on %@. Charts can create cluster-wide resources and run workloads." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Installs %1$@ %2$@ into namespace %3$@ on %4$@. Charts can create cluster-wide resources and run workloads."
+          }
+        }
+      }
+    },
     "Instructions" : {
 
     },
@@ -17351,6 +17756,9 @@
           }
         }
       }
+    },
+    "Invalid Container ID" : {
+
     },
     "Invalid schedule" : {
       "localizations" : {
@@ -17550,6 +17958,9 @@
     "Keep Mac awake for mobile access" : {
 
     },
+    "Keep My YAML" : {
+
+    },
     "Keep RxCode running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions." : {
       "localizations" : {
         "zh-Hans" : {
@@ -17671,6 +18082,30 @@
         }
       }
     },
+    "Kubeconfig" : {
+
+    },
+    "kubectl describe" : {
+
+    },
+    "Kubernetes" : {
+
+    },
+    "Kubernetes Action Failed" : {
+
+    },
+    "Kubernetes context" : {
+
+    },
+    "Kubernetes Metrics API · Samples collected by RxCode" : {
+
+    },
+    "Kubernetes will create or remove pods to reach the desired count." : {
+
+    },
+    "Labels" : {
+
+    },
     "Laptop" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17738,6 +18173,9 @@
         }
       }
     },
+    "Last 200 lines · Up to 256 KiB" : {
+
+    },
     "Last 365 days" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17747,6 +18185,9 @@
           }
         }
       }
+    },
+    "Last 500 lines at connection · 256 KiB buffer" : {
+
     },
     "Last confirmed v%lld" : {
       "localizations" : {
@@ -17796,6 +18237,9 @@
         }
       }
     },
+    "Last started" : {
+
+    },
     "Last used" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17817,7 +18261,6 @@
       }
     },
     "Latest" : {
-      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -17948,6 +18391,9 @@
           }
         }
       }
+    },
+    "Let an agent build a form from this chart's values" : {
+
     },
     "Let the agent decide" : {
       "localizations" : {
@@ -18173,6 +18619,9 @@
         }
       }
     },
+    "Linked Kubeconfigs" : {
+
+    },
     "Linked task: %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -18208,6 +18657,9 @@
     "LIVE" : {
 
     },
+    "Live · Last %lld samples" : {
+
+    },
     "Live channel only" : {
       "localizations" : {
         "ko" : {
@@ -18228,6 +18680,9 @@
 
     },
     "Live preview" : {
+
+    },
+    "Live usage" : {
 
     },
     "llama.cpp %@" : {
@@ -18308,6 +18763,9 @@
     "Loading .gitignore…" : {
 
     },
+    "Loading %@…" : {
+
+    },
     "Loading accounts…" : {
 
     },
@@ -18365,6 +18823,9 @@
         }
       }
     },
+    "Loading description…" : {
+
+    },
     "Loading destinations…" : {
       "localizations" : {
         "ko" : {
@@ -18406,10 +18867,16 @@
     "Loading Graph…" : {
 
     },
+    "Loading Helm %@…" : {
+
+    },
     "Loading history…" : {
 
     },
     "Loading images…" : {
+
+    },
+    "Loading logs…" : {
 
     },
     "Loading mailbox…" : {
@@ -18440,6 +18907,9 @@
         }
       }
     },
+    "Loading nodes…" : {
+
+    },
     "Loading photo…" : {
 
     },
@@ -18465,6 +18935,9 @@
           }
         }
       }
+    },
+    "Loading README…" : {
+
     },
     "Loading registry…" : {
       "localizations" : {
@@ -18543,6 +19016,9 @@
     "Loading v%lld… Tap Open in Simulator if prompted." : {
 
     },
+    "Loading values for %@…" : {
+
+    },
     "Loading..." : {
       "localizations" : {
         "en" : {
@@ -18590,6 +19066,9 @@
         }
       }
     },
+    "Local address" : {
+
+    },
     "Local agent" : {
 
     },
@@ -18605,6 +19084,9 @@
     "Local Changes" : {
 
     },
+    "Local connections" : {
+
+    },
     "Local development build." : {
 
     },
@@ -18615,6 +19097,12 @@
 
     },
     "Local image" : {
+
+    },
+    "Local Images" : {
+
+    },
+    "Local images and containers will stay on this Mac." : {
 
     },
     "Local Models" : {
@@ -18640,6 +19128,9 @@
     "Local only" : {
 
     },
+    "Local port" : {
+
+    },
     "Local project: stays on this Mac. Click to sync it to the cloud or link an Flowcy project." : {
       "localizations" : {
         "ko" : {
@@ -18657,6 +19148,12 @@
       }
     },
     "Local Speech Recognition" : {
+
+    },
+    "Local tag" : {
+
+    },
+    "Local tags for this digest" : {
 
     },
     "Local voice" : {
@@ -18677,6 +19174,9 @@
           }
         }
       }
+    },
+    "Logs" : {
+
     },
     "Long text (200+ characters)" : {
       "localizations" : {
@@ -18716,22 +19216,13 @@
         }
       }
     },
-    "macOS Access…" : {
-
-    },
-    "macOS approval required" : {
+    "macOS" : {
 
     },
     "macOS Approvals" : {
 
     },
-    "macOS Approvals…" : {
-
-    },
     "macOS doesn't list Siri voices for apps. To use a Siri voice, select it as the System Voice in System Settings → Accessibility → Read & Speak, then choose Spoken Content System Voice here. Speech speed may not apply to every Siri voice." : {
-
-    },
-    "macOS Extension Access" : {
 
     },
     "macOS notifications are turned off for RxCode. Allow them in System Settings to see desktop banners." : {
@@ -19063,6 +19554,9 @@
         }
       }
     },
+    "Manage Registries" : {
+
+    },
     "Manage release repositories, select release workflows, and create releases." : {
       "localizations" : {
         "ko" : {
@@ -19094,6 +19588,9 @@
           }
         }
       }
+    },
+    "Manage Runtime" : {
+
     },
     "Manage Runtimes…" : {
 
@@ -19526,6 +20023,9 @@
         }
       }
     },
+    "Memory (MiB)" : {
+
+    },
     "Memory & Context" : {
 
     },
@@ -19557,7 +20057,13 @@
         }
       }
     },
+    "Memory limit" : {
+
+    },
     "Memory Type" : {
+
+    },
+    "Memory usage in MiB" : {
 
     },
     "Menu bar" : {
@@ -19692,7 +20198,16 @@
         }
       }
     },
+    "Metric" : {
+
+    },
     "Metrics" : {
+
+    },
+    "Metrics Unavailable" : {
+
+    },
+    "MiB" : {
 
     },
     "Microphone" : {
@@ -20010,6 +20525,9 @@
         }
       }
     },
+    "Mount path" : {
+
+    },
     "Mouth" : {
 
     },
@@ -20139,6 +20657,9 @@
         }
       }
     },
+    "my-release" : {
+
+    },
     "my-server" : {
       "localizations" : {
         "ko" : {
@@ -20186,6 +20707,12 @@
           }
         }
       }
+    },
+    "Namespace" : {
+
+    },
+    "Namespaces use up to 63 lowercase letters, digits or hyphens." : {
+
     },
     "Needs approval" : {
 
@@ -20503,6 +21030,9 @@
           }
         }
       }
+    },
+    "New reference" : {
+
     },
     "New Schedule" : {
 
@@ -20876,6 +21406,9 @@
     "No %@ animation yet" : {
 
     },
+    "No %@ in this scope." : {
+
+    },
     "No %@ Models" : {
 
     },
@@ -20952,6 +21485,9 @@
           }
         }
       }
+    },
+    "No available %@ in the current selection." : {
+
     },
     "No branches yet" : {
 
@@ -21080,6 +21616,15 @@
       }
     },
     "No connection details" : {
+
+    },
+    "No Containers" : {
+
+    },
+    "No containers use this reference." : {
+
+    },
+    "No containers use this volume." : {
 
     },
     "No custom Git sources" : {
@@ -21399,6 +21944,9 @@
     "No Git repository" : {
 
     },
+    "No Helm %@" : {
+
+    },
     "No hooks yet" : {
       "localizations" : {
         "ko" : {
@@ -21419,6 +21967,9 @@
 
     },
     "No items selected" : {
+
+    },
+    "No Labeled Applications" : {
 
     },
     "No local branches" : {
@@ -21459,6 +22010,12 @@
     "No Log" : {
 
     },
+    "No Log Output" : {
+
+    },
+    "No Logs" : {
+
+    },
     "No Longer in This Graph" : {
 
     },
@@ -21488,6 +22045,9 @@
       }
     },
     "No matching branches" : {
+
+    },
+    "No Matching Lines" : {
 
     },
     "No matching memories" : {
@@ -21644,6 +22204,9 @@
     "No neural local TTS models installed yet." : {
 
     },
+    "No nodes found." : {
+
+    },
     "No notebook collections" : {
 
     },
@@ -21673,6 +22236,9 @@
         }
       }
     },
+    "No Output" : {
+
+    },
     "No output." : {
 
     },
@@ -21696,6 +22262,9 @@
       }
     },
     "No Personal Voice found. Create one in System Settings → Accessibility → Personal Voice." : {
+
+    },
+    "No Port Forwards" : {
 
     },
     "No preview data yet" : {
@@ -22072,6 +22641,9 @@
 
     },
     "No Runs Yet" : {
+
+    },
+    "No sample for this container." : {
 
     },
     "No scans yet. Trigger one to check this repo's actions." : {
@@ -22482,6 +23054,9 @@
         }
       }
     },
+    "No Values Form" : {
+
+    },
     "No versions on this project yet." : {
       "localizations" : {
         "zh-Hans" : {
@@ -22509,6 +23084,9 @@
 
     },
     "No Voices Available" : {
+
+    },
+    "No Volumes" : {
 
     },
     "No Windows to Preview" : {
@@ -22547,6 +23125,9 @@
       }
     },
     "Node.js Recommendations" : {
+
+    },
+    "Nodes" : {
 
     },
     "Non-zero → agent continues" : {
@@ -23057,6 +23638,12 @@
     "Only %@ Voices" : {
 
     },
+    "Only enter credentials issued for this registry. Apple container connects over HTTPS." : {
+
+    },
+    "Only link files you trust. Kubeconfigs can run local authentication programs. RxCode keeps the file in place, adds all its contexts and remembers the selection separately from your terminal." : {
+
+    },
     "Only send when a condition is met" : {
       "localizations" : {
         "ko" : {
@@ -23210,6 +23797,9 @@
         }
       }
     },
+    "Open details in a sheet" : {
+
+    },
     "Open Document…" : {
 
     },
@@ -23304,6 +23894,9 @@
     "Open in Right Sidebar" : {
 
     },
+    "Open in Sheet" : {
+
+    },
     "Open in Simulator" : {
       "localizations" : {
         "ko" : {
@@ -23319,6 +23912,9 @@
           }
         }
       }
+    },
+    "Open Kubernetes" : {
+
     },
     "Open Microphone Settings…" : {
 
@@ -23744,6 +24340,9 @@
       }
     },
     "Optional description" : {
+
+    },
+    "Optional: e.g. expose on airflow.example.com, 3 workers" : {
 
     },
     "Optional. Paste or import a GitHub ruleset JSON exported from your repository's branch-rules settings." : {
@@ -24227,6 +24826,9 @@
     "Pending" : {
 
     },
+    "Pending Pods (%lld)" : {
+
+    },
     "Per 1M tokens" : {
       "localizations" : {
         "zh-Hans" : {
@@ -24274,6 +24876,9 @@
       }
     },
     "Permanently delete %@ and its writable layer?" : {
+
+    },
+    "Permanently delete all data in %@?" : {
 
     },
     "Permanently delete all recorded coding analytics and ratings from this Mac. Your chats and previously exported files are kept." : {
@@ -24407,6 +25012,9 @@
 
     },
     "Permissions: %lld" : {
+
+    },
+    "Personal access token" : {
 
     },
     "Personal Voice" : {
@@ -24721,6 +25329,21 @@
     "Play Test Sound" : {
 
     },
+    "Plugin" : {
+
+    },
+    "Plugin URL" : {
+
+    },
+    "Pod" : {
+
+    },
+    "Pod health" : {
+
+    },
+    "Pods" : {
+
+    },
     "Point at the chart to read every provider's usage at that time." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -24747,6 +25370,9 @@
           }
         }
       }
+    },
+    "Port Forwarding Stopped" : {
+
     },
     "Portrait" : {
 
@@ -25313,6 +25939,9 @@
         }
       }
     },
+    "prometheus-community" : {
+
+    },
     "Prompt" : {
       "localizations" : {
         "ko" : {
@@ -25341,6 +25970,9 @@
           }
         }
       }
+    },
+    "Provenance" : {
+
     },
     "Provider" : {
       "localizations" : {
@@ -25394,6 +26026,9 @@
 
     },
     "Publish Image…" : {
+
+    },
+    "Publish TCP on localhost" : {
 
     },
     "Publish this branch to its remote" : {
@@ -25875,6 +26510,15 @@
     "Reading chat…" : {
 
     },
+    "Reading contexts…" : {
+
+    },
+    "Reading kubeconfig…" : {
+
+    },
+    "Reading metrics…" : {
+
+    },
     "Reading README…" : {
 
     },
@@ -26187,6 +26831,9 @@
         }
       }
     },
+    "Refresh Contexts" : {
+
+    },
     "Refresh installation status" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -26228,6 +26875,9 @@
           }
         }
       }
+    },
+    "Refresh resources and metrics every 30 seconds" : {
+
     },
     "Refresh setup" : {
 
@@ -26279,6 +26929,9 @@
     "Regenerate %@" : {
 
     },
+    "Regenerate Form" : {
+
+    },
     "Regenerate from README" : {
 
     },
@@ -26320,10 +26973,13 @@
     "Registry image" : {
 
     },
+    "Registry reference" : {
+
+    },
     "Registry Unavailable" : {
 
     },
-    "registry.example.com/team/app:1.0" : {
+    "registry.example.com:5000" : {
 
     },
     "registry.example.com/team/app:stable" : {
@@ -26472,6 +27128,12 @@
     "Release memory when idle for" : {
 
     },
+    "Release name" : {
+
+    },
+    "Release names use up to 53 lowercase letters, digits, dots or hyphens." : {
+
+    },
     "Release publishing" : {
       "localizations" : {
         "ko" : {
@@ -26536,6 +27198,9 @@
         }
       }
     },
+    "Releases and installers" : {
+
+    },
     "Reload" : {
 
     },
@@ -26552,6 +27217,9 @@
 
     },
     "Reload Models" : {
+
+    },
+    "Reload output" : {
 
     },
     "Reload the repository" : {
@@ -26604,6 +27272,12 @@
     "Remote branches" : {
 
     },
+    "Remote port" : {
+
+    },
+    "Remote target" : {
+
+    },
     "Remote-tracking branches for this remote are removed." : {
 
     },
@@ -26649,6 +27323,9 @@
       }
     },
     "Remove %@ and its bubble" : {
+
+    },
+    "Remove %@ from RxCode?" : {
 
     },
     "Remove %@ from this Mac?" : {
@@ -26730,10 +27407,16 @@
         }
       }
     },
+    "Remove Form" : {
+
+    },
     "Remove from list" : {
 
     },
     "Remove from Views" : {
+
+    },
+    "Remove Image…" : {
 
     },
     "Remove integration" : {
@@ -26786,6 +27469,9 @@
           }
         }
       }
+    },
+    "Remove Registry" : {
+
     },
     "Remove Release Repository" : {
       "localizations" : {
@@ -27194,7 +27880,13 @@
     "Replace the latest commit using the current staged changes." : {
 
     },
+    "Replace your YAML?" : {
+
+    },
     "Replay" : {
+
+    },
+    "Replicas" : {
 
     },
     "Reply and Notification Voice" : {
@@ -27266,6 +27958,9 @@
     "Repository unavailable" : {
 
     },
+    "Repository URL" : {
+
+    },
     "Request" : {
       "localizations" : {
         "ko" : {
@@ -27283,6 +27978,9 @@
       }
     },
     "Request (context only)" : {
+
+    },
+    "Request a new rollout. Kubernetes will replace pods according to the workload’s update strategy." : {
 
     },
     "Request Revision" : {
@@ -27401,6 +28099,9 @@
     "Reset View" : {
 
     },
+    "Reset YAML to %@ Defaults" : {
+
+    },
     "Resets" : {
 
     },
@@ -27450,6 +28151,18 @@
           }
         }
       }
+    },
+    "Resource actions" : {
+
+    },
+    "Resource details" : {
+
+    },
+    "Resource limits" : {
+
+    },
+    "Resource Unavailable" : {
+
     },
     "Resources" : {
 
@@ -27514,6 +28227,21 @@
           }
         }
       }
+    },
+    "Restart Apple container?" : {
+
+    },
+    "Restart Container…" : {
+
+    },
+    "Restart Runtime" : {
+
+    },
+    "Restart…" : {
+
+    },
+    "Restarts" : {
+
     },
     "Restore Avatar" : {
 
@@ -27636,6 +28364,9 @@
     "Retry with HTTP Callback" : {
 
     },
+    "Retrying the push can replace a remote tag." : {
+
+    },
     "Return to earlier conversations from Chat History." : {
       "localizations" : {
         "zh-Hans" : {
@@ -27693,7 +28424,7 @@
     "Review" : {
 
     },
-    "Review access required by macOS" : {
+    "Review Access" : {
 
     },
     "Review approval" : {
@@ -27740,7 +28471,7 @@
     "Review instructions" : {
 
     },
-    "Review macOS Access…" : {
+    "Review macOS Access" : {
 
     },
     "Review model" : {
@@ -27766,6 +28497,12 @@
 
     },
     "Review queued comments" : {
+
+    },
+    "Review release notes" : {
+
+    },
+    "Review Source" : {
 
     },
     "Review temporary files for this thread" : {
@@ -27964,6 +28701,9 @@
         }
       }
     },
+    "Run a local image or discover images on Docker Hub." : {
+
+    },
     "Run at" : {
 
     },
@@ -27990,13 +28730,7 @@
     "Run commands or built-in actions when a session starts or stops. Hooks are configured per project." : {
 
     },
-    "Run Container…" : {
-
-    },
     "Run Destination: %@" : {
-
-    },
-    "Run detached with the image’s default command and no published host ports." : {
 
     },
     "Run every action without asking." : {
@@ -28106,6 +28840,9 @@
           }
         }
       }
+    },
+    "Run…" : {
+
     },
     "Run/Debug Configurations" : {
       "localizations" : {
@@ -28354,7 +29091,7 @@
     "Runtime" : {
 
     },
-    "Runtime ready" : {
+    "Runtime default" : {
 
     },
     "Runtime unavailable" : {
@@ -28467,6 +29204,9 @@
     "RxCode will push the branch, draft the title and description, and open the pull request." : {
 
     },
+    "RxCode will stop using %@. The file and clusters will remain unchanged." : {
+
+    },
     "RxCode.xcodeproj" : {
       "localizations" : {
         "ko" : {
@@ -28575,6 +29315,9 @@
           }
         }
       }
+    },
+    "Sampling resources…" : {
+
     },
     "Sandboxes" : {
 
@@ -28741,6 +29484,15 @@
 
     },
     "Saving…" : {
+
+    },
+    "Scale to zero?" : {
+
+    },
+    "Scale…" : {
+
+    },
+    "Scaling to zero stops all pods in this workload." : {
 
     },
     "Scan again" : {
@@ -29062,6 +29814,9 @@
         }
       }
     },
+    "Scroll to end" : {
+
+    },
     "Search" : {
       "localizations" : {
         "zh-Hans" : {
@@ -29071,6 +29826,9 @@
           }
         }
       }
+    },
+    "Search %@" : {
+
     },
     "Search %@ models" : {
 
@@ -29092,9 +29850,6 @@
       }
     },
     "Search agents and models" : {
-
-    },
-    "Search Docker Hub" : {
 
     },
     "Search Docs" : {
@@ -30183,6 +30938,9 @@
     "Server URL" : {
 
     },
+    "Server version" : {
+
+    },
     "Servers" : {
       "localizations" : {
         "ko" : {
@@ -30198,6 +30956,9 @@
           }
         }
       }
+    },
+    "Service" : {
+
     },
     "Session expired" : {
 
@@ -30562,6 +31323,9 @@
       }
     },
     "Shares the executable name and resource readings with your configured agent. Arguments, paths and chat content stay private." : {
+
+    },
+    "Shell" : {
 
     },
     "Shortcuts" : {
@@ -30940,6 +31704,9 @@
     "Show in Floating Preview" : {
 
     },
+    "Show Inspector" : {
+
+    },
     "Show less" : {
       "localizations" : {
         "ko" : {
@@ -31294,6 +32061,9 @@
     "Shows the last 24 hours of resource analytics, not billed cost. R2 storage uses the latest sample. Grant Account Analytics read access." : {
 
     },
+    "Side Chat" : {
+
+    },
     "Sign In" : {
       "localizations" : {
         "ko" : {
@@ -31314,6 +32084,12 @@
 
     },
     "Sign In Again…" : {
+
+    },
+    "Sign In and Retry" : {
+
+    },
+    "Sign In and Retry…" : {
 
     },
     "Sign In to %@" : {
@@ -31613,6 +32389,9 @@
           }
         }
       }
+    },
+    "Sign out of %@?" : {
+
     },
     "Sign out of Hugging Face?" : {
 
@@ -32104,6 +32883,9 @@
     "Squash" : {
 
     },
+    "stable" : {
+
+    },
     "Stage" : {
 
     },
@@ -32144,6 +32926,9 @@
     "Standard" : {
 
     },
+    "Start" : {
+
+    },
     "Start a conversation first" : {
 
     },
@@ -32171,6 +32956,9 @@
       }
     },
     "Start an agent or open a terminal in this thread." : {
+
+    },
+    "Start Container…" : {
 
     },
     "Start Debate" : {
@@ -32208,6 +32996,9 @@
 
     },
     "Start Repair" : {
+
+    },
+    "Start this container to use %@." : {
 
     },
     "Start this mock UI from scratch?" : {
@@ -32410,6 +33201,9 @@
         }
       }
     },
+    "Stop and start this container with its current settings. Active connections will close." : {
+
+    },
     "Stop Code Review" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -32427,7 +33221,13 @@
         }
       }
     },
+    "Stop Container…" : {
+
+    },
     "Stop Debate" : {
+
+    },
+    "Stop Forwarding" : {
 
     },
     "Stop Listening" : {
@@ -32437,6 +33237,9 @@
 
     },
     "Stop music and close" : {
+
+    },
+    "Stop port forwarding?" : {
 
     },
     "Stop Preview" : {
@@ -32460,6 +33263,9 @@
           }
         }
       }
+    },
+    "Stop services and run Apple’s updater?" : {
+
     },
     "Stop Speaking" : {
 
@@ -32842,6 +33648,9 @@
           }
         }
       }
+    },
+    "Switch Context" : {
+
     },
     "Switch memory databases without copying records?" : {
 
@@ -33355,6 +34164,9 @@
           }
         }
       }
+    },
+    "TCP ports must be between 1 and 65535. Only this Mac can connect at 127.0.0.1." : {
+
     },
     "Team" : {
 
@@ -34206,6 +35018,9 @@
     "The seed controls sampling variation. Reusing it with the same model, voice, and text helps repeat a result." : {
 
     },
+    "The selected context changed. Reopen this chart to continue." : {
+
+    },
     "The selected file contains no readable text." : {
       "localizations" : {
         "zh-Hans" : {
@@ -34581,6 +35396,9 @@
         }
       }
     },
+    "This chart version doesn't include a README." : {
+
+    },
     "This chat will be archived. Archived chats are hidden from the active list and can be restored from Archived." : {
       "localizations" : {
         "ko" : {
@@ -34683,6 +35501,9 @@
       }
     },
     "This instruction is still queued." : {
+
+    },
+    "This interrupts all running containers. You may need to start them again manually." : {
 
     },
     "This is the final confirmation." : {
@@ -34845,6 +35666,9 @@
     "This publishes a fresh Web starter as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available." : {
 
     },
+    "This registry is already listed." : {
+
+    },
     "This relationship will be removed from the graph." : {
 
     },
@@ -34860,6 +35684,9 @@
           }
         }
       }
+    },
+    "This removes the saved login from Apple container for all apps on this Mac using your account." : {
+
     },
     "This removes the scenes and the refinement chat from this plan version." : {
 
@@ -35197,6 +36024,9 @@
         }
       }
     },
+    "Time range" : {
+
+    },
     "Time zone" : {
 
     },
@@ -35307,6 +36137,9 @@
       }
     },
     "Toggle Sidebar" : {
+
+    },
+    "Token or password" : {
 
     },
     "Token usage" : {
@@ -35697,6 +36530,15 @@
         }
       }
     },
+    "Unlink" : {
+
+    },
+    "Unlink this kubeconfig?" : {
+
+    },
+    "Unlink…" : {
+
+    },
     "Unload" : {
 
     },
@@ -35896,6 +36738,15 @@
     "Update Image…" : {
 
     },
+    "Update Indexes" : {
+
+    },
+    "Update Runtime" : {
+
+    },
+    "Update Runtime…" : {
+
+    },
     "Update to %@" : {
 
     },
@@ -35949,7 +36800,16 @@
     "Updating integration…" : {
 
     },
+    "Updating project folder…" : {
+
+    },
+    "Updating repository indexes…" : {
+
+    },
     "Updating setup…" : {
+
+    },
+    "Updating stops the runtime and interrupts all containers. RxCode starts the runtime again if it was running. You may need to restart individual containers." : {
 
     },
     "Updating task model…" : {
@@ -36092,6 +36952,9 @@
     "Use %@" : {
 
     },
+    "Use %@ Defaults" : {
+
+    },
     "Use + in the toolbar to add a project." : {
 
     },
@@ -36101,7 +36964,13 @@
     "Use a %@ API key with read access to the selected scope. Stored only in Keychain." : {
 
     },
+    "Use a classic personal access token with read:packages for pulls or write:packages for pushes. Authorize SSO if your organization requires it." : {
+
+    },
     "Use a Docker Hub name or a registry host and repository. The default tag is latest. Pull uses Apple container’s saved registry login." : {
+
+    },
+    "Use a Docker personal access token with read access for pulls and write access for pushes. Apple container can’t use Docker CLI browser sign-in." : {
 
     },
     "Use a GitHub repository that exposes .claude-plugin/marketplace.json." : {
@@ -36121,6 +36990,9 @@
       }
     },
     "Use a token with read access instead of signing in in the browser. It is stored in your Keychain." : {
+
+    },
+    "Use a unique name and an HTTPS address without credentials, query parameters or fragments. Helm saves the repository on this Mac and downloads its chart index." : {
 
     },
     "Use ACP account credentials for network requests." : {
@@ -36240,6 +37112,9 @@
           }
         }
       }
+    },
+    "Use the HTTPS host and optional port without a URL scheme or repository path. You can sign in after adding the registry." : {
+
     },
     "Use the listed credential slots for network requests." : {
 
@@ -36434,6 +37309,9 @@
         }
       }
     },
+    "Username" : {
+
+    },
     "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into RxCode." : {
 
     },
@@ -36580,6 +37458,12 @@
           }
         }
       }
+    },
+    "Values Form" : {
+
+    },
+    "Values Unavailable" : {
+
     },
     "VAR=value -j8" : {
       "localizations" : {
@@ -36791,6 +37675,9 @@
         }
       }
     },
+    "View All" : {
+
+    },
     "View all %lld stories" : {
       "localizations" : {
         "zh-Hans" : {
@@ -36885,6 +37772,9 @@
 
     },
     "View Local Image" : {
+
+    },
+    "View Logs" : {
 
     },
     "View Migration" : {
@@ -37006,6 +37896,15 @@
 
     },
     "Voices…" : {
+
+    },
+    "Volume" : {
+
+    },
+    "Volume Unavailable" : {
+
+    },
+    "Volumes Unavailable" : {
 
     },
     "Wait for the agent to finish receiving or replying to messages, then try again." : {
@@ -37857,6 +38756,16 @@
     "You can continue without installing a CLI." : {
 
     },
+    "You edited the values for %@. Version %@ can have different defaults." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You edited the values for %1$@. Version %2$@ can have different defaults."
+          }
+        }
+      }
+    },
     "You're already in this setup chat" : {
       "localizations" : {
         "ko" : {
@@ -37879,6 +38788,9 @@
     "Your Data" : {
 
     },
+    "Your entries from last time were restored. Discard the draft from the More menu." : {
+
+    },
     "Your Flowcy account email" : {
       "localizations" : {
         "zh-Hans" : {
@@ -37896,6 +38808,9 @@
 
     },
     "Your Mac transcribes your speech, sends it to this agent’s chat model, and reads its reply aloud." : {
+
+    },
+    "Your YAML edits, form and entered values for %@ will be removed." : {
 
     },
     "ZIP with analytics and chat history" : {

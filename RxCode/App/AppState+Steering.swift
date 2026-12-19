@@ -24,7 +24,7 @@ extension AppState {
 
     func steerActiveStream(
         text: String, attachments: [Attachment], sessionID: String, projectID: UUID, fallbackProvider: AgentProvider,
-        preparedPrompt: String? = nil, messageID: UUID = UUID()
+        preparedPrompt: String? = nil, messageID: UUID = UUID(), queuedMessages: [QueuedMessage] = []
     ) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = stateForSession(sessionID)
@@ -33,7 +33,9 @@ extension AppState {
         let resolved = preparedPrompt == nil ? AttachmentFactory.resolvingClipboardImages(attachments).resolved : attachments
         var message = ChatMessage(id: messageID, role: .user, content: text, attachments: resolved)
         if isAgentProject(projectID) { message.agentHasRead = false }
-        let prompt = preparedPrompt ?? buildPromptWithAttachments(trimmed, attachments: resolved)
+        let content = preparedPrompt ?? buildPromptWithAttachments(trimmed, attachments: resolved)
+        let context = preparedPrompt == nil ? sideChatContext(sessionID: sessionID, queued: queuedMessages) : nil
+        let prompt = context.map { $0 + "\n\n" + content } ?? content
         let provider = state.agentProvider ?? fallbackProvider
         let backend = backend(for: provider, streamID: streamId)
 
@@ -49,6 +51,9 @@ extension AppState {
         if provider == .codex { message.markAgentRead() }
         if let acknowledgedAt = pending.acknowledgedAt { message.markAgentRead(at: acknowledgedAt) }
         let key = resolveCurrentSessionId(sessionID)
+        if let queuedMessage = queuedMessages.last, context != nil {
+            rememberSideChatVersion(queuedMessage.sideChatPlanVersionID, sessionID: key)
+        }
         flushPendingUpdates(for: key, forceText: true)
         updateState(key) { state in
             if state.messages.last?.role == .assistant, state.messages.last?.isStreaming == true {
@@ -115,7 +120,7 @@ extension AppState {
         let text = combinedQueuedText(messages)
         guard await steerActiveStream(
             text: text, attachments: messages.flatMap(\.attachments), sessionID: sessionID, projectID: projectID,
-            fallbackProvider: fallbackProvider
+            fallbackProvider: fallbackProvider, queuedMessages: messages
         ) else { return false }
         removeDispatchedMessages(messages, sessionID: sessionID, sourceWindow: sourceWindow)
         return true

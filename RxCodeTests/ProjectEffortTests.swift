@@ -165,7 +165,7 @@ final class ProjectEffortTests: XCTestCase {
     }
 
     func testComposerSendsRememberedLevelOrSettingsDefaultForItsModel() async throws {
-        let project = makeProject("Project")
+        let project = Project(name: "Project", path: NSTemporaryDirectory())
         appState.projects = [project]
         appState.selectProject(project, in: window)
         appState.selectedEffort = "medium"

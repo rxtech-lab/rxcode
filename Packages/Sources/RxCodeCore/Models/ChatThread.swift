@@ -41,6 +41,9 @@ public final class ChatThread {
     @Attribute(.externalStorage) public var codingPlanData: Data? = nil
 
     public var implementationPlanID: UUID? = nil
+    /// A side chat's selected revision for follow-ups without an open inspector.
+    /// Older chats and chats following the live plan leave this unset.
+    public var sideChatPlanVersionID: UUID? = nil
     /// Shared by independent benchmark chats, including after a provider changes the thread ID.
     public var benchmarkID: UUID? = nil
     public var benchmarkBaseCommit: String? = nil
@@ -116,9 +119,17 @@ public final class ChatThread {
 }
 
 extension ChatThread {
-    /// A missing external file makes the persisted getter raise before JSON decoding.
     public var readableCodingPlanData: Data? {
-        guard let data = RXReadExternalData({ self.codingPlanData }) else { return nil }
+        readableExternalJSON { self.codingPlanData }
+    }
+
+    public var readableUnfinishedTranscript: Data? {
+        readableExternalJSON { self.unfinishedTranscript }
+    }
+
+    /// A missing external file makes the persisted getter raise before JSON decoding.
+    private func readableExternalJSON(_ read: () -> Data?) -> Data? {
+        guard let data = RXReadExternalData(read) else { return nil }
         // Core Data can also return the unresolved binary reference itself.
         // The persisted payload is JSON, which cannot start with this control byte.
         return data.first == 0x02 ? nil : data

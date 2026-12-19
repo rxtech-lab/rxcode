@@ -194,6 +194,101 @@ final class ThreadStoreReaderTests: XCTestCase {
         XCTAssertEqual(edits.map(\.path), paths)
     }
 
+    private var baselineChanges: [DetectedShellFileChange] {
+        (0..<300).map { index in
+            DetectedShellFileChange(
+                path: index == 0 ? "/repo/.env" : "/repo/vendor/file-\(index).swift",
+                kind: .created, addedLines: 1, removedLines: 0, diff: "+fixture"
+            )
+        }
+    }
+
+    func testReadOnlyBaselineIsHiddenOnReloadWithoutDiscardingRealEdits() async throws {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let store = makeStore()
+        app.threadStore = store
+        let reader = ThreadStoreReader(container: store.container)
+        let session = "reloaded"
+        var call = ToolCall(
+            id: "probe", name: "Bash",
+            input: ["command": "/bin/zsh -lc 'rg needle | tail -12; git status --short; xcodebuild -version; ls | head'"],
+            result: ""
+        )
+        let changes = baselineChanges
+        call.setDetectedShellFileChanges(changes)
+        let message = ChatMessage(role: .assistant, blocks: [.toolCall(call)])
+        let hunks = [PreviewFile.EditHunk(oldString: "", newString: "fixture")]
+        for path in [changes[0].path, changes[1].path, changes[2].path, "/repo/real.swift"] {
+            store.appendFileEdit(sessionId: session, path: path, hunks: hunks, containsWrite: true)
+        }
+        store.appendFileEdit(sessionId: session, path: changes[2].path,
+                             hunks: [.init(oldString: "fixture", newString: "updated")],
+                             containsWrite: false, modifiedContent: "updated")
+        for _ in 0..<2 {
+            store.appendFileEdit(sessionId: session, path: changes[3].path, hunks: hunks,
+                                 containsWrite: true, modifiedContent: "fixture\n")
+        }
+        store.upsertDetectedToolChanges(sessionId: session, toolCallId: call.id, changes: changes)
+        let cleaned = app.rehydrateDetectedToolChanges(in: [message], sessionId: session)
+        let cleanedCall = try XCTUnwrap(cleaned.first?.toolCalls.first)
+        XCTAssertNil(cleanedCall.input[ToolCall.detectedFileChangesInputKey])
+        XCTAssertEqual(cleanedCall.shellCommandInvocation, call.shellCommandInvocation)
+        let visible = await store.resolveLegacyEditPaths(sessionId: session)
+        XCTAssertEqual(visible, [changes[2].path, "/repo/real.swift"])
+        XCTAssertEqual(store.visibleFileEditCount(sessionId: session), 2)
+
+        // A subsequent real modification to a formerly misattributed path is visible.
+        store.appendFileEdit(sessionId: session, path: changes[1].path, hunks: hunks, containsWrite: false)
+        let filter = try XCTUnwrap(store.legacyShellEditFilters[session])
+        let preview = await reader.loadThreadDiffPreview(sessionId: session, excluding: filter)
+        let count = await reader.loadVisibleFileEditCount(sessionId: session, excluding: filter)
+        let mobile = await reader.loadMobileSessionData(excluding: store.legacyShellEditFilters)
+        let expected = Set([changes[1].path, changes[2].path, "/repo/real.swift"])
+        XCTAssertEqual(Set(preview.map(\.path)), expected)
+        XCTAssertEqual(Set(store.visibleFileEdits(sessionId: session).map(\.path)), expected)
+        XCTAssertEqual(count, expected.count)
+        XCTAssertEqual(mobile.fileEditCounts[session], expected.count)
+        XCTAssertEqual(store.visibleFileEditCount(sessionId: session), expected.count)
+        XCTAssertEqual(store.fileEditCount(sessionId: session), 5)
+        XCTAssertEqual(store.loadDetectedToolChanges(sessionId: session)[call.id], changes)
+        XCTAssertEqual(message.toolCalls.first?.detectedShellFileChanges, changes)
+
+        // A corrected sidecar must win even if the original inline annotation is cached.
+        let replacement = [DetectedShellFileChange(
+            path: "/repo/real.swift", kind: .modified, addedLines: 1, removedLines: 1, diff: "+real"
+        )]
+        store.upsertDetectedToolChanges(sessionId: session, toolCallId: call.id, changes: replacement)
+        let corrected = app.rehydrateDetectedToolChanges(in: [message], sessionId: session)
+        XCTAssertEqual(corrected.first?.toolCalls.first?.detectedShellFileChanges, replacement)
+        XCTAssertNil(store.legacyShellEditFilters[session])
+    }
+
+    func testLegacyFilterRequiresReadOnlyCommandAndLargeCreationOnlyBatch() {
+        let store = makeStore()
+        let changes = baselineChanges
+        let modified = DetectedShellFileChange(path: "/repo/main.swift", kind: .modified, addedLines: 1, removedLines: 1, diff: "")
+        let batches: [(String, [DetectedShellFileChange])] = [
+            ("ls", changes), ("python3 generate.py", changes), ("ls", changes + [modified]),
+            ("ls", Array(changes.prefix(1))), ("", changes)
+        ]
+        for (index, batch) in batches.enumerated() {
+            let call = ToolCall(id: "tool", name: "Bash", input: ["command": .string(batch.0)], result: "")
+            let message = ChatMessage(role: .assistant, blocks: [.toolCall(call)])
+            let id = "session-\(index)"
+            store.upsertDetectedToolChanges(sessionId: id, toolCallId: call.id, changes: batch.1)
+            let restored = store.loadDetectedToolChanges(sessionId: id, messages: [message])
+            XCTAssertEqual(restored[call.id], index == 0 ? [] : batch.1)
+            XCTAssertEqual(store.legacyShellEditFilters[id] != nil, index == 0)
+        }
+
+        var failed = ToolCall(id: "failed", name: "Bash", input: ["command": "rg missing"], result: "", isError: true)
+        failed.setDetectedShellFileChanges(changes)
+        let message = ChatMessage(role: .assistant, blocks: [.toolCall(failed)])
+        let restored = store.loadDetectedToolChanges(sessionId: "no-sidecar", messages: [message])
+        XCTAssertEqual(restored[failed.id], [])
+        XCTAssertNil(store.legacyShellEditFilters["no-sidecar"])
+    }
+
     func testLegacyDiffRestoresHunkPositionsFromCompletedToolOutput() {
         let patch = ToolCall.FileChangeDiff(path: "/tmp/file.swift", diff: """
         @@ -2,2 +2,2 @@

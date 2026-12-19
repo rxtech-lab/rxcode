@@ -32,6 +32,7 @@ struct MobileDebateView: View {
     @State private var editingReviewer: DebateReviewer?
     @State private var participantModels: [AgentModelSection] = []
     @State private var showingImplement = false
+    @State private var showingSideChat = false
     @State private var startedImplementation: SessionSummary?
 
     init(sessionID: String) {
@@ -119,6 +120,10 @@ struct MobileDebateView: View {
                 status = String(localized: "Comment added to your next message")
             }
             .mobileSheetPresentation([.large])
+        }
+        .sheet(isPresented: $showingSideChat) {
+            MobileDebateSideChatSheet(sessionID: sessionID, page: planPage)
+                .mobileSheetPresentation([.large])
         }
         .sheet(isPresented: $showingImplement, onDismiss: openStartedImplementation) {
             if let versionID = implementVersionID {
@@ -275,9 +280,21 @@ struct MobileDebateView: View {
                 .accessibilityIdentifier("debate-tab-picker")
             }
         }
-        if let reviewers = snapshot?.reviewers, snapshot?.canEditHost == true || !reviewers.isEmpty {
+        if snapshot?.canSideChat == true {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu("Debate Participants", systemImage: "person.2") {
+                Button("Side Chat", systemImage: "bubble.left.and.bubble.right") {
+                    MobileHaptics.buttonTap()
+                    showingSideChat = true
+                }
+                .disabled(!canSync || working != nil)
+                .accessibilityIdentifier("debate-side-chat")
+            }
+        }
+        let reviewers = snapshot?.reviewers ?? []
+        if snapshot?.canEditHost == true || !reviewers.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Debate Options", systemImage: "ellipsis") {
+                    if tab == .plan, !versions.isEmpty { versionsMenu }
                     if snapshot?.canEditHost == true {
                         Button("Edit Host…", systemImage: "person.wave.2") {
                             Task { await loadParticipantModels { editingHost = true } }
@@ -299,8 +316,7 @@ struct MobileDebateView: View {
                 }
                 .disabled(!canSync || working != nil)
             }
-        }
-        if tab == .plan, !versions.isEmpty {
+        } else if tab == .plan, !versions.isEmpty {
             ToolbarItem(placement: .topBarTrailing) { versionsMenu }
         }
         if snapshot?.canImplement == true, !versions.isEmpty {
@@ -322,8 +338,7 @@ struct MobileDebateView: View {
 
     /// The version shown in the Plan tab, or the approved or latest version.
     private var implementVersionID: UUID? {
-        if case let .version(version, _, _) = planPage { return version.id }
-        return snapshot?.approvedVersionID ?? versions.last?.id
+        planPage.versionID ?? snapshot?.approvedVersionID ?? versions.last?.id
     }
 
     private func openStartedImplementation() {

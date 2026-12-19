@@ -181,7 +181,7 @@ final class AgentExtensionRuntime {
         try Task.checkCancellation()
         guard let identity = candidates.first else {
             throw ExtensionRuntimeError(
-                "macOS has not enabled \(bundleIdentifier). Open Settings → Extensions → macOS Approvals, approve the contributor, then reload it."
+                "macOS has not enabled \(bundleIdentifier). In Settings → Extensions → Installed, right-click the Extensions heading and choose macOS Approvals. Approve the contributor, then reload it."
             )
         }
         guard candidates.count == 1 else {

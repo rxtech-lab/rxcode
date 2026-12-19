@@ -149,12 +149,15 @@ public struct QueuedMessage: Identifiable, Sendable {
     /// delivery's id, and it always runs as a turn of its own.
     public let assignmentJobID: UUID?
     public let referencedProjectIDs: [UUID]
+    /// The plan selected when this side chat question was queued. Nil follows the live plan.
+    public let sideChatPlanVersionID: UUID?
 
     public var requiresSeparateTurn: Bool { assignmentJobID != nil || reportedJobIDs != nil }
 
     public init(
         id: UUID = UUID(), text: String, attachments: [Attachment], voiceProvider: AgentProvider? = nil,
-        reportedJobIDs: [UUID]? = nil, assignmentJobID: UUID? = nil, referencedProjectIDs: [UUID] = []
+        reportedJobIDs: [UUID]? = nil, assignmentJobID: UUID? = nil, referencedProjectIDs: [UUID] = [],
+        sideChatPlanVersionID: UUID? = nil
     ) {
         self.assignmentJobID = assignmentJobID
         self.id = id
@@ -163,6 +166,7 @@ public struct QueuedMessage: Identifiable, Sendable {
         self.voiceProvider = voiceProvider
         self.reportedJobIDs = reportedJobIDs
         self.referencedProjectIDs = referencedProjectIDs
+        self.sideChatPlanVersionID = sideChatPlanVersionID
     }
 }
 
@@ -256,6 +260,11 @@ public final class WindowState {
     // MARK: - Project / Session Selection
 
     public var selectedProject: Project?
+    public var unavailableProjectPath: String?
+    public var isProjectFolderUnavailable: Bool {
+        guard let unavailableProjectPath else { return false }
+        return unavailableProjectPath == selectedProject?.path
+    }
     public var currentSessionId: String?
     public var agentHubEntryRequested = false
     public var showsWorkspaceConversation = false
@@ -393,9 +402,11 @@ public final class WindowState {
         inspectorLayout.tabs.open(kind)
     }
 
-    /// The main thread a side chat window belongs to. Set only on the
-    /// `WindowState` that backs a side chat in the inspector.
+    /// The main thread a side chat belongs to.
     public var sideChatParentSessionID: String?
+
+    /// The revision selected in the plan workspace. Nil follows the live plan.
+    public var sideChatPlanVersionID: UUID?
 
     /// Text the user chose to ask about in a side chat. The inspector consumes it.
     public var sideChatSelectionRequest: ChatSelectionRequest?
@@ -418,7 +429,11 @@ public final class WindowState {
     /// The selected Terminal tab reacts to changes in this value.
     public var clearTerminalRequest: UUID?
     public var inspectorFile: PreviewFile?
-    public var diffFile: PreviewFile?
+    /// Keep the presenting thread fixed even if the window navigates while a diff is open.
+    public private(set) var diffSessionID: String?
+    public var diffFile: PreviewFile? {
+        didSet { diffSessionID = diffFile == nil ? nil : currentSessionId }
+    }
     /// A local video opened from a chat link, shown in a player sheet.
     public var playingVideo: PreviewFile?
     /// The local studio whose engine and setup agent sheet is open.

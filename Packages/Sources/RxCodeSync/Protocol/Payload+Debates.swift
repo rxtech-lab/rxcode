@@ -9,6 +9,9 @@ public enum DebateRequest: Codable, Sendable {
     case updateHost(sessionID: String, host: AgentModel?)
     case updateReviewer(sessionID: String, reviewer: DebateReviewer)
     case message(sessionID: String, id: UUID, text: String)
+    /// Starts a separate chat about the selected version, or the live plan when nil.
+    /// Replies with the new thread's `SessionSummary`.
+    case sideChat(sessionID: String, versionID: UUID?, text: String)
     /// Stops the speaker who is responding. Older Macs reject this request.
     case stop(sessionID: String)
     /// Continues an interrupted debate. Older Macs reject this request.
@@ -81,6 +84,8 @@ public struct DebateSnapshot: Codable, Sendable {
     public let canResume: Bool?
     /// True once the debate has finished a plan that can be implemented.
     public let canImplement: Bool?
+    /// Absent on Macs that predate plan side chats.
+    public let canSideChat: Bool?
     /// The planner model, suggested for the implementation.
     public let planner: AgentModel?
     public let hostOverride: AgentModel?
@@ -96,7 +101,8 @@ public struct DebateSnapshot: Codable, Sendable {
                 approvedVersionID: UUID? = nil, speakerModel: String? = nil, liveDisplay: String? = nil,
                 liveTools: [ToolCall]? = nil, liveWritesPlan: Bool? = nil, canResume: Bool? = nil,
                 canImplement: Bool? = nil, planner: AgentModel? = nil, implementationThreadIDs: [String]? = nil,
-                reviewers: [DebateReviewer]? = nil, hostOverride: AgentModel? = nil, canEditHost: Bool? = nil) {
+                reviewers: [DebateReviewer]? = nil, hostOverride: AgentModel? = nil, canEditHost: Bool? = nil,
+                canSideChat: Bool? = nil) {
         self.hostOverride = hostOverride
         self.canEditHost = canEditHost
         self.reviewers = reviewers
@@ -115,6 +121,7 @@ public struct DebateSnapshot: Codable, Sendable {
         self.liveWritesPlan = liveWritesPlan
         self.canResume = canResume
         self.canImplement = canImplement
+        self.canSideChat = canSideChat
         self.planner = planner
         self.implementationThreadIDs = implementationThreadIDs
     }

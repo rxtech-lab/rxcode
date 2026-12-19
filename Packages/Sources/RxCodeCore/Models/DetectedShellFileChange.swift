@@ -266,6 +266,8 @@ public extension ToolCall {
 /// RxCode-detected shell file changes attached to `ToolCall.input`.
 @Model
 public final class ToolDetectedChangeRecord {
+    #Index<ToolDetectedChangeRecord>([\.sessionId, \.toolCallId])
+
     public var sessionId: String
     public var toolCallId: String
     public var changesData: Data

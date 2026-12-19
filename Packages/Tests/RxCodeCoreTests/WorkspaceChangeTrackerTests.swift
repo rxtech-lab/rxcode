@@ -46,6 +46,12 @@ struct WorkspaceChangeTrackerTests {
         #expect(ShellCommandClassifier.classify("rg -n WorkspaceChangeTracker Packages/") == .readOnly)
         #expect(ShellCommandClassifier.classify("git status --short && git diff HEAD") == .readOnly)
         #expect(ShellCommandClassifier.classify("git rev-list --count HEAD") == .readOnly)
+        let inspect = "/bin/zsh -lc 'rg --files | tail; pwd; git status --short; ls; uname -m; xcodebuild -version; rg a; rg b; ls | head'"
+        #expect(ShellCommandClassifier.classify(inspect) == .readOnly)
+        #expect(ShellCommandClassifier.classify("xcodebuild -version 2>&1 | head") == .readOnly)
+        #expect(ShellCommandClassifier.classify("ls 2>&1 && touch output") == .mutatingOrUnknown)
+        #expect(ShellCommandClassifier.classify("ls >&1.log") == .mutatingOrUnknown)
+        #expect(ShellCommandClassifier.classify("xcodebuild -version && xcodebuild build 2>&1") == .buildOrTest)
 
         #expect(ShellCommandClassifier.classify("swift test --package-path Packages") == .buildOrTest)
         #expect(ShellCommandClassifier.classify("xcodebuild -scheme RxCode build") == .buildOrTest)
@@ -382,6 +388,107 @@ struct WorkspaceChangeTrackerTests {
         #expect(await tracker.gitRepoRoot == root)
         #expect(await tracker.ledger[root + "/source"]?.content == "existing")
         await tracker.streamDidEnd(streamId: stream)
+    }
+
+    @Test("Completed input supersedes stale input and late empty updates preserve the command")
+    func completedShellInputWins() async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let root = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        let tracker = WorkspaceChangeTracker(preferredRootPath: root, canonicalRootPath: root)
+        let id = UUID()
+        await tracker.streamDidStart(streamId: id, sessionKey: "inspect", cwd: root)
+        await tracker.upsertShellSpan(streamId: id, sessionKey: "inspect", toolUseId: "a", command: "xcodebuild")
+        await tracker.upsertShellSpan(streamId: id, sessionKey: "inspect", toolUseId: "a", command: "")
+        #expect(await tracker.activeSpans.values.first?.command == "xcodebuild")
+        try runShell("printf external > external.swift", cwd: root)
+        await tracker.ingestFSEventPaths([root + "/external.swift"])
+        let edits = await tracker.endShellSpan(streamId: id, sessionKey: "inspect", toolUseId: "a", fallbackCommand: "xcodebuild -version")
+        #expect(edits.isEmpty)
+        await tracker.streamDidEnd(streamId: id)
+    }
+
+    @Test("Concurrent tool results wait for the Git baseline and never claim existing files")
+    func concurrentResultsDuringRegistration() async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let root = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        try runShell("""
+        mkdir build
+        printf 'build/\\n' > .gitignore
+        printf 'existing' > build/cache.txt
+        printf 'untracked' > dirty.swift
+        """, cwd: root)
+        let tracker = WorkspaceChangeTracker(preferredRootPath: root, canonicalRootPath: root)
+        let id = UUID()
+        async let registration: Void = tracker.streamDidStart(streamId: id, sessionKey: "startup", cwd: root)
+        await withTaskGroup(of: [WorkspaceDetectedEdit].self) { group in
+            for i in 0..<6 {
+                group.addTask {
+                    await tracker.endShellSpan(streamId: id, sessionKey: "startup", toolUseId: "call-\(i)",
+                                               fallbackCommand: "python3 generate.py")
+                }
+            }
+            for await results in group { #expect(results.isEmpty) }
+        }
+        await registration
+        #expect(await tracker.gitRepoRoot == root)
+        #expect(await tracker.ledger[root + "/build/cache.txt"] == nil)
+        #expect(await tracker.ledger[root + "/dirty.swift"]?.content == "untracked")
+        await tracker.streamDidEnd(streamId: id)
+    }
+
+    @Test("Broken Git metadata does not trigger a directory scan, and discovery retries")
+    func brokenGitMetadata() async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let root = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        try runShell("mv .git .backup && printf 'gitdir: missing' > .git && printf 'existing' > file", cwd: root)
+        let tracker = WorkspaceChangeTracker(preferredRootPath: root, canonicalRootPath: root)
+        let id = UUID()
+        await tracker.streamDidStart(streamId: id, sessionKey: "retry", cwd: root)
+        #expect(await tracker.ledger.isEmpty)
+        try runShell("mv .git marker && mv .backup .git", cwd: root)
+        await tracker.upsertShellSpan(streamId: id, sessionKey: "retry", toolUseId: "call", command: "touch file")
+        #expect(await tracker.gitRepoRoot == root)
+        #expect(await tracker.ledger[root + "/file"]?.content == "existing")
+        await tracker.streamDidEnd(streamId: id)
+    }
+
+    @Test("Bounded non-Git scans skip Xcode caches and do not claim older files entering the scan")
+    func boundedNonGitDiscovery() async throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let root = dir.resolvingSymlinksInPath().standardizedFileURL.path
+        let cache = "build/SourcePackages/checkouts/library"
+        try runShell("""
+        mkdir -p \(cache) build/AppDerivedData/Logs
+        printf 'cached' > \(cache)/Package.swift
+        printf 'cached' > build/AppDerivedData/Logs/log.txt
+        printf 'old' > seed
+        """, cwd: root)
+        let seed = dir.appendingPathComponent("seed")
+        for i in 0..<WorkspaceChangeTracker.maxNonGitSeedFiles {
+            try fm.linkItem(at: seed, to: dir.appendingPathComponent("file-\(i)"))
+        }
+
+        let tracker = WorkspaceChangeTracker(preferredRootPath: root, canonicalRootPath: root)
+        let id = UUID()
+        await tracker.streamDidStart(streamId: id, sessionKey: "folder", cwd: root)
+        let keys = await tracker.ledger.keys
+        #expect(keys.count == WorkspaceChangeTracker.maxNonGitSeedFiles)
+        #expect(!keys.contains { $0.contains("/build/") })
+        // Leave room for both a genuine new file and the old file that was past the cap.
+        let removed = Set(keys.prefix(2))
+        await tracker.upsertShellSpan(streamId: id, sessionKey: "folder", toolUseId: "call", command: "python3 generate.py")
+        for path in removed { try fm.removeItem(atPath: path) }
+        try runShell("printf 'echo hello' > build/script.sh && printf 'new' > \(cache)/Package.swift", cwd: root)
+        await tracker.ingestFSEventPaths([root + "/build/script.sh", root + "/\(cache)/Package.swift"])
+        let changes = await tracker.endShellSpan(streamId: id, sessionKey: "folder", toolUseId: "call")
+        #expect(Set(changes.map(\.path)) == removed.union([root + "/build/script.sh"]))
+        await tracker.streamDidEnd(streamId: id)
     }
 
     @Test("Unfinished Codex commands and patches share one scan and ignore unchanged and failed edits")
@@ -736,6 +843,17 @@ struct WorkspaceChangeTrackerTests {
         #expect(editsA.map { URL(fileURLWithPath: $0.path).lastPathComponent } == ["AlphaService.swift"])
         #expect(editsA.first?.chatChange.isAmbiguous == false)
         #expect(editsA.first?.chatChange.diff.contains("+    let count = 42") == true)
+
+        // Simultaneous results must retain both candidates while Git suspends the actor.
+        await tracker.upsertShellSpan(streamId: streamA, sessionKey: "thread-A", toolUseId: "next-A", command: cmdA)
+        await tracker.upsertShellSpan(streamId: streamB, sessionKey: "thread-B", toolUseId: "next-B", command: cmdB)
+        try "updated A".write(toFile: alphaPath, atomically: true, encoding: .utf8)
+        try "updated B".write(toFile: betaPath, atomically: true, encoding: .utf8)
+        async let nextA = tracker.endShellSpan(streamId: streamA, sessionKey: "thread-A", toolUseId: "next-A")
+        async let nextB = tracker.endShellSpan(streamId: streamB, sessionKey: "thread-B", toolUseId: "next-B")
+        let (resultsA, resultsB) = await (nextA, nextB)
+        #expect(resultsA.map(\.afterContent) == ["updated A"])
+        #expect(resultsB.map(\.afterContent) == ["updated B"])
 
         await tracker.streamDidEnd(streamId: streamA)
         await tracker.streamDidEnd(streamId: streamB)

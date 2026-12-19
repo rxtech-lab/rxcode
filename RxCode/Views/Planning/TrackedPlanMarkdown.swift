@@ -6,6 +6,7 @@ private let planImagePreviewHeight: CGFloat = 420
 
 struct TrackedPlanMarkdown: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(ChatBridge.self) private var chatBridge
     let markdown: String
     let edits: [CodingPlanReview.Edit]
     var reviewer: String?
@@ -90,13 +91,25 @@ struct TrackedPlanMarkdown: View {
         range.map { NSRange(location: $0.location + (source?.offset ?? 0), length: $0.length) }
     }
 
+    private var askInSideChat: ((String) -> Void)? {
+        guard source != nil, chatBridge.supportsSideChat, let ask = chatBridge.askAboutSelectionHandler else { return nil }
+        return { ask($0, .sideChat) }
+    }
+
     private var document: MarkdownContentView {
-        let view = MarkdownContentView(text: markdown, style: compact ? .rxCodeCompact : .rxCodeChat)
+        var view = MarkdownContentView(text: markdown, style: compact ? .rxCodeCompact : .rxCodeChat)
             .imagePreviews(maxHeight: planImagePreviewHeight)
             .annotating(edits.compactMap(\.range)) { index, anchor in
                 selection = Selection(id: index, anchor: anchor)
             }
-        guard queueComment != nil else { return view }
+        if let askInSideChat {
+            view = view.selectionMenu([MarkdownSelectionMenuItem(
+                title: String(localized: "Ask in Side Chat"), systemImage: "sidebar.right",
+                identifier: "coding-plan-menu-side-chat", action: askInSideChat
+            )])
+        } else if queueComment == nil {
+            return view
+        }
         return view.onTextSelection { textSelection = $0 }
     }
 
@@ -105,9 +118,16 @@ struct TrackedPlanMarkdown: View {
         if let textSelection, commentDraft == nil, outgoing == nil {
             GeometryReader { proxy in
                 let bounds = textSelection.bounds
-                let half: CGFloat = 70
+                let half: CGFloat = 86
                 PlanSelectionToolbar(
-                    comment: { commentDraft = CommentDraft(selection: textSelection) },
+                    comment: queueComment == nil ? nil : { commentDraft = CommentDraft(selection: textSelection) },
+                    sideChat: askInSideChat.map { ask in
+                        {
+                            ask(textSelection.text)
+                            textSelection.clear()
+                            self.textSelection = nil
+                        }
+                    },
                     copy: {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(textSelection.text, forType: .string)
@@ -276,17 +296,27 @@ private struct PlanCommentSheet: View {
 }
 
 private struct PlanSelectionToolbar: View {
-    let comment: () -> Void
+    let comment: (() -> Void)?
+    let sideChat: (() -> Void)?
     let copy: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            Button(action: comment) {
-                Label("Comment", systemImage: "text.bubble")
+            if let comment {
+                Button(action: comment) {
+                    Label("Comment", systemImage: "text.bubble")
+                }
+                .accessibilityIdentifier("coding-plan-selection-comment")
+                .help("Comment on the selected text")
+                Divider().frame(height: 14)
             }
-            .accessibilityIdentifier("coding-plan-selection-comment")
-            .help("Comment on the selected text")
-            Divider().frame(height: 14)
+            if let sideChat {
+                Button("Ask in Side Chat", systemImage: "sidebar.right", action: sideChat)
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("coding-plan-selection-side-chat")
+                    .help("Ask in Side Chat")
+                Divider().frame(height: 14)
+            }
             Button(action: copy) {
                 Label("Copy", systemImage: "doc.on.doc")
             }

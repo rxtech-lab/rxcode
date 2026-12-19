@@ -7,6 +7,15 @@ import XCTest
 
 @MainActor
 final class MobileDebatePlanTests: XCTestCase {
+    func testSideChatUsesDisplayedVersionDuringReview() {
+        let draft = DebatePlanVersion(id: UUID(), title: "Planner draft", markdown: "Save a backup.")
+        let final = DebatePlanVersion(id: UUID(), title: "Host plan", markdown: "Save a backup nightly.")
+        let review = DebateSnapshot(goal: "Plan backups", revision: UUID(), messages: nil, speaker: "Reviewer",
+                                    liveText: "Save a backup hourly.", error: nil, approved: false, liveWritesPlan: false)
+        let page = MobileDebatePlanView.Page.resolve(selectedID: nil, snapshot: review, versions: [draft, final], messages: [])
+        XCTAssertEqual(page.versionID, final.id)
+    }
+
     func testPlanShowsOnlyTheSelectedVersionsWalkthrough() async throws {
         let draft = DebatePlanVersion(id: UUID(), title: "Planner draft", markdown: "Save a backup.")
         let final = DebatePlanVersion(id: UUID(), title: "Host plan", markdown: """
@@ -37,11 +46,14 @@ final class MobileDebatePlanTests: XCTestCase {
                                       liveText: "", error: nil, approved: false, liveTools: [card], liveWritesPlan: true)
         let pinned = Page.resolve(selectedID: draft.id, snapshot: snapshot, versions: versions, messages: messages)
         XCTAssertEqual(pinned, .version(draft, number: 1, []))
+        XCTAssertEqual(pinned.versionID, draft.id)
         let live = Page.resolve(selectedID: nil, snapshot: snapshot, versions: versions, messages: messages)
+        XCTAssertNil(live.versionID)
         guard case let .live(_, cards) = live else { return XCTFail("Expected the live walkthrough") }
         XCTAssertEqual(cards.map(\.id), [card.id])
         let page = Page.resolve(selectedID: nil, snapshot: nil, versions: versions, messages: messages)
         XCTAssertEqual(page, .version(final, number: 2, cards))
+        XCTAssertEqual(page.versionID, final.id)
 
         let view = MobileDebatePlanView(sessionID: "fixture", page: page, canComment: true) { _, _, _ in }
             .environmentObject(MobileAppState())

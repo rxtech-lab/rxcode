@@ -104,8 +104,17 @@ public struct FlowcyExtensionCatalog: ExtensionCatalog {
         let url = base.appending(component: release.id).appending(path: "releases")
             .appending(component: release.version).appending(path: "download").appending(queryItems: [URLQueryItem(name: "marketplace", value: "1")])
         let (data, response) = try await read(url, maximum: release.size, includeAccount: true)
-        guard response.statusCode == 200, data.count == release.size else { throw URLError(.badServerResponse) }
+        try Self.validateDownload(release, status: response.statusCode, byteCount: data.count)
         try data.write(to: file, options: .withoutOverwriting)
+    }
+
+    static func validateDownload(_ release: CatalogExtensionRelease, status: Int, byteCount: Int) throws {
+        guard status == 200 else {
+            throw CatalogAccessError.downloadFailed(release.name, release.version, status)
+        }
+        guard byteCount == release.size else {
+            throw CatalogAccessError.incompleteDownload(release.name, release.version)
+        }
     }
 
     private func read(_ url: URL, maximum: Int, includeAccount: Bool = false,
@@ -140,11 +149,20 @@ public struct FlowcyExtensionCatalog: ExtensionCatalog {
 private enum CatalogAccessError: LocalizedError {
     case signInRequired
     case adminRequired
+    case downloadFailed(String, String, Int)
+    case incompleteDownload(String, String)
 
     var errorDescription: String? {
         switch self {
-        case .signInRequired: String(localized: "Sign in to Flowcy to access this release.")
-        case .adminRequired: String(localized: "Your Flowcy account cannot access this release.")
+        case .signInRequired: return String(localized: "Sign in to Flowcy to access this release.")
+        case .adminRequired: return String(localized: "Your Flowcy account cannot access this release.")
+        case let .downloadFailed(name, version, status):
+            if status == 404 || status == 410 {
+                return String(localized: "The download for \(name) \(version) is unavailable (HTTP \(status)). Refresh the marketplace or try again later.")
+            }
+            return String(localized: "Couldn’t download \(name) \(version) (HTTP \(status)). Try again later.")
+        case let .incompleteDownload(name, version):
+            return String(localized: "The download for \(name) \(version) was incomplete. Try downloading it again.")
         }
     }
 }

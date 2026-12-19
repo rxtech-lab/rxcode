@@ -93,6 +93,11 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
     var designModel: AgentModel { designModelOverride ?? configuration.host }
     var designEffort: String? { designEffortsByModel?[designModel.key] }
 
+    func visibleVersion(selectedID: UUID?) -> Version? {
+        guard let id = selectedID ?? approvedVersionID else { return versions.last }
+        return versions.first { $0.id == id }
+    }
+
     var planningStatus: String {
         if approvedVersionID != nil { return "approved" }
         if lastError != nil { return "interrupted" }

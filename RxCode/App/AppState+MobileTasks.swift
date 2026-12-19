@@ -109,7 +109,10 @@ extension AppState {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, let self else { return }
             self.mobileTaskBoardBroadcastTasks[projectId] = nil
-            guard self.projects.contains(where: { $0.id == projectId }) else { return }
+            // Match the relay's recipient filter before loading review transcripts.
+            // A peer may have gone offline during the debounce, especially at launch.
+            guard MobileSyncService.shared.pairedDevices.contains(where: { $0.onlineState != .offline }),
+                  self.projects.contains(where: { $0.id == projectId }) else { return }
             MobileSyncService.shared.broadcastTaskBoardUpdate(await self.mobileTaskBoardSnapshot(for: projectId))
         }
     }
@@ -349,7 +352,8 @@ struct TaskLinkedSessionIndex {
         self.summaries = summaries
         for (position, summary) in summaries.enumerated() {
             positionsByID[summary.id, default: []].append(position)
-            if let parentID = summary.parentThreadId {
+            // A side chat shares context with its parent but contributes no task review feedback.
+            if !summary.isSideChat, let parentID = summary.parentThreadId {
                 positionsByParentID[resolveSessionID(parentID), default: []].append(position)
             }
         }

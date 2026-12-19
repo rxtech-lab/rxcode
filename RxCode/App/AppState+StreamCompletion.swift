@@ -286,8 +286,12 @@ extension AppState {
             target.removePendingPlaceholder(oldID)
             if target.currentSessionId == oldID { target.currentSessionId = newID }
             // Inactive inspector tabs have no mounted chat view to observe the change.
-            if let tab = target.inspectorLayout.tabs.allTabs.first(where: { $0.kind.threadID == oldID }) {
-                target.inspectorLayout.tabs.updateThreadID(newID, for: tab.id)
+            for tab in target.inspectorLayout.tabs.allTabs {
+                if tab.kind.threadID == oldID {
+                    target.inspectorLayout.tabs.updateThreadID(newID, for: tab.id)
+                } else if tab.kind.sideChat?.sessionID == oldID {
+                    target.inspectorLayout.tabs.setSideChatSession(newID, for: tab.id)
+                }
             }
         }
         broadcastMobileSessionRedirect(from: oldID, to: newID)

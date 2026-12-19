@@ -5,6 +5,7 @@ import SwiftUI
 struct CodingPlanWorkspace: View {
     @Environment(AppState.self) var appState
     @Environment(WindowState.self) private var window
+    @Environment(ChatBridge.self) private var chatBridge
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     let room: CodingPlanRoom
     let returnToChat: (() -> Void)?
@@ -44,9 +45,9 @@ struct CodingPlanWorkspace: View {
         appState.threadStore.fetch(id: window.currentSessionId ?? "")?.worktreePath ?? window.selectedProject?.path ?? ""
     }
     var version: CodingPlan.Version? {
-        if let id = selectedVersionID ?? plan.approvedVersionID { return plan.versions.first { $0.id == id } }
-        return plan.versions.last
+        plan.visibleVersion(selectedID: selectedVersionID)
     }
+    private var sideChatVersionID: UUID? { returnToChat == nil ? selectedVersionID : version?.id }
     var followsLive: Bool { selectedVersionID == nil && room.runID != nil }
 
     var body: some View {
@@ -114,7 +115,13 @@ struct CodingPlanWorkspace: View {
             if let update = room.dispatch { radio.receive(update.text) }
         }
         .onChange(of: plan.id) { radio.stop() }
-        .onDisappear { radio.stop() }
+        .onChange(of: sideChatVersionID, initial: true) { _, id in
+            window.sideChatPlanVersionID = id
+        }
+        .onDisappear {
+            radio.stop()
+            if window.sideChatPlanVersionID == sideChatVersionID { window.sideChatPlanVersionID = nil }
+        }
         .task(id: plan.id) { if returnToChat == nil { appState.loadDesigns(room) } }
     }
 
@@ -433,15 +440,15 @@ struct CodingPlanWorkspace: View {
     func documentPage(for version: CodingPlan.Version?, followsLive: Bool) -> DocumentPage {
         if followsLive, let run = room.runID, let step = plan.nextStep {
             let explanations = room.liveTurn.toolCalls.compactMap(PlanExplanation.init)
-            if step.proposesEdits, let base = plan.versions.last {
-                let proposal = CodingPlanReview(room.liveText).applying(to: base.markdown)
-                if !proposal.edits.isEmpty {
-                    return DocumentPage(id: .proposal(base.id), markdown: proposal.markdown,
-                                        explanations: explanations, edits: proposal.edits,
+            if let live = room.livePlanDocument {
+                if let base = plan.versions.last, !live.edits.isEmpty {
+                    return DocumentPage(id: .proposal(base.id), markdown: live.markdown,
+                                        explanations: explanations, edits: live.edits,
                                         reviewer: plan.speaker(for: step).role, animateEdits: true)
                 }
-            } else if step.writesPlan, !room.liveText.isEmpty || !explanations.isEmpty {
-                return DocumentPage(id: .writing(run, step), markdown: room.liveText, explanations: explanations)
+                return DocumentPage(id: .writing(run, step), markdown: live.markdown, explanations: explanations)
+            } else if step.writesPlan, !explanations.isEmpty {
+                return DocumentPage(id: .writing(run, step), markdown: "", explanations: explanations)
             }
         }
         guard let version else { return DocumentPage(id: .waiting, markdown: "") }
@@ -517,6 +524,21 @@ struct CodingPlanWorkspace: View {
         HStack(spacing: 10) {
             if let returnToChat {
                 Button { returnToChat() } label: { Label("Implementation Chat", systemImage: "chevron.left") }
+            }
+            if chatBridge.supportsSideChat, let parent = window.currentSessionId {
+                Button {
+                    window.inspectorLayout.tabs.revealSideChat(for: parent)
+                    window.inspectorExpanded = false
+                    appState.showRightSidebar = true
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Side Chat", systemImage: "plus.bubble").fixedSize()
+                        Image(systemName: "plus.bubble")
+                    }
+                }
+                .accessibilityLabel("Side Chat")
+                .accessibilityIdentifier("coding-plan-side-chat")
+                .help("Ask about the plan without posting to the debate")
             }
             Spacer(minLength: 0)
             if room.runID != nil {

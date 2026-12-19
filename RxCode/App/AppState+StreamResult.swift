@@ -68,6 +68,8 @@ extension AppState {
         // A turn that failed before the agent opened a session
         // reports an empty id; keep the thread on its current key.
         if !resultEvent.sessionId.isEmpty, sessionKey != resultEvent.sessionId && resultOwnsThreadId {
+            await awaitPendingShellDetections(for: sessionKey)
+            guard sessionStates[sessionKey]?.activeStreamId == streamId else { return sessionKey }
             promoteStreamingThread(from: sessionKey, to: resultEvent.sessionId, cwd: cwd, in: window)
             sessionKey = resultEvent.sessionId
         }

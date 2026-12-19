@@ -79,6 +79,8 @@ extension AppState {
             state.pendingToolResults.removeAll()
             state.computerUseWindows.removeAll()
             state.lastStreamEventDate = nil
+            state.replyEndedAt = nil
+            state.stalledReplyStreamId = nil
             state.pendingAssistantMessageID = nil
             state.liveBackgroundTaskIds.removeAll()
             state.pendingSteers.removeAll()

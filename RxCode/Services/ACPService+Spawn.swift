@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import RxCodeCore
 import os
@@ -37,6 +38,11 @@ extension ACPService {
         process.standardError = stderrPipe
 
         do {
+            // A client can exit before initialize. Let writeFrame throw EPIPE
+            // without delivering SIGPIPE to the entire app.
+            guard fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             try AgentProcessLifetime.run(process)
             let elapsed = Date().timeIntervalSince(launchStartedAt)
             logger.info("[ACP] process launched pid=\(process.processIdentifier) client=\(spec.displayName, privacy: .public) after=\(String(format: "%.2f", elapsed), privacy: .public)s")

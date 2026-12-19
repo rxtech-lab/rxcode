@@ -53,7 +53,7 @@ public enum IDEToolRegistry {
         "ide__memory_search", "memory_search", "ide__get_usage", "ide__get_integration_usage",
         "ide__briefing_list", "ide__briefing_get", "ide__project_briefings", "ide__project_briefing_get",
         "ide__skill_get", listThreadTempFiles.name,
-    ]).union(memoryDatabaseReadTools).union(MCPRouter.lookups)
+    ]).union(memoryDatabaseReadTools).union(IDEContainerTool.readOnlyNames).union(MCPRouter.lookups)
 
     /// Registered tools can skip the backend prompt. Their handlers continue
     /// to enforce availability, role restrictions, and action-specific consent.
@@ -64,7 +64,7 @@ public enum IDEToolRegistry {
         return toolNamesWithoutApproval.contains(String(name.dropFirst(mcpToolPrefix.count)))
     }
 
-    public static let allTools: [IDETool] = extensionDevelopmentTools + designTools + petCaptureTools + petInteractionTools + flowcyTools + mediaTools + [
+    public static let allTools: [IDETool] = IDEContainerTool.tools + extensionDevelopmentTools + designTools + petCaptureTools + petInteractionTools + flowcyTools + mediaTools + [
         usageCardsTool,
         integrationUsageTool,
         taskViewsTool,

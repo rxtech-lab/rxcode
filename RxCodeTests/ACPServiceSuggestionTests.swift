@@ -6,6 +6,22 @@ import RxCodeCore
 @testable import RxCode
 
 final class ACPServiceSuggestionTests: XCTestCase {
+    func testWritingAfterClientExitThrowsInsteadOfSignallingHost() async throws {
+        let spec = ACPClientSpec(displayName: "Exiting client", launch: .binary(path: "/usr/bin/false", args: [], env: [:]))
+        let (client, input, _, _) = try await ACPService().spawn(spec: spec, model: nil, cwd: "/")
+        defer { try? input.close() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while client.isRunning, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard !client.isRunning else { return XCTFail("Test client did not exit") }
+        // Check the protection first so a regression fails without killing XCTest.
+        guard fcntl(input.fileDescriptor, F_GETNOSIGPIPE) == 1 else {
+            return XCTFail("ACP stdin must suppress SIGPIPE")
+        }
+        XCTAssertThrowsError(try input.write(contentsOf: Data("initialize\n".utf8)))
+    }
+
     func testAntigravityUsesNativeReadsAndPreservesOtherCapabilities() {
         let antigravity = ACPClientSpec(id: "antigravity", registryId: "antigravity", displayName: "Google Antigravity",
                                        launch: .binary(path: "/mock/agy", args: ["acp"], env: [:]))

@@ -2,6 +2,38 @@ import AppKit
 import XCTest
 
 extension CodingPlanUITests {
+    func testSideChatAnswersFromCurrentPlanWithoutJoiningDebate() throws {
+        try launchFixture(holdImplementationProbe: true)
+        control("composer-add-menu").click()
+        control("composer-plan-mode").click()
+        let goal = app.textViews["coding-plan-goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        goal.click()
+        enterText("Plan settings persistence.", in: goal)
+        app.buttons["coding-plan-start"].click()
+        XCTAssertTrue(control("coding-plan-implement").waitForExistence(timeout: 30))
+        control("coding-plan-side-chat").click()
+
+        let sideChat = control("inspector-side-chat")
+        let input = sideChat.textViews["chat-input-text-view"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        let question = "What should I check after saving?"
+        input.click()
+        enterText(question, in: input)
+        app.typeKey(.return, modifierFlags: [])
+
+        let reply = "Reopen the app and verify your settings persisted."
+        XCTAssertTrue(text(reply, in: sideChat).waitForExistence(timeout: 15), sideChat.debugDescription)
+        XCTAssertTrue(control("coding-plan-workspace").exists)
+        XCTAssertTrue(control("coding-plan-implement").exists)
+        XCTAssertFalse(text(question, in: control("coding-plan-debate")).exists)
+        XCTAssertFalse(text(reply, in: control("coding-plan-debate")).exists)
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "Plan with a separate side chat"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testReopenInterruptedPlanFromProjectSidebarWithGoalTranscript() throws {
         let projectID = UUID().uuidString
         try launchFixture(projectID: projectID, environment: [

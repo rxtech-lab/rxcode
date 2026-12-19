@@ -59,6 +59,7 @@ struct RxCodeApp: App {
     @NSApplicationDelegateAdaptor(ChatTerminationDelegate.self) private var terminationDelegate
     @State private var workspaceManager: WorkspaceManager
     @State private var settingsNavigation: SettingsNavigation
+    @State private var kubernetes = KubernetesModel()
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra: Bool = true
 
     private let updateService = UpdateService.shared
@@ -322,11 +323,25 @@ struct RxCodeApp: App {
         Window("Containers", id: ContainersWindow.id) {
             ContainersWindow()
                 .frame(minWidth: 880, minHeight: 580)
+                .containerBackground(ClaudeTheme.background, for: .window)
                 .appThemeForeground()
         }
         .commandsRemoved()
         .defaultSize(width: 1120, height: 740)
         .defaultLaunchBehavior(.suppressed)
+
+        Window("Kubernetes", id: KubernetesWindow.id) {
+            KubernetesWindow()
+                .environment(kubernetes)
+                .environment(appState)
+                .frame(minWidth: 900, minHeight: 600)
+                .containerBackground(ClaudeTheme.background, for: .window)
+                .appThemeForeground()
+        }
+        .commandsRemoved()
+        .defaultSize(width: 1180, height: 760)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         // Desktop Pet voice companion window.
         PetCompanionScene(appState: appState, workspaceManager: workspaceManager)
@@ -346,6 +361,7 @@ struct RxCodeApp: App {
             MenuBarContentView()
                 .environment(appState)
                 .environment(workspaceManager)
+                .environment(kubernetes)
                 .appThemeForeground()
         } label: {
             MenuBarLabel()
@@ -525,6 +541,7 @@ struct LocalAgentCommands: Commands {
             Button("Manage Models…") { openWindow(id: LocalAgentWindows.modelsID) }
             Button("Manage Runtimes…") { openWindow(id: LocalAgentWindows.runtimesID) }
             Button("Containers") { openWindow(id: ContainersWindow.id) }
+            Button("Kubernetes") { openWindow(id: KubernetesWindow.id) }
         }
     }
 }

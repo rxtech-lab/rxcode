@@ -90,6 +90,27 @@ final class MobileSessionListIndexTests: XCTestCase {
         XCTAssertEqual(rows.children["parent"]?.map(\.id), ["review1", "review2"])
     }
 
+    func testPlanSideChatsStayInTheirPlanHistory() throws {
+        func sideChat(_ id: String, parent: String = "plan", time: Double = 1, archived: Bool = false) -> SessionSummary {
+            SessionSummary(id: id, projectId: projectID, title: id, updatedAt: Date(timeIntervalSince1970: time),
+                           isPinned: false, isArchived: archived, isStreaming: id == "newer",
+                           parentThreadId: parent, threadLabel: ChatSession.sideChatLabel)
+        }
+        let plan = SessionSummary(id: "plan", projectId: projectID, title: "Plan", updatedAt: Date(),
+                                  isPinned: false, isArchived: false, isStreaming: false,
+                                  threadLabel: ChatSession.codingPlanLabel)
+        let index = MobileSessionListIndex(sessions: [
+            sideChat("older"), plan, sideChat("newer", time: 2), sideChat("archived", archived: true),
+            session("review", parent: "plan"), session("chat"), sideChat("other", parent: "chat")
+        ])
+        let rows = try XCTUnwrap(index.projects[projectID])
+        XCTAssertEqual(index.planSideChats["plan"]?.map(\.id), ["newer", "older"])
+        XCTAssertEqual(rows.children["plan"]?.map(\.id), ["review"])
+        XCTAssertEqual(rows.children["chat"]?.map(\.id), ["other"])
+        XCTAssertEqual(rows.threadCount, 4)
+        XCTAssertTrue(index.streamingSessionIDs.contains("newer"))
+    }
+
     func testIndexTracksReplacementRemovalAndStreamingMetadata() {
         let state = MobileAppState()
         state.sessions = [session("parent"), session("review", parent: "parent")]

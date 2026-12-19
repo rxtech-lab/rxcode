@@ -20,6 +20,35 @@ nonisolated struct MockFixtures: Sendable {
     var voiceCalls: VoiceCallCapabilities?
     var agentHub: AgentHubSnapshot?
 
+    static func backupPlan() -> ([DebatePlanVersion], [DebateMessage]) {
+        let draft = DebatePlanVersion(id: UUID(), title: "Planner draft",
+                                      markdown: "# Backup plan\n\nCopy files nightly.\n\n1. Pick a folder\n2. Schedule the copy")
+        let revision = DebatePlanVersion(id: UUID(), title: "Host revision",
+                                         markdown: "# Backup plan\n\nCopy files hourly.\n\n1. Pick a folder\n2. Schedule the copy")
+        return ([draft, revision], [
+            .init(id: UUID(), speaker: "Planner", model: "Test planner", text: draft.markdown,
+                  display: "Draft from the Mac", versionID: draft.id),
+            .init(id: UUID(), speaker: "Host", model: "Test host", text: revision.markdown,
+                  display: "Updated the schedule to hourly.", versionID: revision.id)
+        ])
+    }
+
+    static func planSideChat(_ sessionID: String, versionID: UUID?, text: String,
+                             sessions: [SessionSummary], versions: [DebatePlanVersion]) throws -> (SessionSummary, [ChatMessage]) {
+        guard let plan = sessions.first(where: { $0.id == sessionID && $0.threadLabel == ChatSession.codingPlanLabel }),
+              let version = versions.first(where: { $0.id == versionID }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let summary = SessionSummary(id: UUID().uuidString, projectId: plan.projectId, title: text,
+                                     updatedAt: .now, isPinned: false, isArchived: false,
+                                     parentThreadId: sessionID, threadLabel: ChatSession.sideChatLabel)
+        return (summary, [
+            ChatMessage(role: .user, content: text),
+            ChatMessage(role: .assistant, content: version.markdown.contains("nightly")
+                        ? "The plan schedules a nightly copy." : "The plan schedules an hourly copy.", isResponseComplete: true)
+        ])
+    }
+
     /// Builds a `snapshot` payload for whichever session the app is asking
     /// about. When `activeSessionID` has fixture messages they are embedded as
     /// the active page; otherwise the app just gets the project/thread lists.

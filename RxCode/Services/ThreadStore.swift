@@ -486,6 +486,7 @@ final class ThreadStore {
                 existingAtNew.scopedSessionsJSON = row.scopedSessionsJSON
             }
             existingAtNew.implementationPlanID = row.implementationPlanID ?? existingAtNew.implementationPlanID
+            existingAtNew.sideChatPlanVersionID = row.sideChatPlanVersionID ?? existingAtNew.sideChatPlanVersionID
             existingAtNew.benchmarkID = row.benchmarkID ?? existingAtNew.benchmarkID
             existingAtNew.benchmarkBaseCommit = row.benchmarkBaseCommit ?? existingAtNew.benchmarkBaseCommit
             if let unfinished = row.hasUnfinishedTurn {

@@ -50,7 +50,8 @@ extension ThreadStore {
             voiceProvider: message.voiceProvider,
             reportedJobIDs: message.reportedJobIDs,
             assignmentJobID: message.assignmentJobID,
-            referencedProjectIDs: message.referencedProjectIDs
+            referencedProjectIDs: message.referencedProjectIDs,
+            sideChatPlanVersionID: message.sideChatPlanVersionID
         )
         context.insert(record)
         save()

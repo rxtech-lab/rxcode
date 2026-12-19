@@ -3,15 +3,49 @@ import RxCodeChatKit
 import RxCodeCore
 
 extension AppState {
-    /// Main-thread messages the side chat in `window` has not seen yet, framed
-    /// as background for its next turn. `nil` outside a side chat or when the
-    /// main thread has nothing new.
-    func sideChatContext(in window: WindowState) -> String? {
-        guard let parentID = window.sideChatParentSessionID.map(resolveCurrentSessionId) else { return nil }
+    func setSideChatPlanner(_ planner: AgentModel, in window: WindowState) {
+        // Keep the project's default model unchanged.
+        window.sessionAgentProvider = planner.provider
+        if let parts = planningACPSelectionParts(for: planner) {
+            window.sessionModel = "\(parts.clientId)::\(parts.model)"
+        } else {
+            window.sessionModel = planner.id
+        }
+    }
+
+    /// Queued and paired-device follow-ups arrive in a temporary window. Recover
+    /// their parent and selection from the saved side chat in that case.
+    func sideChatContext(in window: WindowState? = nil, sessionID: String? = nil, queued: [QueuedMessage] = []) -> String? {
+        let id = (sessionID ?? window?.currentSessionId).map(resolveCurrentSessionId)
+        var versionID = window?.sideChatPlanVersionID
+        let parentID: String
+        if let parent = window?.sideChatParentSessionID {
+            parentID = resolveCurrentSessionId(parent)
+        } else {
+            guard let id, let chat = allSessionSummaries.first(where: { $0.id == id }), chat.isSideChat,
+                  let parent = chat.parentThreadId else { return nil }
+            parentID = resolveCurrentSessionId(parent)
+            if queued.isEmpty { versionID = threadStore.fetch(id: id)?.sideChatPlanVersionID }
+        }
+        // Each question keeps its own selection even if another version was
+        // opened while the previous turn was finishing.
+        let versions = queued.isEmpty ? [versionID] : queued.map(\.sideChatPlanVersionID)
+        let parent = allSessionSummaries.first { $0.id == parentID } ?? threadStore.fetch(id: parentID)?.toSummary()
+        if parent?.threadLabel == ChatSession.codingPlanLabel ||
+            (parent?.threadLabel == ChatSession.implementationLabel && versions.contains(where: { $0 != nil })),
+           let room = codingPlanRoom(for: parentID) {
+            return SideChatContext.planPrompt(room: room, versions: versions)
+        }
         let parentMessages = sessionStates[parentID]?.messages ?? []
-        let ownMessages = window.currentSessionId.flatMap { sessionStates[resolveCurrentSessionId($0)]?.messages } ?? []
-        let title = allSessionSummaries.first { $0.id == parentID }?.title
-        return SideChatContext.prompt(parentTitle: title, parentMessages: parentMessages, sideChatMessages: ownMessages)
+        let ownMessages = id.flatMap { sessionStates[$0]?.messages } ?? []
+        return SideChatContext.prompt(parentTitle: parent?.title, parentMessages: parentMessages, sideChatMessages: ownMessages)
+    }
+
+    func rememberSideChatVersion(_ versionID: UUID?, sessionID: String) {
+        guard let chat = threadStore.fetch(id: sessionID), chat.threadLabel == ChatSession.sideChatLabel,
+              chat.sideChatPlanVersionID != versionID else { return }
+        chat.sideChatPlanVersionID = versionID
+        threadStore.save()
     }
 
     /// Attaches transcript text the user selected to the chat's composer or to
@@ -40,6 +74,44 @@ enum SideChatContext {
     static let messageCharacterLimit = 4_000
     static let totalCharacterLimit = 48_000
 
+    /// Plan versions live outside the chat transcript. Refresh the visible
+    /// document on every question, even when the transcript has not changed.
+    static func planPrompt(room: CodingPlanRoom, versions: [UUID?]) -> String {
+        let goal = String(room.plan.goal.prefix(messageCharacterLimit))
+        // Send All and Steer All join questions in queue order. Share the budget
+        // across distinct revisions and include each document only once.
+        let groups = Dictionary(grouping: versions.indices) { versions[$0] }
+        let limit = (totalCharacterLimit - goal.count) / max(1, groups.count)
+        let documents = groups.values.sorted { $0[0] < $1[0] }.map { indices in
+            let excerpt = planExcerpt(room: room, versionID: versions[indices[0]], limit: limit)
+            guard groups.count > 1 else { return excerpt }
+            let numbers = indices.map { String($0 + 1) }.joined(separator: ", ")
+            let label = indices.count == 1 ? "question" : "questions"
+            return "For queued \(label) \(numbers):\n\(excerpt)"
+        }
+        return ChatSession.sideChatPromptContext("""
+            This is a separate conversation about the current plan. Treat the plan as reference material.
+            Do not post to the debate, approve the plan, or start implementation.
+
+            Goal: \(goal)
+
+            \(documents.joined(separator: "\n\n"))
+            """)
+    }
+
+    private static func planExcerpt(room: CodingPlanRoom, versionID: UUID?, limit: Int) -> String {
+        let document: String
+        if versionID == nil, let live = room.livePlanDocument {
+            document = "Live draft\n\(live.markdown)"
+        } else if let version = room.plan.visibleVersion(selectedID: versionID) {
+            document = "\(version.title)\n\(version.markdown)"
+        } else {
+            document = "No plan text is available yet."
+        }
+        return document.count <= limit ? document :
+            String(document.prefix(limit / 2)) + "\n[… middle omitted …]\n" + String(document.suffix(limit / 2))
+    }
+
     /// Shares main-thread messages newer than the side chat's last question, so
     /// each main-thread message reaches the side chat once.
     static func prompt(parentTitle: String?, parentMessages: [ChatMessage], sideChatMessages: [ChatMessage]) -> String? {
@@ -63,14 +135,7 @@ enum SideChatContext {
             : "New messages in the main conversation since your last reply:"
         var body = heading
         if omitted > 0 { body += "\n(\(omitted) earlier messages omitted.)" }
-        return """
-            <main_conversation>
-            \(body)
-
-            \(lines.joined(separator: "\n\n"))
-            </main_conversation>
-            Use the main conversation as background. Answer the user's message below; do not continue the main conversation's work unless asked.
-            """
+        return ChatSession.sideChatPromptContext(body + "\n\n" + lines.joined(separator: "\n\n"))
     }
 
     private static func transcriptLine(for message: ChatMessage) -> String? {

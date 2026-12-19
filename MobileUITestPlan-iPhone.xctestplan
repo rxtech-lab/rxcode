@@ -39,6 +39,7 @@
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
         "iPhoneNavigationUITests/testNewThreadAcceptsPhotoWithoutCaption()",
         "iPhoneNavigationUITests/testCreateDebateAndSendFollowUp()",
+        "iPhoneNavigationUITests/testPlanSideChatKeepsDebateDraftAndReopensFromHistory()",
         "iPhoneNavigationUITests/testImplementDebatePlanOpensImplementationThread()",
         "iPhoneNavigationUITests/testSyncedCodingPlanShowsVersionAndImplementationState()",
         "iPhoneNavigationUITests/testComputerUseAndToolPermissionDecisionsReachTheMac()",

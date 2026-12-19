@@ -272,6 +272,24 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertNil(appState.mobileTaskBoardBroadcastTasks[project.id])
     }
 
+    func testMobileTaskSnapshotKeepsPlanSideChatsOutOfReviewFeedback() async {
+        let project = makeProject("Board")
+        appState.projects = [project]
+        let plan = ChatSession(id: "plan", projectId: project.id, threadLabel: ChatSession.codingPlanLabel)
+        let chat = ChatSession(id: "discussion", projectId: project.id, parentThreadId: plan.id,
+                               threadLabel: ChatSession.sideChatLabel)
+        let task = ProjectTask(projectId: project.id, title: "Plan backups", sessionKey: plan.id)
+        appState.taskBoards[project.id] = TaskBoard(tasks: [task])
+        appState.allSessionSummaries = [plan.summary, chat.summary]
+
+        let snapshot = await appState.mobileTaskBoardSnapshot(for: project.id)
+
+        XCTAssertEqual(snapshot.taskLinkedSessions[task.id.uuidString]?.map(\.id), [plan.id])
+        let loadedSideChat = await persistence.beganLoadingSession(chat.id)
+        XCTAssertFalse(loadedSideChat)
+        XCTAssertTrue(appState.taskLinkedSessionIndex().contains(sessionID: chat.id))
+    }
+
     func testMobileTaskSnapshotResolvesLinksAndReviewFeedback() async {
         let project = makeProject("Board")
         appState.projects = [project]

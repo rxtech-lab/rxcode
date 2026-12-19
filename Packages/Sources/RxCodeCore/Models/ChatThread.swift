@@ -41,6 +41,9 @@ public final class ChatThread {
     @Attribute(.externalStorage) public var codingPlanData: Data? = nil
 
     public var implementationPlanID: UUID? = nil
+    /// A side chat's selected revision for follow-ups without an open inspector.
+    /// Older chats and chats following the live plan leave this unset.
+    public var sideChatPlanVersionID: UUID? = nil
     /// Shared by independent benchmark chats, including after a provider changes the thread ID.
     public var benchmarkID: UUID? = nil
     public var benchmarkBaseCommit: String? = nil

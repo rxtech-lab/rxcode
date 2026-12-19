@@ -421,8 +421,31 @@ extension AppState {
 
     // MARK: - Message Queue (persisted)
 
+    /// A diff can stay open across a session rename or a switch to another thread.
+    /// Only the original thread's composer can accept the comment.
+    func diffFeedbackHandler(for sessionID: String?, in window: WindowState) -> (@MainActor (String) -> Bool)? {
+        guard let sessionID, let projectID = window.selectedProject?.id,
+              canQueueDiffFeedback(for: sessionID, in: window) else { return nil }
+
+        return { [weak self, weak window] text in
+            guard let self, let window, window.selectedProject?.id == projectID,
+                  self.canQueueDiffFeedback(for: sessionID, in: window),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            self.enqueueMessage(text: text, attachments: [], in: window)
+            return true
+        }
+    }
+
+    private func canQueueDiffFeedback(for sessionID: String, in window: WindowState) -> Bool {
+        guard let project = window.selectedProject, window.currentSessionId == resolveCurrentSessionId(sessionID),
+              !isWorktreeChatReadOnly(window.currentSessionId) else { return false }
+        // A named agent's ongoing conversation has no queue controls.
+        return agentOwning(projectId: project.id)?.role != .conversation
+    }
+
     func enqueueMessage(text: String, attachments: [Attachment], in window: WindowState) {
-        let message = QueuedMessage(text: text, attachments: attachments)
+        let message = QueuedMessage(text: text, attachments: attachments,
+                                    sideChatPlanVersionID: window.sideChatParentSessionID == nil ? nil : window.sideChatPlanVersionID)
         window.messageQueue.append(message)
         let key = queueKey(for: window)
         window.draftQueues[key] = window.messageQueue
@@ -449,7 +472,26 @@ extension AppState {
         return next
     }
 
-    /// Interrupts the running turn and sends a chosen queued message as a new one.
+    /// Feedback can be queued without a running turn. Dispatch it independently of
+    /// the composer's draft and remove only the rows that started a turn.
+    private func sendIdleQueuedMessages(_ messages: [QueuedMessage], in window: WindowState) async {
+        guard let sessionID = window.currentSessionId,
+              beginQueueDispatch(sessionID: sessionID, requiresActiveTurn: false) else { return }
+        defer { endQueueDispatch(sessionID: sessionID) }
+        guard await checkProjectFolder(in: window), window.currentSessionId == sessionID,
+              !isStreaming(in: window), !isWorktreeChatReadOnly(sessionID) else { return }
+
+        let text = combinedQueuedText(messages)
+        let (attachments, paths) = AttachmentFactory.resolvingClipboardImages(messages.flatMap(\.attachments))
+        let prompt = buildPromptWithAttachments(text, attachments: attachments)
+        guard await sendPrompt(
+            prompt, displayText: text, attachments: attachments, tempFilePaths: paths,
+            referencedProjectIDs: messages.flatMap(\.referencedProjectIDs), queuedMessages: messages, in: window
+        ) != nil else { return }
+        removeDispatchedMessages(messages, sessionID: sessionID, sourceWindow: window)
+    }
+
+    /// Sends a chosen queued message as a new turn, interrupting any running turn.
     ///
     /// The blunt option, and the destructive one: whatever the agent had in
     /// flight is thrown away. `steerQueuedMessage(id:in:)` is the alternative
@@ -459,6 +501,10 @@ extension AppState {
         guard let target = window.messageQueue.first(where: { $0.id == id }), !target.requiresSeparateTurn else { return }
         let state = streamState(in: window)
         guard !state.queueDispatchInProgress else { return }
+        if !state.isStreaming, window.currentSessionId != nil {
+            await sendIdleQueuedMessages([target], in: window)
+            return
+        }
         if (state.agentProvider ?? effectiveModelSelection(in: window).provider) == .acp {
             _ = await interruptACPAndSend([target], in: window)
             return
@@ -498,7 +544,7 @@ extension AppState {
 
         window.inputText = target.text
         window.attachments = target.attachments
-        await send(in: window)
+        await send(in: window, queuedMessages: [target])
         if shouldRestoreDraft {
             window.inputText = draftText
             window.attachments = draftAttachments
@@ -519,6 +565,10 @@ extension AppState {
         guard !snapshot.isEmpty else { return }
         let state = streamState(in: window)
         guard !state.queueDispatchInProgress else { return }
+        if !state.isStreaming, window.currentSessionId != nil {
+            await sendIdleQueuedMessages(snapshot, in: window)
+            return
+        }
         if (state.agentProvider ?? effectiveModelSelection(in: window).provider) == .acp {
             _ = await interruptACPAndSend(snapshot, in: window)
             return
@@ -551,7 +601,7 @@ extension AppState {
 
         window.inputText = combinedText
         window.attachments = combinedAttachments
-        await send(in: window)
+        await send(in: window, queuedMessages: snapshot)
         if shouldRestoreDraft {
             window.inputText = draftText
             window.attachments = draftAttachments
@@ -596,7 +646,7 @@ extension AppState {
         let (attachments, temporaryPaths) = AttachmentFactory.resolvingClipboardImages(messages.flatMap(\.attachments))
         let prompt = buildPromptWithAttachments(text, attachments: attachments)
         guard await sendPrompt(prompt, displayText: text, attachments: attachments,
-                               tempFilePaths: temporaryPaths, in: sender) != nil else { return false }
+                               tempFilePaths: temporaryPaths, queuedMessages: messages, in: sender) != nil else { return false }
         removeDispatchedMessages(messages, sessionID: key, sourceWindow: window)
         return true
     }
@@ -612,8 +662,8 @@ extension AppState {
         guard sessionStates[sessionKey]?.isStreaming != true,
               sessionStates[sessionKey]?.queueDispatchInProgress != true else { return }
         guard var queue = window.draftQueues[sessionKey], let head = queue.first else { return }
-        // Assignments and agent reports are tied to the turn that handles them.
-        guard !head.requiresSeparateTurn else {
+        // Use the shared sender for side chat context, assignments and agent reports.
+        guard !head.requiresSeparateTurn, !allSessionSummaries.contains(where: { $0.id == sessionKey && $0.isSideChat }) else {
             return await flushNextQueuedMessageIfNeeded(sessionID: sessionKey)
         }
         let next = queue.removeFirst()

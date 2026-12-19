@@ -9,8 +9,8 @@ import RxCodeCore
 ///     numbers — i.e. an in-place edit.
 ///   - One gutter column when only one side has line numbers — i.e. a freshly
 ///     created file (every row is an addition) or a fully removed file.
-///   - No gutter at all when no line numbers are present (e.g. hunk-only
-///     edit previews).
+///   - No number columns for unpositioned edits. When feedback is available,
+///     the gutter also reserves space for the discussion marker.
 ///
 /// Long lines can be displayed in two modes:
 ///   - `.wrap` (default): each row wraps to as many visual lines as needed.
@@ -57,6 +57,7 @@ public struct DiffView: View {
     private let showsDiffMarkers: Bool
     private let display: LineDisplay
     private let language: String?
+    private let feedback: Feedback?
     private let navigationRequest: ChangeNavigationRequest?
     private let onNavigationStateChange: ((ChangeNavigationState) -> Void)?
 
@@ -69,6 +70,7 @@ public struct DiffView: View {
         showsDiffMarkers: Bool = true,
         display: LineDisplay = .wrap,
         language: String? = nil,
+        feedback: Feedback? = nil,
         navigationRequest: ChangeNavigationRequest? = nil,
         onNavigationStateChange: ((ChangeNavigationState) -> Void)? = nil
     ) {
@@ -77,17 +79,35 @@ public struct DiffView: View {
         self.showsDiffMarkers = showsDiffMarkers
         self.display = display
         self.language = language
+        self.feedback = feedback
         self.navigationRequest = navigationRequest
         self.onNavigationStateChange = onNavigationStateChange
     }
 
     public var body: some View {
-        let layout = GutterLayout(lines: lines)
+        let layout = GutterLayout(lines: lines, allowsFeedback: feedback != nil)
         let changeBlocks = Self.changeBlockOffsets(in: lines)
         ScrollViewReader { proxy in
             content(layout: layout)
                 .background(showsBackground ? ClaudeTheme.codeBackground : Color.clear)
                 .textSelection(.enabled)
+                .overlayPreferenceValue(DiffRowBounds.self) { bounds in
+                    if let feedback {
+                        GeometryReader { proxy in
+                            DiffFeedbackOverlay(
+                                lines: lines,
+                                feedback: feedback,
+                                gutterWidth: layout.width,
+                                frames: bounds.compactMapValues { anchor in
+                                    // Clipping the overlay alone doesn't clip a row's hit target.
+                                    let visible = proxy[anchor].intersection(CGRect(origin: .zero, size: proxy.size))
+                                    return visible.isEmpty ? nil : visible
+                                }
+                            )
+                        }
+                        .id(feedback.filePath)
+                    }
+                }
                 .onAppear {
                     publishNavigationState(changeBlocks: changeBlocks)
                 }
@@ -130,14 +150,17 @@ public struct DiffView: View {
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { offset, line in
-                    DiffRow(
-                        line: line,
-                        layout: layout,
-                        showsDiffMarkers: showsDiffMarkers,
-                        wraps: true,
-                        language: language
-                    )
-                            .id(rowID(for: offset))
+                        DiffRow(
+                            line: line,
+                            layout: layout,
+                            showsDiffMarkers: showsDiffMarkers,
+                            wraps: true,
+                            language: language
+                        )
+                        .anchorPreference(key: DiffRowBounds.self, value: .bounds) {
+                            feedback == nil ? [:] : [offset: $0]
+                        }
+                        .id(rowID(for: offset))
                     }
                 }
                 .scrollTargetLayout()
@@ -167,7 +190,10 @@ public struct DiffView: View {
                                     showsDiffMarkers: showsDiffMarkers,
                                     fillsRowBackground: true
                                 )
-                                    .id(rowID(for: offset))
+                                .anchorPreference(key: DiffRowBounds.self, value: .bounds) {
+                                    feedback == nil ? [:] : [offset: $0]
+                                }
+                                .id(rowID(for: offset))
                             }
                         }
                         .scrollTargetLayout()
@@ -293,10 +319,15 @@ public struct DiffView: View {
 struct GutterLayout {
     let showOld: Bool
     let showNew: Bool
-    let oldDigits: Int
-    let newDigits: Int
+    let oldWidth: CGFloat
+    let newWidth: CGFloat
+    let fontSize: CGFloat
+    private let allowsFeedback: Bool
 
-    init(lines: [DiffLine]) {
+    init(lines: [DiffLine], allowsFeedback: Bool = false, fontSize: CGFloat? = nil) {
+        let fontSize = fontSize ?? ClaudeTheme.messageSize(11)
+        self.allowsFeedback = allowsFeedback
+        self.fontSize = fontSize
         // GitHub-style behavior: hide the old-line gutter when the diff has no
         // removed rows (e.g. a brand-new file, or a pure-addition edit), and
         // hide the new-line gutter when the diff has no added rows (e.g. a
@@ -308,8 +339,14 @@ struct GutterLayout {
         let maxNew = lines.compactMap(\.newLineNumber).max() ?? 0
         self.showOld = hasRemovals && maxOld > 0
         self.showNew = (hasAdditions || !hasRemovals) && maxNew > 0
-        self.oldDigits = max(String(max(maxOld, 1)).count, 2)
-        self.newDigits = max(String(max(maxNew, 1)).count, 2)
+        // Reserve the same space for the monospaced digits in the visible
+        // cells and the feedback hit target at every message font size.
+        func columnWidth(_ number: Int) -> CGFloat {
+            let digits = max(String(number).count, 2)
+            return ceil(CGFloat(digits) * fontSize * 0.68) + 8
+        }
+        self.oldWidth = showOld ? columnWidth(maxOld) : 0
+        self.newWidth = showNew ? columnWidth(maxNew) : 0
     }
 
     var columnCount: Int {
@@ -317,12 +354,7 @@ struct GutterLayout {
     }
 
     var width: CGFloat {
-        (showOld ? columnWidth(digits: oldDigits) : 0)
-        + (showNew ? columnWidth(digits: newDigits) : 0)
-    }
-
-    private func columnWidth(digits: Int) -> CGFloat {
-        CGFloat(digits) * 7.5 + 8
+        (allowsFeedback ? DiffMetrics.feedbackWidth : 0) + oldWidth + newWidth
     }
 }
 
@@ -374,18 +406,21 @@ private struct DiffRowGutter: View {
             if layout.showOld {
                 GutterCell(
                     number: isHeader ? nil : line.oldLineNumber,
-                    digits: layout.oldDigits,
+                    width: layout.oldWidth,
+                    fontSize: layout.fontSize,
                     side: .old
                 )
             }
             if layout.showNew {
                 GutterCell(
                     number: isHeader ? nil : line.newLineNumber,
-                    digits: layout.newDigits,
+                    width: layout.newWidth,
+                    fontSize: layout.fontSize,
                     side: .new
                 )
             }
         }
+        .frame(width: layout.width, alignment: .trailing)
         .frame(minHeight: DiffMetrics.rowMinHeight, alignment: .top)
         .background(
             fillsRowBackground
@@ -401,6 +436,8 @@ private struct DiffRowGutter: View {
 /// horizontally scrolling body in `.scroll` mode, so the two columns align
 /// row-for-row even though their fonts differ slightly.
 enum DiffMetrics {
+    static let feedbackWidth: CGFloat = 24
+
     static var rowMinHeight: CGFloat {
         // ~lineHeight(12pt monospaced) + vertical padding(1 + 1).
         (ClaudeTheme.messageSize(12) * 1.35 + 2).rounded(.up)
@@ -549,15 +586,16 @@ private struct GutterCell: View {
     }
 
     let number: Int?
-    let digits: Int
+    let width: CGFloat
+    let fontSize: CGFloat
     let side: Side
 
     var body: some View {
         Text(numberString)
-            .font(.system(size: ClaudeTheme.messageSize(11), design: .monospaced))
+            .font(.system(size: fontSize, design: .monospaced))
             .foregroundStyle(ClaudeTheme.textTertiary)
-            .frame(minWidth: width, alignment: .trailing)
             .padding(.horizontal, 4) // tight, so the gutter doesn't dominate the row
+            .frame(width: width, alignment: .trailing)
             .padding(.vertical, 1)
             .background(ClaudeTheme.surfaceSecondary.opacity(0.35))
             .help(side.help)
@@ -565,11 +603,7 @@ private struct GutterCell: View {
     }
 
     private var numberString: String {
-        number.map(String.init) ?? ""
-    }
-
-    private var width: CGFloat {
-        // Roughly the width of `digits` monospaced glyphs at 11pt.
-        CGFloat(digits) * 7.5
+        // Keep a baseline even when the other side owns the line number.
+        number.map(String.init) ?? " "
     }
 }

@@ -68,7 +68,7 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     private var debateHost: AgentModel?
     private var debateReviewers: [DebateReviewer] = []
     private var debateMessages: [DebateMessage] = []
-    private var debateVersion: DebatePlanVersion?
+    private var debateVersions: [DebatePlanVersion] = []
     private var debateImplementations: [String] = []
     private var newSessionCounter = 0
     private var confirmationDecisions: [String: ConfirmationDecisionPayload] = [:]
@@ -477,10 +477,7 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
             let summary = SessionSummary(id: id.uuidString, projectId: projectID, title: goal, updatedAt: .now,
                                          isPinned: false, isArchived: false, threadLabel: ChatSession.codingPlanLabel)
             dynamicSessions.append(summary)
-            debateVersion = DebatePlanVersion(id: UUID(), title: "Planner draft",
-                                              markdown: "# Backup plan\n\nCopy files nightly.\n\n1. Pick a folder\n2. Schedule the copy")
-            debateMessages = [.init(id: UUID(), speaker: "Planner", model: "Test planner", text: debateVersion?.markdown ?? "",
-                                    display: "Draft from the Mac", versionID: debateVersion?.id)]
+            (debateVersions, debateMessages) = MockFixtures.backupPlan()
             return try encoder.encode(summary)
         case let .updateHost(_, host):
             debateHost = host
@@ -493,16 +490,23 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         case let .message(_, id, text):
             debateMessages.append(.init(id: id, speaker: "You", model: nil, text: text))
             return try encoder.encode(id)
+        case let .sideChat(sessionID, versionID, text):
+            let (summary, messages) = try MockFixtures.planSideChat(sessionID, versionID: versionID, text: text,
+                                                                   sessions: dynamicSessions, versions: debateVersions)
+            dynamicSessions.append(summary)
+            dynamicMessagesBySession[summary.id] = messages
+            return try encoder.encode(summary)
         case let .read(id, _):
             let goal = dynamicSessions.first { $0.id == id }?.title ?? ""
             return try encoder.encode(DebateSnapshot(goal: goal, revision: UUID(), messages: debateMessages,
                                                      speaker: nil, liveText: nil, error: nil, approved: !debateImplementations.isEmpty,
-                                                     versions: debateVersion.map { [$0] } ?? [],
-                                                     approvedVersionID: debateImplementations.isEmpty ? nil : debateVersion?.id,
-                                                     canResume: false, canImplement: debateVersion != nil,
+                                                     versions: debateVersions,
+                                                     approvedVersionID: debateImplementations.isEmpty ? nil : debateVersions.last?.id,
+                                                     canResume: false, canImplement: !debateVersions.isEmpty,
                                                      implementationThreadIDs: debateImplementations,
                                                      reviewers: debateImplementations.isEmpty ? debateReviewers : nil,
-                                                     hostOverride: debateHost, canEditHost: debateImplementations.isEmpty))
+                                                     hostOverride: debateHost, canEditHost: debateImplementations.isEmpty,
+                                                     canSideChat: true))
         case .stop, .resume:
             return try encoder.encode(true)
         case let .implement(sessionID, _, _, _):

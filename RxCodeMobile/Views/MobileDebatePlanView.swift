@@ -13,6 +13,11 @@ struct MobileDebatePlanView: View {
         case live(String, [PlanExplanation])
         case version(DebatePlanVersion, number: Int, [PlanExplanation])
 
+        var versionID: UUID? {
+            guard case let .version(version, _, _) = self else { return nil }
+            return version.id
+        }
+
         static func resolve(selectedID: UUID?, snapshot: DebateSnapshot?, versions: [DebatePlanVersion],
                             messages: [DebateMessage]) -> Page {
             if selectedID == nil, let snapshot, snapshot.liveWritesPlan == true {

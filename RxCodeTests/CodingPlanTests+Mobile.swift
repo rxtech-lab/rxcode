@@ -74,6 +74,182 @@ extension CodingPlanTests {
         XCTAssertNil(window.currentSessionId)
     }
 
+    func testPairedDebateSideChatUsesSelectedPlanWithoutChangingDebate() async throws {
+        let model = try XCTUnwrap(state.codingModelSections.flatMap(\.models).first { $0.provider == .acp })
+        let speaker = backend(.acp)
+        await answer("Save backups to disk.", using: speaker)
+        await answer("Use cloud backups.", using: speaker)
+        let id = try await state.startCodingPlan(goal: "Plan backups", source: "",
+            configuration: .init(planner: model, reviewers: []), project: project,
+            worktreePath: nil, worktreeBranch: nil, in: window)
+        let room = try XCTUnwrap(state.codingPlanRoom(for: id))
+        await room.task?.value
+        let decoder = JSONDecoder()
+        let data = try await state.performMobileDebate(.read(sessionID: id, knownRevision: nil))
+        let snapshot = try decoder.decode(DebateSnapshot.self, from: data)
+        XCTAssertEqual(snapshot.canSideChat, true)
+        let draft = try XCTUnwrap(snapshot.versions?.first)
+
+        let resultID = UUID().uuidString
+        await speaker.enqueueScript([.systemInit(sessionId: resultID), .assistantText("On disk."), .result(sessionId: resultID)],
+                                    forCwd: repo.path)
+        let question = "Where would the draft store data?"
+        let request = DebateRequest.sideChat(sessionID: id, versionID: draft.id, text: question)
+        let decoded = try decoder.decode(DebateRequest.self, from: JSONEncoder().encode(request))
+        let reply = try await state.performMobileDebate(decoded)
+        let chat = try decoder.decode(SessionSummary.self, from: reply)
+        XCTAssertNotEqual(chat.id, id)
+        XCTAssertEqual(chat.projectId, project.id)
+        XCTAssertEqual(chat.parentThreadId, id)
+        XCTAssertEqual(chat.threadLabel, ChatSession.sideChatLabel)
+        await state.sessionStates[state.resolveCurrentSessionId(chat.id)]?.streamTask?.value
+        let prompt = await speaker.receivedRequests.last?.prompt
+        XCTAssertTrue(prompt?.contains(draft.markdown) == true)
+        XCTAssertTrue(prompt?.contains(question) == true)
+        let key = state.resolveCurrentSessionId(chat.id)
+        XCTAssertEqual(state.sessionStates[key]?.messages.first(where: { $0.role == .user })?.content, question)
+        XCTAssertFalse(prompt?.contains("Use cloud backups.") == true)
+        let followUp = WindowState()
+        followUp.selectedProject = project
+        followUp.currentSessionId = key
+        let context = try XCTUnwrap(state.sideChatContext(in: followUp))
+        XCTAssertTrue(context.contains(draft.markdown))
+        XCTAssertFalse(context.contains("Use cloud backups."))
+        XCTAssertEqual(window.currentSessionId, id)
+        XCTAssertEqual(room.revision, snapshot.revision)
+        XCTAssertNil(room.plan.approvedVersionID)
+    }
+
+    private func queuedPlanQuestions() async throws -> (String, CodingPlan.Version, MockAgentBackend) {
+        let room = try savedDesignRoom(markdown: "Save a local copy.")
+        let draft = try XCTUnwrap(room.plan.versions.first)
+        room.plan.finish(.reconcile, text: "Save a remote copy.")
+        let parent = room.plan.id.uuidString
+        let id = UUID().uuidString
+        let chat = ChatSession(id: id, projectId: project.id, title: "Backup questions", messages: [],
+                               agentProvider: .codex, model: planner.id, parentThreadId: parent,
+                               threadLabel: ChatSession.sideChatLabel)
+        state.threadStore.upsert(chat.summary)
+        state.allSessionSummaries = [chat.summary, try XCTUnwrap(state.threadStore.fetch(id: parent)).toSummary()]
+        let speaker = backend(.codex)
+        await speaker.setAcceptsSteering(true)
+        window.currentSessionId = id
+        window.sideChatParentSessionID = parent
+        state.updateState(id) {
+            $0.isStreaming = true
+            $0.activeStreamId = UUID()
+            $0.agentProvider = .codex
+        }
+        window.sideChatPlanVersionID = draft.id
+        state.enqueueMessage(text: "Which disk?", attachments: [.selection("local copy")], in: window)
+        window.sideChatPlanVersionID = nil
+        state.enqueueMessage(text: "Which server?", attachments: [], in: window)
+        let queue = state.threadStore.loadQueue(sessionKey: id)
+        XCTAssertEqual(queue.map(\.sideChatPlanVersionID), [draft.id, nil])
+        return (id, draft, speaker)
+    }
+
+    func testQueuedPlanQuestionsKeepTheirOwnVersionsWhenSteeredOrFlushed() async throws {
+        let (id, draft, speaker) = try await queuedPlanQuestions()
+        let first = try XCTUnwrap(state.threadStore.loadQueue(sessionKey: id).first)
+        let delivered = await state.steerQueuedMessage(id: first.id, in: window)
+        XCTAssertTrue(delivered)
+        let steered = await speaker.steeredPrompts.last
+        XCTAssertTrue(steered?.contains(draft.markdown) == true)
+        XCTAssertTrue(steered?.contains(Attachment.selection("local copy").promptContext) == true)
+        XCTAssertFalse(steered?.contains("Save a remote copy.") == true)
+        XCTAssertEqual(state.stateForSession(id).messages.last?.content, "Which disk?")
+        XCTAssertEqual(state.threadStore.fetch(id: id)?.sideChatPlanVersionID, draft.id)
+
+        state.updateState(id) {
+            $0.isStreaming = false
+            $0.activeStreamId = nil
+        }
+        await speaker.enqueueScript([.assistantText("Use cloud storage."), .result(sessionId: id)], forCwd: repo.path)
+        await state.flushNextQueuedMessageIfNeeded(sessionID: id)
+        await state.sessionStates[id]?.streamTask?.value
+        let flushed = await speaker.receivedRequests.last?.prompt
+        XCTAssertTrue(flushed?.contains("Save a remote copy.") == true)
+        XCTAssertTrue(flushed?.contains("Which server?") == true)
+        XCTAssertFalse(flushed?.contains(draft.markdown) == true)
+        XCTAssertNil(state.threadStore.fetch(id: id)?.sideChatPlanVersionID)
+        XCTAssertTrue(state.threadStore.loadQueue(sessionKey: id).isEmpty)
+    }
+
+    func testSteerAllPlanQuestionsPreservesEachRevision() async throws {
+        let (id, draft, speaker) = try await queuedPlanQuestions()
+        let delivered = await state.steerAllQueuedAsOne(in: window)
+        XCTAssertTrue(delivered)
+        let prompts = await speaker.steeredPrompts
+        XCTAssertEqual(prompts.count, 1)
+        try checkCombinedQuestions(prompts.first, id: id, draft: draft)
+    }
+
+    func testSendAllPlanQuestionsPreservesEachRevision() async throws {
+        let (id, draft, speaker) = try await queuedPlanQuestions()
+        state.updateState(id) {
+            $0.isStreaming = false
+            $0.activeStreamId = nil
+        }
+        await speaker.enqueueScript([.assistantText("Use both."), .result(sessionId: id)], forCwd: repo.path)
+        await state.sendAllQueuedAsOne(in: window)
+        await state.sessionStates[id]?.streamTask?.value
+        let requests = await speaker.receivedRequests
+        XCTAssertEqual(requests.count, 1)
+        try checkCombinedQuestions(requests.first?.prompt, id: id, draft: draft)
+    }
+
+    private func checkCombinedQuestions(_ prompt: String?, id: String, draft: CodingPlan.Version) throws {
+        let prompt = try XCTUnwrap(prompt)
+        XCTAssertTrue(prompt.contains("For queued question 1:\n\(draft.title)\n\(draft.markdown)"))
+        XCTAssertTrue(prompt.contains("For queued question 2:"))
+        XCTAssertTrue(prompt.contains("Save a remote copy."))
+        XCTAssertTrue(prompt.contains(Attachment.selection("local copy").promptContext))
+        let text = "Which disk?\n\nWhich server?"
+        XCTAssertTrue(prompt.hasSuffix(text))
+        XCTAssertEqual(state.stateForSession(id).messages.filter { $0.role == .user }.map(\.content), [text])
+        XCTAssertTrue(state.threadStore.loadQueue(sessionKey: id).isEmpty)
+        XCTAssertTrue(window.messageQueue.isEmpty)
+    }
+
+    func testPlanSideChatKeepsItsSessionWhenAnInactiveTabIsPromoted() throws {
+        let room = try savedDesignRoom(model: reviewer)
+        let parent = room.plan.id.uuidString
+        state.allSessionSummaries = [try XCTUnwrap(state.threadStore.fetch(id: parent)).toSummary()]
+        window.currentSessionId = parent
+        state.registerLiveWindow(window)
+        let tab = window.inspectorLayout.tabs.revealSideChat(for: parent)
+        let chat = try XCTUnwrap(window.inspectorLayout.tabs.tab(tab)?.kind.sideChat)
+        let session = InspectorChatStore().configuredSession(for: tab, chat: chat, appState: state, mainWindow: window)
+        XCTAssertEqual(session.window.sessionAgentProvider, reviewer.provider)
+        XCTAssertEqual(session.window.sessionModel, reviewer.id)
+        let pending = "pending-\(UUID())"
+        let permanent = UUID().uuidString
+        window.inspectorLayout.tabs.setSideChatSession(pending, for: tab)
+        window.inspectorLayout.tabs.open(.changes)
+        state.promoteStreamingThread(from: pending, to: permanent, cwd: repo.path, in: session.window)
+        XCTAssertEqual(window.inspectorLayout.tabs.tab(tab)?.kind.sideChat?.sessionID, permanent)
+        XCTAssertEqual(window.currentSessionId, parent)
+    }
+
+    func testPairedDebateSideChatRejectsInvalidRequests() async throws {
+        let model = try XCTUnwrap(state.codingModelSections.flatMap(\.models).first { $0.provider == .acp })
+        let room = try savedDesignRoom(model: model)
+        let id = room.plan.id.uuidString
+        let invalid: [DebateRequest] = [
+            .sideChat(sessionID: id, versionID: nil, text: " \n "),
+            .sideChat(sessionID: id, versionID: UUID(), text: "What changed?"),
+            .sideChat(sessionID: UUID().uuidString, versionID: nil, text: "What changed?")
+        ]
+        for request in invalid {
+            do {
+                _ = try await state.performMobileDebate(request)
+                XCTFail("An invalid request must not start a side chat")
+            } catch AppState.MobileRemoteConfigError.invalidRequest {}
+        }
+        XCTAssertFalse(state.allSessionSummaries.contains(where: \.isSideChat))
+    }
+
     func testChangeSpeakingHostAndRestorePlannerFromMobile() async throws {
         let replacement = try XCTUnwrap(state.codingModelSections.flatMap(\.models).first { $0.provider == .acp })
         let writer = backend(.codex), original = backend(.claudeCode), substitute = backend(.acp)

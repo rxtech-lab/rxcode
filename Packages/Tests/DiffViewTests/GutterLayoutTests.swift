@@ -67,6 +67,21 @@ struct GutterLayoutTests {
         let layout = GutterLayout(lines: lines)
 
         #expect(layout.columnCount == 0)
+        #expect(layout.width == 0)
+        #expect(GutterLayout(lines: lines, allowsFeedback: true).width == DiffMetrics.feedbackWidth)
+    }
+
+    @Test("The feedback marker has its own space as line numbers grow")
+    func feedbackGutterScalesWithFontSize() {
+        let lines = [
+            DiffLine(text: "-before", kind: .removed, oldLineNumber: 999),
+            DiffLine(text: "+after", kind: .added, newLineNumber: 10000),
+        ]
+        let standard = GutterLayout(lines: lines, allowsFeedback: true, fontSize: 11)
+        let large = GutterLayout(lines: lines, allowsFeedback: true, fontSize: 19)
+        #expect(large.oldWidth > standard.oldWidth)
+        #expect(large.newWidth > large.oldWidth)
+        #expect(large.width == DiffMetrics.feedbackWidth + large.oldWidth + large.newWidth)
     }
 
     @Test("horizontal scroll body expands for long right-side content")

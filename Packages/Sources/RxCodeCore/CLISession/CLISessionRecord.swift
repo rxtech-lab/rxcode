@@ -77,7 +77,7 @@ extension UserContent: Decodable {
     public init(from decoder: Decoder) throws {
         let single = try decoder.singleValueContainer()
         if let s = try? single.decode(String.self) {
-            self = .string(s)
+            self = .string(ChatSession.removingSideChatContext(from: s))
         } else {
             let parts = (try? single.decode([UserContentPart].self)) ?? []
             self = .parts(parts)
@@ -102,7 +102,8 @@ extension UserContentPart: Decodable {
         let type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         switch type {
         case "text":
-            self = .text(try c.decodeIfPresent(String.self, forKey: .text) ?? "")
+            let text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            self = .text(ChatSession.removingSideChatContext(from: text))
         case "tool_result":
             let id = try c.decodeIfPresent(String.self, forKey: .tool_use_id) ?? ""
             let isError = try c.decodeIfPresent(Bool.self, forKey: .is_error) ?? false

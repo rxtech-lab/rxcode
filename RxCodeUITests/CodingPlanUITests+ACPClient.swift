@@ -56,7 +56,12 @@ extension CodingPlanUITests {
         elif method == "session/prompt":
             params = call["params"]
             prompt = params["prompt"][0]["text"]
-            if "How should we back up settings?" in prompt:
+            if "What should I check after saving?" in prompt:
+                if "Save settings atomically and verify reopening." in prompt:
+                    answer = "Reopen the app and verify your settings persisted."
+                else:
+                    answer = "Missing current plan."
+            elif "How should we back up settings?" in prompt:
                 assert (cwd / ".git").is_file()
                 (cwd / "settings.md").write_text(model)
                 answer = {

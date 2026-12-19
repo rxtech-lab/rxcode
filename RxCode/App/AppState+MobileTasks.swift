@@ -352,7 +352,8 @@ struct TaskLinkedSessionIndex {
         self.summaries = summaries
         for (position, summary) in summaries.enumerated() {
             positionsByID[summary.id, default: []].append(position)
-            if let parentID = summary.parentThreadId {
+            // A side chat shares context with its parent but contributes no task review feedback.
+            if !summary.isSideChat, let parentID = summary.parentThreadId {
                 positionsByParentID[resolveSessionID(parentID), default: []].append(position)
             }
         }

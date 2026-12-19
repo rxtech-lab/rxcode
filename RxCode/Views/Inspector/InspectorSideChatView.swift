@@ -47,13 +47,18 @@ final class InspectorChatStore {
         } else {
             // A new side chat works where its main thread works, with the same model.
             let parent = appState.resolveCurrentSessionId(chat.parentSessionID)
-            let selection = appState.effectiveModelSelection(in: mainWindow)
-            window.sessionAgentProvider = selection.provider
-            window.sessionModel = selection.model
+            let summary = appState.allSessionSummaries.first { $0.id == parent }
+            if summary?.threadLabel == ChatSession.codingPlanLabel,
+               let planner = appState.codingPlanRoom(for: parent)?.plan.configuration.planner {
+                appState.setSideChatPlanner(planner, in: window)
+            } else {
+                let selection = appState.effectiveModelSelection(in: mainWindow)
+                window.sessionAgentProvider = selection.provider
+                window.sessionModel = selection.model
+            }
             window.sessionEffort = mainWindow.sessionEffort
             window.sessionPermissionMode = mainWindow.sessionPermissionMode
-            if let summary = appState.allSessionSummaries.first(where: { $0.id == parent }),
-               let worktree = summary.worktreePath {
+            if let summary, let worktree = summary.worktreePath {
                 window.pendingWorktreePath = worktree
                 window.pendingWorktreeBranch = summary.worktreeBranch
             }
@@ -136,6 +141,9 @@ struct InspectorSideChatView: View {
         InspectorChatContent(session: session)
             .onAppear {
                 store.configuredSession(for: tabID, chat: chat, appState: appState, mainWindow: mainWindow)
+            }
+            .onChange(of: mainWindow.sideChatPlanVersionID, initial: true) { _, id in
+                session.window.sideChatPlanVersionID = id
             }
             .onChange(of: session.window.currentSessionId, initial: true) { _, id in
                 guard let id else { return }

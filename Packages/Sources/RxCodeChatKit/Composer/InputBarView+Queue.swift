@@ -100,7 +100,7 @@ extension InputBarView {
     /// plain interrupt button instead of a one-item menu.
     @ViewBuilder
     func queuedSendControl(for queued: QueuedMessage) -> some View {
-        if chatBridge.canSteer {
+        if chatBridge.isStreaming && chatBridge.canSteer {
             Menu {
                 Button {
                     steerQueuedMessage(queued.id)
@@ -135,11 +135,16 @@ extension InputBarView {
             }
             .buttonStyle(.plain)
             .disabled(queuedSendDisabled)
-            .accessibilityLabel("Interrupt and send now")
-            .help(chatBridge.agentProvider == .acp
-                ? "Interrupt and send now. This ACP response has no compatible steering capability."
-                : "Interrupt the current response and send now")
+            .accessibilityLabel(chatBridge.isStreaming ? "Interrupt and send now" : "Send now")
+            .help(queuedSendHelp)
         }
+    }
+
+    private var queuedSendHelp: LocalizedStringKey {
+        guard chatBridge.isStreaming else { return "Send this queued message now" }
+        return chatBridge.agentProvider == .acp
+            ? "Interrupt and send now. This ACP response has no compatible steering capability."
+            : "Interrupt the current response and send now"
     }
 
     var queuedHeader: some View {
@@ -150,7 +155,7 @@ extension InputBarView {
 
             Spacer(minLength: 0)
 
-            if chatBridge.canSteer {
+            if chatBridge.isStreaming && chatBridge.canSteer {
                 Menu {
                     Button {
                         steerAllQueuedAsOne()
@@ -178,8 +183,10 @@ extension InputBarView {
                 }
                 .buttonStyle(.plain)
                 .disabled(queuedSendDisabled)
-                .accessibilityLabel("Interrupt and send all now")
-                .help("Interrupt the current response and send the queued messages as one turn")
+                .accessibilityLabel(chatBridge.isStreaming ? "Interrupt and send all now" : "Send all now")
+                .help(chatBridge.isStreaming
+                    ? "Interrupt the current response and send the queued messages as one turn"
+                    : "Combine every queued message and send it as a single turn")
             }
         }
         .padding(.horizontal, 4)

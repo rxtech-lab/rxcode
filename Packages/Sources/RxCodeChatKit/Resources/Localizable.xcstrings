@@ -6582,6 +6582,9 @@
         }
       }
     },
+    "Send all now" : {
+
+    },
     "Send before the current response ends — steer it in, or interrupt" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6618,6 +6621,9 @@
     "Send Message" : {
 
     },
+    "Send now" : {
+
+    },
     "Send now — cancels current response" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6634,6 +6640,9 @@
           }
         }
       }
+    },
+    "Send this queued message now" : {
+
     },
     "Send Voice Message" : {
 

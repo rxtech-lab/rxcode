@@ -8,6 +8,23 @@ public struct ChatSession: Identifiable, Codable, Sendable {
     public static let sideChatLabel = "Side Chat"
     public static let defaultTitle = "New Session"
 
+    private static let sideChatOpening = "<main_conversation>\n"
+    private static let sideChatClosing = """
+        </main_conversation>
+        Use the main conversation as background. Answer the user's message below; do not continue the main conversation's work unless asked.
+        """
+
+    /// Keep the context sent to the backend and the format recognized on CLI replay in sync.
+    public static func sideChatPromptContext(_ body: String) -> String {
+        sideChatOpening + body + "\n" + sideChatClosing
+    }
+
+    static func removingSideChatContext(from content: String) -> String {
+        guard content.hasPrefix(sideChatOpening),
+              let end = content.range(of: "\n" + sideChatClosing + "\n\n") else { return content }
+        return String(content[end.upperBound...])
+    }
+
     public let id: String
     public let projectId: UUID
     public var title: String

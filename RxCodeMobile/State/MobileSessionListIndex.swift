@@ -1,4 +1,5 @@
 import Foundation
+import RxCodeCore
 import RxCodeSync
 
 /// Derived once when session summaries change, rather than for every visible row
@@ -15,10 +16,17 @@ struct MobileSessionListIndex {
 
     var projects: [UUID: ProjectRows] = [:]
     var streamingSessionIDs: Set<String> = []
+    /// Plan side chats reopen from the plan's history menu. Including them in
+    /// the project rows would incorrectly label them as numbered code reviews.
+    var planSideChats: [String: [SessionSummary]] = [:]
 
     init(sessions: [SessionSummary] = []) {
+        let plans = Set(sessions.lazy.filter { $0.threadLabel == ChatSession.codingPlanLabel }.map(\.id))
         for session in sessions {
-            if !session.isArchived {
+            if !session.isArchived, session.threadLabel == ChatSession.sideChatLabel,
+               let parent = session.parentThreadId, plans.contains(parent) {
+                planSideChats[parent, default: []].append(session)
+            } else if !session.isArchived {
                 projects[session.projectId, default: ProjectRows()].threadCount += 1
                 projects[session.projectId, default: ProjectRows()].sessions.append(session)
             }
@@ -29,6 +37,7 @@ struct MobileSessionListIndex {
             let previous = projects[session.projectId]?.lastActivity ?? session.updatedAt
             projects[session.projectId, default: ProjectRows()].lastActivity = max(previous, session.updatedAt)
         }
+        planSideChats = planSideChats.mapValues { $0.sorted { $0.updatedAt > $1.updatedAt } }
         for id in Array(projects.keys) {
             guard var rows = projects[id] else { continue }
             rows.sessions.sort {

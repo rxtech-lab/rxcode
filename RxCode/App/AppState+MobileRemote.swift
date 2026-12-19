@@ -457,7 +457,9 @@ extension AppState {
         let isAgentChat = isAgentProject(project.id)
         let projectIDs = resolveMobileProjectMentions(message.referencedProjectIDs, cloudIDs: message.referencedCloudProjectIDs)
         if !isAgentChat && (stateForSession(sessionID).isStreaming || stateForSession(sessionID).queueDispatchInProgress) {
-            let queued = QueuedMessage(text: text, attachments: [], referencedProjectIDs: projectIDs)
+            let versionID = summary.isSideChat ? threadStore.fetch(id: sessionID)?.sideChatPlanVersionID : nil
+            let queued = QueuedMessage(text: text, attachments: [], referencedProjectIDs: projectIDs,
+                                       sideChatPlanVersionID: versionID)
             threadStore.appendQueued(sessionKey: sessionID, message: queued)
             appendToWindowQueueMirrors(sessionID: sessionID, message: queued)
             broadcastMobileSessionStatus(sessionID: sessionID)
@@ -601,6 +603,7 @@ extension AppState {
             streamId: next.id,
             referencedProjectIDs: next.referencedProjectIDs,
             assistantMessageID: reportReplyID,
+            queuedMessages: [next],
             in: window
         )
     }

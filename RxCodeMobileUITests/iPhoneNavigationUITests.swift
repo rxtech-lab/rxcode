@@ -178,7 +178,7 @@ final class iPhoneNavigationUITests: XCTestCase {
     }
 
     @MainActor
-    func testCreateDebateAndSendFollowUp() throws {
+    private func startBackupDebate() throws -> MobileAppRobot {
         let r = try UITestRunner.launch(.phone, on: self).robot
         r.tap(r.projectsTab, "Projects")
         r.tap(r.anyProjectRow, "Project")
@@ -197,6 +197,52 @@ final class iPhoneNavigationUITests: XCTestCase {
         XCTAssertEqual(goal.value as? String, "Plan backups")
         r.tap(r.app.buttons["Start Debate"], "Start Debate")
         r.assertExists(r.app.staticTexts["Draft from the Mac"], "Mac debate contribution")
+        return r
+    }
+
+    @MainActor
+    func testPlanSideChatKeepsDebateDraftAndReopensFromHistory() throws {
+        let r = try startBackupDebate()
+        let draft = r.app.textViews["chat-input"]
+        let sideChat = r.app.buttons["debate-side-chat"]
+        r.assertExists(sideChat, "Side Chat action")
+        attachScreenshot(r.app, name: "Debate with side chat action")
+        r.tap(r.app.buttons["v1 · Planner draft"], "Earlier version")
+        r.assertExists(r.app.staticTexts["v1 · Planner draft"], "Selected plan version")
+        r.tap(draft, "Debate composer")
+        draft.typeText("Consider offline use")
+        r.tap(sideChat, "Side Chat")
+        let input = r.app.textViews["debate-side-chat-input"]
+        r.assertExists(input, "Side chat composer")
+        r.assertExists(r.app.staticTexts["v1 · Planner draft"], "Current plan version")
+        attachScreenshot(r.app, name: "Plan side chat")
+        let question = "When are files copied?"
+        r.tap(input, "Ask about this plan")
+        r.assertExists(r.app.keyboards.firstMatch, "Side chat keyboard")
+        input.typeText(question)
+        XCTAssertEqual(input.value as? String, question)
+        r.tap(r.app.buttons["debate-side-chat-send"], "Send side question")
+        let reply = r.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The plan schedules a nightly copy.")).firstMatch
+        r.assertExists(reply, "Side chat reply")
+        attachScreenshot(r.app, name: "Plan side chat reply")
+        let done = r.app.buttons["debate-side-chat-done"]
+        r.tap(done, "Close side chat")
+        r.assertExists(draft, "Original debate composer")
+        XCTAssertEqual(draft.value as? String, "Consider offline use")
+        XCTAssertTrue(r.app.staticTexts["v1 · Planner draft"].exists)
+        r.tap(r.app.buttons["Debate"], "Debate transcript")
+        XCTAssertFalse(r.app.staticTexts[question].exists)
+        XCTAssertFalse(reply.exists)
+        r.tap(sideChat, "Reopen Side Chat")
+        r.tap(r.app.buttons["debate-side-chat-history"], "Previous side chats")
+        attachScreenshot(r.app, name: "Previous side chats")
+        r.tap(r.app.buttons[question], "Previous conversation")
+        r.assertExists(reply, "Reopened side chat reply")
+    }
+
+    @MainActor
+    func testCreateDebateAndSendFollowUp() throws {
+        let r = try startBackupDebate()
         let input = r.app.textViews["chat-input"]
         r.tap(input, "Debate composer")
         input.typeText("Consider offline use")

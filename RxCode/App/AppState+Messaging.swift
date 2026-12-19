@@ -46,7 +46,10 @@ extension AppState {
         if isStreaming(in: window) {
             // Interrupting to resend an edited message — a new turn starts
             // immediately, so don't fire the session-stop hooks.
+            let projectID = window.selectedProject?.id
             await cancelStreaming(in: window, fireStopHooks: false)
+            guard window.selectedProject?.id == projectID,
+                  (window.currentSessionId ?? window.newSessionKey) == resolveCurrentSessionId(key) else { return }
         }
 
         snapshot.removeSubrange((index + 1)...)
@@ -58,6 +61,10 @@ extension AppState {
         let reconciledIDs = ProjectMentionMatcher.reconcileSelections(priorSelections, in: trimmed).compactMap(\.uuid)
         snapshot[index].referencedProjectIDs = reconciledIDs.isEmpty ? nil : reconciledIDs
 
+        // The fork only inherits the edited transcript. Queued feedback belongs
+        // to the original conversation, including its per-window draft.
+        saveQueue(in: window)
+        window.messageQueue = []
         window.currentSessionId = nil
         sessionStates.removeValue(forKey: window.newSessionKey)
         await sendPrompt(trimmed, skipAppendingUserMessage: true, initialMessages: snapshot, referencedProjectIDs: reconciledIDs, in: window)
@@ -105,7 +112,7 @@ extension AppState {
 
     // MARK: - Send Message
 
-    func send(in window: WindowState) async {
+    func send(in window: WindowState, queuedMessages: [QueuedMessage] = []) async {
         guard !isWorktreeChatReadOnly(window.currentSessionId), await checkProjectFolder(in: window) else { return }
         let prompt = window.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentAttachments = window.attachments
@@ -152,15 +159,12 @@ extension AppState {
         }
 
         let (resolvedAttachments, tempFilePaths) = AttachmentFactory.resolvingClipboardImages(currentAttachments)
-        var fullPrompt = buildPromptWithAttachments(prompt, attachments: resolvedAttachments)
-        if let context = sideChatContext(in: window) {
-            fullPrompt = context + "\n\n" + fullPrompt
-        }
+        let fullPrompt = buildPromptWithAttachments(prompt, attachments: resolvedAttachments)
 
         await sendPrompt(fullPrompt, displayText: prompt, attachments: resolvedAttachments,
                          tempFilePaths: tempFilePaths, useProjectEffortForNewChat: true,
                          deliverToActiveTurn: window.generalRoute == .agents,
-                         referencedProjectIDs: referencedProjectIDs, in: window)
+                         referencedProjectIDs: referencedProjectIDs, queuedMessages: queuedMessages, in: window)
     }
 
     /// Slash commands handled natively. Returns true if handled.
@@ -352,6 +356,7 @@ extension AppState {
         referencedProjectIDs: [UUID] = [],
         assistantMessageID: UUID? = nil,
         forceFreshSession: Bool = false,
+        queuedMessages: [QueuedMessage] = [],
         in sourceWindow: WindowState
     ) async -> UUID? {
         let resumeKey = sourceWindow.currentSessionId ?? sourceWindow.newSessionKey
@@ -378,10 +383,15 @@ extension AppState {
             window = sourceWindow
         }
 
+        // Inspector, queued and paired-device turns all pass through here. Keep
+        // background context out of the displayed question and retry payload.
+        let context = isStopHookReprompt ? nil : sideChatContext(in: window, queued: queuedMessages)
+        let planVersionID = queuedMessages.last.map(\.sideChatPlanVersionID) ?? window.sideChatPlanVersionID
+        let backendPrompt = context.map { $0 + "\n\n" + prompt } ?? prompt
         if deliverToActiveTurn, let id = window.currentSessionId,
            let activeStream = sessionStates[id]?.activeStreamId, isStreaming(in: window) {
             let activeTask = sessionStates[id]?.streamTask
-            if await steerActiveStream(text: displayText ?? prompt, attachments: attachments, preparedPrompt: prompt, in: window) {
+            if await steerActiveStream(text: displayText ?? prompt, attachments: attachments, preparedPrompt: backendPrompt, in: window) {
                 if !tempFilePaths.isEmpty {
                     Task {
                         await activeTask?.value
@@ -602,6 +612,10 @@ extension AppState {
             threadStore.upsert(allSessionSummaries[index])
         }
 
+        if window.sideChatParentSessionID != nil || (!queuedMessages.isEmpty && context != nil) {
+            rememberSideChatVersion(planVersionID, sessionID: sessionKey)
+        }
+
         // Kick off LLM title generation as soon as the first user message lands —
         // the rename runs concurrently with the stream so the sidebar title updates
         // without waiting for the assistant to reply.
@@ -680,7 +694,7 @@ extension AppState {
             await self.processStream(
                 streamId: streamId,
                 receiptMessageIDs: receiptMessageIDs,
-                prompt: prompt,
+                prompt: backendPrompt,
                 cwd: effectiveCwd,
                 cliSessionId: cliSessionId,
                 internalSessionKey: sessionKey,

@@ -600,6 +600,16 @@
         }
       }
     },
+    "%@ / %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ / %2$@"
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -5129,6 +5139,9 @@
     "Arranging Graph…" : {
 
     },
+    "Ask about the plan without posting to the debate" : {
+
+    },
     "Ask before edits, commands, and MCP tools." : {
       "localizations" : {
         "ko" : {
@@ -5149,6 +5162,9 @@
 
     },
     "Ask Host" : {
+
+    },
+    "Ask in Side Chat" : {
 
     },
     "Ask the agent about this run…" : {
@@ -15709,9 +15725,6 @@
         }
       }
     },
-    "Generate Form" : {
-
-    },
     "Generate Form…" : {
 
     },
@@ -18380,9 +18393,6 @@
       }
     },
     "Let an agent build a form from this chart's values" : {
-
-    },
-    "Let an agent fill the form for this installation" : {
 
     },
     "Let the agent decide" : {
@@ -32051,6 +32061,9 @@
     "Shows the last 24 hours of resource analytics, not billed cost. R2 storage uses the latest sample. Grant Account Analytics read access." : {
 
     },
+    "Side Chat" : {
+
+    },
     "Sign In" : {
       "localizations" : {
         "ko" : {
@@ -37445,6 +37458,9 @@
           }
         }
       }
+    },
+    "Values Form" : {
+
     },
     "Values Unavailable" : {
 

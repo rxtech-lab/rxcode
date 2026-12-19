@@ -21,6 +21,7 @@ public struct FileDiffView<LeadingHeader: View>: View {
     /// current thread; instructs `buildThreadEditDiff` to isolate this thread's hunks.
     public let preferHunks: Bool
     private let showsDiffBadge: Bool
+    private let onQueueFeedback: (@MainActor (String) -> Bool)?
     private let onClose: (() -> Void)?
     private let leadingHeader: () -> LeadingHeader
     @Environment(WindowState.self) private var windowState
@@ -42,6 +43,7 @@ public struct FileDiffView<LeadingHeader: View>: View {
         modifiedContent: String? = nil,
         preferHunks: Bool = false,
         showsDiffBadge: Bool = true,
+        onQueueFeedback: (@MainActor (String) -> Bool)? = nil,
         onClose: (() -> Void)? = nil,
         @ViewBuilder leadingHeader: @escaping () -> LeadingHeader
     ) {
@@ -54,6 +56,7 @@ public struct FileDiffView<LeadingHeader: View>: View {
         self.modifiedContent = modifiedContent
         self.preferHunks = preferHunks
         self.showsDiffBadge = showsDiffBadge
+        self.onQueueFeedback = onQueueFeedback
         self.onClose = onClose
         self.leadingHeader = leadingHeader
     }
@@ -189,6 +192,7 @@ public struct FileDiffView<LeadingHeader: View>: View {
                 lines: diffLines,
                 display: diffDisplay,
                 language: SyntaxHighlighter.language(forFilename: fileName),
+                feedback: onQueueFeedback.map { DiffView.Feedback(filePath: filePath, onQueue: $0) },
                 navigationRequest: navigationRequest,
                 onNavigationStateChange: { navigationState = $0 }
             )
@@ -378,6 +382,7 @@ public extension FileDiffView where LeadingHeader == EmptyView {
         modifiedContent: String? = nil,
         preferHunks: Bool = false,
         showsDiffBadge: Bool = true,
+        onQueueFeedback: (@MainActor (String) -> Bool)? = nil,
         onClose: (() -> Void)? = nil
     ) {
         self.init(
@@ -390,6 +395,7 @@ public extension FileDiffView where LeadingHeader == EmptyView {
             modifiedContent: modifiedContent,
             preferHunks: preferHunks,
             showsDiffBadge: showsDiffBadge,
+            onQueueFeedback: onQueueFeedback,
             onClose: onClose
         ) {
             EmptyView()

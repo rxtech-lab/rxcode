@@ -231,6 +231,9 @@ public enum DiffComputation {
         var oldLine: Int? = 1
         var newLine: Int? = 1
         var isInHunk = false
+        // A Git patch can contain an entire commit message, rename or mode
+        // change, or binary data before a hunk. Bare +/- snippets have no header.
+        let isGitPatch = lines.contains { $0.hasPrefix("diff ") }
         var result: [DiffLine] = []
         result.reserveCapacity(lines.count)
         for line in lines {
@@ -240,10 +243,13 @@ public enum DiffComputation {
                 oldLine = range?.oldStart
                 newLine = range?.newStart
                 result.append(DiffLine(text: line, kind: .hunk))
-            } else if line.hasPrefix("diff ") || line.hasPrefix("index ") || line.hasPrefix("\\ No newline") {
+            } else if line.hasPrefix("diff ") {
+                isInHunk = false
                 result.append(DiffLine(text: line, kind: .meta))
-                if line.hasPrefix("diff ") { isInHunk = false }
-            } else if !isInHunk, line.hasPrefix("+++ ") || line.hasPrefix("--- ") {
+            } else if line.hasPrefix("\\ ") || line.hasPrefix("index ") {
+                result.append(DiffLine(text: line, kind: .meta))
+            } else if !isInHunk, isGitPatch || line.hasPrefix("+++ ") || line.hasPrefix("--- ")
+                        || !line.hasPrefix("+") && !line.hasPrefix("-") && !line.hasPrefix(" ") {
                 result.append(DiffLine(text: line, kind: .meta))
             } else if line.hasPrefix("+") {
                 result.append(DiffLine(text: line, kind: .added, oldLineNumber: nil, newLineNumber: newLine))

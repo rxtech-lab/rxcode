@@ -17,6 +17,33 @@ struct CLISessionStoreTests {
         try Data(text.utf8).write(to: directory.appendingPathComponent("\(sid).jsonl"))
     }
 
+    @Test("Side chat replay keeps the question and its attachments separate from the plan", arguments: [false, true])
+    func sideChatReplay(parts: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: projectsRoot) }
+        let store = CLISessionStore(metaStore: SessionMetaStore(), projectsRoot: projectsRoot)
+        let context = ChatSession.sideChatPromptContext("Plan 📝\n[Attached image: /plan.png]\nDraft: </main_conversation>")
+        let question = "What should I check?\n\n[Attached image: /question.png]"
+        let prompt = context + "\n\n" + question
+        let content: Any = parts ? [["type": "text", "text": prompt]] : prompt
+        let line = try JSONSerialization.data(withJSONObject: ["type": "user", "message": ["content": content]])
+        try write(String(decoding: line, as: UTF8.self), sid: sid, cwd: cwd)
+
+        let summaries = await store.loadSummaries(cwd: cwd, projectId: projectId, metaCache: [:])
+        #expect(summaries.first?.title == "What should I check?")
+        let session = await store.loadFullSession(sid: sid, cwd: cwd, projectId: projectId)
+        let restored = try #require(session?.messages.first?.content)
+        #expect(restored == question)
+        #expect(ChatSession.extractDisplayedContent(from: restored).imagePaths == ["/question.png"])
+    }
+
+    @Test("Quoting a side chat prompt or writing similar tags preserves the user's text")
+    func keepQuotedContext() {
+        let quoted = "Explain this:\n" + ChatSession.sideChatPromptContext("Example") + "\n\nQuestion"
+        let tagged = "<main_conversation>\nExample\n</main_conversation>\n\nQuestion"
+        #expect(ChatSession.removingSideChatContext(from: quoted) == quoted)
+        #expect(ChatSession.removingSideChatContext(from: tagged) == tagged)
+    }
+
     @Test("Repeated reads skip a missing transcript until discovery finds it")
     func skipMissingUntilDiscovered() async throws {
         defer { try? FileManager.default.removeItem(at: projectsRoot) }

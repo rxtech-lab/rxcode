@@ -56,6 +56,62 @@ final class BranchBriefingPromptContextTests: XCTestCase {
             .contains("ide__project_briefings"))
     }
 
+    func testMarketplaceFindsSkillByDirectoryAndKeepsPluginIdentity() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "skill-alias-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = MarketplaceService(baseURL: directory)
+        let source = try await service.addCustomGitSource(url: "https://github.com/rxtech-lab/agent-skills/tree/main/skills")
+        XCTAssertEqual(source.source, MarketplaceSource(owner: "rxtech-lab", repo: "agent-skills", ref: "main"))
+        let manifest = """
+        {"name":"rxlab-agent-skills","plugins":[
+            {"name":"macos-release","source":"./","skills":["./skills/sparkle-github-release"]},
+            {"name":"chippy-mcp","source":"./","skills":["./skills/chippy-mcp","./skills/chippy-card-design"]}
+        ]}
+        """
+        let catalog = await service.parseMarketplaceCatalog(
+            data: Data(manifest.utf8), source: source.source, defaultCategory: source.defaultCategory
+        )
+        XCTAssertEqual(catalog.count, 2)
+        let plugin = try XCTUnwrap(catalog.first { $0.matchesSearch("sparkle-github-release") })
+        XCTAssertEqual(plugin.id, "rxlab-agent-skills/macos-release")
+        XCTAssertEqual(plugin.catalogName, "sparkle-github-release (macos-release)")
+        XCTAssertEqual(plugin.skillPaths, ["./skills/sparkle-github-release"])
+        XCTAssertTrue(plugin.matchesSearch("  Sparkle GitHub Release "))
+        XCTAssertTrue(plugin.matchesSearch("macos-release"))
+        XCTAssertEqual(catalog.filter { $0.matchesSearch("chippy-card-design") }.map(\.catalogName), ["chippy-mcp"])
+
+        let instructions = "---\nname: sparkle-github-release\n---\nRelease instructions"
+        let record = MarketplacePluginRecord(
+            name: plugin.name, marketplace: plugin.marketplace, marketplaceSource: plugin.marketplaceSource,
+            sourceType: plugin.sourceType, skillPaths: plugin.skillPaths, instructions: instructions, enabledProviders: [.codex]
+        )
+        let config = MarketplacePluginConfiguration(plugins: [record], customSources: [source])
+        try JSONEncoder().encode(config).write(to: directory.appending(path: "skills.json"))
+        let prompt = await service.promptContext(for: .codex)
+        XCTAssertTrue(prompt.contains("sparkle-github-release"))
+        let claudePrompt = await service.promptContext(for: .claudeCode)
+        XCTAssertFalse(claudePrompt.contains("sparkle-github-release"))
+        for name in ["sparkle-github-release", "macos-release", plugin.id] {
+            let content = try await service.skillContent(named: name, for: .codex)
+            XCTAssertEqual(content, instructions)
+        }
+        let overrides = await service.codexConfigOverrides()
+        XCTAssertTrue(overrides.contains(#"plugins."macos-release@rxlab-agent-skills".enabled=true"#))
+
+        // A skill alias must never redirect an existing plugin lookup.
+        var collision = config
+        collision.plugins.append(MarketplacePluginRecord(
+            name: "sparkle-github-release", marketplace: "other", marketplaceSource: nil, instructions: "Other instructions"
+        ))
+        try JSONEncoder().encode(collision).write(to: directory.appending(path: "skills.json"))
+        let qualifiedPrompt = await service.promptContext(for: .codex)
+        XCTAssertTrue(qualifiedPrompt.contains(plugin.id))
+        let exact = try await service.skillContent(named: "sparkle-github-release", for: .codex)
+        XCTAssertEqual(exact, "Other instructions")
+        let qualified = try await service.skillContent(named: plugin.id, for: .codex)
+        XCTAssertEqual(qualified, instructions)
+    }
+
     func testSkillCatalogSendsOnlyNamesAndToolReturnsFullInstructions() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "skill-prompt-test-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

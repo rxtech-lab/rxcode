@@ -259,17 +259,7 @@ struct SkillMarketView: View {
             plugins = plugins.filter { $0.marketplaceLabel == selectedFilter }
         }
 
-        if !searchText.isEmpty {
-            let query = searchText.lowercased()
-            plugins = plugins.filter {
-                $0.name.lowercased().contains(query) ||
-                    $0.description.lowercased().contains(query) ||
-                    $0.author.lowercased().contains(query) ||
-                    $0.category.lowercased().contains(query)
-            }
-        }
-
-        return plugins
+        return searchText.isEmpty ? plugins : plugins.filter { $0.matchesSearch(searchText) }
     }
 
     private var availableMarketplaces: [String] {
@@ -314,7 +304,7 @@ struct PluginCard: View {
             }
 
             // Name
-            Text(plugin.name)
+            Text(plugin.catalogName)
                 .font(.system(size: ClaudeTheme.size(14), weight: .semibold))
 
             // Description
@@ -459,7 +449,7 @@ struct PluginDetailView: View {
                     }
 
                     // Name
-                    Text(plugin.name)
+                    Text(plugin.catalogName)
                         .font(.system(size: ClaudeTheme.size(22), weight: .bold))
 
                     // Description
@@ -475,6 +465,9 @@ struct PluginDetailView: View {
                         infoRow(label: "Author", value: plugin.author)
                         infoRow(label: "Market", value: plugin.marketplace)
                         infoRow(label: "Category", value: plugin.categoryLabel)
+                        if plugin.skillNames.count > 1 {
+                            infoRow(label: "Skills", value: plugin.skillNames.joined(separator: ", "))
+                        }
                         if !plugin.homepage.isEmpty {
                             infoRow(label: "Homepage", value: plugin.homepage)
                         }

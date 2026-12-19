@@ -4,12 +4,13 @@ import RxCodeCore
 import os
 
 /// MainActor-scoped wrapper around the SwiftData store for `ChatThread`.
-/// AppState is the only caller; all reads/writes happen on the main actor.
+/// File edit batches use a private context per write, ordered by session.
 @MainActor
 final class ThreadStore {
     let logger = Logger(subsystem: "com.claudework", category: "ThreadStore")
     var onCodingPlansChanged: (() -> Void)?
     let context: ModelContext
+    var pendingFileEditWrites: [String: Task<Bool, Never>] = [:]
     /// Kept so background readers can open their own context over the same
     /// store — see `ThreadStoreReader`.
     let container: ModelContainer
@@ -232,8 +233,7 @@ final class ThreadStore {
         for row in orphans { context.delete(row) }
         for id in orphanIds {
             deleteTodoSnapshotRow(sessionId: id)
-            deleteFileEditRows(sessionId: id)
-            deleteDetectedToolChangeRows(sessionId: id)
+            deleteEditRecords(sessionId: id)
             deleteQueueRows(sessionKey: id)
             deletePlanDecisionRows(sessionId: id)
             deleteHookStatusRow(sessionId: id)
@@ -511,8 +511,7 @@ final class ThreadStore {
             if row.cliSessionId == nil { row.cliSessionId = newId }
         }
         renameTodoSnapshot(from: oldId, to: newId)
-        renameFileEdits(from: oldId, to: newId)
-        renameDetectedToolChanges(from: oldId, to: newId)
+        renameEditRecords(from: oldId, to: newId)
         renameQueueKey(from: oldId, to: newId)
         renamePlanDecisions(from: oldId, to: newId)
         renameHookStatus(from: oldId, to: newId)
@@ -576,8 +575,7 @@ final class ThreadStore {
         catch { logger.error("Could not remove design records: \(error.localizedDescription)"); return }
         context.delete(row)
         deleteTodoSnapshotRow(sessionId: id)
-        deleteFileEditRows(sessionId: id)
-        deleteDetectedToolChangeRows(sessionId: id)
+        deleteEditRecords(sessionId: id)
         deleteQueueRows(sessionKey: id)
         deletePlanDecisionRows(sessionId: id)
         deleteHookStatusRow(sessionId: id)
@@ -602,8 +600,7 @@ final class ThreadStore {
             for row in rows { context.delete(row) }
             for id in ids {
                 deleteTodoSnapshotRow(sessionId: id)
-                deleteFileEditRows(sessionId: id)
-                deleteDetectedToolChangeRows(sessionId: id)
+                if projectId != nil { deleteEditRecords(sessionId: id) }
                 deleteQueueRows(sessionKey: id)
                 deletePlanDecisionRows(sessionId: id)
                 deleteHookStatusRow(sessionId: id)
@@ -614,10 +611,7 @@ final class ThreadStore {
             if projectId == nil {
                 let allTodos = (try? context.fetch(FetchDescriptor<TodoSnapshot>())) ?? []
                 for row in allTodos { context.delete(row) }
-                let allEdits = (try? context.fetch(FetchDescriptor<ThreadFileEdit>())) ?? []
-                for row in allEdits { context.delete(row) }
-                let allDetected = (try? context.fetch(FetchDescriptor<ToolDetectedChangeRecord>())) ?? []
-                for row in allDetected { context.delete(row) }
+                deleteEditRecords(sessionId: nil)
                 let allQueues = (try? context.fetch(FetchDescriptor<QueuedMessageRecord>())) ?? []
                 for row in allQueues { context.delete(row) }
                 let allPlans = (try? context.fetch(FetchDescriptor<PlanDecisionRecord>())) ?? []

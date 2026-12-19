@@ -34,6 +34,33 @@ public struct MarketplacePlugin: Identifiable, Codable, Sendable, Hashable {
         case agentSkill = "agent-skill"
     }
 
+    /// A marketplace plugin can publish skills under different directory names.
+    public var skillNames: [String] {
+        guard sourceType == .skillsBundle else { return [] }
+        return skillPaths.compactMap(Self.skillName)
+    }
+
+    fileprivate static func skillName(in path: String) -> String? {
+        guard let component = path.split(separator: "/").last,
+              component.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
+        return String(component)
+    }
+
+    /// Keep the manifest name and ID unchanged for installs and provider configuration.
+    public var catalogName: String {
+        guard skillPaths.count == 1, let skill = skillNames.first, skill != name else { return name }
+        return "\(skill) (\(name))"
+    }
+
+    public func matchesSearch(_ text: String) -> Bool {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return true }
+        let slug = query.split(whereSeparator: \.isWhitespace).joined(separator: "-")
+        return name.lowercased().contains(slug)
+            || skillNames.contains { $0.lowercased().contains(slug) }
+            || [name, description, author, category].contains { $0.lowercased().contains(query) }
+    }
+
     public var categoryLabel: String {
         switch category {
         case "official": return "Official Plugin"
@@ -117,6 +144,12 @@ public struct MarketplacePluginRecord: Codable, Sendable, Hashable, Identifiable
     public var installedAt: Date
     public var isGloballyEnabled: Bool
     public var enabledProviders: Set<AgentProvider>
+
+    /// Cached instructions identify a single skill unambiguously only for a one-skill bundle.
+    public var skillName: String {
+        guard sourceType == .skillsBundle, let skillPaths, skillPaths.count == 1 else { return name }
+        return MarketplacePlugin.skillName(in: skillPaths[0]) ?? name
+    }
 
     public init(
         name: String,

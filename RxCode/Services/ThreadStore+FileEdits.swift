@@ -121,6 +121,25 @@ extension ThreadStore {
         return true
     }
 
+    func renameEditRecords(from oldId: String, to newId: String) {
+        renameFileEdits(from: oldId, to: newId)
+        renameDetectedToolChanges(from: oldId, to: newId)
+    }
+
+    func deleteEditRecords(sessionId: String?) {
+        if let sessionId {
+            deleteFileEditRows(sessionId: sessionId)
+            deleteDetectedToolChangeRows(sessionId: sessionId)
+            return
+        }
+
+        // A full reset also removes records whose thread no longer exists.
+        let edits = (try? context.fetch(FetchDescriptor<ThreadFileEdit>())) ?? []
+        let changes = (try? context.fetch(FetchDescriptor<ToolDetectedChangeRecord>())) ?? []
+        for row in edits { context.delete(row) }
+        for row in changes { context.delete(row) }
+    }
+
     func renameFileEdits(from oldId: String, to newId: String) {
         guard oldId != newId else { return }
         let rows = fetchFileEdits(sessionId: oldId)

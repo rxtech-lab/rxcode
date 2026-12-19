@@ -303,6 +303,87 @@ struct WorkspaceChangeTrackerTests {
     // MARK: - Real Git Workspace Integration Tests
 
     #if os(macOS)
+    @Test("Tool results arriving during registration never claim the checkout or ignored build products")
+    func resultsShareInitialWorkspaceScan() async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        try runShell("""
+        set -e
+        mkdir build
+        printf 'build/\\n' > .gitignore
+        printf original > tracked
+        printf source > build/tracked
+        git add .gitignore tracked
+        git add -f build/tracked
+        git -c commit.gpgsign=false commit -m seed
+        printf dirty > tracked
+        printf existing > untracked
+        printf ignored > build/output
+        """, cwd: repo.path)
+        let root = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        let tracker = WorkspaceChangeTracker(preferredRootPath: repo.path, canonicalRootPath: root)
+        let stream = UUID()
+        await withTaskGroup(of: [WorkspaceDetectedEdit].self) { group in
+            group.addTask {
+                await tracker.streamDidStart(streamId: stream, sessionKey: "initial", cwd: root)
+                return []
+            }
+            for index in 0..<8 {
+                group.addTask {
+                    await tracker.endShellSpan(
+                        streamId: stream, sessionKey: "initial", toolUseId: "early-\(index)",
+                        fallbackCommand: "python3 script.py"
+                    )
+                }
+            }
+            for await edits in group { #expect(edits.isEmpty) }
+        }
+        #expect(await tracker.gitRepoRoot == root)
+        #expect(await tracker.ledger[root + "/build/output"] == nil)
+        try runShell("printf updated > build/tracked && printf changed > build/output", cwd: repo.path)
+        await tracker.ingestFSEventPaths([root + "/build/output"])
+        let edits = await tracker.endShellSpan(
+            streamId: stream, sessionKey: "initial", toolUseId: "real", fallbackCommand: "python3 script.py"
+        )
+        #expect(edits.map(\.path) == [repo.appendingPathComponent("build/tracked").path])
+        #expect(edits.first?.beforeContent == "source")
+        await tracker.streamDidEnd(streamId: stream)
+
+        // Reuse the same tracker after an idle edit. The next turn must seed again.
+        try runShell("printf external > tracked", cwd: repo.path)
+        let next = UUID()
+        await tracker.streamDidStart(streamId: next, sessionKey: "next", cwd: root)
+        #expect(await tracker.ledger[root + "/tracked"]?.content == "external")
+        await tracker.streamDidEnd(streamId: next)
+    }
+
+    @Test("Git discovery and status failures skip attribution until a fresh baseline succeeds", arguments: ["HEAD", "index"])
+    func unavailableGitBaselineRetries(metadata: String) async throws {
+        let repo = try makeTemporaryGitRepo()
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let file = repo.appendingPathComponent(".git/\(metadata)")
+        let original = try? Data(contentsOf: file)
+        try "broken".write(to: file, atomically: true, encoding: .utf8)
+        try "existing".write(to: repo.appendingPathComponent("source"), atomically: true, encoding: .utf8)
+        let root = repo.resolvingSymlinksInPath().standardizedFileURL.path
+        let tracker = WorkspaceChangeTracker(preferredRootPath: repo.path, canonicalRootPath: root)
+        let stream = UUID()
+        await tracker.streamDidStart(streamId: stream, sessionKey: "retry", cwd: root)
+        #expect(await tracker.ledger.isEmpty)
+        if let original {
+            try original.write(to: file)
+        } else {
+            try FileManager.default.removeItem(at: file)
+        }
+        let edits = await tracker.endShellSpan(
+            streamId: stream, sessionKey: "retry", toolUseId: "first", fallbackCommand: "python3 script.py"
+        )
+        #expect(edits.isEmpty)
+        #expect(await tracker.gitRepoRoot == root)
+        #expect(await tracker.ledger[root + "/source"]?.content == "existing")
+        await tracker.streamDidEnd(streamId: stream)
+    }
+
     @Test("Unfinished Codex commands and patches share one scan and ignore unchanged and failed edits")
     func reconcileUnfinishedTools() async throws {
         let repo = try makeTemporaryGitRepo()

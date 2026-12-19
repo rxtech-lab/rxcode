@@ -2,40 +2,96 @@ import Darwin
 import Foundation
 import RxCodeCore
 
-private nonisolated final class LockedPipeBuffer: @unchecked Sendable {
-    private let lock = NSLock()
+/// Serializes non-blocking reads, EOF completion, and descriptor closure on one queue
+/// so process termination cannot race ahead of buffered pipe output.
+private nonisolated final class PipeReader: @unchecked Sendable {
+    private let queue: DispatchQueue
+    private let handle: FileHandle
+    private let source: DispatchSourceRead
     private var storage = Data()
+    private var closed = false
+    private var waiter: (continuation: CheckedContinuation<Data, Never>, timeout: DispatchWorkItem)?
 
-    func append(_ data: Data) {
-        guard !data.isEmpty else { return }
-        lock.lock()
-        storage.append(data)
-        lock.unlock()
-    }
-
-    func drainNonBlocking(from handle: FileHandle) {
+    init(handle: FileHandle, label: String) {
+        self.queue = DispatchQueue(label: label)
+        self.handle = handle
         let fd = handle.fileDescriptor
-        guard fd >= 0 else { return }
         let flags = fcntl(fd, F_GETFL)
         if flags >= 0 {
             _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        self.source = source
+        source.setEventHandler { [weak self] in
+            self?.readAvailable()
+        }
+        source.setCancelHandler { [handle] in
+            try? handle.close()
+        }
+        source.resume()
+    }
+
+    private func readAvailable() {
+        guard !closed else { return }
+        let fd = handle.fileDescriptor
+        guard fd >= 0 else {
+            finishEOF()
+            return
         }
         var chunk = [UInt8](repeating: 0, count: 4096)
         while true {
             let count = Darwin.read(fd, &chunk, chunk.count)
             if count > 0 {
-                append(Data(chunk[0..<count]))
+                storage.append(contentsOf: chunk[0..<count])
+            } else if count == 0 {
+                finishEOF()
+                return
             } else {
-                break
+                let err = errno
+                if err == EINTR { continue }
+                if err == EAGAIN || err == EWOULDBLOCK { return }
+                finishEOF()
+                return
             }
         }
     }
 
-    func snapshot() -> Data {
-        lock.lock()
-        let copy = storage
-        lock.unlock()
-        return copy
+    private func finishEOF() {
+        guard !closed else { return }
+        closed = true
+        source.cancel()
+        if let pending = waiter {
+            waiter = nil
+            pending.timeout.cancel()
+            pending.continuation.resume(returning: storage)
+        }
+    }
+
+    func finishAndRead(gracePeriod: DispatchTimeInterval = .seconds(2)) async -> Data {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if !self.closed {
+                    self.readAvailable()
+                }
+                if self.closed {
+                    continuation.resume(returning: self.storage)
+                    return
+                }
+                let timeout = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.readAvailable()
+                    self.finishEOF()
+                }
+                self.waiter = (continuation, timeout)
+                self.queue.asyncAfter(deadline: .now() + gracePeriod, execute: timeout)
+            }
+        }
+    }
+
+    func cancel() {
+        queue.async {
+            self.finishEOF()
+        }
     }
 }
 
@@ -97,7 +153,8 @@ nonisolated enum WebDesignProcess {
         arguments: [String],
         cwd: URL,
         environment: [String: String],
-        timeout: Duration = .seconds(180)
+        timeout: Duration = .seconds(180),
+        eofGracePeriod: DispatchTimeInterval = .seconds(2)
     ) async throws -> Output {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -111,27 +168,7 @@ nonisolated enum WebDesignProcess {
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
 
-        let stdoutBuffer = LockedPipeBuffer()
-        let stderrBuffer = LockedPipeBuffer()
         let state = ProcessCompletionState()
-
-        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            stdoutBuffer.append(data)
-        }
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            stderrBuffer.append(data)
-        }
-
         process.terminationHandler = { proc in
             state.finish(.success(proc.terminationStatus))
         }
@@ -139,8 +176,6 @@ nonisolated enum WebDesignProcess {
         do {
             try process.run()
         } catch {
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForReading.close()
             try? stdoutPipe.fileHandleForWriting.close()
@@ -152,6 +187,9 @@ nonisolated enum WebDesignProcess {
         try? stdoutPipe.fileHandleForWriting.close()
         try? stderrPipe.fileHandleForWriting.close()
 
+        let stdoutReader = PipeReader(handle: stdoutPipe.fileHandleForReading, label: "rxcode.webdesign.process.stdout")
+        let stderrReader = PipeReader(handle: stderrPipe.fileHandleForReading, label: "rxcode.webdesign.process.stderr")
+
         let timeoutSeconds = max(1.0, Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18)
         let timeoutTask = Task {
             try? await Task.sleep(for: timeout)
@@ -162,12 +200,8 @@ nonisolated enum WebDesignProcess {
 
         defer {
             timeoutTask.cancel()
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            stdoutBuffer.drainNonBlocking(from: stdoutPipe.fileHandleForReading)
-            stderrBuffer.drainNonBlocking(from: stderrPipe.fileHandleForReading)
-            try? stdoutPipe.fileHandleForReading.close()
-            try? stderrPipe.fileHandleForReading.close()
+            stdoutReader.cancel()
+            stderrReader.cancel()
         }
 
         let exitCode = try await withTaskCancellationHandler {
@@ -179,15 +213,13 @@ nonisolated enum WebDesignProcess {
             state.finish(.failure(CancellationError()))
         }
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = nil
-        stderrPipe.fileHandleForReading.readabilityHandler = nil
-        stdoutBuffer.drainNonBlocking(from: stdoutPipe.fileHandleForReading)
-        stderrBuffer.drainNonBlocking(from: stderrPipe.fileHandleForReading)
+        async let stdoutData = stdoutReader.finishAndRead(gracePeriod: eofGracePeriod)
+        async let stderrData = stderrReader.finishAndRead(gracePeriod: eofGracePeriod)
 
         return Output(
             exitCode: exitCode,
-            stdout: String(decoding: stdoutBuffer.snapshot(), as: UTF8.self),
-            stderr: String(decoding: stderrBuffer.snapshot(), as: UTF8.self)
+            stdout: String(decoding: await stdoutData, as: UTF8.self),
+            stderr: String(decoding: await stderrData, as: UTF8.self)
         )
     }
 }

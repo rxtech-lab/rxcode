@@ -128,7 +128,9 @@ struct RxCodeToolbarContent: ToolbarContent {
         .keyboardShortcut("4", modifiers: .command)
         .accessibilityIdentifier("toggle-inspector-button")
         .task(id: key) {
-            let count = await appState.threadStoreReader.loadVisibleFileEditCount(sessionId: key.sessionId)
+            let count = await appState.threadStoreReader.loadVisibleFileEditCount(
+                sessionId: key.sessionId, directory: appState.threadFileEditsDirectory(sessionId: key.sessionId)
+            )
             guard !Task.isCancelled, fileEditLoadID == key else { return }
             loadedFileCount = (key.sessionId, count)
         }

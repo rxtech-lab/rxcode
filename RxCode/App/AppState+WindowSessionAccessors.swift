@@ -22,6 +22,16 @@ extension AppState {
         ThreadFileEditsLoadID(sessionId: resolveCurrentSessionId(sessionId), revision: threadFileEditsRevision)
     }
 
+    func threadFileEditsDirectory(sessionId: String) -> String? {
+        let state = sessionStates[sessionId]
+        if let worktree = state?.worktreePath { return worktree }
+        if state?.isStreaming == true, let cwd = state?.activeStreamCwd { return cwd }
+        guard let summary = allSessionSummaries.first(where: { $0.id == sessionId }) else {
+            return state?.activeStreamCwd
+        }
+        return summary.worktreePath ?? sessionProject(id: summary.projectId)?.path
+    }
+
     func loadThreadDiffPreview(sessionId: String) async -> [FileEditSummary] {
         await loadThreadDiffPreview(threadFileEditsLoadID(sessionId: sessionId))
     }
@@ -32,15 +42,16 @@ extension AppState {
         }
         // The banner and inspector can request the same snapshot concurrently.
         let liveMessages = sessionStates[loadID.sessionId]?.messages ?? []
+        let directory = threadFileEditsDirectory(sessionId: loadID.sessionId)
         let read = Task { [threadStoreReader, persistence] in
-            let edits = await threadStoreReader.loadThreadDiffPreview(sessionId: loadID.sessionId)
-            let needsRecovery = edits.contains { edit in
-                (edit.hasExternalInterleaving || edit.originalContent == nil || edit.modifiedContent == nil
-                    || edit.originalContent == edit.modifiedContent)
-                    && edit.hunks.contains { $0.newLineOffset == nil }
-            }
-            guard needsRecovery else { return edits }
+            let edits = await threadStoreReader.loadThreadDiffPreview(sessionId: loadID.sessionId, directory: directory)
             return await Task.detached(priority: .userInitiated) {
+                let needsRecovery = edits.contains { edit in
+                    edit.hunks.contains { $0.newLineOffset == nil }
+                        && (edit.hasExternalInterleaving || edit.originalContent == nil || edit.modifiedContent == nil
+                            || edit.originalContent == edit.modifiedContent)
+                }
+                guard needsRecovery else { return edits }
                 let messages = liveMessages.isEmpty
                     ? persistence.loadSessionSync(sessionId: loadID.sessionId)?.messages ?? []
                     : liveMessages

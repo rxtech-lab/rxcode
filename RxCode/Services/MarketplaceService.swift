@@ -80,7 +80,7 @@ actor MarketplaceService {
             }
         }
 
-        allPlugins.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        allPlugins.sort { $0.catalogName.localizedCaseInsensitiveCompare($1.catalogName) == .orderedAscending }
 
         cachedCatalog = allPlugins
         cacheDate = Date()
@@ -176,7 +176,7 @@ actor MarketplaceService {
 
     // MARK: - Parse Catalog
 
-    private func parseMarketplaceCatalog(data: Data, source: MarketplaceSource, defaultCategory: String) -> [MarketplacePlugin] {
+    func parseMarketplaceCatalog(data: Data, source: MarketplaceSource, defaultCategory: String) -> [MarketplacePlugin] {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let marketplaceName = json["name"] as? String,
               let plugins = json["plugins"] as? [[String: Any]] else {
@@ -520,11 +520,13 @@ actor MarketplaceService {
         var names = [PetLookSkill.name]
         do {
             let records = try enabledSkillRecords(for: provider)
-            let recordsByName = Dictionary(grouping: records, by: \.name)
+            let lookupNames = records.flatMap { Set([$0.name, $0.skillName]) }
+            let counts: [String: Int] = lookupNames.reduce(into: [:]) { $0[$1, default: 0] += 1 }
             let builtInNames = [PetLookSkill.name, DocsSkill.name, ReleaseSkill.name]
             names += records.map { record in
-                if recordsByName[record.name]?.count == 1, !builtInNames.contains(record.name) {
-                    return record.name
+                let skill = record.skillName
+                if counts[skill] == 1, !builtInNames.contains(skill) {
+                    return skill
                 }
                 return record.id
             }
@@ -543,7 +545,8 @@ actor MarketplaceService {
         }
 
         let records = try enabledSkillRecords(for: provider)
-        let matches = records.filter { $0.name == name }
+        let plugins = records.filter { $0.name == name }
+        let matches = plugins.isEmpty ? records.filter { $0.skillName == name } : plugins
         guard let record = records.first(where: { $0.id == name }) ?? (matches.count == 1 ? matches.first : nil) else {
             if matches.count > 1 {
                 let names = matches.map(\.id).sorted().joined(separator: ", ")

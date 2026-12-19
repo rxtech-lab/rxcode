@@ -34,7 +34,7 @@ extension AppState {
     // MARK: - Edit & Resend
 
     func editAndResend(messageId: UUID, newContent: String, in window: WindowState) async {
-        guard !isWorktreeChatReadOnly(window.currentSessionId) else { return }
+        guard !isWorktreeChatReadOnly(window.currentSessionId), await checkProjectFolder(in: window) else { return }
         let key = window.currentSessionId ?? window.newSessionKey
         var snapshot = sessionStates[key]?.messages ?? []
         guard let index = snapshot.firstIndex(where: { $0.id == messageId }),
@@ -106,7 +106,7 @@ extension AppState {
     // MARK: - Send Message
 
     func send(in window: WindowState) async {
-        guard !isWorktreeChatReadOnly(window.currentSessionId) else { return }
+        guard !isWorktreeChatReadOnly(window.currentSessionId), await checkProjectFolder(in: window) else { return }
         let prompt = window.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentAttachments = window.attachments
         guard !prompt.isEmpty || !currentAttachments.isEmpty else { return }
@@ -228,6 +228,7 @@ extension AppState {
     // MARK: - Send Slash Command
 
     func sendSlashCommand(_ command: String, in window: WindowState) async {
+        guard await checkProjectFolder(in: window) else { return }
         let trimmed = command.trimmingCharacters(in: .whitespaces)
         if await handleNativeSlashCommand(trimmed, in: window) { return }
 

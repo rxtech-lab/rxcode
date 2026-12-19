@@ -1,0 +1,252 @@
+import RxCodeCore
+import SwiftUI
+
+struct KubernetesWindow: View {
+    static let id = "kubernetes-window"
+
+    @Environment(KubernetesModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+    @State private var autoRefresh = true
+    @State private var customNamespace = ""
+    @State private var enteringNamespace = false
+
+    var body: some View {
+        @Bindable var model = model
+        let query = model.query
+        let nodeQuery = model.nodeInspectionQuery
+        NavigationSplitView {
+            KubernetesSidebar(autoRefresh: $autoRefresh)
+        } detail: {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ClaudeTheme.background)
+                .navigationTitle(model.page.title)
+                .navigationSubtitle(model.context ?? "No context selected")
+                .toolbar { browserToolbar }
+        }
+        .inspector(isPresented: Binding(
+            get: { model.inspection != nil }, set: { if !$0 { model.inspection = nil } }
+        )) {
+            KubernetesDetail(expanded: false)
+                .id(model.inspection)
+                .inspectorColumnWidth(min: 335, ideal: 410, max: 640)
+        }
+        .accessibilityIdentifier(Self.id)
+        .sheet(isPresented: $model.addingCluster) { KubernetesAddClusterSheet() }
+        .sheet(isPresented: $model.expanded) {
+            NavigationStack {
+                KubernetesDetail(expanded: true)
+                    .navigationTitle(model.inspectedResource?.name ?? model.context ?? "Cluster")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { model.expanded = false }
+                        }
+                    }
+            }
+            .frame(minWidth: 650, idealWidth: 820, maxWidth: .infinity, minHeight: 520, idealHeight: 690, maxHeight: .infinity)
+            .appThemeForeground()
+        }
+        .onDisappear { model.forwards.stopAll() }
+        .disabled(model.busy)
+        .overlay(alignment: .bottom) { activity }
+        .sheet(item: $model.operation) { operation in
+            KubernetesActionSheet(operation: operation)
+        }
+        .alert("Kubernetes Action Failed", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK") { model.actionError = nil } } message: {
+            Text(model.actionError ?? "")
+        }
+        .alert("Filter by Namespace", isPresented: $enteringNamespace) {
+            TextField("Namespace", text: $customNamespace)
+            Button("Cancel", role: .cancel) {}
+            Button("Filter") { model.namespace = customNamespace }
+                .disabled(!customNamespace.isValidNamespace)
+        } message: {
+            Text("Enter a namespace name if you only have access to specific namespaces.")
+        }
+        .task(id: phase) {
+            if phase != .background { await model.refreshContexts() }
+        }
+        .task(id: query) { await model.load(query) }
+        .task(id: nodeQuery) {
+            if let nodeQuery { await model.loadClusterNodes(nodeQuery) }
+        }
+        .task(id: MetricsRequest(query: query, targets: model.metricTargets)) {
+            guard let context = query.context else { return }
+            for target in model.metricTargets.reversed() {
+                guard !Task.isCancelled else { return }
+                await model.sample(target, context: context)
+            }
+        }
+        .task(id: autoRefresh && phase == .active) {
+            guard autoRefresh, phase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                if !model.loading, !model.busy, model.operation == nil, !model.addingCluster, model.context != nil {
+                    await model.refresh()
+                }
+            }
+        }
+    }
+
+    private struct MetricsRequest: Equatable {
+        let query: KubernetesModel.Query
+        let targets: [KubernetesModel.Inspection]
+    }
+
+    @ToolbarContentBuilder private var browserToolbar: some ToolbarContent {
+        if model.context != nil {
+            ToolbarItem {
+                Button("Cluster Details", systemImage: "info.circle") { model.inspection = .cluster }
+                    .help("Inspect the current cluster")
+            }
+        }
+        if model.page.supportsNamespace, model.context != nil {
+            ToolbarItem {
+                Menu {
+                    Button { model.namespace = nil } label: {
+                        if model.namespace == nil { Label("All Namespaces", systemImage: "checkmark") }
+                        else { Text("All Namespaces") }
+                    }
+                    Divider()
+                    ForEach(model.resources[.namespaces] ?? []) { namespace in
+                        Button { model.namespace = namespace.name } label: {
+                            if model.namespace == namespace.name { Label(namespace.name, systemImage: "checkmark") }
+                            else { Text(namespace.name) }
+                        }
+                    }
+                    Divider()
+                    Button("Enter Namespace…") {
+                        customNamespace = model.namespace ?? ""
+                        enteringNamespace = true
+                    }
+                } label: {
+                    Label(model.namespace ?? "All Namespaces", systemImage: "square.stack.3d.up")
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .labelStyle(.titleAndIcon)
+                .help("Filter namespaced resources")
+            }
+        }
+        ToolbarItem {
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                .keyboardShortcut("r").disabled(model.loading)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if case .helm(let page) = model.page {
+            KubernetesHelmBrowser(page: page).id(page)
+        } else if let error = model.configError {
+            unavailable("Cannot Read Kubernetes Contexts", error)
+        } else if model.config == nil {
+            ProgressView("Reading kubeconfig…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.context == nil {
+            let empty = model.config?.contexts.isEmpty == true
+            unavailable(empty ? "No Kubernetes Contexts" : "Choose a Context",
+                        empty ? "Add a cluster by choosing a trusted kubeconfig file." : "Choose a context in the sidebar to browse its resources.")
+        } else if model.page == .portForwarding {
+            KubernetesPortForwarding()
+        } else if model.page.kinds.allSatisfy({ model.failures[$0] != nil }) {
+            unavailable("Couldn’t Load \(model.page.title)", model.failures[model.page.kinds[0]] ?? "")
+        } else if model.updatedAt == nil && model.page.kinds.allSatisfy({ model.resources[$0] == nil }) {
+            ProgressView("Loading \(model.page.title)…")
+        } else {
+            switch model.page {
+            case .overview, .workloads, .autoscaling: KubernetesOverview()
+            case .applications: KubernetesApplications()
+            case .pendingPods: KubernetesTable(kind: .pods, pendingOnly: true)
+            case .portForwarding, .helm: EmptyView()
+            case .resources(let kind): KubernetesTable(kind: kind).id(kind)
+            }
+        }
+    }
+
+    private func unavailable(_ title: String, _ reason: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "network.slash")
+        } description: {
+            Text(reason).textSelection(.enabled)
+        } actions: {
+            Button("Add Cluster…") { model.addingCluster = true }
+            Button("Refresh") { Task { await model.refresh() } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var activity: some View {
+        let progress = model.working ?? model.switchingTo.map { "Switching to \($0)…" }
+        if let message = progress ?? model.notice {
+            HStack {
+                if progress != nil { ProgressView().controlSize(.small) }
+                else { Image(systemName: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess) }
+                Text(message).lineLimit(2)
+            }
+            .padding().glassEffect().padding()
+            .task(id: model.notice) {
+                guard model.notice != nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { model.notice = nil }
+            }
+        }
+    }
+}
+
+private extension String {
+    var isValidNamespace: Bool {
+        count <= 63 && wholeMatch(of: /[a-z0-9](?:[-a-z0-9]*[a-z0-9])?/) != nil
+    }
+}
+
+extension KubeKind {
+    var icon: String {
+        switch self {
+        case .nodes: "server.rack"
+        case .namespaces: "square.stack.3d.up"
+        case .pods: "cube"
+        case .deployments: "square.3.layers.3d"
+        case .statefulsets: "square.stack"
+        case .daemonsets: "point.3.connected.trianglepath.dotted"
+        case .jobs: "checklist"
+        case .cronjobs: "clock.arrow.circlepath"
+        case .services: "network"
+        case .ingresses: "arrow.down.right.and.arrow.up.left"
+        case .persistentvolumeclaims: "externaldrive"
+        case .events: "waveform.path.ecg"
+        case .replicasets, .replicationcontrollers: "square.on.square"
+        case .configmaps, .resourcequotas, .limitranges: "slider.horizontal.3"
+        case .secrets: "key"
+        case .serviceaccounts: "person.crop.circle"
+        case .roles, .clusterroles, .rolebindings, .clusterrolebindings: "person.badge.key"
+        case .networkpolicies, .endpointslices, .endpoints, .ingressclasses: "network"
+        case .gatewayclasses, .gateways, .httproutes, .grpcroutes, .referencegrants: "arrow.triangle.branch"
+        case .persistentvolumes, .storageclasses, .csidrivers, .csinodes, .volumeattachments: "externaldrive"
+        case .horizontalpodautoscalers, .verticalpodautoscalers: "chart.line.uptrend.xyaxis"
+        case .deviceclasses, .resourceslices, .resourceclaims, .resourceclaimtemplates: "cpu"
+        case .customresourcedefinitions: "puzzlepiece.extension"
+        default: "doc.text"
+        }
+    }
+}
+
+extension KubeHealth {
+    var color: Color {
+        switch self {
+        case .healthy: ClaudeTheme.statusSuccess
+        case .warning: ClaudeTheme.statusWarning
+        case .failed: ClaudeTheme.statusError
+        case .neutral: ClaudeTheme.textTertiary
+        }
+    }
+}
+
+struct KubernetesStatus: View {
+    let item: KubeResource
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(item.health.color).frame(width: 7, height: 7)
+            Text(item.status).lineLimit(1)
+        }.help(item.status)
+    }
+}

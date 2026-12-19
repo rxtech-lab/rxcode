@@ -25,12 +25,14 @@ struct ComposerContextFooter: View {
                 .accessibilityLabel("Project")
                 .accessibilityValue(project.name)
 
-                Image(systemName: "chevron.compact.right")
-                    .font(.system(size: ClaudeTheme.size(10), weight: .semibold))
-                    .foregroundStyle(ClaudeTheme.textTertiary.opacity(0.7))
-                    .accessibilityHidden(true)
+                if !windowState.isProjectFolderUnavailable {
+                    Image(systemName: "chevron.compact.right")
+                        .font(.system(size: ClaudeTheme.size(10), weight: .semibold))
+                        .foregroundStyle(ClaudeTheme.textTertiary.opacity(0.7))
+                        .accessibilityHidden(true)
 
-                BranchPickerChip(style: .inline)
+                    BranchPickerChip(style: .inline)
+                }
 
                 if isWorktree(project) {
                     Text("Worktree")

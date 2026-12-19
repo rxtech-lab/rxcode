@@ -1,5 +1,48 @@
 import Foundation
 
+/// A registry address must also be unambiguous as the first component of an image reference.
+nonisolated struct RegistryEndpoint: Hashable, Sendable, Identifiable {
+    static let docker = RegistryEndpoint("docker.io")!
+    static let github = RegistryEndpoint("ghcr.io")!
+    static let presets = [docker, github]
+
+    let host: String
+    var id: String { host }
+    var name: String {
+        switch self {
+        case .docker: "Docker Hub"
+        case .github: "GitHub Container Registry"
+        default: host
+        }
+    }
+
+    init?(_ value: String) {
+        guard value.utf8.count <= 259,
+              value.wholeMatch(of: /[A-Za-z0-9]+(?:(?:[.]|-+)[A-Za-z0-9]+)*(?::[0-9]+)?/) != nil,
+              value.contains(".") || value.contains(":") || value.lowercased() == "localhost" else { return nil }
+        let parts = value.split(separator: ":")
+        guard parts[0].utf8.count <= 253,
+              parts[0].split(separator: ".").allSatisfy({ $0.utf8.count <= 63 }) else { return nil }
+        if parts.count == 2 {
+            guard let port = UInt16(parts[1]), port > 0 else { return nil }
+            host = parts[0].lowercased() + ":" + String(port)
+        } else {
+            host = value.lowercased()
+        }
+    }
+
+    func qualifying(_ input: String) -> String {
+        let parts = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        if parts.count == 2, Self(String(parts[0])) != nil { return host + "/" + parts[1] }
+        return host + "/" + parts.joined(separator: "/")
+    }
+
+    static func all(custom: Set<Self>, logins: Set<Self>?) -> [Self] {
+        presets + custom.union(logins ?? []).subtracting(presets).sorted { $0.host < $1.host }
+    }
+}
+
 /// Registry-qualified references keep a custom default registry from changing the pull target.
 nonisolated struct ContainerImageReference: Hashable, Sendable, Identifiable {
     let host: String
@@ -24,10 +67,9 @@ nonisolated struct ContainerImageReference: Hashable, Sendable, Identifiable {
         }
 
         let first = String(path.prefix { $0 != "/" })
-        if path.contains("/"), first.contains(".") || first.contains(":") || first == "localhost" {
-            guard first.wholeMatch(of: /[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*(?::[0-9]+)?/) != nil else { return nil }
-            if let port = first.split(separator: ":").dropFirst().first, (UInt16(port) ?? 0) == 0 { return nil }
-            host = first.lowercased()
+        if path.contains("/"), first.contains(".") || first.contains(":") || first.lowercased() == "localhost" {
+            guard let endpoint = RegistryEndpoint(first) else { return nil }
+            host = endpoint.host
             path.removeFirst(first.count + 1)
         } else {
             host = "docker.io"
@@ -109,7 +151,7 @@ actor OnlineContainerRegistry: ContainerRegistry {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         switch http.statusCode {
         case 200: return (data, http)
-        case 401, 403: throw ContainerServiceError("The registry requires access. Pull with your Apple container registry login.")
+        case 401, 403: throw ContainerServiceError("This metadata is not public. Pull the image using the login saved in Registries.")
         case 404: throw ContainerServiceError("Repository or version not found.")
         case 429: throw ContainerServiceError("Registry rate limit reached. Try again later.")
         default: throw ContainerServiceError("Registry request failed (HTTP \(http.statusCode)).")

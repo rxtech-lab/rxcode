@@ -153,6 +153,9 @@ extension AppState {
         if IDEToolRegistry.memoryDatabaseReadTools.contains(name) || IDEToolRegistry.memoryDatabaseWriteTools.contains(name) {
             return try await handleMemoryDatabaseTool(name, arguments: arguments, sessionKey: sessionKey)
         }
+        if let tool = IDEContainerTool(rawValue: name) {
+            return try await handleContainerTool(tool, arguments: arguments, sessionKey: sessionKey)
+        }
         if AgentToolRoles.helperTools.contains(name) {
             return try await handleHelperTool(name, arguments: arguments, sessionKey: sessionKey)
         }

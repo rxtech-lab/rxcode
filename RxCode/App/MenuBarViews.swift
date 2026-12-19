@@ -129,6 +129,10 @@ struct MenuBarContentView: View {
 
             ClaudeThemeDivider()
 
+            KubernetesMenuBarRow()
+
+            ClaudeThemeDivider()
+
             desktopPetQuickRow
 
             if !ciStatusRows.isEmpty {

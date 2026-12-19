@@ -9,6 +9,8 @@ struct UsageExtensionActionSheet: View {
     let integration: UsageIntegration
     let action: UsageExtensionStatus
     @State private var busy = false
+    @State private var reviewingAccess = false
+    private var currentAction: UsageExtensionStatus { reviewingAccess ? .approval : action }
     @State private var error: String?
     private let catalog = ExtensionCatalogController.shared
 
@@ -23,27 +25,19 @@ struct UsageExtensionActionSheet: View {
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(Text(LocalizedStringKey(action.rawValue)))
+                .navigationTitle(Text(LocalizedStringKey(currentAction.rawValue)))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(action == .permissions || action == .approval ? "Done" : "Continue") { perform() }.disabled(busy)
+                        Button(currentAction == .permissions || currentAction == .approval ? "Done" : "Continue") { perform() }.disabled(busy)
                     }
                 }
         }
         .frame(minWidth: 500, idealWidth: 620, maxWidth: .infinity, minHeight: 400, maxHeight: .infinity)
         .overlay { if busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .interactiveDismissDisabled(busy)
-        .sheet(isPresented: Binding(get: { catalog.enablementRequested }, set: { catalog.enablementRequested = $0 })) {
-            NavigationStack {
-                SystemExtensionBrowser()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("Approve in macOS")
-                    .toolbar { Button("Cancel") { catalog.enablementRequested = false } }
-            }.frame(minWidth: 540, minHeight: 480, maxHeight: .infinity)
-        }
         .task {
-            guard action == .permissions, let context = permissionContext else { return }
+            guard currentAction == .permissions, let context = permissionContext else { return }
             do {
                 try await ExtensionPermissionStore.shared.review(manifest: context.manifest, identity: context.identity)
                 await refresh()
@@ -55,9 +49,9 @@ struct UsageExtensionActionSheet: View {
     }
 
     @ViewBuilder private var content: some View {
-        if action == .permissions, let context = permissionContext {
+        if currentAction == .permissions, let context = permissionContext {
             ExtensionPermissionsView(manifest: context.manifest, identity: context.identity, editable: true)
-        } else if action == .approval {
+        } else if currentAction == .approval {
             SystemExtensionBrowser()
         } else {
             Form { LabeledContent("Integration", value: integration.title) }.formStyle(.grouped)
@@ -81,7 +75,7 @@ struct UsageExtensionActionSheet: View {
             defer { busy = false }
             do {
                 if integration.projectID == nil { try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true) }
-                switch action {
+                switch currentAction {
                 case .enable: try await catalog.setEnabled(true, id: id, workspace: workspace)
                 case .install, .blocked:
                     try await catalog.refresh()
@@ -90,6 +84,10 @@ struct UsageExtensionActionSheet: View {
                     }
                     try await catalog.install(release, workspace: workspace)
                 default: break
+                }
+                if currentAction != .approval, catalog.needsSystemEnablement.contains(id) {
+                    reviewingAccess = true
+                    return
                 }
                 await refresh()
                 dismiss()

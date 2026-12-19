@@ -29,7 +29,6 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     private(set) var unknownSigningKeyUpdates = Set<String>()
     private(set) var revocationsRefreshedAt: Date?
     private(set) var needsSystemEnablement = Set<String>()
-    var enablementRequested = false
     @ObservationIgnored private var approvalMonitor: AppExtensionPoint.Monitor?
     @ObservationIgnored private var approvedBundles = Set<String>()
 
@@ -48,14 +47,13 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             if current.contains(bundle) {
                 guard needsSystemEnablement.remove(id) != nil || !previous.contains(bundle) else { continue }
                 Task {
-                    if let root = activationRoot(id) { _ = await tools(in: root) }
+                    await refreshToolAvailability(id)
                     await refreshUsageForExtension(id)
-                    notifyToolChange()
                 }
             } else if previous.contains(bundle) {
                 needsSystemEnablement.insert(id)
                 AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: bundle)
-                notifyToolChange()
+                recordTools([], for: id, scope: nil)
             }
         }
     }
@@ -331,9 +329,9 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         try await loadInstalled(from: service)
         if installed[item.id]?.manifest?.contributes.tools?.isEmpty == false {
             authorizedRoots[item.id] = allProjects ? Self.allProjects : workspace.standardizedFileURL.resolvingSymlinksInPath().path
-            installationWorkspace[item.id] = nil
-            notifyToolChange()
         }
+        installationWorkspace[item.id] = nil
+        await refreshToolAvailability(item.id)
         await refreshUsageForExtension(item.id)
     }
 
@@ -361,7 +359,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
                 authorizedRoots[id] = allProjects ? Self.allProjects : installationWorkspace[id]?.standardizedFileURL.resolvingSymlinksInPath().path
                 installationWorkspace[id] = nil
             }
-            notifyToolChange()
+            await refreshToolAvailability(id)
         }
         if enabled {
             preparedSeeds.insert(id)
@@ -377,12 +375,13 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         let manifest = installed[id]?.manifest
         guard closing.insert(id).inserted else { throw ExtensionCatalogService.InstallError.busy }
         defer { closing.remove(id) }
-        if manifest?.contributes.tools?.isEmpty == false { notifyToolChange() }
         do { try await service.uninstall(id: id) }
         catch {
             pendingRemovals = try await service.pendingRemovals()
+            if pendingRemovals.contains(id) { recordTools([], for: id, scope: nil) }
             throw error
         }
+        recordTools([], for: id, scope: nil)
         authorizedRoots[id] = nil
         for state in usageStates.allObjects { await state.markUsageExtension(id, manifest: manifest, status: .install) }
         unknownSigningKeyUpdates.remove(id)
@@ -392,7 +391,39 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
 
     private func verifying(_ id: String) { installStatus[id] = "Verifying…" }
 
-    func notifyToolChange() {
+    // Compare what agents can discover, including checkout grants and schema changes.
+    private struct ToolSignature: Hashable {
+        let name: String
+        let description: String
+        let schema: JSONValue
+        let scope: String
+    }
+    @ObservationIgnored private var advertisedTools: [String: Set<ToolSignature>] = [:]
+    @ObservationIgnored private var toolRequests: [String: UUID] = [:]
+
+    func refreshToolAvailability(_ id: String, notify: Bool = true) async {
+        guard installationWorkspace[id] == nil, !closing.contains(id) else { return }
+        guard installed[id]?.manifest?.contributes.tools?.isEmpty == false,
+              !needsSystemEnablement.contains(id), let root = activationRoot(id),
+              let scope = authorizedRoots[id] else {
+            recordTools([], for: id, scope: nil, notify: notify)
+            return
+        }
+        let request = UUID()
+        toolRequests[id] = request
+        let available = await tools(in: root, only: id)
+        guard toolRequests[id] == request else { return }
+        recordTools(available, for: id, scope: scope, notify: notify)
+    }
+
+    func recordTools(_ tools: [IDETool], for id: String, scope: String?, notify: Bool = true) {
+        toolRequests[id] = nil
+        let current = Set(tools.map {
+            ToolSignature(name: $0.name, description: $0.description, schema: $0.inputSchema, scope: scope ?? "")
+        })
+        guard current != advertisedTools[id, default: []] else { return }
+        advertisedTools[id] = current.isEmpty ? nil : current
+        guard notify else { return }
         toolRevision += 1
         for state in usageStates.allObjects { Task { await state.managedMCPToolsDidChange() } }
     }
@@ -406,8 +437,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     func loadInstalledMetadata() async throws {
         let service = try await initialize()
         try await loadInstalled(from: service)
-        for id in authorizedRoots.keys where installed[id] != nil && !ready(id) {
-            if let root = activationRoot(id) { _ = await tools(in: root) }
+        for id in authorizedRoots.keys where installed[id] != nil && toolRequests[id] == nil && advertisedTools[id] == nil {
+            await refreshToolAvailability(id, notify: false)
         }
     }
 
@@ -487,17 +518,11 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             modelAdapterOnly: modelAdapterOnly, revalidate: {
                 let current = try await service.verifiedForActivation(id: id)
                 guard current.envelope == checked.envelope else { throw ExtensionVerificationError.codeHashMismatch }
-            }, requestEnablement: { enabled in
+            }, requestEnablement: { _ in
+                // Finish registration so Installed can show the extension while approval is pending.
+                // The discovery monitor resumes tools and usage when macOS publishes the identity.
                 self.needsSystemEnablement.insert(id)
-                defer { self.installStatus[id] = nil }
-                self.installStatus[id] = "Awaiting macOS approval…"
-                guard interactive, !self.enablementRequested else { throw ExtensionCatalogService.InstallError.disabled }
-                self.enablementRequested = true
-                defer { self.enablementRequested = false }
-                while !enabled() {
-                    guard self.enablementRequested else { throw ExtensionCatalogService.InstallError.disabled }
-                    try await Task.sleep(for: .milliseconds(250))
-                }
+                throw ExtensionCatalogService.InstallError.disabled
             })
         needsSystemEnablement.remove(id)
     }
@@ -512,7 +537,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     }
 
     func refreshUsageForExtension(_ id: String) async {
-        guard installed[id]?.manifest?.contributes.usageProviders?.isEmpty == false else { return }
+        guard !needsSystemEnablement.contains(id),
+              installed[id]?.manifest?.contributes.usageProviders?.isEmpty == false else { return }
         for state in usageStates.allObjects { await state.refreshUsageForExtension(id) }
     }
 
@@ -685,7 +711,7 @@ enum ModelAdapterActivationError: LocalizedError {
         case .missing: "Install the signed video model adapter from Settings → Extensions, then generate again."
         case .incompatible: "Update the model adapter from Settings → Extensions to a version compatible with this checkpoint and engine."
         case .disabled: "Enable the model adapter in Settings → Extensions, then generate again."
-        case .systemApproval: "Enable the model adapter in System Settings → General → Login Items & Extensions, then generate again."
+        case .systemApproval: "In RxCode Settings → Extensions → Installed, select Review Access for the model adapter, approve it, then generate again."
         case .revoked: "Install an updated model adapter from Settings → Extensions. The current signature has been revoked."
         case .timedOut: "The model adapter timed out. Check that it is enabled in Settings → Extensions, then try again."
         case .tied(let ids): "Multiple model adapters match this checkpoint. Disable the duplicate in Settings → Extensions: \(ids.joined(separator: ", "))."
@@ -715,10 +741,10 @@ extension ExtensionCatalogController {
         }
     }
 
-    func tools(in workspace: URL) async -> [IDETool] {
+    func tools(in workspace: URL, only extensionID: String? = nil) async -> [IDETool] {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
         var result: [IDETool] = []
-        for (id, item) in installed where permitted(id, root: root) {
+        for (id, item) in installed where (extensionID == nil || extensionID == id) && permitted(id, root: root) {
             guard let tools = item.manifest?.contributes.tools, !tools.isEmpty, let service else { continue }
             do {
                 if activePanel(id, root: root) == nil {

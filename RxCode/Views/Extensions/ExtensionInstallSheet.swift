@@ -11,7 +11,13 @@ struct ExtensionInstallSheet: View {
     private let operation: Operation
     private var fixedWorkspace: URL?
 
-    init(item: ExtensionCatalogItem, updating: Bool) { operation = .install(item, updating: updating) }
+    private var onInstalled: (() -> Void)?
+
+    init(item: ExtensionCatalogItem, updating: Bool, onInstalled: (() -> Void)? = nil) {
+        operation = .install(item, updating: updating)
+        self.onInstalled = onInstalled
+    }
+
     init(enabling item: InstalledExtensionMetadata, workspace: URL? = nil) {
         operation = .enable(item)
         fixedWorkspace = workspace
@@ -77,6 +83,7 @@ struct ExtensionInstallSheet: View {
     private var target: URL? { allProjects ? ExtensionCatalogController.rendererRoot : workspace }
     @State private var choices: [URL] = []
     @State private var installing = false
+    @State private var reviewingAccess = false
     @State private var error: String?
     @State private var unknownKey = false
     private let catalog = ExtensionCatalogController.shared
@@ -175,45 +182,16 @@ struct ExtensionInstallSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    VStack(alignment: .leading, spacing: 8) { scope }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-                    permissions
-                }
-                .padding(24)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .disabled(installing)
-            .accessibilityHidden(installing)
-            .overlay {
-                if installing {
-                    ExtensionInstallProgress(name: name, version: version, icon: release?.iconURL, status: status)
-                }
-            }
-            .navigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(installing) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { if let target { install(target) } } label: {
-                        Text(actionTitle)
-                    }
-                    .disabled(installing || target == nil)
-                    .accessibilityIdentifier("extension.install.confirm")
-                }
-            }
-        }
-        .sheet(isPresented: Binding(get: { catalog.enablementRequested }, set: { catalog.enablementRequested = $0 })) {
-            NavigationStack {
+            if reviewingAccess {
                 SystemExtensionBrowser()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("Approve in macOS")
-                    .toolbar { Button("Cancel") { catalog.enablementRequested = false } }
+                    .navigationTitle(name)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    }
+            } else {
+                installForm
             }
-            .frame(minWidth: 540, idealWidth: 620, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
         }
         .interactiveDismissDisabled(installing)
         .frame(minWidth: 540, idealWidth: 580, maxWidth: .infinity, minHeight: 460, idealHeight: 500, maxHeight: .infinity)
@@ -238,6 +216,39 @@ struct ExtensionInstallSheet: View {
         } message: { Text(error ?? "") }
     }
 
+    private var installForm: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                VStack(alignment: .leading, spacing: 8) { scope }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                permissions
+            }
+            .padding(24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .disabled(installing)
+        .accessibilityHidden(installing)
+        .overlay {
+            if installing {
+                ExtensionInstallProgress(name: name, version: version, icon: release?.iconURL, status: status)
+            }
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(installing) }
+            ToolbarItem(placement: .confirmationAction) {
+                Button { if let target { install(target) } } label: {
+                    Text(actionTitle)
+                }
+                .disabled(installing || target == nil)
+                .accessibilityIdentifier("extension.install.confirm")
+            }
+        }
+    }
+
     private func install(_ workspace: URL) {
         installing = true
         Task {
@@ -251,6 +262,12 @@ struct ExtensionInstallSheet: View {
                 case .enable(let item):
                     guard let id = item.manifest?.id else { throw ExtensionVerificationError.invalidPayload }
                     try await catalog.setEnabled(true, id: id, workspace: workspace, allProjects: allProjects)
+                }
+                if let onInstalled {
+                    onInstalled()
+                } else if let id = manifest?.id, catalog.needsSystemEnablement.contains(id) {
+                    reviewingAccess = true
+                    return
                 }
                 dismiss()
             }

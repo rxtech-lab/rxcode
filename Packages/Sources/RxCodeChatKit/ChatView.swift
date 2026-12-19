@@ -5,6 +5,7 @@ import RxCodeCore
 #if os(macOS)
 
 extension EnvironmentValues {
+    @Entry public var projectFolderPicker: Binding<Bool>? = nil
     @Entry public var chatReadOnlyReason: String? = nil
 }
 
@@ -13,6 +14,7 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
 
     @Environment(WindowState.self) private var windowState
     @Environment(ChatBridge.self) private var chatBridge
+    @Environment(\.projectFolderPicker) private var projectFolderPicker
     @Environment(\.chatReadOnlyReason) private var readOnlyReason
     @State private var composerExpandedWidth: CGFloat = 0
 
@@ -188,6 +190,7 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
             .accessibilityIdentifier("computer-use-session-banner")
         } else {
             InputBarView(leadingAccessory: leadingInputAccessory, footerAccessory: composerFooter, accessory: inputAccessory) {
+                missingFolderPrompt
                 aboveInputAccessory
             }
         }
@@ -232,26 +235,71 @@ public struct ChatView<InputAccessory: View, BottomAccessory: View, AboveInputAc
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            if let emptyStateSubtitle {
-                Label {
-                    Text(verbatim: emptyStateSubtitle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } icon: {
-                    Image(systemName: "folder")
+            if let emptyStateSubtitle, !windowState.isProjectFolderUnavailable || projectFolderPicker == nil {
+                if let projectFolderPicker {
+                    Button { projectFolderPicker.wrappedValue = true } label: {
+                        folderLabel(emptyStateSubtitle, editable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Change project folder — \(emptyStateSubtitle)")
+                    .accessibilityLabel("Change project folder")
+                    .accessibilityValue(emptyStateSubtitle)
+                    .accessibilityIdentifier("change-project-folder")
+                } else {
+                    folderLabel(emptyStateSubtitle, editable: false).help(emptyStateSubtitle)
                 }
-                .font(.system(size: ClaudeTheme.size(11), design: .monospaced))
-                .foregroundStyle(ClaudeTheme.textTertiary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(ClaudeTheme.surfaceSecondary.opacity(0.5)))
-                .overlay(Capsule().strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1))
-                .help(emptyStateSubtitle)
             }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func folderLabel(_ path: String, editable: Bool) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "folder")
+            Text(verbatim: path).lineLimit(1).truncationMode(.middle)
+            if editable {
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+        }
+        .font(.system(size: ClaudeTheme.size(11), design: .monospaced))
+        .foregroundStyle(ClaudeTheme.textTertiary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(ClaudeTheme.surfaceSecondary.opacity(0.5)))
+        .overlay(Capsule().strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1))
+        .contentShape(Capsule())
+    }
+
+    @ViewBuilder
+    private var missingFolderPrompt: some View {
+        if windowState.isProjectFolderUnavailable, let projectFolderPicker, let path = emptyStateSubtitle {
+            HStack(spacing: 12) {
+                Image(systemName: "folder.badge.questionmark")
+                    .font(.title2)
+                    .foregroundStyle(ClaudeTheme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Project folder unavailable")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(ClaudeTheme.textPrimary)
+                    Text(verbatim: path)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .help(path)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Choose Folder…") { projectFolderPicker.wrappedValue = true }
+                    .fixedSize()
+                    .accessibilityIdentifier("locate-project-folder")
+            }
+            .padding(12)
+            .background(ClaudeTheme.surfaceSecondary, in: .rect(cornerRadius: ClaudeTheme.cornerRadiusLarge))
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+        }
     }
 
     private var emptyStateMaxWidth: CGFloat {

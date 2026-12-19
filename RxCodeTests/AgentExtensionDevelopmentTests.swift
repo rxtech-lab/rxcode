@@ -1,4 +1,5 @@
 import ExtensionFoundation
+import ExtensionKit
 import ImageIO
 import RxCodeCore
 import RxCodeExtensionBuild
@@ -95,6 +96,66 @@ final class AgentExtensionDevelopmentTests: XCTestCase {
         } catch {
             XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("reload"), error.localizedDescription)
         }
+    }
+
+    func testToollessApprovalsDoNotReopenDismissedReconnectBanner() async throws {
+        let catalog = ExtensionCatalogController.shared
+        let provider = UUID().uuidString
+        let live = WindowState()
+        live.currentSessionId = session
+        let banner = ThreadComposerBanner().environment(state!).environment(live).frame(width: 720)
+        let host = NSHostingView(rootView: banner)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer {
+            window.close()
+            catalog.recordTools([], for: provider, scope: nil, notify: false)
+        }
+        host.layoutSubtreeIfNeeded()
+        let hiddenHeight = host.fittingSize.height
+        let tool = IDETool(name: "render", description: "Render", visibility: .alwaysIDEOnly, inputSchema: .object([:]))
+        catalog.recordTools([tool], for: provider, scope: root.path)
+        let dismiss = try await button("Dismiss", in: window)
+        XCTAssertGreaterThan(host.fittingSize.height, hiddenHeight)
+        _ = dismiss.accessibilityPerformPress?()
+        let dismissedRevision = catalog.toolRevision
+        for _ in 0..<2 {
+            await catalog.refreshToolAvailability("usage-only")
+            catalog.recordTools([], for: "usage-only", scope: nil)
+            catalog.recordTools([tool], for: provider, scope: root.path)
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while host.fittingSize.height > hiddenHeight, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertEqual(catalog.toolRevision, dismissedRevision)
+        XCTAssertEqual(host.fittingSize.height, hiddenHeight)
+
+        catalog.recordTools([], for: provider, scope: nil)
+        catalog.recordTools([], for: provider, scope: nil)
+        XCTAssertEqual(catalog.toolRevision, dismissedRevision + 1)
+        _ = try await button("Reconnect", in: window)
+        catalog.recordTools([tool], for: provider, scope: root.path)
+        XCTAssertEqual(catalog.toolRevision, dismissedRevision + 2)
+    }
+
+    func testToolBaselineIgnoresOrderingButDetectsSchemaAndScopeChanges() {
+        let catalog = ExtensionCatalogController()
+        let first = IDETool(name: "first", description: "First", visibility: .alwaysIDEOnly, inputSchema: .object([:]))
+        let second = IDETool(name: "second", description: "Second", visibility: .alwaysIDEOnly, inputSchema: .object([:]))
+        catalog.recordTools([first, second], for: "provider", scope: root.path, notify: false)
+        catalog.recordTools([second, first], for: "provider", scope: root.path)
+        XCTAssertEqual(catalog.toolRevision, 0)
+
+        let changed = IDETool(name: "first", description: "First", visibility: .alwaysIDEOnly,
+                              inputSchema: .object(["type": .string("object")]))
+        catalog.recordTools([changed, second], for: "provider", scope: root.path)
+        XCTAssertEqual(catalog.toolRevision, 1)
+        catalog.recordTools([changed, second], for: "provider", scope: "*")
+        XCTAssertEqual(catalog.toolRevision, 2)
     }
 
     func testEnablementSheetStaysInRequestingChatAndClearsWhenEnabled() async throws {
@@ -534,6 +595,19 @@ final class AgentExtensionDevelopmentTests: XCTestCase {
         var role: CFTypeRef?
         AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
         try await capture(window, name: "Extensions")
+        let review = try await button("extension.review." + build.id, in: window)
+        XCTAssertNil(findButton("extension.approvals.toggle", in: window))
+        XCTAssertNil(findButton("macOS Approvals", in: window))
+        XCTAssertTrue(review.accessibilityPerformPress?() == true)
+        try await capture(window, name: "Inline macOS Approvals")
+        XCTAssertNil(window.attachedSheet)
+        let done = try await button("extension.approvals.done", in: window)
+        func containsBrowser(_ view: NSView) -> Bool {
+            view.nextResponder is EXAppExtensionBrowserViewController || view.subviews.contains(where: containsBrowser)
+        }
+        XCTAssertTrue(containsBrowser(try XCTUnwrap(window.contentView)))
+        XCTAssertTrue(done.accessibilityPerformPress?() == true)
+        _ = try await button("extension.review." + build.id, in: window)
         let detail = try await button("extension.detail." + build.id, in: window)
         XCTAssertTrue(detail.accessibilityPerformPress?() == true)
         _ = try await button("Done", in: window, sheet: true)
@@ -569,29 +643,30 @@ final class AgentExtensionDevelopmentTests: XCTestCase {
         XCTAssertNil(window.attachedSheet)
     }
 
+    private func findButton(_ name: String, in window: NSWindow, sheet: Bool = false) -> AnyObject? {
+        var elements: [AnyObject] = (sheet ? window.attachedSheet : window).map { [$0] } ?? []
+        while let element = elements.popLast() {
+            if element.accessibilityIdentifier?() == name ||
+                ((element.accessibilityRole?() == .button || element.accessibilityRole?() == .radioButton) &&
+                    (element.accessibilityLabel?() == name || element.accessibilityTitle?() == name)) {
+                return element
+            }
+            if let children = element.accessibilityChildren?() {
+                elements.append(contentsOf: children.map { $0 as AnyObject })
+            }
+        }
+        return nil
+    }
+
     private func button(_ name: String, in window: NSWindow, sheet: Bool = false) async throws -> AnyObject {
         var role: CFTypeRef?
         AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
-        func findButton() -> AnyObject? {
-            var elements: [AnyObject] = (sheet ? window.attachedSheet : window).map { [$0] } ?? []
-            while let element = elements.popLast() {
-                if element.accessibilityIdentifier?() == name ||
-                    ((element.accessibilityRole?() == .button || element.accessibilityRole?() == .radioButton) &&
-                        (element.accessibilityLabel?() == name || element.accessibilityTitle?() == name)) {
-                    return element
-                }
-                if let children = element.accessibilityChildren?() {
-                    elements.append(contentsOf: children.map { $0 as AnyObject })
-                }
-            }
-            return nil
-        }
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
-            if let match = findButton() { return match }
+            if let match = findButton(name, in: window, sheet: sheet) { return match }
             try await Task.sleep(for: .milliseconds(30))
         } while ContinuousClock.now < deadline
-        return try XCTUnwrap(findButton(), "Missing button \(name)")
+        return try XCTUnwrap(findButton(name, in: window, sheet: sheet), "Missing button \(name)")
     }
 
     private func capture(_ window: NSWindow, name: String, contentOnly: Bool = false) async throws {

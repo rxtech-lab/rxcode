@@ -1460,6 +1460,12 @@
         }
       }
     },
+    "Change project folder" : {
+
+    },
+    "Change project folder — %@" : {
+
+    },
     "Change: %lld%%" : {
 
     },
@@ -1470,6 +1476,9 @@
 
     },
     "Choose Files…" : {
+
+    },
+    "Choose Folder…" : {
 
     },
     "Choose Plan Mode in the Add menu to draft and review an implementation plan." : {
@@ -5567,6 +5576,9 @@
       }
     },
     "Project" : {
+
+    },
+    "Project folder unavailable" : {
 
     },
     "Project Groups" : {

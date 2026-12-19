@@ -11,7 +11,8 @@ struct ExtensionsSettingsTab: View {
     @State private var installing: ExtensionCatalogItem?
     @State private var selected: InstalledExtensionMetadata?
     @State private var removal: ExtensionRemoval?
-    @State private var showingBrowser = false
+    @State private var showingApprovals = false
+    @State private var revealID: String?
     @State private var showingAPI = false
     @State private var marketplace = false
     @State private var refreshing = false
@@ -40,27 +41,32 @@ struct ExtensionsSettingsTab: View {
                 warning("macOS extension access is unavailable.").help(failure)
             }
             if let catalogError, marketplace || catalog.installed.isEmpty { warning(catalogError) }
-            if marketplace { availableSection } else { installedSection }
+            if marketplace {
+                availableSection
+            } else {
+                installedSection
+                if showingApprovals {
+                    SystemExtensionBrowser()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("extension.approvals.browser")
+                }
+            }
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .extensionRemoval($removal) { revision += 1 }
         .sheet(item: $installing) { item in
-            ExtensionInstallSheet(item: item, updating: catalog.installed[item.id] != nil)
+            ExtensionInstallSheet(item: item, updating: catalog.installed[item.id] != nil) {
+                query = ""
+                marketplace = false
+                revealID = catalog.installed[item.id]?.bundleIdentifier
+                showingApprovals = catalog.needsSystemEnablement.contains(item.id)
+                revision += 1
+            }
         }
         .sheet(item: $selected) { item in
             ExtensionDetailSheet(item: item, sceneState: appState, onUninstall: { revision += 1 })
-        }
-        .sheet(isPresented: $showingBrowser) {
-            NavigationStack {
-                SystemExtensionBrowser()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("macOS Extension Access")
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showingBrowser = false } }
-                    }
-            }
-            .frame(minWidth: 560, idealWidth: 620, minHeight: 520, idealHeight: 640)
         }
         .sheet(isPresented: $showingAPI) {
             NavigationStack {
@@ -89,6 +95,12 @@ struct ExtensionsSettingsTab: View {
     private var header: some View {
         HStack(spacing: 12) {
             Text("Extensions").font(.title2.bold())
+                .contextMenu {
+                    // macOS can omit unapproved external extensions from the list.
+                    if !marketplace && !showingApprovals {
+                        Button("macOS Approvals", systemImage: "lock.shield") { showingApprovals = true }
+                    }
+                }
             Spacer()
             Button("Extension API", systemImage: "info.circle") { showingAPI = true }
                 .labelStyle(.iconOnly).help("Extension API")
@@ -98,16 +110,11 @@ struct ExtensionsSettingsTab: View {
             }
             .labelStyle(.iconOnly).help("Refresh").disabled(refreshing)
             .overlay { if refreshing { ProgressView().controlSize(.small).background(ClaudeTheme.background) } }
-            Button("macOS Approvals…", systemImage: "lock.shield") { showingBrowser = true }
-                .buttonStyle(.bordered)
-                .help("Review access required by macOS")
-                .overlay(alignment: .topTrailing) {
-                    if let count = monitor?.state.unapprovedCount, count > 0 {
-                        Text("\(count)").font(.caption2.bold()).foregroundStyle(.white)
-                            .padding(4).background(ClaudeTheme.accent, in: Circle()).offset(x: 7, y: -8)
-                            .allowsHitTesting(false).accessibilityLabel("\(count) pending approvals")
-                    }
-                }
+            if !marketplace && showingApprovals {
+                Button("Done") { showingApprovals = false }
+                    .accessibilityIdentifier("extension.approvals.done")
+                    .help("Close macOS extension access")
+            }
         }
         .buttonStyle(.borderless)
     }
@@ -239,23 +246,30 @@ struct ExtensionsSettingsTab: View {
                     Text("Install an extension from Marketplace or create one in a project chat.")
                 } actions: {
                     if supportsCatalog { Button("Browse Marketplace") { marketplace = true } }
-                    else { Button("macOS Access…") { showingBrowser = true } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    ForEach(catalog.pendingRemovals.sorted(), id: \.self) { id in
-                        HStack {
-                            warning("Uninstall incomplete · \(catalog.installed[id]?.name ?? id)")
-                            Button("Retry Uninstall…") { removal = ExtensionRemoval(retrying: id) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        ForEach(catalog.pendingRemovals.sorted(), id: \.self) { id in
+                            HStack {
+                                warning("Uninstall incomplete · \(catalog.installed[id]?.name ?? id)")
+                                Button("Retry Uninstall…") { removal = ExtensionRemoval(retrying: id) }
+                            }
+                        }
+                        ForEach(items) { item in
+                            ExtensionRow(item: item, enabled: monitor == nil && suppliedIdentities == nil ? nil : enabledIDs.contains(item.id),
+                                         review: showingApprovals ? nil : { showingApprovals = true },
+                                         select: { selected = item }, uninstall: { removal = ExtensionRemoval(item) })
                         }
                     }
-                    ForEach(items) { item in
-                        ExtensionRow(item: item, enabled: monitor == nil && suppliedIdentities == nil ? nil : enabledIDs.contains(item.id),
-                                     select: { selected = item }, uninstall: { removal = ExtensionRemoval(item) })
-                    }
+                }
+                .onChange(of: items.map(\.id), initial: true) { _, ids in
+                    guard let revealID, ids.contains(revealID) else { return }
+                    proxy.scrollTo(revealID, anchor: .top)
+                    self.revealID = nil
                 }
             }
         }
@@ -348,6 +362,7 @@ struct APIVersionBadge: View {
 private struct ExtensionRow: View {
     let item: InstalledExtensionMetadata
     let enabled: Bool?
+    let review: (() -> Void)?
     let select: () -> Void
     let uninstall: () -> Void
     @Environment(AppState.self) private var appState
@@ -376,17 +391,21 @@ private struct ExtensionRow: View {
         }
     }
 
+    private var needsApproval: Bool {
+        guard item.verification?.blocked != true, !locallyDisabled else { return false }
+        return enabled == false || (item.verification != nil && item.manifest.map { catalog.needsSystemEnablement.contains($0.id) } == true)
+    }
+
     private var status: (String, Color) {
         if item.verification?.blocked == true { return ("Blocked", ClaudeTheme.statusWarning) }
         if locallyDisabled { return ("Disabled", .secondary) }
+        if needsApproval { return ("Needs macOS approval", ClaudeTheme.statusWarning) }
         if item.verification != nil, let id = item.manifest?.id {
-            if catalog.needsSystemEnablement.contains(id) { return ("Needs macOS approval", ClaudeTheme.statusWarning) }
             if let text = catalog.toolStatus(id) {
                 return (text, catalog.ready(id) ? .green : ClaudeTheme.statusWarning)
             }
         }
-        guard let enabled else { return ("Installed", .secondary) }
-        return enabled ? ("Enabled", .green) : ("Needs macOS access", ClaudeTheme.statusWarning)
+        return enabled == true ? ("Enabled", .green) : ("Installed", .secondary)
     }
 
     var body: some View {
@@ -410,12 +429,14 @@ private struct ExtensionRow: View {
                             .font(.callout).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    let state = status
-                    HStack(spacing: 6) {
-                        Circle().fill(state.1).frame(width: 7, height: 7)
-                        Text(verbatim: state.0).font(.callout).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(2)
+                    if !needsApproval || review == nil {
+                        let state = status
+                        HStack(spacing: 6) {
+                            Circle().fill(state.1).frame(width: 7, height: 7)
+                            Text(verbatim: state.0).font(.callout).foregroundStyle(ClaudeTheme.textSecondary).lineLimit(2)
+                        }
+                        .frame(maxWidth: 165, alignment: .trailing)
                     }
-                    .frame(maxWidth: 165, alignment: .trailing)
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
@@ -423,6 +444,12 @@ private struct ExtensionRow: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("extension.detail." + item.id)
             .help(item.bundleIdentifier)
+            if needsApproval, let review {
+                Button("Review Access", systemImage: "lock.shield", action: review)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("extension.review." + item.id)
+                    .help("Approve this extension in macOS")
+            }
             if item.isDevelopment || (item.verification?.blocked == false && item.manifest.map({ !catalog.pendingRemovals.contains($0.id) }) == true) {
                 Toggle("Enable in RxCode", isOn: Binding(
                     get: { !locallyDisabled },

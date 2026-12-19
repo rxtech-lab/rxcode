@@ -256,6 +256,11 @@ public final class WindowState {
     // MARK: - Project / Session Selection
 
     public var selectedProject: Project?
+    public var unavailableProjectPath: String?
+    public var isProjectFolderUnavailable: Bool {
+        guard let unavailableProjectPath else { return false }
+        return unavailableProjectPath == selectedProject?.path
+    }
     public var currentSessionId: String?
     public var agentHubEntryRequested = false
     public var showsWorkspaceConversation = false

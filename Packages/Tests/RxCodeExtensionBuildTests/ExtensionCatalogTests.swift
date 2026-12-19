@@ -2,7 +2,7 @@
 import CryptoKit
 import Foundation
 import Testing
-import RxCodeExtensionBuild
+@testable import RxCodeExtensionBuild
 import RxCodeExtensionDistribution
 
 private actor FixtureCatalog: ExtensionCatalog {
@@ -44,6 +44,24 @@ private actor Registrations {
 }
 
 @Suite struct ExtensionCatalogTests {
+    @Test func missingArchiveReportsHTTPStatusBeforeCheckingSize() throws {
+        let json = """
+        {"id":"app.rxlab.extensions.motionswift","name":"MotionSwift","version":"1.5.1",
+        "pluginApi":"2.0","size":25978529,"sha256":"","signatureFormat":"","signature":"","keyId":"","cdhashes":""}
+        """
+        let release = try JSONDecoder().decode(CatalogExtensionRelease.self, from: Data(json.utf8))
+        func validate(_ status: Int, _ count: Int) throws {
+            try FlowcyExtensionCatalog.validateDownload(release, status: status, byteCount: count)
+        }
+        // The storage redirect can return a short NoSuchKey response instead of the archive.
+        let missing = #expect(throws: (any Error).self) { try validate(404, 127) }
+        #expect(missing?.localizedDescription.contains("MotionSwift 1.5.1") == true)
+        #expect(missing?.localizedDescription.contains("HTTP 404") == true)
+        let truncated = #expect(throws: (any Error).self) { try validate(200, 127) }
+        #expect(truncated?.localizedDescription.contains("incomplete") == true)
+        try validate(200, release.size)
+    }
+
     @Test func optionalArtworkAndInstallerErrors() throws {
         func decode(_ extra: String) throws -> CatalogExtensionRelease {
             let json = """

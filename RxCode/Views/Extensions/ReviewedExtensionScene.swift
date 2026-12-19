@@ -70,11 +70,7 @@ struct InstalledExtensionScene: View {
                 ReviewedExtensionScene(panel: panel, scene: scene)
                     .id(ObjectIdentifier(panel.broker))
             } else if needsEnablement {
-                ContentUnavailableView {
-                    Label("macOS approval required", systemImage: "lock.shield")
-                } actions: {
-                    Button("Review macOS Access…") { enabling = true }
-                }
+                SystemExtensionBrowser()
             } else if let failure {
                 ContentUnavailableView {
                     Label("Extension unavailable", systemImage: "puzzlepiece.extension")
@@ -91,16 +87,7 @@ struct InstalledExtensionScene: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $enabling, onDismiss: { retry += 1 }) {
-            if disabled { ExtensionInstallSheet(enabling: item, workspace: workspace) }
-            else {
-                NavigationStack {
-                    SystemExtensionBrowser()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .navigationTitle("macOS Approvals")
-                        .toolbar { Button("Done") { enabling = false } }
-                }
-                .frame(minWidth: 540, minHeight: 480)
-            }
+            ExtensionInstallSheet(enabling: item, workspace: workspace)
         }
         .task(id: LoadID(item: item.id, sha256: item.verification?.sha256, blocked: item.verification?.blocked == true,
                          disabled: disabled, approval: needsEnablement, workspace: workspace, retry: retry)) {

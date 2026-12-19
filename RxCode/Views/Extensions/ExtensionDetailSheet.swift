@@ -33,7 +33,7 @@ struct ExtensionDetailSheet: View {
     }
     @Environment(\.dismiss) private var dismiss
 
-    private enum Tab: Hashable { case overview, permissions, settings }
+    private enum Tab: Hashable { case overview, permissions, settings, approvals }
     @State private var tab = Tab.overview
     private var sessions: [ActivatedExtension] {
         guard ExtensionPluginAPI.v2Enabled else { return [] }
@@ -73,12 +73,16 @@ struct ExtensionDetailSheet: View {
                         Text("Overview").tag(Tab.overview)
                         Text("Permissions").tag(Tab.permissions)
                         if manifest.contributes.settings == true { Text("Settings").tag(Tab.settings) }
+                        if tab == .approvals || (item.verification != nil && catalog.needsSystemEnablement.contains(manifest.id)) {
+                            Text("macOS Approvals").tag(Tab.approvals)
+                        }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .padding()
                     switch tab {
                     case .overview: overview
+                    case .approvals: SystemExtensionBrowser()
                     case .permissions:
                         ExtensionPermissionsView(manifest: manifest, identity: item.verification == nil ? item.bundleIdentifier : manifest.id,
                                                  editable: item.isDevelopment || item.verification != nil)
@@ -123,7 +127,7 @@ struct ExtensionDetailSheet: View {
                                 Button("Enable…") { enableSheet = true }
                             } else {
                                 if catalog.needsSystemEnablement.contains(id) {
-                                    Button("Review macOS Access…") { enableSheet = true }
+                                    Button("Review macOS Access") { tab = .approvals }
                                 } else if item.manifest?.contributes.tools?.isEmpty == false {
                                     Button(item.manifest?.isMotionSwiftRenderer == true ? "Change Project Access…" : "Choose Project or Worktree…") { enableSheet = true }
                                 }

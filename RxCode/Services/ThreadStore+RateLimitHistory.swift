@@ -51,6 +51,12 @@ extension ThreadStore {
 
     /// Task costs for one provider that finished since `since`.
     func rateLimitTaskCosts(providerRaw: String, since: Date) -> [RateLimitTaskCostSnapshot] {
+        Self.rateLimitTaskCosts(providerRaw: providerRaw, since: since, in: context)
+    }
+
+    nonisolated static func rateLimitTaskCosts(
+        providerRaw: String, since: Date, in context: ModelContext
+    ) -> [RateLimitTaskCostSnapshot] {
         let descriptor = FetchDescriptor<RateLimitTaskCost>(
             predicate: #Predicate { $0.providerRaw == providerRaw && $0.endedAt >= since },
             sortBy: [SortDescriptor(\.endedAt, order: .reverse)]

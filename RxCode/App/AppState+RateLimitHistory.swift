@@ -145,28 +145,25 @@ extension AppState {
         let now = Date.now
         let calendar = Calendar.current
         let since = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
-        let dailyBuckets = threadStore.usageBuckets(range: .month, now: now)
-        let inputs = Self.rateLimitedProviders.map { provider in
-            (
-                provider: provider,
-                costs: threadStore.rateLimitTaskCosts(providerRaw: provider.rawValue, since: since),
-                usage: cachedRateLimitUsage(for: provider)
-            )
-        }
+        let reader = threadStoreReader
+        let inputs = Self.rateLimitedProviders.map { (provider: $0, usage: cachedRateLimitUsage(for: $0)) }
         rateLimitProviderStatsTask?.cancel()
         rateLimitProviderStatsTask = Task { [weak self] in
-            let stats = await Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return }
+            let stats = await reader.read(priority: .utility) { context in
+                let dailyBuckets = ThreadStore.usageBuckets(range: .month, now: now, calendar: calendar, in: context)
                 var result: [AgentProvider: RateLimitTaskCostSummary] = [:]
                 for input in inputs {
-                    var summary = RateLimitTaskCostSummary.aggregate(input.costs, current: input.usage)
+                    let costs = ThreadStore.rateLimitTaskCosts(providerRaw: input.provider.rawValue, since: since, in: context)
+                    var summary = RateLimitTaskCostSummary.aggregate(costs, current: input.usage)
                     summary.weeklyForecast = RateLimitWeeklyForecast.estimate(
                         providerRaw: input.provider.rawValue, usage: input.usage,
-                        costs: input.costs, dailyBuckets: dailyBuckets, now: now, calendar: calendar
+                        costs: costs, dailyBuckets: dailyBuckets, now: now, calendar: calendar
                     )
                     result[input.provider] = summary
                 }
                 return result
-            }.value
+            }
             guard !Task.isCancelled, let self else { return }
             if self.rateLimitProviderStats != stats {
                 self.rateLimitProviderStats = stats

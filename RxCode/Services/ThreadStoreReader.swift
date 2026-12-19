@@ -148,9 +148,11 @@ nonisolated struct ThreadStoreReader: Sendable {
     ///
     /// Every read above goes through here, so a test that asserts this lands
     /// off the main thread covers all of them.
-    func read<T: Sendable>(_ body: @escaping @Sendable (ModelContext) -> T) async -> T {
+    func read<T: Sendable>(
+        priority: _Concurrency.TaskPriority = .userInitiated, _ body: @escaping @Sendable (ModelContext) -> T
+    ) async -> T {
         let container = container
-        return await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: priority) {
             assert(!Thread.isMainThread, "ThreadStoreReader reads must not run on the main thread")
             return body(ModelContext(container))
         }.value

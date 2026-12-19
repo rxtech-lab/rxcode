@@ -21,6 +21,36 @@ private actor OfferCountingHost: PeerManagerHost {
 
 @Suite("Peer connection recovery")
 struct PeerConnectionRecoveryTests {
+    @Test("Wake reopens a relay on the same network and leaves stopped clients alone")
+    func recoverRelayAfterWake() async {
+        let local = DeviceIdentity(privateKey: Curve25519.KeyAgreement.PrivateKey())
+        let client = SyncClient(identity: local, relayURL: URL(string: "ws://127.0.0.1:1")!)
+        let events = await client.events()
+        await client.start()
+        await client.recoverAfterWake()
+        await client.stop()
+        await client.recoverAfterWake()
+        // A second explicit disconnect delimits the events after the first stop.
+        await client.stop()
+
+        var attempts = [0]
+        for await event in events {
+            switch event {
+            case .stateChanged(.connecting):
+                attempts[attempts.count - 1] += 1
+            case .stateChanged(.disconnected):
+                if attempts.count == 2 {
+                    #expect(attempts == [2, 0])
+                    return
+                }
+                attempts.append(0)
+            default:
+                continue
+            }
+        }
+        Issue.record("Missing disconnect events")
+    }
+
     @Test("A peer offer is answered with our candidates once per peer session")
     func offerAnsweredOncePerSession() async throws {
         let local = DeviceIdentity(privateKey: Curve25519.KeyAgreement.PrivateKey())

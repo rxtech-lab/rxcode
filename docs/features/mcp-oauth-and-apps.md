@@ -3,10 +3,15 @@
 ## Authentication
 
 In Settings → MCP Servers, open a remote server's menu and choose **Authentication…**.
-Use **Sign In** to discover the authorization server and open a private browser
-session for that connection. Supply a registered public OAuth client ID if the
-server requires one. The default callback is `rxcode://mcp/oauth/callback`.
-Providers that require an HTTP callback can use the loopback sign-in flow.
+Select **Use default browser** to reuse an existing browser session, then click
+**Sign In**. This option starts enabled for Product Hunt with automatic client
+registration. The provider must accept a loopback callback at
+`http://127.0.0.1:<port>/oauth/callback`. Return to RxCode to cancel if you close
+the browser tab before finishing.
+
+Clear the checkbox to sign in privately, for example to use another account.
+Private sign-in uses `rxcode://mcp/oauth/callback` and can retry with a loopback
+callback. Supply a registered public OAuth client ID if the server requires one.
 
 RxCode validates the resource and issuer, requires PKCE S256, and checks callback
 state. The macOS Keychain stores access and refresh tokens for each server name

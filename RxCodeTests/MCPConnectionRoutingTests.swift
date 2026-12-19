@@ -198,6 +198,35 @@ final class MCPConnectionRoutingTests: XCTestCase {
     }
 }
 
+@MainActor
+final class MCPOAuthBrowserTests: XCTestCase {
+    func testDefaultBrowserPreferenceUsesProductHuntEndpointOnly() throws {
+        func prefersDefaultBrowser(_ url: String) -> Bool {
+            MCPOAuthBrowser.prefersDefaultBrowser(for: .init(
+                name: "ProductHunt", transport: .http, endpoint: url, status: .unknown
+            ))
+        }
+        XCTAssertTrue(prefersDefaultBrowser("https://mcp.producthunt.com/mcp"))
+        XCTAssertFalse(prefersDefaultBrowser("https://mcp.producthunt.com.example.org/mcp"))
+        XCTAssertFalse(prefersDefaultBrowser("https://mcp.producthunt.com/other"))
+        XCTAssertFalse(prefersDefaultBrowser("https://example.org/mcp"))
+    }
+
+    func testFailureOpeningDefaultBrowserDoesNotWaitForCallback() async throws {
+        let browser = MCPOAuthBrowser()
+        let url = try XCTUnwrap(URL(string: "https://example.org/mcp"))
+        do {
+            _ = try await browser.authorizeWithLoopback(useDefaultBrowser: true, open: { _ in false }) { redirect in
+                .init(url: url, state: "state", verifier: "verifier", clientID: "client", tokenEndpoint: url,
+                      account: .init(serverName: "fixture", resource: url), redirectURI: redirect)
+            }
+            XCTFail("Expected a browser launch failure")
+        } catch MCPOAuthService.AuthError.invalid(let message) {
+            XCTAssertEqual(message, "Could not open the sign-in browser.")
+        }
+    }
+}
+
 // MARK: - Lazy router and catalog
 
 @MainActor

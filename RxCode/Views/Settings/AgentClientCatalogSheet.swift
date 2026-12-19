@@ -82,7 +82,7 @@ struct AgentClientCatalogSheet: View {
             Text(errorMessage ?? "")
         }
         .task {
-            if manager.catalog.isEmpty { await manager.refresh() }
+            if manager.catalog.isEmpty { await appState.refreshAgentClientsFromView() }
         }
     }
 

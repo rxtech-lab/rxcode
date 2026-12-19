@@ -19,6 +19,7 @@ struct ComposerAccountSection: View {
     let onError: (String) -> Void
 
     @State private var hovering = false
+    @State private var checkedClientID: AgentClientID?
 
     private var manager: AgentClientManager { appState.agentClientManager }
 
@@ -48,20 +49,51 @@ struct ComposerAccountSection: View {
         }
     }
 
+    enum AccountDisplay {
+        case show, wait, recheck
+    }
+
+    static func display(
+        for state: AgentClientReadiness.State, loaded: Bool, refreshing: Bool, checked: Bool
+    ) -> AccountDisplay {
+        // Installation can arrive before the SDK finishes checking the login.
+        switch state {
+        case .notInstalled: return loaded ? .show : .wait
+        case .authRequired:
+            if refreshing { return .wait }
+            return checked && loaded ? .show : .recheck
+        default: return .show
+        }
+    }
+
     var body: some View {
         if let clientID {
             let readiness = manager.readiness(for: clientID)
-            if manager.hasLoaded || readiness.state != .notInstalled {
-                Group {
-                    if readiness.state == .ready {
-                        readyChip(readiness, clientID: clientID)
-                    } else {
-                        attentionChip(readiness, clientID: clientID)
+            let display = Self.display(
+                for: readiness.state, loaded: manager.hasLoaded,
+                refreshing: manager.isRefreshing, checked: checkedClientID == clientID
+            )
+            VStack(alignment: .leading, spacing: 0) {
+                if display == .show {
+                    Group {
+                        if readiness.state == .ready {
+                            readyChip(readiness, clientID: clientID)
+                        } else {
+                            attentionChip(readiness, clientID: clientID)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
+                    .padding(.horizontal, 12)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 10)
-                .padding(.horizontal, 12)
+            }
+            .task(id: clientID) {
+                if display == .recheck {
+                    await appState.refreshAgentClientsFromView(checkUpdates: false)
+                    await appState.syncFromAgentClientManager()
+                }
+                guard !Task.isCancelled else { return }
+                checkedClientID = clientID
             }
         }
     }

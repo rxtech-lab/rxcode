@@ -24,6 +24,7 @@ struct MobileSettingsTab: View {
                 headerSection
                 relaySection
                 directConnectionsSection
+                MobileAvailabilitySection(mode: $sync.awakeMode)
                 ClaudeThemeDivider()
                 pairedSection
             }

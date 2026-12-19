@@ -6,6 +6,39 @@ import RxCodeCore
 import XCTest
 @testable import RxCode
 
+@MainActor
+final class ComposerAccountSectionTests: XCTestCase {
+    func testInstallationDoesNotImplyLoginCheckFinished() {
+        let display = ComposerAccountSection.display
+        XCTAssertEqual(display(.notInstalled, false, true, false), .wait)
+        XCTAssertEqual(display(.authRequired, false, true, false), .wait)
+        XCTAssertEqual(display(.ready, false, true, false), .show)
+        XCTAssertEqual(display(.notInstalled, true, false, false), .show)
+    }
+
+    func testRecheckInterruptedOrCachedLoginBeforeShowingSignIn() {
+        for loaded in [false, true] {
+            XCTAssertEqual(ComposerAccountSection.display(
+                for: .authRequired, loaded: loaded, refreshing: false, checked: false
+            ), .recheck)
+        }
+        XCTAssertEqual(ComposerAccountSection.display(
+            for: .authRequired, loaded: true, refreshing: true, checked: true
+        ), .wait)
+        XCTAssertEqual(ComposerAccountSection.display(
+            for: .authRequired, loaded: true, refreshing: false, checked: true
+        ), .show)
+    }
+
+    func testAccountActionsRemainAvailableDuringDiscovery() {
+        for state in [AgentClientReadiness.State.ready, .authenticating, .authExpired, .disabled, .incompleteConfiguration] {
+            XCTAssertEqual(ComposerAccountSection.display(
+                for: state, loaded: true, refreshing: true, checked: false
+            ), .show)
+        }
+    }
+}
+
 final class SDKExecutionMigrationTests: XCTestCase {
     @MainActor
     func testProvidersUseSDKBackends() {

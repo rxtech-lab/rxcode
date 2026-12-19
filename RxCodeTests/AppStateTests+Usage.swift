@@ -5,6 +5,24 @@ import XCTest
 @testable import RxCode
 
 extension AppStateTests {
+    func testProviderStatsRefreshReadsLatestSavedCostsAfterCancellation() async {
+        let now = Date.now
+        let threadID = UUID().uuidString
+        appState.refreshRateLimitProviderStats()
+        for provider in [AgentProvider.claudeCode, .codex] {
+            appState.threadStore.recordRateLimitTaskCost(RateLimitTaskCost(
+                providerRaw: provider.rawValue, model: nil, projectId: nil, threadId: threadID,
+                threadTitle: "", startedAt: now, endedAt: now, fiveHourDelta: 2, sevenDayDelta: 1, concurrentRuns: 0
+            ))
+        }
+        appState.refreshRateLimitProviderStats()
+        await appState.rateLimitProviderStatsTask?.value
+        for provider in [AgentProvider.claudeCode, .codex] {
+            let stats = appState.rateLimitProviderStats[provider]
+            XCTAssertTrue(stats?.tasks.contains { $0.threadId == threadID && $0.providerRaw == provider.rawValue } == true)
+        }
+    }
+
     func testChatFooterSharesMenuBarUsageAcrossWorkspaces() async {
         let workspace = AppWorkspace(id: UUID().uuidString, name: "Second workspace", createdAt: .now, updatedAt: .now)
         let other = AppState(core: appState.core, workspace: workspace, persistence: persistence, startBackgroundServices: false)

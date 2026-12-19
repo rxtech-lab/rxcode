@@ -786,6 +786,9 @@
         }
       }
     },
+    "%@ model" : {
+
+    },
     "%@ models you upload to Hugging Face, including private ones, appear here." : {
 
     },
@@ -4575,6 +4578,9 @@
     "Annotation (optional)" : {
 
     },
+    "Another copy of RxCode is using this folder. Quit that copy before opening this one." : {
+
+    },
     "another device" : {
 
     },
@@ -7478,9 +7484,6 @@
         }
       }
     },
-    "Claude, Codex, ACP clients and local agents use these defaults. Choose Music for songs and instrumental tracks, or Narration for spoken text." : {
-
-    },
     "Clear" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7778,6 +7781,9 @@
     "Client enabled." : {
 
     },
+    "Clips and animations" : {
+
+    },
     "Clone" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7967,7 +7973,7 @@
     "Cloud filter sync needs attention" : {
 
     },
-    "Cloud generation uses your Flowcy account allowance. Agents can override model options for individual requests." : {
+    "Cloud generation uses your Flowcy allowance. Agents can override options per request." : {
 
     },
     "Cloud project: syncs through Flowcy. Click to sync now or make it local." : {
@@ -10815,6 +10821,9 @@
           }
         }
       }
+    },
+    "Default models for Claude, Codex, ACP clients, and local agents." : {
+
     },
     "Default Permission Mode" : {
       "localizations" : {
@@ -17538,6 +17547,9 @@
         }
       }
     },
+    "Keep Mac awake for mobile access" : {
+
+    },
     "Keep RxCode running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions." : {
       "localizations" : {
         "zh-Hans" : {
@@ -17598,6 +17610,9 @@
           }
         }
       }
+    },
+    "Keeping your Mac awake on battery uses more power." : {
+
     },
     "Key" : {
       "localizations" : {
@@ -23760,6 +23775,9 @@
     "Options" : {
 
     },
+    "Options require an available Flowcy model." : {
+
+    },
     "Opus 4.6 only" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -24443,6 +24461,9 @@
 
     },
     "Photo from Agent" : {
+
+    },
+    "Photos and illustrations" : {
 
     },
     "Pick" : {
@@ -28373,6 +28394,9 @@
     "RxCode Auto Review" : {
 
     },
+    "RxCode couldn’t open its data folder" : {
+
+    },
     "RxCode couldn’t save the agent’s work. Check the workspace storage and try again." : {
 
     },
@@ -31465,6 +31489,9 @@
     "Sign in with %@" : {
 
     },
+    "Sign in with a private browser session." : {
+
+    },
     "Sign in with GitHub" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -32006,6 +32033,9 @@
     "Something Went Wrong" : {
 
     },
+    "Songs and instrumentals" : {
+
+    },
     "Sort by" : {
 
     },
@@ -32049,6 +32079,9 @@
           }
         }
       }
+    },
+    "Speech and voiceovers" : {
+
     },
     "Speech Model" : {
 
@@ -36111,6 +36144,9 @@
     "Use Default" : {
 
     },
+    "Use default browser" : {
+
+    },
     "Use default Makefile lookup" : {
       "localizations" : {
         "ko" : {
@@ -36248,6 +36284,9 @@
           }
         }
       }
+    },
+    "Use your existing browser session. The server must support a local HTTP callback." : {
+
     },
     "Used" : {
       "localizations" : {
@@ -37396,6 +37435,9 @@
         }
       }
     },
+    "While plugged in" : {
+
+    },
     "Why is this delayed?" : {
       "localizations" : {
         "ko" : {
@@ -37452,6 +37494,9 @@
           }
         }
       }
+    },
+    "With a paired device and its relay enabled, RxCode can prevent idle sleep while the display is off. Keep the lid open. A sleeping Mac can’t respond to your phone." : {
+
     },
     "Work can't be assigned to this thread. Choose a project thread or a new helper." : {
 

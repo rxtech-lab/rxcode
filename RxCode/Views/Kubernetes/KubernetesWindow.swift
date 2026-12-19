@@ -17,8 +17,12 @@ struct KubernetesWindow: View {
         NavigationSplitView {
             KubernetesSidebar(autoRefresh: $autoRefresh)
         } detail: {
+            // A zero minimum keeps wide pages from overflowing the split view when the
+            // inspector opens at its ideal width; overflowing content is clipped at
+            // the trailing edge instead of shifting the sidebar and detail left.
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .clipped()
                 .background(ClaudeTheme.background)
                 .navigationTitle(model.page.title)
                 .navigationSubtitle(model.context ?? "No context selected")
@@ -151,7 +155,7 @@ struct KubernetesWindow: View {
         } else if model.page.kinds.allSatisfy({ model.failures[$0] != nil }) {
             unavailable("Couldn’t Load \(model.page.title)", model.failures[model.page.kinds[0]] ?? "")
         } else if model.updatedAt == nil && model.page.kinds.allSatisfy({ model.resources[$0] == nil }) {
-            ProgressView("Loading \(model.page.title)…")
+            ProgressView("Loading \(model.page.title)…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             switch model.page {
             case .overview, .workloads, .autoscaling: KubernetesOverview()

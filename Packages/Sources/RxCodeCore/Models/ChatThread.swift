@@ -116,9 +116,17 @@ public final class ChatThread {
 }
 
 extension ChatThread {
-    /// A missing external file makes the persisted getter raise before JSON decoding.
     public var readableCodingPlanData: Data? {
-        guard let data = RXReadExternalData({ self.codingPlanData }) else { return nil }
+        readableExternalJSON { self.codingPlanData }
+    }
+
+    public var readableUnfinishedTranscript: Data? {
+        readableExternalJSON { self.unfinishedTranscript }
+    }
+
+    /// A missing external file makes the persisted getter raise before JSON decoding.
+    private func readableExternalJSON(_ read: () -> Data?) -> Data? {
+        guard let data = RXReadExternalData(read) else { return nil }
         // Core Data can also return the unresolved binary reference itself.
         // The persisted payload is JSON, which cannot start with this control byte.
         return data.first == 0x02 ? nil : data

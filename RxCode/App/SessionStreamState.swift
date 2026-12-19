@@ -109,6 +109,14 @@ struct SessionStreamState {
     /// leaving `isStreaming`/`activeStreamId` stuck — which would block every
     /// subsequent send into the thread.
     var lastStreamEventDate: Date?
+    /// When the agent's latest message ended with no tool call left to run, so
+    /// the turn was only waiting for its `result`. Any later content event
+    /// clears it. The watchdog uses it to close a turn whose CLI hangs after
+    /// replying instead of sending `result`.
+    var replyEndedAt: Date?
+    /// The stream the watchdog stopped because its reply ended without a
+    /// `result`. The failure that stop produces completes the turn normally.
+    var stalledReplyStreamId: UUID?
     /// Stable ID reserved for the first assistant message of this stream (used by
     /// idempotent agent report delivery so retries cannot save duplicate replies).
     var pendingAssistantMessageID: UUID?
@@ -197,20 +205,18 @@ struct SessionStreamState {
     /// Effective workspace directory (`cwd`) of the currently running stream.
     var activeStreamCwd: String?
 
-    /// File-content snapshots captured the first time this session's stream
-    /// sees an Edit/MultiEdit/Write tool_use for a given path. Read
-    /// synchronously at capture time (content_block_stop / assistant tool_use
-    /// arrival) so we read the pre-edit state before the CLI executes the
-    /// tool — large files used to lose the race when the read was async and
-    /// `originalContent` would end up matching `modifiedContent`. Absence of a
-    /// key means the path hasn't been touched yet in this session; the value
-    /// can still be `nil` when the read failed (e.g. file does not exist for
-    /// a new-file Write).
+    /// First pre-edit content for each path. A missing key means untouched.
+    /// A nil value records a file that was missing or unreadable before the edit.
     var editingFileSnapshots: [String: String?] = [:]
 
     /// Immediate pre-step file content captured on every structured edit so
     /// concurrent edits on the same file by another thread can be detected.
     var latestStepSnapshots: [String: String?] = [:]
+
+    mutating func recordEditingFileSnapshots(_ snapshots: [String: String?]) {
+        editingFileSnapshots.merge(snapshots) { first, _ in first }
+        latestStepSnapshots.merge(snapshots) { _, latest in latest }
+    }
 
     mutating func setEffort(_ effort: String?) {
         self.effort = effort

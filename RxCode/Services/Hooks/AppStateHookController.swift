@@ -206,7 +206,7 @@ final class AppStateHookController: HookController {
         guard let app else { return [] }
         var seen = Set<String>()
         var ordered: [String] = []
-        for edit in app.threadStore.fetchFileEdits(sessionId: sessionId) where seen.insert(edit.path).inserted {
+        for edit in app.threadStore.visibleFileEdits(sessionId: sessionId) where seen.insert(edit.path).inserted {
             ordered.append(edit.path)
         }
         return ordered

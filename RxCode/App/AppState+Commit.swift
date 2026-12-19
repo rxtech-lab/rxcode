@@ -37,6 +37,7 @@ extension AppState {
 
     func recordThreadFileEdits(sessionId: String, paths: [String]) {
         guard !paths.isEmpty else { return }
+        threadStore.legacyShellEditFilters[sessionId]?.recordWrites(paths)
         let previous = threadFileEditPresence[sessionId]
         if previous != .previewable {
             let includesProjectFile = paths.contains { !PlanLogic.isPlanFilePath($0) }
@@ -114,7 +115,7 @@ extension AppState {
             throw CommitFilesError.unknownProject
         }
 
-        let editSummaries = threadStore.fetchFileEdits(sessionId: sessionId).map { $0.toSummary() }
+        let editSummaries = threadStore.visibleFileEdits(sessionId: sessionId).map { $0.toSummary() }
         var seen = Set<String>()
         var changedFiles: [String] = []
         var deletedFiles: [String] = []

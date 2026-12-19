@@ -173,7 +173,7 @@ extension AppState {
 
     // MARK: - Stream Event Handler
 
-    func handlePartialEvent(_ raw: String, for sessionKey: String, onAgentActivity: () -> Void) {
+    func handlePartialEvent(_ raw: String, for sessionKey: String, onAgentActivity: () -> Void) async {
         guard let data = raw.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 
@@ -252,7 +252,7 @@ extension AppState {
                 return result
             }()
             if let pending {
-                applyToolCallInput(id: pending.id, input: pending.input, for: sessionKey)
+                await applyToolCallInput(id: pending.id, input: pending.input, for: sessionKey)
             }
 
         case "message_stop":
@@ -322,7 +322,7 @@ extension AppState {
 
     /// Attach a tool call's complete arguments and run the side effects that
     /// depend on them — the pre-edit file snapshot and TodoWrite extraction.
-    func applyToolCallInput(id toolId: String, input: [String: JSONValue], for sessionKey: String) {
+    func applyToolCallInput(id toolId: String, input: [String: JSONValue], for sessionKey: String) async {
         var todos: [TodoItem]?
         var spanUpdate: (name: String, input: [String: JSONValue])?
         updateState(sessionKey) { state in
@@ -345,13 +345,6 @@ extension AppState {
                 spanUpdate = (toolName, merged)
             }
 
-            // Kick off the pre-edit file snapshot now that the tool input (and
-            // therefore `file_path`) is finally known. ACP runtimes hit
-            // `captureEditingFileSnapshot` from their `.assistant` block; the
-            // Claude streaming path never delivers `file_path` until the
-            // arguments finish, so this is the earliest point it can run.
-            Self.captureEditingFileSnapshot(toolName: toolName, input: merged, state: &state)
-
             if toolName.lowercased() == "todowrite" {
                 todos = TodoExtractor.parse(input: merged)
             }
@@ -359,6 +352,8 @@ extension AppState {
 
         if let spanUpdate {
             shellTrackerUpsertToolSpan(id: toolId, name: spanUpdate.name, input: spanUpdate.input, sessionKey: sessionKey)
+            let paths = Self.editingFilePaths(toolName: spanUpdate.name, input: spanUpdate.input)
+            await captureEditingFileSnapshots(paths, for: sessionKey)
         }
 
         if let todos {
@@ -428,6 +423,8 @@ extension AppState {
             state.pendingToolResults.removeAll()
             state.computerUseWindows.removeAll()
             state.lastStreamEventDate = nil
+            state.replyEndedAt = nil
+            state.stalledReplyStreamId = nil
             state.liveBackgroundTaskIds.removeAll()
             state.pendingSteers.removeAll()
             if fireStopHooks { state.queueFlushDeferred = false }

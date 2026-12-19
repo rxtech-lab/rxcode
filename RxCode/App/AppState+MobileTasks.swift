@@ -109,7 +109,10 @@ extension AppState {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, let self else { return }
             self.mobileTaskBoardBroadcastTasks[projectId] = nil
-            guard self.projects.contains(where: { $0.id == projectId }) else { return }
+            // Match the relay's recipient filter before loading review transcripts.
+            // A peer may have gone offline during the debounce, especially at launch.
+            guard MobileSyncService.shared.pairedDevices.contains(where: { $0.onlineState != .offline }),
+                  self.projects.contains(where: { $0.id == projectId }) else { return }
             MobileSyncService.shared.broadcastTaskBoardUpdate(await self.mobileTaskBoardSnapshot(for: projectId))
         }
     }

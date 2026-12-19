@@ -255,6 +255,41 @@ final class CodexTokenUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testStructuredEditSnapshotsPreserveOriginalAndCurrentStep() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let existing = root.appendingPathComponent("existing.txt")
+        let created = root.appendingPathComponent("new.txt")
+        try "before".write(to: existing, atomically: true, encoding: .utf8)
+
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let key = UUID().uuidString
+        app.updateState(key) {
+            $0.isStreaming = true
+            $0.activeStreamId = UUID()
+        }
+        let patch: [String: JSONValue] = ["changes": [
+            ["path": .string(existing.path)], ["path": .string(created.path)]
+        ]]
+        app.beginToolCall(id: "patch", name: "Edit", for: key)
+        await app.applyToolCallInput(id: "patch", input: patch, for: key)
+        try "after".write(to: existing, atomically: true, encoding: .utf8)
+        try "created".write(to: created, atomically: true, encoding: .utf8)
+        for file in [existing, created] {
+            app.beginToolCall(id: file.path, name: "Write", for: key)
+            await app.applyToolCallInput(id: file.path, input: ["file_path": .string(file.path)], for: key)
+        }
+
+        let state = app.stateForSession(key)
+        XCTAssertEqual(state.editingFileSnapshots[existing.path] ?? nil, "before")
+        XCTAssertTrue(state.editingFileSnapshots.keys.contains(created.path))
+        XCTAssertNil(state.editingFileSnapshots[created.path] ?? nil)
+        XCTAssertEqual(state.latestStepSnapshots[existing.path] ?? nil, "after")
+        XCTAssertEqual(state.latestStepSnapshots[created.path] ?? nil, "created")
+    }
+
+    @MainActor
     func testCodexTurnRecoversMissingCommandAndPatchResults() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -92,7 +92,7 @@ final class AgentPromptDispatchTests: XCTestCase {
         XCTAssertFalse(controller.shouldNotifyAssistantReply(sessionId: sessionID, receipt: followUp))
     }
 
-    func testAgentBubblesAreQueuedBeforeTheTurnEndsAndOnlyOnce() throws {
+    func testAgentBubblesAreQueuedBeforeTheTurnEndsAndOnlyOnce() async throws {
         let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         let agent = AgentProfile(name: "Scout")
         let sessionID = UUID().uuidString
@@ -121,7 +121,7 @@ final class AgentPromptDispatchTests: XCTestCase {
         for text in ["First bubble", "Second bubble"] {
             let toolID = UUID().uuidString
             state.beginToolCall(id: toolID, name: AgentMessagingTool.Kind.text.rawValue, for: sessionID)
-            state.applyToolCallInput(id: toolID, input: ["text": .string(text)], for: sessionID)
+            await state.applyToolCallInput(id: toolID, input: ["text": .string(text)], for: sessionID)
             let messageID = try XCTUnwrap(state.stateForSession(sessionID).messages.last?.id)
             XCTAssertEqual(state.stateForSession(sessionID).handledAgentBubbles, expectedBubbles)
 

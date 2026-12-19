@@ -51,6 +51,8 @@ extension AppState {
         }
         updateState(sessionKey) {
             $0.lastStreamEventDate = streamStart
+            $0.replyEndedAt = nil
+            $0.stalledReplyStreamId = nil
             $0.pendingAssistantMessageID = assistantMessageID
             $0.lastTurnError = nil
         }
@@ -78,6 +80,15 @@ extension AppState {
         // span on this stream consumed.
         var rateLimitMeasurement = beginRateLimitMeasurement(for: agentProvider)
         defer { endRateLimitMeasurement(rateLimitMeasurement) }
+
+        // Start the baseline alongside preflight, before the first tool can run.
+        let tracksEdits = agentProvider.staticCapabilities.contains(.fileEdit)
+        if tracksEdits {
+            shellTrackerBeginStream(streamId: streamId, sessionKey: sessionKey, cwd: cwd, agentProvider: agentProvider)
+        }
+        defer {
+            if tracksEdits { shellTrackerEndStream(streamId: streamId, sessionKey: sessionKey, cwd: cwd) }
+        }
 
         // Resolve per-backend send-request fields (MCP injection, ACP client
         // spec, model split, background context) concurrently before dispatching
@@ -168,14 +179,6 @@ extension AppState {
             }
         }
 
-        let tracksEdits = agentProvider.staticCapabilities.contains(.fileEdit)
-        if tracksEdits {
-            shellTrackerBeginStream(streamId: streamId, sessionKey: sessionKey, cwd: cwd, agentProvider: agentProvider)
-        }
-        defer {
-            if tracksEdits { shellTrackerEndStream(streamId: streamId, sessionKey: sessionKey, cwd: cwd) }
-        }
-
         sessionStates[sessionKey]?.handledAgentBubbles.removeAll()
         startFlushTimer(for: sessionKey)
 
@@ -215,7 +218,10 @@ extension AppState {
                     }
                 }
                 lastEventTime = Date()
-                updateState(sessionKey) { $0.lastStreamEventDate = lastEventTime }
+                updateState(sessionKey) {
+                    $0.lastStreamEventDate = lastEventTime
+                    if !Self.keepsReplyEnded(event) { $0.replyEndedAt = nil }
+                }
 
                 guard !Task.isCancelled else {
                     logger.info("[Stream:UI] task cancelled after \(eventCount) events")
@@ -318,6 +324,8 @@ extension AppState {
                             || providerOwnsThreadId(agentProvider, threadId: sessionKey)
                         if ownsThreadId {
                             if sessionKey != sid {
+                                await awaitPendingShellDetections(for: sessionKey)
+                                guard sessionStates[sessionKey]?.activeStreamId == streamId else { return false }
                                 promoteStreamingThread(from: sessionKey, to: sid, cwd: cwd, in: window)
                                 sessionKey = sid
                                 startFlushTimer(for: sid)
@@ -375,6 +383,7 @@ extension AppState {
                     }
 
                     var assistantToolUses: [(String, String, [String: JSONValue])] = []
+                    var snapshotPaths: [String] = []
                     updateState(sessionKey) { state in
                         // Text fallback: only buffer text when no text_delta has been received in
                         // this turn. Normally content_block_delta(text_delta) is the primary path.
@@ -394,19 +403,7 @@ extension AppState {
                                 }
                             case .toolUse(let id, let name, let input):
                                 state.isThinking = false
-                                // Kick off a file-content snapshot before any Edit/Write
-                                // tool actually runs. The detached read races with the
-                                // CLI's file write — on typical small source files the
-                                // read wins, giving us the true pre-edit state to diff
-                                // against. The persistence step (in `flushPendingUpdates`
-                                // when the tool_result lands) awaits this task, so we
-                                // capture whatever the read produced even if it lost
-                                // the race.
-                                Self.captureEditingFileSnapshot(
-                                    toolName: name,
-                                    input: input,
-                                    state: &state
-                                )
+                                snapshotPaths += Self.editingFilePaths(toolName: name, input: input)
                                 // Merge updates by id: ACP agents may re-emit the same toolUse
                                 // with additional input (e.g. diff content arriving via a
                                 // follow-up tool_call_update). Patch the existing block in
@@ -448,6 +445,16 @@ extension AppState {
                     }
                     for (id, name, input) in assistantToolUses {
                         shellTrackerUpsertToolSpan(id: id, name: name, input: input, sessionKey: sessionKey)
+                    }
+                    if !snapshotPaths.isEmpty {
+                        await captureEditingFileSnapshots(snapshotPaths, for: sessionKey)
+                        guard sessionStates[sessionKey]?.activeStreamId == streamId else { continue }
+                    }
+                    if Self.keepsReplyEnded(event) {
+                        updateState(sessionKey) { state in
+                            guard state.replyEndedAt == nil, !state.hasUnfinishedToolCall else { return }
+                            state.replyEndedAt = lastEventTime
+                        }
                     }
                     recordStreamPartialResponseIfNeeded(streamId: streamId, sessionId: sessionKey)
 
@@ -495,7 +502,21 @@ extension AppState {
                         }
                     }
 
-                case .result(let resultEvent):
+                case .result(var resultEvent):
+                    if resultEvent.isError, stateForSession(sessionKey).stalledReplyStreamId == streamId {
+                        // The watchdog stopped a CLI that hung after its reply.
+                        // The reply is complete, so the stop is not a failure.
+                        logger.info("[Stream:UI] event #\(eventCount) .result from stopping a stalled reply; completing turn")
+                        _ = await consumeAgentStderr(agentProvider: agentProvider, streamId: streamId)
+                        reportedError = nil
+                        retryAllowed = false
+                        resultEvent = ResultEvent(
+                            durationMs: resultEvent.durationMs, totalCostUsd: resultEvent.totalCostUsd,
+                            sessionId: resultEvent.sessionId, isError: false, totalTurns: resultEvent.totalTurns,
+                            usage: resultEvent.usage, contextWindow: resultEvent.contextWindow,
+                            originKind: resultEvent.originKind
+                        )
+                    }
                     if !resultEvent.isError { markPromptRead() }
                     if let percentage = resultEvent.contextWindow?.usedPercentage, percentage.isFinite {
                         updateState(sessionKey) { $0.lastTurnContextUsedPercentage = max(0, min(100, percentage)) }
@@ -638,14 +659,16 @@ extension AppState {
                     beginToolCall(id: id, name: name, for: sessionKey)
 
                 case .toolCallInput(let id, let input):
-                    applyToolCallInput(id: id, input: input, for: sessionKey)
+                    await applyToolCallInput(id: id, input: input, for: sessionKey)
+                    guard sessionStates[sessionKey]?.activeStreamId == streamId else { continue }
                     recordStreamPartialResponseIfNeeded(streamId: streamId, sessionId: sessionKey)
 
                 case .unknown(let raw):
                     if eventCount <= 5 || eventCount % 100 == 0 {
                         logger.debug("[Stream:UI] event #\(eventCount) .unknown (gap=\(String(format: "%.1f", gap))s, len=\(raw.count))")
                     }
-                    handlePartialEvent(raw, for: sessionKey, onAgentActivity: markPromptRead)
+                    await handlePartialEvent(raw, for: sessionKey, onAgentActivity: markPromptRead)
+                    guard sessionStates[sessionKey]?.activeStreamId == streamId else { continue }
                     recordStreamPartialResponseIfNeeded(streamId: streamId, sessionId: sessionKey)
                 }
             }

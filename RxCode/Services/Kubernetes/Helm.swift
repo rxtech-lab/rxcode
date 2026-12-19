@@ -1,11 +1,26 @@
 import Foundation
 
 nonisolated struct Helm: Sendable {
-    struct Chart: Decodable, Identifiable, Sendable {
+    struct Chart: Decodable, Identifiable, Sendable, Hashable {
         let name: String
         let version: String
         let description: String?
+        var appVersion: String? = nil
         var id: String { name }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, version, description
+            case appVersion = "app_version"
+        }
+
+        /// The repository alias, the part before the slash.
+        var repositoryName: String { String(name.prefix { $0 != "/" }) }
+        /// The chart name without its repository alias.
+        var shortName: String { String(name.split(separator: "/").last ?? Substring(name)) }
+
+        func with(version: String, appVersion: String?) -> Chart {
+            Chart(name: name, version: version, description: description, appVersion: appVersion)
+        }
 
         var isInstallable: Bool {
             name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*/) != nil &&
@@ -71,6 +86,25 @@ nonisolated struct Helm: Sendable {
 
     func charts() async throws -> [Chart] {
         try await read(["search", "repo"])
+    }
+
+    /// Every version of `chart` in its repository index, newest first.
+    func versions(of chart: Chart) async throws -> [Chart] {
+        guard chart.isInstallable else { throw Failure("The chart name is invalid.") }
+        let all: [Chart] = try await read(["search", "repo", chart.name, "--versions"])
+        return all.filter { $0.name == chart.name && $0.isInstallable }
+    }
+
+    enum ShowPart: String, Sendable { case chart, readme, values }
+
+    /// `helm show` output for one chart version: its Chart.yaml, README or default values.
+    func show(_ part: ShowPart, chart: Chart) async throws -> String {
+        guard chart.isInstallable else { throw Failure("The chart name or version is invalid.") }
+        return try await run(["show", part.rawValue, chart.name, "--version=\(chart.version)"])
+    }
+
+    func metadata(of chart: Chart) async throws -> ChartMetadata {
+        ChartMetadata(yaml: try await show(.chart, chart: chart))
     }
 
     func plugins() async throws -> [Plugin] {
@@ -176,7 +210,7 @@ nonisolated struct Helm: Sendable {
     }
 
     func install(chart: Chart, release: String, context: String, namespace: String,
-                 createNamespace: Bool = false, values: URL? = nil, repository: Repository? = nil) async throws {
+                 createNamespace: Bool = false, values: [URL] = [], repository: Repository? = nil) async throws {
         guard chart.isInstallable, Self.validRelease(release), Self.validNamespace(namespace),
               Self.validContext(context) else {
             throw Failure("Check the chart, release name, context and namespace.")
@@ -186,16 +220,23 @@ nonisolated struct Helm: Sendable {
             "--kube-context=\(context)", "--namespace=\(namespace)"
         ]
         if createNamespace { arguments.append("--create-namespace") }
-        if let values {
-            guard values.isFileURL, values.path.hasPrefix("/"), !values.path.contains("\0") else {
+        // Later files take precedence, so callers pass overrides last.
+        for file in values {
+            guard file.isFileURL, file.path.hasPrefix("/"), !file.path.contains("\0") else {
                 throw Failure("Choose a local values file.")
             }
-            arguments.append("--values=\(values.path)")
+            arguments.append("--values=\(file.path)")
         }
         // A repository alias can be repointed while the user reviews the installation.
         if let repository {
-            guard try await self.repository(for: chart) == repository,
-                  try await charts().contains(where: { $0.name == chart.name && $0.version == chart.version }) else {
+            guard try await self.repository(for: chart) == repository else {
+                throw Failure("The chart or repository changed. Refresh the chart list and review it again.")
+            }
+            func listed(_ items: [Chart]) -> Bool { items.contains { $0.name == chart.name && $0.version == chart.version } }
+            // The latest version is in the search results; older ones need the full version list.
+            var found = listed(try await charts())
+            if !found { found = listed(try await versions(of: chart)) }
+            guard found else {
                 throw Failure("The chart or repository changed. Refresh the chart list and review it again.")
             }
         }
@@ -222,15 +263,16 @@ nonisolated struct Helm: Sendable {
         }
         try Task.checkCancellation()
         let installing = arguments.first == "install"
+        let showing = arguments.first == "show"
         let installingPlugin = arguments.starts(with: ["plugin", "install"])
         // A local directory matching repo/chart takes precedence over the chart repository.
         let cwd = FileManager.default.homeDirectoryForCurrentUser
-        if installing, FileManager.default.fileExists(atPath: cwd.appendingPathComponent(arguments[2]).path) {
+        if installing || showing, FileManager.default.fileExists(atPath: cwd.appendingPathComponent(arguments[2]).path) {
             throw Failure("A local path shadows this Helm chart. Rename the file or directory before installing.")
         }
         let result = try await WebDesignProcess.run(
             executable: executable, arguments: arguments, cwd: cwd, environment: environment,
-            timeout: .seconds(installing || installingPlugin ? 330 : 60)
+            timeout: .seconds(installing || installingPlugin ? 330 : showing ? 120 : 60)
         )
         guard result.exitCode != 0 else { return result.stdout }
         // Diagnostics and release notes can contain credentials and chart values.
@@ -250,7 +292,13 @@ nonisolated struct Helm: Sendable {
         if installingPlugin {
             throw Failure("Helm could not install the plugin. Check the source, version and signature requirements of your Helm installation.")
         }
+        if showing {
+            throw Failure("Helm could not download the chart details. Check your connection and the repository.")
+        }
         if installing {
+            if text.contains("yaml:") || text.contains("unmarshal") {
+                throw Failure("Helm could not read the chart values. Check the YAML syntax and value types before retrying.")
+            }
             throw Failure("Helm could not install the chart. Check the namespace, chart values and release status before retrying.")
         }
         throw Failure("Helm failed (exit \(result.exitCode)). Check your configuration and connection.")

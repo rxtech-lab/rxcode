@@ -41,26 +41,11 @@ extension AppState {
 
     // MARK: - Editing File Snapshot Capture
 
-    /// Detects Edit/MultiEdit/Write tool_use events and reads the target
-    /// file's current contents **synchronously** so the pre-edit snapshot is
-    /// captured before the CLI starts executing the tool. The result is cached
-    /// on `state.editingFileSnapshots` keyed by absolute path; only the FIRST
-    /// tool_use per (session, path) updates `editingFileSnapshots` — later edits
-    /// in the same thread keep diffing against the original snapshot, while
-    /// `state.latestStepSnapshots` always records the immediate pre-step content
-    /// so external concurrent edits on the same file can be detected.
-    ///
-    /// Handles both the Claude/Anthropic shape (`file_path` in input) and the
-    /// Codex `changes: [{ path, diff }]` shape. Tools that don't touch files
-    /// (Bash, Read, etc.) are skipped.
-    nonisolated static func captureEditingFileSnapshot(
-        toolName: String,
-        input: [String: JSONValue],
-        state: inout SessionStreamState
-    ) {
+    /// Claude supplies a single file_path. A Codex patch can touch multiple paths.
+    nonisolated static func editingFilePaths(toolName: String, input: [String: JSONValue]) -> [String] {
         let nameLower = toolName.lowercased()
         let editToolNames: Set<String> = ["edit", "multiedit", "multi_edit", "write"]
-        guard editToolNames.contains(nameLower) else { return }
+        guard editToolNames.contains(nameLower) else { return [] }
 
         var paths: [String] = []
         if let path = input["file_path"]?.stringValue {
@@ -75,12 +60,26 @@ extension AppState {
             }
         }
 
-        for path in paths {
-            let content = try? String(contentsOfFile: path, encoding: .utf8)
-            if state.editingFileSnapshots[path] == nil {
-                state.editingFileSnapshots[path] = content
-            }
-            state.latestStepSnapshots[path] = content
+        return paths
+    }
+
+    /// Keep this turn's event processing ordered while the UI continues to run.
+    /// A cancelled turn must never contribute snapshots to its replacement.
+    func captureEditingFileSnapshots(_ paths: [String], for sessionKey: String) async {
+        guard !paths.isEmpty, let streamID = sessionStates[sessionKey]?.activeStreamId else { return }
+        let snapshots = await Self.readEditingFileSnapshots(paths)
+        guard !Task.isCancelled, sessionStates[sessionKey]?.activeStreamId == streamID else { return }
+        sessionStates[sessionKey]?.recordEditingFileSnapshots(snapshots)
+    }
+
+    @concurrent private static func readEditingFileSnapshots(_ paths: [String]) async -> [String: String?] {
+        var snapshots: [String: String?] = [:]
+        for path in paths where snapshots[path] == nil {
+            if Task.isCancelled { break }
+            // Keep a missing file as an explicit nil, so a later edit cannot
+            // supply an incorrect original for a file created in this turn.
+            snapshots.updateValue(try? String(contentsOfFile: path, encoding: .utf8), forKey: path)
         }
+        return snapshots
     }
 }

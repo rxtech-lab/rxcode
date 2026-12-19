@@ -71,7 +71,7 @@ extension AppState {
         // Files this thread touched, de-duplicated in first-seen order.
         var seen = Set<String>()
         var changedFiles: [String] = []
-        for edit in threadStore.fetchFileEdits(sessionId: sessionId) where seen.insert(edit.path).inserted {
+        for edit in threadStore.visibleFileEdits(sessionId: sessionId) where seen.insert(edit.path).inserted {
             changedFiles.append(edit.path)
         }
 

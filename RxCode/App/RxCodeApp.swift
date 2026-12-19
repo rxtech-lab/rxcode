@@ -333,6 +333,7 @@ struct RxCodeApp: App {
         Window("Kubernetes", id: KubernetesWindow.id) {
             KubernetesWindow()
                 .environment(kubernetes)
+                .environment(appState)
                 .frame(minWidth: 900, minHeight: 600)
                 .containerBackground(ClaudeTheme.background, for: .window)
                 .appThemeForeground()

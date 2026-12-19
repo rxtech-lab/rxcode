@@ -315,7 +315,10 @@ public enum ShellCommandClassifier {
 
     private static func classifyBuildOrTest(prog: String, args: [String]) -> ShellCommandDisposition? {
         switch prog {
-        case "xcodebuild", "pytest", "jest", "vitest", "mocha":
+        case "xcodebuild":
+            let options = args.filter { $0 != "2>&1" && $0 != "1>&2" && $0 != "2>/dev/null" }
+            return options == ["-version"] ? .readOnly : .buildOrTest
+        case "pytest", "jest", "vitest", "mocha":
             return .buildOrTest
         case "swiftlint":
             return args.contains(where: { $0 == "--fix" || $0 == "--autocorrect" }) ? .mutatingOrUnknown : .buildOrTest
@@ -371,13 +374,9 @@ public enum ShellCommandClassifier {
                 var nextIdx = i + 1
                 if nextIdx < chars.count, chars[nextIdx] == ">" || chars[nextIdx] == "|" { nextIdx += 1 }
                 // Ignore descriptor dup `>&1`, `>&2`, `>&-`
-                if nextIdx < chars.count, chars[nextIdx] == "&" {
-                    let afterAmp = nextIdx + 1
-                    if afterAmp < chars.count, chars[afterAmp].isNumber || chars[afterAmp] == "-" {
-                        i = afterAmp + 1
-                        continue
-                    }
-                    nextIdx += 1
+                if let end = descriptorDuplicationEnd(in: chars, at: i) {
+                    i = end
+                    continue
                 }
                 while nextIdx < chars.count, chars[nextIdx] == " " || chars[nextIdx] == "\t" { nextIdx += 1 }
                 if String(chars[nextIdx...]).hasPrefix("/dev/null") {
@@ -389,6 +388,20 @@ public enum ShellCommandClassifier {
             i += 1
         }
         return false
+    }
+
+    private static func descriptorDuplicationEnd(in chars: [Character], at index: Int) -> Int? {
+        guard index + 2 < chars.count, chars[index + 1] == "&" else { return nil }
+        var end = index + 2
+        if chars[end] == "-" {
+            end += 1
+        } else {
+            guard chars[end].isNumber else { return nil }
+            while end < chars.count, chars[end].isNumber { end += 1 }
+        }
+        // A filename starting with a digit is still an output redirection.
+        guard end == chars.count || chars[end].isWhitespace || ";|&<>".contains(chars[end]) else { return nil }
+        return end
     }
 
     private static func splitShellSegments(_ command: String) -> [String] {
@@ -425,6 +438,12 @@ public enum ShellCommandClassifier {
                     if !trimmed.isEmpty { segments.append(trimmed) }
                     current = ""
                     i += 1
+                    continue
+                }
+                // The ampersand in a descriptor duplication (2>&1) does not start a command.
+                if c == ">", let end = descriptorDuplicationEnd(in: chars, at: i) {
+                    current.append(contentsOf: chars[i..<end])
+                    i = end
                     continue
                 }
                 if c == "|" || c == "&" {

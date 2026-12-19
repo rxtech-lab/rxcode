@@ -23,7 +23,7 @@ extension WorkspaceChangeTracker {
         let components = relPath.split(separator: "/").map(String.init)
         guard let fileName = components.last, !fileName.isEmpty else { return false }
 
-        for segment in components.dropLast() where Self.ignoredDirectoryNames.contains(segment) {
+        for segment in components.dropLast() where Self.isIgnoredDirectory(segment) {
             return false
         }
 

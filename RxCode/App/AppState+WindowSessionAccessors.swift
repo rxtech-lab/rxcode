@@ -43,8 +43,11 @@ extension AppState {
         // The banner and inspector can request the same snapshot concurrently.
         let liveMessages = sessionStates[loadID.sessionId]?.messages ?? []
         let directory = threadFileEditsDirectory(sessionId: loadID.sessionId)
+        let filter = threadStore.legacyShellEditFilters[loadID.sessionId]
         let read = Task { [threadStoreReader, persistence] in
-            let edits = await threadStoreReader.loadThreadDiffPreview(sessionId: loadID.sessionId, directory: directory)
+            let edits = await threadStoreReader.loadThreadDiffPreview(
+                sessionId: loadID.sessionId, directory: directory, excluding: filter
+            )
             return await Task.detached(priority: .userInitiated) {
                 let needsRecovery = edits.contains { edit in
                     edit.hunks.contains { $0.newLineOffset == nil }

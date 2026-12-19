@@ -20,6 +20,13 @@ extension AppState {
     /// CPU when the stream is healthy.
     static let streamInactivityPollInterval: UInt64 = 15 * 1_000_000_000
 
+    /// Seconds a Claude Code turn may wait for its `result` after the reply
+    /// has ended with no tool call left to run. The CLI normally sends it as
+    /// soon as its Stop hooks finish; some runs hang there instead and keep
+    /// the thread streaming until the inactivity timeout. The reply is already
+    /// in the transcript by then, so stopping the CLI loses nothing.
+    static let stalledReplyTimeout: TimeInterval = 120
+
     /// Spawn a background poller that unblocks the session when the agent goes
     /// silent without finishing. Without this, a dead/wedged CLI would leave
     /// `isStreaming`/`activeStreamId` set forever — every subsequent send into
@@ -55,6 +62,18 @@ extension AppState {
 
                 guard state.isStreaming, state.activeStreamId == streamId else { return }
 
+                if Self.isStalledAfterReply(state, provider: agentProvider, now: Date()) {
+                    let wait = Int(Date().timeIntervalSince(state.replyEndedAt ?? Date()))
+                    self.logger.error("[Stream:Watchdog] reply ended \(wait)s ago with no result on session=\(currentKey, privacy: .public) stream=\(streamId) — stopping the CLI to complete the turn")
+                    self.sessionStates[currentKey]?.stalledReplyStreamId = streamId
+                    // The stop makes the backend report a failure, which the
+                    // stream loop turns into a normal completion. The
+                    // inactivity check below still covers a stop that hangs.
+                    await self.backend(for: agentProvider, streamID: streamId)
+                        .cancel(streamId: self.backendStreamID(streamId))
+                    continue
+                }
+
                 // A live "backend agent" background task can legitimately run
                 // silent for far longer than the inactivity timeout while the
                 // turn waits to run its autonomous follow-up. Don't force-clean
@@ -79,6 +98,46 @@ extension AppState {
                     window.showError = true
                 }
                 return
+            }
+        }
+    }
+
+    /// Whether a Claude Code turn's reply ended long enough ago that its
+    /// missing `result` means the CLI is stuck, not still working.
+    ///
+    /// Claude Code only: its CLI sends `result` right after the reply. Other
+    /// providers can end a message and keep working without a visible event.
+    static func isStalledAfterReply(
+        _ state: SessionStreamState, provider: AgentProvider, now: Date
+    ) -> Bool {
+        guard provider == .claudeCode, state.stalledReplyStreamId == nil,
+              let ended = state.replyEndedAt,
+              state.liveBackgroundTaskIds.isEmpty, state.pendingSteers.isEmpty,
+              !state.hasUnfinishedToolCall else { return false }
+        return now.timeIntervalSince(ended) >= stalledReplyTimeout
+    }
+
+    /// Events that leave a finished reply finished: the usage-only message
+    /// boundary and rate-limit notices. Anything else means the agent is
+    /// still producing output.
+    static func keepsReplyEnded(_ event: StreamEvent) -> Bool {
+        switch event {
+        case .assistant(let message): message.content.isEmpty
+        case .rateLimitEvent: true
+        default: false
+        }
+    }
+}
+
+extension SessionStreamState {
+    /// Whether a tool call in the current turn is still waiting for its result.
+    /// Calls whose result arrived but has not been flushed yet count as done.
+    var hasUnfinishedToolCall: Bool {
+        let delivered = Set(pendingToolResults.map(\.toolUseId))
+        let turnStart = messages.lastIndex { $0.role == .user }.map { $0 + 1 } ?? 0
+        return messages[turnStart...].contains { message in
+            message.role == .assistant && message.toolCalls.contains {
+                $0.result == nil && !$0.isKeepAlways && !delivered.contains($0.id)
             }
         }
     }

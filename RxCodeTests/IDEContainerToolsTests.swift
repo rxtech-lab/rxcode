@@ -117,7 +117,8 @@ nonisolated final class IDEContainerToolsTests: XCTestCase {
                 XCTFail("An outdated approval was accepted")
             } catch IDEToolError.handlerFailed { }
             let calls = await helm.calls
-            XCTAssertEqual(calls.count, 2 + refresh.count)
+            // A version missing from the latest index is looked up in the full version list.
+            XCTAssertEqual(calls.count, 2 + refresh.count + (refresh.count == 2 ? 1 : 0))
             XCTAssertFalse(calls.contains { $0.first == "install" })
         }
     }

@@ -213,6 +213,65 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertNil(broadcast.messages)
     }
 
+    func testReadyParentsWithoutEligibleChildrenLeaveBoardsUntouched() {
+        let projectID = UUID()
+        let parent = ProjectTask(projectId: projectID, title: "Parent", status: .pendingReview)
+        let blocked = ProjectTask(
+            projectId: projectID, parentTaskId: parent.id, title: "Blocked", attentionReason: "Needs attention"
+        )
+        appState.taskBoards[projectID] = TaskBoard(tasks: [parent, blocked])
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = appState.taskBoards
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+
+        appState.resumeReadyTaskDependencies()
+
+        XCTAssertEqual(changes.withLock { $0 }, 0)
+        XCTAssertTrue(appState.mobileTaskBoardBroadcastTasks.isEmpty)
+        XCTAssertTrue(appState.isTaskQueueDispatchEnabled)
+    }
+
+    func testStartupStillAdvancesCrossProjectChildrenAndRepairsQueues() {
+        let parent = ProjectTask(projectId: UUID(), title: "Parent", status: .pendingReview)
+        let child = ProjectTask(projectId: UUID(), parentTaskId: parent.id, title: "Child")
+        let stale = ProjectTask(projectId: parent.projectId, title: "Stale", status: .pending, isQueued: true)
+        appState.taskBoards[parent.projectId] = TaskBoard(tasks: [parent, stale])
+        appState.taskBoards[child.projectId] = TaskBoard(tasks: [child])
+
+        appState.resumeReadyTaskDependencies()
+
+        XCTAssertEqual(appState.task(id: child.id)?.status, .inProgress)
+        XCTAssertEqual(appState.task(id: stale.id)?.isQueued, false)
+    }
+
+    func testOfflineRecipientSkipsReviewLoadsAfterDebounce() async throws {
+        let project = makeProject("Board")
+        appState.projects = [project]
+        let task = ProjectTask(projectId: project.id, title: "Task", sessionKey: "run")
+        appState.taskBoards[project.id] = TaskBoard(tasks: [task])
+        let run = ChatSession(id: "run", projectId: project.id)
+        let review = ChatSession(id: "review", projectId: project.id, parentThreadId: run.id)
+        appState.allSessionSummaries = [run.summary, review.summary]
+        let sync = MobileSyncService.shared
+        let original = sync.pairedDevices
+        defer { sync.pairedDevices = original }
+        sync.pairedDevices = [PairedDevice(
+            pubkeyHex: String(repeating: "a1", count: 32), displayName: "Phone", platform: "ios", pairedAt: .now
+        )]
+
+        appState.scheduleMobileTaskBoardBroadcast(for: project.id)
+        let broadcast = try XCTUnwrap(appState.mobileTaskBoardBroadcastTasks[project.id])
+        sync.pairedDevices[0].onlineState = .offline
+        await broadcast.value
+
+        let loadedReview = await persistence.beganLoadingSession(review.id)
+        XCTAssertFalse(loadedReview)
+        XCTAssertNil(appState.mobileTaskBoardBroadcastTasks[project.id])
+    }
+
     func testMobileTaskSnapshotResolvesLinksAndReviewFeedback() async {
         let project = makeProject("Board")
         appState.projects = [project]

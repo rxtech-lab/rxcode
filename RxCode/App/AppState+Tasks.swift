@@ -63,7 +63,7 @@ extension AppState {
     /// Called after startup finishes loading the project and thread state.
     func resumeReadyTaskDependencies() {
         for (projectId, board) in taskBoards where !readyParentIDs(for: board, in: projectId).isEmpty {
-            setTaskBoard(board, for: projectId)
+            setTaskBoard(board, for: projectId, reconcilingAtLaunch: true)
         }
         isTaskQueueDispatchEnabled = true
         dispatchAllQueuedTasks()
@@ -124,7 +124,9 @@ extension AppState {
     /// `fromCloud` marks a write made by cloud sync: it is not sent back to
     /// Autopilot, and it does not dispatch dependent tasks, since the device
     /// that moved the parent already did.
-    func setTaskBoard(_ incoming: TaskBoard, for projectId: UUID, fromCloud: Bool = false) {
+    func setTaskBoard(
+        _ incoming: TaskBoard, for projectId: UUID, fromCloud: Bool = false, reconcilingAtLaunch: Bool = false
+    ) {
         var board = incoming
         // A queue only exists in a chat column; a card moved out of one, or a
         // column that stopped triggering chats, releases its queued tasks.
@@ -133,6 +135,9 @@ extension AppState {
             board.tasks[idx].isQueued = false
         }
         let childrenToDispatch = fromCloud ? [] : board.advanceChildren(of: readyParentIDs(for: board, in: projectId))
+        // Most boards with a completed task have no children to advance. Replacing an
+        // unchanged board at launch also reloads its review transcripts for mobile.
+        if reconcilingAtLaunch && board.tasks == incoming.tasks { return }
         let previousReady = fromCloud ? [] : (taskBoards[projectId]?.readyParentIDs() ?? [])
         let previousBoard = taskBoards[projectId]
         taskBoards[projectId] = board

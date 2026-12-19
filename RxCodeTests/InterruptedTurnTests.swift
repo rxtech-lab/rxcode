@@ -264,6 +264,73 @@ final class InterruptedTurnTests: XCTestCase {
         XCTAssertNil(resume)
         XCTAssertEqual(app.messages(in: window).last?.content, "Stopping here")
     }
+
+    func testReplyWithoutResultIsStalledOnlyWhenNothingIsStillRunning() {
+        let now = Date()
+        var state = SessionStreamState()
+        state.messages = [ChatMessage(role: .user, content: "Fix it"),
+                          ChatMessage(role: .assistant, content: "Fixed.")]
+        state.replyEndedAt = now.addingTimeInterval(-(AppState.stalledReplyTimeout + 1))
+        XCTAssertTrue(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now))
+        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .codex, now: now))
+        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now.addingTimeInterval(-60)))
+
+        var stopped = state
+        stopped.stalledReplyStreamId = UUID()
+        XCTAssertFalse(AppState.isStalledAfterReply(stopped, provider: .claudeCode, now: now))
+
+        var background = state
+        background.liveBackgroundTaskIds = ["task"]
+        XCTAssertFalse(AppState.isStalledAfterReply(background, provider: .claudeCode, now: now))
+
+        var runningTool = state
+        runningTool.messages[1].appendToolCall(ToolCall(id: "build", name: "Bash"))
+        XCTAssertFalse(AppState.isStalledAfterReply(runningTool, provider: .claudeCode, now: now))
+        runningTool.pendingToolResults = [("build", "ok", false)]
+        XCTAssertTrue(AppState.isStalledAfterReply(runningTool, provider: .claudeCode, now: now))
+
+        let boundary = StreamEvent.assistant(AssistantMessage(role: "assistant", content: [], usage: nil))
+        XCTAssertTrue(AppState.keepsReplyEnded(boundary))
+        XCTAssertFalse(AppState.keepsReplyEnded(.textDelta("more")))
+        XCTAssertFalse(AppState.keepsReplyEnded(.toolCallStarted(id: "t", name: "Read")))
+    }
+
+    func testStoppingAStalledReplyCompletesTheTurn() async throws {
+        let app = await openWorkspace()
+        let id = UUID().uuidString
+        let initial = ChatSession(id: id, projectId: project.id, title: "Stalled reply",
+                                  messages: [ChatMessage(role: .user, content: "Previous request")],
+                                  agentProvider: .claudeCode, model: "test", origin: .legacyRxCode)
+        seed(initial, in: app)
+        let window = window(for: initial, app: app)
+        let backend = MockAgentBackend(provider: .claudeCode)
+        app.agentBackendOverrides[.claudeCode] = backend
+        let usage = UsageInfo(inputTokens: 10, outputTokens: 5, cacheCreationInputTokens: 0, cacheReadInputTokens: 0)
+        await backend.enqueueScript([
+            .systemInit(sessionId: id),
+            .init(delay: 0, event: .textDelta("Fixed the bug.")),
+            .init(delay: 0, event: .assistant(AssistantMessage(role: "assistant", content: [], usage: usage))),
+            // The watchdog's stop surfaces as a failed result.
+            .result(sessionId: id, isError: true, sideEffect: {
+                await MainActor.run {
+                    XCTAssertNotNil(app.sessionStates[id]?.replyEndedAt)
+                    let stream = app.sessionStates[id]?.activeStreamId
+                    app.sessionStates[id]?.stalledReplyStreamId = stream
+                }
+            })
+        ], forCwd: project.path)
+        _ = await app.sendPrompt("Fix the bug", includeIDEMCP: false, in: window)
+        let task = try XCTUnwrap(app.sessionStates[id]?.streamTask)
+        await task.value
+
+        let state = try XCTUnwrap(app.sessionStates[id])
+        XCTAssertFalse(state.isStreaming)
+        XCTAssertNil(state.lastTurnError)
+        XCTAssertFalse(state.messages.contains(where: \.isError))
+        XCTAssertEqual(state.messages.last?.content, "Fixed the bug.")
+        XCTAssertEqual(state.messages.last?.isResponseComplete, true)
+        XCTAssertEqual(app.threadStore.fetch(id: id)?.hasUnfinishedTurn, false)
+    }
 }
 
 nonisolated final class AgentProcessLifetimeTests: XCTestCase {

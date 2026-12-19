@@ -122,11 +122,14 @@ public actor WorkspaceChangeTracker {
     static let maxTrackedFileBytes = 1_500_000
     static let maxNonGitSeedFiles = 4_000
     static let ignoredDirectoryNames: Set<String> = [
-        ".git", ".hg", ".svn", "DerivedData", "SourcePackages", ".build", ".swiftpm",
+        ".git", ".hg", ".svn", ".build", ".swiftpm", ".toolchains", "SourcePackages",
         "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
         ".next", ".nuxt", ".turbo", ".parcel-cache", ".venv", "venv",
         "Pods", "Carthage", ".gradle",
     ]
+    static func isIgnoredDirectory(_ name: String) -> Bool {
+        ignoredDirectoryNames.contains(name) || name.hasSuffix("DerivedData")
+    }
     static let ignoredExtensions: Set<String> = [
         "o", "a", "dylib", "so", "dll", "exe", "pyc", "pyo", "class",
         "d", "dia", "swiftmodule", "swiftdoc", "swiftsourceinfo",
@@ -145,6 +148,9 @@ public actor WorkspaceChangeTracker {
     let fsQueue = DispatchQueue(label: "com.claudework.WorkspaceChangeTracker.fsevents", qos: .userInitiated)
 
     private var baselineTask: Task<Void, Error>?
+    private var truncatedSeedDate: Date?
+    private var collectingChanges = false
+    private var collectionWaiters: [CheckedContinuation<Void, Never>] = []
     var gitRepoRoot: String?
     var ledger: [String: LedgerEntry] = [:]
 
@@ -264,59 +270,55 @@ public actor WorkspaceChangeTracker {
         let key = spanKey(streamId: streamId, toolUseId: toolUseId)
         guard !completedSpanKeys.contains(key) else { return }
 
+        if activeSpans.isEmpty {
+            // Another update may supply the command while we drain pre-span events.
+            // Read the current span only after this suspension.
+            let baseline = baselineTask
+            await flushFSEvents()
+            guard baselineTask == baseline, !completedSpanKeys.contains(key) else { return }
+        }
+        let existing = activeSpans[key]
+        let cmdString = command ?? ""
+        if cmdString.isEmpty, let existing, !existing.command.isEmpty { return }
         let resolvedCwd = cwd.map {
             URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path
-        } ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
-        let resolvedPid = rootPid ?? activeStreams[streamId]?.rootPid
-        let cmdString = command ?? activeSpans[key]?.command ?? ""
-
+        } ?? existing?.cwd ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
         let extraScripts = loadReferencedScripts(for: cmdString, cwd: resolvedCwd, extraScriptPath: extraScriptPath)
-        let disposition = cmdString.isEmpty ? .mutatingOrUnknown : ShellCommandClassifier.classify(cmdString)
         let tokens = ShellCommandClassifier.extractCandidatePathTokens(
-            from: cmdString,
-            extraScriptContents: extraScripts
+            from: cmdString, extraScriptContents: extraScripts
+        )
+        activeSpans[key] = ActiveShellSpan(
+            spanId: existing?.spanId ?? UUID(),
+            sessionKey: activeStreams[streamId]?.sessionKey ?? sessionKey,
+            streamId: streamId,
+            toolUseId: toolUseId,
+            command: cmdString,
+            cwd: resolvedCwd,
+            disposition: cmdString.isEmpty ? .mutatingOrUnknown : ShellCommandClassifier.classify(cmdString),
+            rootPid: rootPid ?? activeStreams[streamId]?.rootPid ?? existing?.rootPid,
+            startedAt: existing?.startedAt ?? Date(),
+            candidateTokens: tokens.union(existing?.candidateTokens ?? [])
         )
 
-        if let existing = activeSpans[key] {
-            var mergedTokens = existing.candidateTokens
-            mergedTokens.formUnion(tokens)
-            activeSpans[key] = ActiveShellSpan(
-                spanId: existing.spanId,
-                sessionKey: sessionKey,
-                streamId: streamId,
-                toolUseId: toolUseId,
-                command: cmdString.isEmpty ? existing.command : cmdString,
-                cwd: resolvedCwd,
-                disposition: cmdString.isEmpty ? existing.disposition : disposition,
-                rootPid: resolvedPid ?? existing.rootPid,
-                startedAt: existing.startedAt,
-                endedAt: nil,
-                candidateTokens: mergedTokens
-            )
-        } else {
-            // If no other shell span is currently active, flush FSEvents first so
-            // any pre-span idle notifications don't get tagged with this new spanId.
-            if activeSpans.isEmpty {
-                let baseline = baselineTask
-                await flushFSEvents()
-                guard baselineTask == baseline else { return }
-            }
-            // Re-check after awaiting `flushFSEvents()` in case `endShellSpan` ran concurrently.
-            guard !completedSpanKeys.contains(key) else { return }
-            activeSpans[key] = ActiveShellSpan(
-                sessionKey: sessionKey,
-                streamId: streamId,
-                toolUseId: toolUseId,
-                command: cmdString,
-                cwd: resolvedCwd,
-                disposition: disposition,
-                rootPid: resolvedPid,
-                startedAt: Date(),
-                candidateTokens: tokens
-            )
-        }
-
         updateProbeSamplerIfNeeded()
+    }
+
+    // Git calls suspend this actor. Keep other completing spans available for
+    // attribution until the previous scan has advanced the workspace ledger.
+    private func beginCollection() async {
+        if collectingChanges {
+            await withCheckedContinuation { collectionWaiters.append($0) }
+        } else {
+            collectingChanges = true
+        }
+    }
+
+    private func endCollection() {
+        if collectionWaiters.isEmpty {
+            collectingChanges = false
+        } else {
+            collectionWaiters.removeFirst().resume()
+        }
     }
 
     /// Completes a shell execution span on `tool_result`, diffs candidate
@@ -333,6 +335,9 @@ public actor WorkspaceChangeTracker {
         extraScriptPath: String? = nil
     ) async -> [WorkspaceDetectedEdit] {
         guard await ensureWorkspaceBaseline() else { return [] }
+        await beginCollection()
+        defer { endCollection() }
+        guard !completedSpanKeys.contains(spanKey(streamId: streamId, toolUseId: toolUseId)) else { return [] }
 
         let completingSpan = finishShellSpan(
             streamId: streamId, sessionKey: sessionKey, toolUseId: toolUseId,
@@ -361,7 +366,8 @@ public actor WorkspaceChangeTracker {
         let key = spanKey(streamId: streamId, toolUseId: toolUseId)
         completedSpanKeys.insert(key)
         let existing = activeSpans.removeValue(forKey: key)
-        if var span = existing, !span.command.isEmpty || (fallbackCommand ?? "").isEmpty {
+        // The completed tool can carry more recent input than its asynchronous span updates.
+        if var span = existing, (fallbackCommand ?? "").isEmpty || span.command == fallbackCommand {
             span.endedAt = Date()
             return span
         }
@@ -369,7 +375,7 @@ public actor WorkspaceChangeTracker {
         // Input or span registration can still be in flight when the result arrives.
         let resolvedCwd = cwd.map {
             URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path
-        } ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
+        } ?? existing?.cwd ?? activeStreams[streamId]?.cwd ?? canonicalRootPath
         let command = fallbackCommand ?? ""
         let scripts = loadReferencedScripts(for: command, cwd: resolvedCwd, extraScriptPath: extraScriptPath)
         return ActiveShellSpan(
@@ -391,6 +397,8 @@ public actor WorkspaceChangeTracker {
         _ calls: [ToolCall], streamId: UUID, sessionKey: String
     ) async -> [String: [WorkspaceDetectedEdit]] {
         guard await ensureWorkspaceBaseline() else { return [:] }
+        await beginCollection()
+        defer { endCollection() }
         var owners: [String: (id: String, patch: ToolCall.FileChangeDiff)] = [:]
         var spans: [ActiveShellSpan] = []
         for call in calls where call.result == nil && !call.isError {
@@ -561,9 +569,18 @@ public actor WorkspaceChangeTracker {
         observedSpanIdsByPath.removeAll()
         writerStreamsByPath.removeAll()
         ledger.removeAll(keepingCapacity: true)
-        let paths = dirtyPaths?.map(toCanonicalPath) ?? scanNonGitTextFiles()
-        for canonicalPath in paths where shouldTrackPathStructure(canonicalPath) {
-            refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
+        if let dirtyPaths {
+            truncatedSeedDate = nil
+            for canonicalPath in dirtyPaths.map(toCanonicalPath) where shouldTrackPathStructure(canonicalPath) {
+                refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
+            }
+        } else {
+            let started = Date()
+            let files = scanNonGitTextFiles()
+            truncatedSeedDate = files.count == Self.maxNonGitSeedFiles ? started : nil
+            for canonicalPath in files where shouldTrackPathStructure(canonicalPath) {
+                refreshLedgerEntryFromDisk(canonicalPath: canonicalPath)
+            }
         }
         startFSEventsIfNeeded()
     }
@@ -645,11 +662,18 @@ public actor WorkspaceChangeTracker {
         } else {
             let currentFiles = Set(scanNonGitTextFiles())
             for path in currentFiles {
+                let attrs = try? FileManager.default.attributesOfItem(atPath: path)
                 guard let entry = ledger[path] else {
+                    // A bounded enumeration may surface older files in a different
+                    // order. Keep event candidates and require a recent write for
+                    // unseen paths discovered only by this scan.
+                    if let truncatedSeedDate,
+                       (attrs?[.modificationDate] as? Date ?? .distantPast) < truncatedSeedDate {
+                        continue
+                    }
                     paths.insert(path)
                     continue
                 }
-                let attrs = try? FileManager.default.attributesOfItem(atPath: path)
                 let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970
                 let size = attrs?[.size] as? Int
                 if mtime != entry.mtime || size != entry.fileSize {
@@ -668,7 +692,7 @@ public actor WorkspaceChangeTracker {
     private func gitPorcelainPaths(at gitRoot: String) async throws -> Set<String> {
         let raw = try await GitHelper.readOutput(
             ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", canonicalRootPath],
-            at: gitRoot
+            at: gitRoot, timeout: 15
         )
 
         let tokens = raw.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
@@ -716,7 +740,7 @@ public actor WorkspaceChangeTracker {
         var results: [String] = []
         for case let fileURL as URL in enumerator {
             let name = fileURL.lastPathComponent
-            if Self.ignoredDirectoryNames.contains(name) {
+            if Self.isIgnoredDirectory(name) {
                 enumerator.skipDescendants()
                 continue
             }

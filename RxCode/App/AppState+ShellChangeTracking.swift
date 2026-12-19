@@ -132,44 +132,46 @@ extension AppState {
         sessionKey: String
     ) {
         guard !infos.isEmpty else { return }
-        let cwdLocal = state.activeStreamCwd
-        for info in infos {
-            let snapshot = state.editingFileSnapshots[info.path] ?? nil
-            let stepSnapshot = state.latestStepSnapshots[info.path] ?? nil
-            let pathLocal = info.path
-            let hunksLocal = info.hunks
-            let kind = info.kind
-            let initialKey = sessionKey
-            let taskId = UUID()
-
-            let task = Task { @MainActor [weak self] in
-                defer { self?.removePendingShellDetectionTask(id: taskId, initialSessionKey: initialKey) }
-                let modified = await Task.detached(priority: .userInitiated) {
-                    try? String(contentsOfFile: pathLocal, encoding: .utf8)
-                }.value
-                guard let self else { return }
-                #if os(macOS)
-                if let cwdLocal, !cwdLocal.isEmpty,
-                   let tracker = await WorkspaceChangeTrackerRegistry.shared.tracker(for: cwdLocal) {
-                    await tracker.recordStructuredEdit(path: pathLocal, modifiedContent: modified)
+        let cwd = state.activeStreamCwd
+        let originals = state.editingFileSnapshots
+        let previousSteps = state.latestStepSnapshots
+        let taskId = UUID()
+        let task = Task { [weak self] in
+            defer { self?.removePendingShellDetectionTask(id: taskId, initialSessionKey: sessionKey) }
+            let edits = await Task.detached(priority: .userInitiated) {
+                let edits = infos.map { info in
+                    let modified = try? String(contentsOfFile: info.path, encoding: .utf8)
+                    return PendingFileEdit(
+                        path: info.path, hunks: info.hunks, containsWrite: info.kind == .created,
+                        originalContent: originals[info.path] ?? nil,
+                        modifiedContent: info.kind == .deleted ? "" : modified,
+                        stepBeforeContent: previousSteps[info.path] ?? nil,
+                        isDeleted: info.kind == .deleted, isAmbiguous: false
+                    )
                 }
-                #endif
-                let resolvedKey = self.resolveCurrentSessionId(initialKey)
-                guard self.threadStore.appendFileEdit(
-                    sessionId: resolvedKey,
-                    path: pathLocal,
-                    hunks: hunksLocal,
-                    containsWrite: kind == .created,
-                    originalContent: snapshot,
-                    modifiedContent: kind == .deleted ? "" : modified,
-                    stepBeforeContent: stepSnapshot,
-                    isDeleted: kind == .deleted
-                ) else { return }
-                self.recordThreadFileEdits(sessionId: resolvedKey, paths: [pathLocal])
-                self.broadcastMobileFileEditsChanged(sessionID: resolvedKey)
+                if let cwd, !cwd.isEmpty,
+                   let tracker = await WorkspaceChangeTrackerRegistry.shared.tracker(for: cwd) {
+                    for edit in edits {
+                        await tracker.recordStructuredEdit(
+                            path: edit.path, modifiedContent: edit.isDeleted ? nil : edit.modifiedContent
+                        )
+                    }
+                }
+                return edits
+            }.value
+            guard let self else { return }
+            let key = self.resolveCurrentSessionId(sessionKey)
+            do {
+                let saved = try await self.threadStore.fileEditWriter.record(edits, sessionId: key)
+                guard !saved.paths.isEmpty else { return }
+                let current = self.resolveCurrentSessionId(key)
+                self.recordThreadFileEdits(sessionId: current, paths: saved.paths)
+                self.broadcastMobileFileEditsChanged(sessionID: current, savedCount: saved.count)
+            } catch {
+                self.logger.error("Saving structured file edits failed: \(error.localizedDescription)")
             }
-            registerPendingShellDetectionTask(task, id: taskId, sessionKey: sessionKey)
         }
+        registerPendingShellDetectionTask(task, id: taskId, sessionKey: sessionKey)
     }
 
     /// Completes a shell tool execution span when its `tool_result` arrives, attributes
@@ -211,7 +213,7 @@ extension AppState {
                 extraScriptPath: scriptPath
             )
 
-            self.persistDetectedEdits(
+            await self.persistDetectedEdits(
                 detected, toolUseId: toolUseId, isShell: true, sessionKey: self.resolveCurrentSessionId(initialKey)
             )
         }
@@ -237,45 +239,21 @@ extension AppState {
         guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
         for call in calls {
             guard let edits = changes[call.id] else { continue }
-            persistDetectedEdits(edits, toolUseId: call.id, isShell: call.isShellExecutionTool, sessionKey: sessionKey)
+            await persistDetectedEdits(edits, toolUseId: call.id, isShell: call.isShellExecutionTool, sessionKey: sessionKey)
         }
     }
 
     private func persistDetectedEdits(
-        _ detected: [WorkspaceDetectedEdit], toolUseId: String, isShell: Bool, sessionKey resolvedKey: String
-    ) {
-        let visibleEdits = detected.filter { !PlanLogic.isPlanFilePath($0.path) }
-        guard !visibleEdits.isEmpty else { return }
-
-        var persistedPaths: [String] = []
-        for edit in visibleEdits {
-            let persisted = threadStore.appendFileEdit(
-                sessionId: resolvedKey,
-                path: edit.path,
-                hunks: edit.hunks,
-                containsWrite: edit.kind == .created,
-                originalContent: edit.beforeContent,
-                modifiedContent: edit.afterContent ?? (edit.kind == .deleted ? "" : nil),
-                stepBeforeContent: edit.beforeContent,
-                isDeleted: edit.kind == .deleted,
-                isAmbiguous: edit.chatChange.isAmbiguous
-            )
-            if persisted {
-                persistedPaths.append(edit.path)
-            }
-        }
-
-        let chatChanges = visibleEdits.map(\.chatChange)
-        if isShell {
-            threadStore.upsertDetectedToolChanges(
-                sessionId: resolvedKey,
-                toolCallId: toolUseId,
-                changes: chatChanges
-            )
-        }
-
+        _ detected: [WorkspaceDetectedEdit], toolUseId: String, isShell: Bool, sessionKey: String
+    ) async {
+        guard !detected.isEmpty else { return }
+        guard let batch = await threadStore.fileEditWriter.recordDetected(
+            detected, sessionId: sessionKey, shellToolId: isShell ? toolUseId : nil
+        ) else { return }
+        let resolvedKey = resolveCurrentSessionId(sessionKey)
+        guard sessionStates[resolvedKey] != nil else { return }
         updateState(resolvedKey) { sessionState in
-            for edit in visibleEdits {
+            for edit in batch.edits {
                 if sessionState.editingFileSnapshots[edit.path] == nil {
                     sessionState.editingFileSnapshots[edit.path] = edit.beforeContent
                 }
@@ -289,14 +267,14 @@ extension AppState {
                 if sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.result == nil {
                     sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.result = ""
                 }
-                if isShell {
-                    sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.setDetectedShellFileChanges(chatChanges)
+                if let input = batch.toolInput {
+                    sessionState.messages[msgIdx].blocks[blockIdx].toolCall?.input[ToolCall.detectedFileChangesInputKey] = input
                 }
                 break
             }
         }
-        recordThreadFileEdits(sessionId: resolvedKey, paths: persistedPaths)
-        broadcastMobileFileEditsChanged(sessionID: resolvedKey)
+        recordThreadFileEdits(sessionId: resolvedKey, paths: batch.savedPaths)
+        broadcastMobileFileEditsChanged(sessionID: resolvedKey, savedCount: batch.fileCount)
     }
 
     /// Drains any in-flight shell/structured edit detection tasks for `sessionKey`
@@ -319,16 +297,30 @@ extension AppState {
         sessionId: String
     ) -> [ChatMessage] {
         guard !messages.isEmpty else { return messages }
-        let byToolId = threadStore.loadDetectedToolChanges(sessionId: sessionId)
+        let previous = threadStore.legacyShellEditFilters[sessionId]?.batches.mapValues(\.date)
+        let byToolId = threadStore.loadDetectedToolChanges(sessionId: sessionId, messages: messages)
+        if previous != threadStore.legacyShellEditFilters[sessionId]?.batches.mapValues(\.date) {
+            threadFileEditsRevision &+= 1
+            if threadStore.legacyShellEditFilters[sessionId] != nil {
+                Task { [weak self, threadStore] in
+                    guard let paths = await threadStore.resolveLegacyEditPaths(sessionId: sessionId),
+                          let self, self.threadStore === threadStore else { return }
+                    if paths.isEmpty {
+                        self.removeThreadFileEditsFromIndex([sessionId])
+                    } else {
+                        let previewable = paths.contains { !PlanLogic.isPlanFilePath($0) }
+                        self.threadFileEditPresence[sessionId] = previewable ? .previewable : .planOnly
+                    }
+                }
+            }
+        }
         guard !byToolId.isEmpty else { return messages }
 
         return messages.map { message in
             guard message.role == .assistant else { return message }
             var mutated = false
             let updatedBlocks: [MessageBlock] = message.blocks.map { block in
-                guard var call = block.toolCall,
-                      let changes = byToolId[call.id],
-                      !changes.isEmpty else {
+                guard var call = block.toolCall, let changes = byToolId[call.id] else {
                     return block
                 }
                 mutated = true

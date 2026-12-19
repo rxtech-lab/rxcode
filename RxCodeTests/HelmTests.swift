@@ -33,7 +33,7 @@ final class HelmTests: XCTestCase {
         try await helm.addRepository(name: "tools", url: "https://charts.example.org")
         let repository = try await helm.repository(for: chart)
         try await helm.install(chart: chart, release: "my-metrics", context: "team dev", namespace: "ops",
-                               createNamespace: true, values: URL(filePath: "/example/team values.yaml"), repository: repository)
+                               createNamespace: true, values: [URL(filePath: "/example/team values.yaml")], repository: repository)
         let calls = await runner.calls
         XCTAssertEqual(calls, [
             ["repo", "add", "tools", "https://charts.example.org"],
@@ -153,6 +153,134 @@ final class HelmTests: XCTestCase {
         let files = environment["KUBECONFIG"]?.components(separatedBy: ":") ?? []
         XCTAssertTrue(files.first?.hasSuffix("/RxCode/Kubernetes/current-context") == true)
         XCTAssertEqual(Array(files.dropFirst()), ["/example/a", "/example/b", "/example/team config"])
+    }
+
+    func testOlderVersionInstallChecksFullVersionListAndShowPinsVersion() async throws {
+        let older = chart.with(version: "1.3.0", appVersion: nil)
+        let runner = Runner([
+            "README", repositories, charts,
+            #"[{"name":"tools/metrics","version":"1.4.1"},{"name":"tools/metrics","version":"1.3.0","app_version":"2.0"},{"name":"tools/metrics-extra","version":"9.9.9"}]"#,
+            ""
+        ])
+        let helm = Helm(run: { await runner.run($0) }, currentContext: { "dev" })
+        _ = try await helm.show(.readme, chart: older)
+        try await helm.install(chart: older, release: "metrics", context: "dev", namespace: "ops",
+                               values: [URL(filePath: "/tmp/a.yaml"), URL(filePath: "/tmp/b.json")],
+                               repository: try JSONDecoder().decode([Helm.Repository].self, from: Data(repositories.utf8))[0])
+        let calls = await runner.calls
+        XCTAssertEqual(calls[0], ["show", "readme", "tools/metrics", "--version=1.3.0"])
+        XCTAssertEqual(calls[3], ["search", "repo", "tools/metrics", "--versions", "-o", "json"])
+        XCTAssertEqual(calls.last, ["install", "metrics", "tools/metrics", "--version=1.3.0", "--kube-context=dev",
+                                    "--namespace=ops", "--values=/tmp/a.yaml", "--values=/tmp/b.json"])
+    }
+
+    func testVersionsFilterOtherChartsAndKeepAppVersion() async throws {
+        let runner = Runner([#"[{"name":"tools/metrics","version":"1.4.1","app_version":"3.1"},{"name":"tools/metrics-x","version":"1"}]"#])
+        let versions = try await Helm(run: { await runner.run($0) }).versions(of: chart)
+        XCTAssertEqual(versions.map(\.version), ["1.4.1"])
+        XCTAssertEqual(versions.first?.appVersion, "3.1")
+    }
+
+    func testChartMetadataParsesHelmShowChart() {
+        let yaml = """
+        annotations:
+          category: WorkFlow
+        apiVersion: v2
+        appVersion: 3.1.0
+        description: Apache Airflow is a tool to express and execute workflows
+          as directed acyclic graphs.
+        home: https://bitnami.com
+        icon: https://example.org/airflow.png
+        keywords:
+        - apache
+        - airflow
+        maintainers:
+        - name: Broadcom, Inc. All Rights Reserved.
+          url: https://github.com/bitnami/charts
+        - email: ops@example.org
+          name: Ops
+        name: airflow
+        sources:
+        - https://github.com/bitnami/charts/tree/main/bitnami/airflow
+        version: 25.0.2
+        """
+        let metadata = ChartMetadata(yaml: yaml)
+        XCTAssertEqual(metadata.description, "Apache Airflow is a tool to express and execute workflows as directed acyclic graphs.")
+        XCTAssertEqual(metadata.appVersion, "3.1.0")
+        XCTAssertEqual(metadata.home, "https://bitnami.com")
+        XCTAssertEqual(metadata.keywords, ["apache", "airflow"])
+        XCTAssertEqual(metadata.maintainers.map(\.name), ["Broadcom, Inc. All Rights Reserved.", "Ops"])
+        XCTAssertEqual(metadata.maintainers.last?.email, "ops@example.org")
+        XCTAssertEqual(metadata.sources.count, 1)
+    }
+
+    func testValuesYAMLReadsAndWritesScalarsKeepingComments() {
+        let yaml = """
+        # Global
+        global:
+          imageRegistry: "" # registry override
+          imagePullSecrets: []
+        auth:
+          username: user
+          password: ''
+          existingSecret:
+        replicaCount: 1
+        extraEnv:
+          - name: A
+            value: b
+        config: |
+          key: value
+        service:
+          type: ClusterIP
+          ports:
+            http: 8080
+        """
+        let leaves = HelmValuesYAML.leaves(in: yaml)
+        XCTAssertEqual(HelmValuesYAML.parse(leaves[["auth", "username"]]!.raw), .string("user"))
+        XCTAssertEqual(HelmValuesYAML.parse(leaves[["service", "ports", "http"]]!.raw), .number(8080))
+        XCTAssertNil(leaves[["global"]])
+        XCTAssertNil(leaves[["extraEnv", "name"]])
+        XCTAssertNil(leaves[["config", "key"]])
+        XCTAssertFalse(leaves[["config"]]!.writable)
+
+        let result = HelmValuesYAML.apply([
+            ["global", "imageRegistry"]: .string("registry.example.org"),
+            ["auth", "password"]: .string("it's \"secret\""),
+            ["auth", "existingSecret"]: .string("creds"),
+            ["auth", "username"]: .string("user"),
+            ["replicaCount"]: .number(3),
+            ["service", "ports", "http"]: .string("8080"),
+            ["ingress", "hostname"]: .string("airflow.example.org")
+        ], to: yaml)
+        XCTAssertTrue(result.yaml.contains(#"  imageRegistry: "registry.example.org" # registry override"#))
+        XCTAssertTrue(result.yaml.contains(#"  password: "it's \"secret\"""#))
+        XCTAssertTrue(result.yaml.contains(#"  existingSecret: "creds""#))
+        XCTAssertTrue(result.yaml.contains("  username: user\n"))
+        XCTAssertTrue(result.yaml.contains("replicaCount: 3\n"))
+        XCTAssertTrue(result.yaml.contains("    http: 8080"))
+        XCTAssertEqual(result.missing, [["ingress", "hostname"]: .string("airflow.example.org")])
+        XCTAssertEqual(HelmValuesYAML.values(at: [["auth", "password"]], in: result.yaml)[["auth", "password"]],
+                       .string("it's \"secret\""))
+        XCTAssertEqual(HelmValuesYAML.nest(result.missing), ["ingress": ["hostname": "airflow.example.org"]])
+    }
+
+    func testValuesFormParsesAgentReplyAndCoercesValues() throws {
+        let reply = """
+        Here is the form:
+        ```json
+        {"summary":"Set credentials.","schema":{"type":"object","required":["auth"],"properties":{
+          "auth":{"type":"object","properties":{"password":{"type":"string","format":"password"},"port":{"type":"integer","default":5432}}},
+          "replicaCount":{"type":"integer","default":1}}}}
+        ```
+        """
+        let form = try XCTUnwrap(HelmValuesForm.parse(reply: reply, chartVersion: "1.0.0", generatedBy: "Test"))
+        XCTAssertEqual(form.fields.map(\.dottedPath), ["auth.password", "auth.port", "replicaCount"])
+        XCTAssertTrue(form.fields[0].isSecret)
+        XCTAssertFalse(form.schema.contains("required"))
+        XCTAssertEqual(HelmValuesForm.coerce(.string("3"), to: "integer"), .number(3))
+        XCTAssertEqual(HelmValuesForm.coerce(.number(8080), to: "string"), .string("8080"))
+        XCTAssertNil(HelmValuesForm.coerce(.string("x"), to: "boolean"))
+        XCTAssertNil(HelmValuesForm.parse(reply: "no json", chartVersion: "1", generatedBy: "Test"))
     }
 
     private let chart = Helm.Chart(name: "tools/metrics", version: "1.4.1", description: nil)

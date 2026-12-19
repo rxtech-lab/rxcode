@@ -30,14 +30,20 @@ struct KubernetesHelmBrowser: View {
     @State private var error: String?
     @State private var adding = false
     @State private var addingPlugin = false
-    @State private var installation: Installation?
+    @State private var chartSheet: ChartSheet?
+    @State private var selectedChart: Helm.Chart.ID?
     @State private var updating = false
 
-    private struct Installation: Identifiable {
-        let chart: Helm.Chart
-        let context: String
-        let namespace: String
-        var id: String { chart.id }
+    private enum ChartSheet: Identifiable {
+        case details(Helm.Chart)
+        case install(Helm.Chart, context: String, namespace: String)
+
+        var id: String {
+            switch self {
+            case .details(let chart): "details/\(chart.id)"
+            case .install(let chart, _, _): "install/\(chart.id)"
+            }
+        }
     }
 
     var body: some View {
@@ -73,8 +79,13 @@ struct KubernetesHelmBrowser: View {
         .onChange(of: page) { search = "" }
         .sheet(isPresented: $adding) { HelmAddRepositorySheet(helm: helm) }
         .sheet(isPresented: $addingPlugin) { HelmPluginSheet(helm: helm) }
-        .sheet(item: $installation) { request in
-            HelmInstallSheet(helm: helm, chart: request.chart, context: request.context, namespace: request.namespace)
+        .sheet(item: $chartSheet) { sheet in
+            switch sheet {
+            case .details(let chart):
+                HelmChartDetailSheet(helm: helm, chart: chart) { chartSheet = nil }
+            case .install(let chart, let context, let namespace):
+                HelmInstallSheet(helm: helm, chart: chart, context: context, namespace: namespace) { chartSheet = nil }
+            }
         }
     }
 
@@ -116,7 +127,7 @@ struct KubernetesHelmBrowser: View {
         if items.isEmpty {
             empty("Add a Helm repository or update its index to find charts.")
         } else {
-            Table(items) {
+            Table(items, selection: $selectedChart) {
                 TableColumn("Chart") { chart in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(chart.name).fontWeight(.medium).lineLimit(1)
@@ -128,15 +139,25 @@ struct KubernetesHelmBrowser: View {
                 }
                 TableColumn("Version", value: \.version).width(min: 80, ideal: 110, max: 160)
                 TableColumn("") { chart in
-                    Button("Install…") {
-                        guard let context = model.context else { return }
-                        installation = Installation(chart: chart, context: context, namespace: model.namespace ?? "default")
-                    }
+                    Button("Install…") { install(chart) }
                     .buttonStyle(.bordered)
                     .disabled(model.context == nil || !chart.isInstallable)
                     .help(model.context == nil ? "Choose a cluster first" : "Install \(chart.name)")
                 }.width(90)
-            }.scrollContentBackground(.hidden)
+            }
+            .scrollContentBackground(.hidden)
+            .contextMenu(forSelectionType: Helm.Chart.ID.self) { ids in
+                if let chart = ids.first.flatMap({ id in items.first { $0.id == id } }) {
+                    Button("Show Details", systemImage: "doc.text") { chartSheet = .details(chart) }
+                    Button("Install…", systemImage: "square.and.arrow.down") { install(chart) }
+                        .disabled(model.context == nil || !chart.isInstallable)
+                }
+            } primaryAction: { ids in
+                // Double-click opens the chart's README and details.
+                if let chart = ids.first.flatMap({ id in items.first { $0.id == id } }), chart.isInstallable {
+                    chartSheet = .details(chart)
+                }
+            }
         }
     }
 
@@ -171,6 +192,11 @@ struct KubernetesHelmBrowser: View {
                 }
             }.scrollContentBackground(.hidden)
         }
+    }
+
+    private func install(_ chart: Helm.Chart) {
+        guard let context = model.context else { return }
+        chartSheet = .install(chart, context: context, namespace: model.namespace ?? "default")
     }
 
     private func statusColor(_ status: String) -> Color {

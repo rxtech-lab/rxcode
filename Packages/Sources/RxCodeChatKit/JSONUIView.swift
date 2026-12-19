@@ -433,13 +433,21 @@ private struct JSONUITabs: View {
         let count = min(labels.count, element.children.count)
         if count > 0 {
             VStack(alignment: .leading, spacing: 12) {
-                Picker(String(localized: "Tabs", bundle: .module), selection: $selection) {
+                let picker = Picker(String(localized: "Tabs", bundle: .module), selection: $selection) {
                     ForEach(0..<count, id: \.self) { index in
                         Text(labels[index]).tag(index)
                     }
                 }
-                .pickerStyle(.segmented)
                 .labelsHidden()
+                #if os(macOS)
+                // A native segmented control can widen the entire transcript row.
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.segmented)
+                    picker.pickerStyle(.menu)
+                }
+                #else
+                picker.pickerStyle(.segmented)
+                #endif
                 child(element.children[min(selection, count - 1)])
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

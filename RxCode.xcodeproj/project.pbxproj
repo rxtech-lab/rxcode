@@ -229,6 +229,8 @@
 		E8C010000000000000000002 /* MCPConnectionRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8C010000000000000000001 /* MCPConnectionRoutingTests.swift */; };
 		E92A867810EB489390421B02 /* GlobalChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E92A867810EB489390421B01 /* GlobalChatTests.swift */; };
 		E940F8A36F325F9F9AE2C8A6 /* AppStateTests+Usage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08E8362A4C375BE089BE79D4 /* AppStateTests+Usage.swift */; };
+		EACDB8B99C8C47718D9AB3D2 /* FlowcyLintRunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACDB8B99C8C47718D9AB3D1 /* FlowcyLintRunnerTests.swift */; };
+		B29AC48F246646E89A7DA932 /* FlowcyLintIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29AC48F246646E89A7DA931 /* FlowcyLintIntegrationTests.swift */; };
 		EBA462B4AA284318BF8140D7 /* ACPServiceSuggestionTests+AccountAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = F58221BA3CAA4AC79DA89827 /* ACPServiceSuggestionTests+AccountAuth.swift */; };
 		EE1186F52D25516A84F59E54 /* PetVoiceUpdateTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AB53C48FE613EB5F9184DE /* PetVoiceUpdateTestSupport.swift */; };
 		EF30DB8F159D4BFE8889F2C7 /* AgentHubUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9AD7EA2A6924C539CF2B761 /* AgentHubUITests.swift */; };
@@ -513,6 +515,8 @@
 		E67335382F7356F600FD26C7 /* RxCode.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RxCode.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E8C010000000000000000001 /* MCPConnectionRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPConnectionRoutingTests.swift; sourceTree = "<group>"; };
 		E92A867810EB489390421B01 /* GlobalChatTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlobalChatTests.swift; sourceTree = "<group>"; };
+		EACDB8B99C8C47718D9AB3D1 /* FlowcyLintRunnerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FlowcyLintRunnerTests.swift; sourceTree = "<group>"; };
+		B29AC48F246646E89A7DA931 /* FlowcyLintIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FlowcyLintIntegrationTests.swift; sourceTree = "<group>"; };
 		EBC10A01453D5D22A2D570FE /* CodingPlanUITests+ACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanUITests+ACPClient.swift"; sourceTree = "<group>"; };
 		EBCAA31501FDBEDDC060182B /* LocalModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalModelTests.swift; sourceTree = "<group>"; };
 		ECC9F2C90A20B826ADC8D4D1 /* PetScheduledReportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetScheduledReportTests.swift; sourceTree = "<group>"; };
@@ -841,6 +845,8 @@
 				8F85DCCE8C2E446B86FA0DC4 /* ManualHookClock.swift */,
 				AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */,
 				AD3DA07D5F884B7A9F233FD1 /* AgentConfirmationAttentionTests.swift */,
+				EACDB8B99C8C47718D9AB3D1 /* FlowcyLintRunnerTests.swift */,
+				B29AC48F246646E89A7DA931 /* FlowcyLintIntegrationTests.swift */,
 				4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */,
 				7A5C0001000000000000A001 /* MockAgentBackend.swift */,
 				A4E201000000000000000001 /* CustomMenuModelSelectionTests.swift */,
@@ -1629,6 +1635,8 @@
 				CBDBB581526941FD97811F72 /* ManualHookClock.swift in Sources */,
 				AECEF70C2F1C4AEB9A5A7E18 /* AgentHookTests+Assignments.swift in Sources */,
 				C93BD2F51A0D4DCA8209E491 /* AgentConfirmationAttentionTests.swift in Sources */,
+				EACDB8B99C8C47718D9AB3D2 /* FlowcyLintRunnerTests.swift in Sources */,
+				B29AC48F246646E89A7DA932 /* FlowcyLintIntegrationTests.swift in Sources */,
 				33993F0F87CF4DB09F2813A8 /* AppStateProjectSwitchTests.swift in Sources */,
 				7A5C0001000000000000A002 /* MockAgentBackend.swift in Sources */,
 				A4E201000000000000000002 /* CustomMenuModelSelectionTests.swift in Sources */,

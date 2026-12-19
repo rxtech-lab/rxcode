@@ -61,6 +61,8 @@ struct SessionStreamState {
     var latestTurnID: UUID?
     /// The last turn started in this session, kept after it ends.
     var lastTurnID: UUID?
+    /// Claim the final turn before crossing an actor boundary for lint.
+    var lintTurnID: UUID?
     /// Invalidated by a stop or newer turn while the completed transcript is saving.
     var todoContinuationSource: UUID?
     var todoContinuation = TodoContinuation()

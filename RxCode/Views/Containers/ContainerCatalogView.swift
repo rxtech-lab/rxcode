@@ -15,9 +15,12 @@ struct ContainerCatalogView: View {
     var body: some View {
         VStack(spacing: 0) {
             ContainerHeading(icon: "globe", title: "Docker Hub", subtitle: query.isEmpty ? "Official images" : "Search results") {
-                ContainerSearch(prompt: "Search Docker Hub", query: $query).frame(maxWidth: 300)
-                Button("Open Reference…", systemImage: "link") { model.sheet = .reference }
-                    .buttonStyle(.borderedProminent)
+                ContainerSearch(prompt: "Search Docker Hub", query: $query)
+                    .frame(minWidth: 170, maxWidth: 300)
+                ViewThatFits(in: .horizontal) {
+                    openReference.fixedSize()
+                    openReference.labelStyle(.iconOnly).help("Open Reference…")
+                }
             }
             ClaudeThemeDivider()
             if repositories.isEmpty, let error {
@@ -81,6 +84,11 @@ struct ContainerCatalogView: View {
         }
     }
 
+    private var openReference: some View {
+        Button("Open Reference…", systemImage: "link") { model.sheet = .reference }
+            .buttonStyle(.borderedProminent)
+    }
+
     private struct Request: Equatable {
         let query: String
         let page: Int
@@ -107,7 +115,7 @@ struct ContainerCatalogView: View {
                 if model.inventory.images.contains(where: { $0.reference.title == item.reference.title }) {
                     Label("Local", systemImage: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
                 }
-            }.font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
+            }.font(.caption).lineLimit(1).foregroundStyle(ClaudeTheme.textSecondary)
         }
         .padding(16)
         .claudeCard()
@@ -142,23 +150,17 @@ struct ContainerRepositoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    ContainerSymbol(icon: "shippingbox", size: 42)
-                    VStack(alignment: .leading) {
-                        Text(image.repository).font(.title2.bold()).lineLimit(1).truncationMode(.middle)
-                        Text(image.host).foregroundStyle(ClaudeTheme.textSecondary)
-                    }
-                    Spacer()
-                    if local != nil {
-                        Button("View Local", systemImage: "internaldrive") { model.inspect(.local(image), related: true) }
-                            .labelStyle(.iconOnly).help("View Local Image")
-                    }
-                    Button(changed ? "Update…" : local == nil ? "Pull Image…" : "Pull Again…",
-                           systemImage: "arrow.down.circle") {
-                        model.sheet = .action(.pull(image))
-                    }.buttonStyle(.borderedProminent)
+            ContainerHeading(icon: "shippingbox", title: image.repository, subtitle: image.host) {
+                if local != nil {
+                    Button("View Local", systemImage: "internaldrive") { model.inspect(.local(image), related: true) }
+                        .labelStyle(.iconOnly).help("View Local Image")
                 }
+                Button(changed ? "Update…" : local == nil ? "Pull Image…" : "Pull Again…",
+                       systemImage: "arrow.down.circle") {
+                    model.sheet = .action(.pull(image))
+                }.buttonStyle(.borderedProminent)
+            }
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Menu {
                         ForEach(tags, id: \.self) { tag in Button(tag) { select(tag) } }
@@ -188,7 +190,7 @@ struct ContainerRepositoryView: View {
                 if let issue {
                     Text(issue).foregroundStyle(ClaudeTheme.textSecondary).font(.callout)
                 }
-            }.padding(20)
+            }.padding([.horizontal, .bottom], 20)
             Picker("Repository", selection: $inspection.showTags) {
                 Text("README").tag(false)
                 Text("Tags").tag(true)

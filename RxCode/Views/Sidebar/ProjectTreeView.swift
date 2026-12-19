@@ -310,6 +310,7 @@ private struct ProjectTreeRow: View {
     let onDelete: () -> Void
     let onNewChat: () -> Void
     @State private var showGroups = false
+    @State private var showProjectSettings = false
     @State private var createGroup = false
     @State private var isHovered = false
     @State private var showLocationPopover = false
@@ -442,6 +443,9 @@ private struct ProjectTreeRow: View {
                              groups: appState.localGroups + appState.cloudGroups,
                              creating: createGroup, submit: appState.performGroupCommand)
         }
+        .sheet(isPresented: $showProjectSettings) {
+            ProjectLintSettings(projectName: project.name, workspace: LintWorkspace(root: project.path))
+        }
         .contextMenu {
             projectMenuItems
         }
@@ -456,6 +460,9 @@ private struct ProjectTreeRow: View {
         }
         Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
         Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
+        if !project.path.isEmpty {
+            Button("Project Settings…", systemImage: "gearshape") { showProjectSettings = true }
+        }
         Button { onOpenInNewWindow() } label: {
             Label("Open in New Window", systemImage: "macwindow.badge.plus")
         }

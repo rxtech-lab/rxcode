@@ -1,8 +1,51 @@
+import SwiftUI
 import XCTest
 @testable import RxCode
 
 @MainActor
 final class KubernetesModelTests: XCTestCase {
+    func testDeploymentInspectorKeepsSidebarAndTableAnchored() async throws {
+        let model = KubernetesModel(client: BrowserClient())
+        await model.refreshContexts()
+        model.page = .resources(.deployments)
+        await model.load(model.query)
+        let deployment = try XCTUnwrap(model.resources[.deployments]?.first)
+        let host = NSHostingController(rootView: KubernetesWindow().environment(model))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 1180, height: 760))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func tables(in view: NSView) -> [NSTableView] {
+            if let table = view as? NSTableView { return [table] }
+            return view.subviews.flatMap { tables(in: $0) }
+        }
+        func frame(_ view: NSView) -> CGRect { view.convert(view.bounds, to: nil) }
+
+        host.view.layoutSubtreeIfNeeded()
+        let views = tables(in: host.view)
+        let sidebar = try XCTUnwrap(views.first { $0.numberOfColumns == 1 })
+        let table = try XCTUnwrap(views.first { $0.numberOfColumns > 1 })
+        let viewport = try XCTUnwrap(table.enclosingScrollView)
+        let sidebarFrame = frame(sidebar)
+        let tableStart = frame(table).minX
+        let originalEnd = frame(viewport).maxX
+
+        // The old inspector shifted the entire split view only during presentation.
+        model.inspection = .init(deployment)
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(16))
+            XCTAssertEqual(frame(sidebar).minX, sidebarFrame.minX, accuracy: 1)
+            XCTAssertEqual(frame(sidebar).width, sidebarFrame.width, accuracy: 1)
+            XCTAssertEqual(frame(table).minX, tableStart, accuracy: 1)
+        }
+        XCTAssertEqual(originalEnd - frame(viewport).maxX, 410, accuracy: 1)
+        model.inspection = nil
+        host.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(frame(viewport).maxX, originalEnd, accuracy: 1)
+    }
+
     func testSwitchClearsClusterStateAndPreservesSelectedPage() async throws {
         let model = KubernetesModel(client: BrowserClient())
         await model.refreshContexts()

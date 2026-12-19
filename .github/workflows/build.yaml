@@ -97,6 +97,7 @@ jobs:
         env:
           SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
           CURRENT_PROJECT_VERSION: ${{ github.run_number }}
+          FLOWCYLINT_PUBLIC_KEY: ${{ vars.FLOWCYLINT_PUBLIC_KEY }}
 
       - name: Sign Sparkle
         run: ./scripts/ci/sign-sparkle.sh

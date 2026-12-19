@@ -237,6 +237,13 @@ extension AppState {
             repromptAfterStopHookFailure(output: failureOutput, project: stopProject, sessionKey: sessionKey)
         }
 
+        if stopProject != nil, !resultEvent.isError, !wasHookInjectedTurn,
+           !finalAssistantText.hasSuffix(TodoContinuation.waitingMessage),
+           turnMode != .plan, !Task.isCancelled {
+            scheduleTurnLint(sessionKey: sessionKey, streamID: streamId, root: cwd,
+                             hasQueue: hasQueuedFollowups, repairing: stopHookFailureOutput != nil)
+        }
+
         if !resultEvent.isError {
             let sid = resultEvent.sessionId
             let key = sessionKey

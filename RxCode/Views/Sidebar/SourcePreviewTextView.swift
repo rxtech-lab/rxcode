@@ -36,6 +36,7 @@ nonisolated struct SourcePreviewContent: @unchecked Sendable {
 struct ThemedSourcePreview: View {
     let text: String
     let language: String
+    var initialSelection: NSRange?
     @State private var content: SourcePreviewContent?
 
     private struct Input: Equatable {
@@ -48,7 +49,7 @@ struct ThemedSourcePreview: View {
         let input = Input(text: text, language: language, theme: ThemeStore.shared.current)
         Group {
             if let content {
-                CodeTextRenderer(content: content)
+                CodeTextRenderer(content: content, initialSelection: initialSelection)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -67,6 +68,7 @@ struct ThemedSourcePreview: View {
 
 struct CodeTextRenderer: NSViewRepresentable {
     let content: SourcePreviewContent
+    var initialSelection: NSRange?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
@@ -111,6 +113,10 @@ struct CodeTextRenderer: NSViewRepresentable {
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
         textView.display(content)
+        if let initialSelection, NSMaxRange(initialSelection) <= content.text.length {
+            textView.setSelectedRange(initialSelection)
+            textView.scrollRangeToVisible(initialSelection)
+        }
         return scrollView
     }
 

@@ -34,7 +34,8 @@ extension CodingPlanTests {
         await answer(try fencedWeb(v1Payload), using: speaker)
         _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: room, cwd: repo.path)
         await room.designTask?.value
-        let v1 = try XCTUnwrap(room.designVersions.first)
+        XCTAssertNil(room.designError, "v1 web design failed: \(room.designError ?? "nil")")
+        let v1 = try XCTUnwrap(room.designVersions.first, "Expected v1 design version; designError=\(room.designError ?? "nil")")
         let web1 = try XCTUnwrap(v1.web)
 
         // Add Web comments on v1 targeting hero-cta and promo-badge.
@@ -85,6 +86,7 @@ extension CodingPlanTests {
         await answer(try fencedWeb(v2Payload), using: speaker)
         state.reworkDesign(room: room, baseVersionID: v1.id, commentIDs: [], message: "Restyle v2", cwd: repo.path)
         await room.designTask?.value
+        XCTAssertNil(room.designError, "v2 web design failed: \(room.designError ?? "nil")")
         XCTAssertEqual(room.designVersions.count, 2)
 
         // Check comment carry-forward & orphaning on v2.
@@ -168,7 +170,8 @@ extension CodingPlanTests {
         await answer(try fencedWeb(v1Payload), using: speaker)
         _ = try state.confirmDesignPlatform(.web, mode: .draftWithAgent, room: tamperRoom, cwd: repo.path)
         await tamperRoom.designTask?.value
-        let tamperV1 = try XCTUnwrap(tamperRoom.designVersions.first)
+        XCTAssertNil(tamperRoom.designError, "tamper v1 web design failed: \(tamperRoom.designError ?? "nil")")
+        let tamperV1 = try XCTUnwrap(tamperRoom.designVersions.first, "Expected tamper v1 design version; designError=\(tamperRoom.designError ?? "nil")")
         let tamperWeb = try XCTUnwrap(tamperV1.web)
         try state.approveDesign(tamperV1.id, room: tamperRoom)
         let tamperedPage = URL(fileURLWithPath: tamperWeb.sourceFolderPath).appending(path: "src/app/page.tsx")
@@ -191,5 +194,51 @@ extension CodingPlanTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: abandonedCandidate.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: abandonedPreview.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: tamperWeb.sourceFolderPath), "Recovery must never delete Published versions.")
+    }
+
+    func testWebDesignProcessCapturesShortLivedAndLargeOutputWithoutDroppingPipes() async throws {
+        let env = ProcessInfo.processInfo.environment
+        // Short-lived processes run concurrently should never drop stdout due to termination/readability races.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for iteration in 0..<40 {
+                group.addTask {
+                    let expected = "1.4.\(iteration)"
+                    let output = try await WebDesignProcess.run(
+                        executable: "/bin/sh",
+                        arguments: ["-c", "printf '%s\\n' '\(expected)'; printf 'err-%s\\n' '\(expected)' >&2"],
+                        cwd: FileManager.default.temporaryDirectory,
+                        environment: env,
+                        timeout: .seconds(10)
+                    )
+                    XCTAssertEqual(output.exitCode, 0)
+                    XCTAssertEqual(output.stdout.trimmingCharacters(in: .whitespacesAndNewlines), expected)
+                    XCTAssertEqual(output.stderr.trimmingCharacters(in: .whitespacesAndNewlines), "err-\(expected)")
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        // Output larger than the default pipe buffer must drain continuously without deadlocking.
+        let large = try await WebDesignProcess.run(
+            executable: "/bin/sh",
+            arguments: ["-c", "head -c 131072 /dev/zero | tr '\\0' 'x'"],
+            cwd: FileManager.default.temporaryDirectory,
+            environment: env,
+            timeout: .seconds(10)
+        )
+        XCTAssertEqual(large.exitCode, 0)
+        XCTAssertEqual(large.stdout.count, 131_072)
+
+        // A background descendant holding stdout open must still finish within the EOF grace period.
+        let leakedPipe = try await WebDesignProcess.run(
+            executable: "/bin/sh",
+            arguments: ["-c", "printf 'parent-done\\n'; (sleep 5) &"],
+            cwd: FileManager.default.temporaryDirectory,
+            environment: env,
+            timeout: .seconds(10),
+            eofGracePeriod: .milliseconds(250)
+        )
+        XCTAssertEqual(leakedPipe.exitCode, 0)
+        XCTAssertEqual(leakedPipe.stdout.trimmingCharacters(in: .whitespacesAndNewlines), "parent-done")
     }
 }

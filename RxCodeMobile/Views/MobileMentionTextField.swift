@@ -91,11 +91,9 @@ private struct MobileMentionTextView: UIViewRepresentable {
 
         // Never touch the text while an IME (e.g. Pinyin) is composing marked text.
         let isComposing = uiView.markedTextRange != nil
-        var needsStyling = false
-        if !isComposing, uiView.text != text {
-            uiView.text = text
-            needsStyling = true
-        }
+        let replacesText = !isComposing && coordinator.shouldApplyText(text) && uiView.text != text
+        if replacesText { uiView.text = text }
+        var needsStyling = replacesText
         let ranges = mentionRanges(in: uiView.text ?? "")
         if uiView.mentionRanges != ranges {
             uiView.mentionRanges = ranges
@@ -103,7 +101,9 @@ private struct MobileMentionTextView: UIViewRepresentable {
         }
         if needsStyling { uiView.applyStyling() }
 
-        if !isComposing,
+        // UIKit owns the caret during typing. Only a host edit (such as a
+        // mention completion or history recall) should reposition it.
+        if replacesText,
            let desired = Self.nsRange(selection, in: text),
            desired != uiView.selectedRange,
            NSMaxRange(desired) <= uiView.textStorage.length {
@@ -176,15 +176,29 @@ private struct MobileMentionTextView: UIViewRepresentable {
         var parent: MobileMentionTextView
         /// True while SwiftUI pushes state into the view; UIKit callbacks then must not write it back.
         var isApplyingUpdate = false
+        private var lastRenderedText: String?
+        private var lastPublishedText: String?
 
         init(parent: MobileMentionTextView) {
             self.parent = parent
         }
 
+        // A sheet can render the previous binding value or echo a local edit
+        // while UIKit is already processing the next batch of keystrokes.
+        func shouldApplyText(_ value: String) -> Bool {
+            guard value != lastRenderedText else { return false }
+            lastRenderedText = value
+            defer { lastPublishedText = nil }
+            return value != lastPublishedText
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             guard !isApplyingUpdate else { return }
             let current = textView.text ?? ""
-            if parent.text != current { parent.text = current }
+            if parent.text != current {
+                lastPublishedText = current
+                parent.text = current
+            }
             publishSelection(of: textView)
             if let chipView = textView as? MentionChipTextView {
                 chipView.mentionRanges = parent.mentionRanges(in: current)

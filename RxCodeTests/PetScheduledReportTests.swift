@@ -72,7 +72,8 @@ struct PetScheduledReportTests {
         #expect(legacy.dueAt == nil && legacy.claimedAt == nil)
     }
 
-    @Test("Overdue one-off progress checks execute once and persist an observed report outbox")
+    @Test("Overdue one-off progress checks execute once and persist an observed report outbox",
+          .timeLimit(.minutes(1)))
     @MainActor
     func overdueExecutionAndDelivery() async throws {
         let persistence = MockAppStatePersistence()
@@ -98,10 +99,8 @@ struct PetScheduledReportTests {
         app.runDueScheduledTasks(since: .now, now: .now)
         app.runDueScheduledTasks(since: .now, now: .now)
         #expect(!app.scheduledTasks[0].isEnabled)
-        try await waitFor { app.scheduledTasks[0].pendingPetReport != nil }
-        // The outbox and run history are saved after the in-memory update; wait for durability
-        // before reading persistence or relaunching from it.
-        try await waitForPersistedReport(in: persistence)
+        try await waitForReportCompletion(task.id, in: app)
+        #expect(await persistence.loadScheduledTaskRuns().count == 1)
         #expect(app.scheduledTaskRuns.filter { $0.taskId == task.id }.count == 1)
         #expect(app.scheduledTasks[0].pendingPetReport?.contains("ProgressTest") == true)
         #expect(app.scheduledTasks[0].pendingPetReport?.contains("No project action was dispatched") == true)
@@ -214,7 +213,8 @@ struct PetScheduledReportTests {
         #expect(await persistence.loadScheduledTasks().isEmpty)
     }
 
-    @Test("Projectless reminders execute once after restart and use the caption outbox without project checks")
+    @Test("Projectless reminders execute once after restart and use the caption outbox without project checks",
+          .timeLimit(.minutes(1)))
     @MainActor
     func reminderRestartAndExecution() async throws {
         let persistence = MockAppStatePersistence()
@@ -235,10 +235,9 @@ struct PetScheduledReportTests {
         await app.loadScheduledTasksFromDisk()
         app.runDueScheduledTasks(since: .now, now: .now)
         app.runDueScheduledTasks(since: .now, now: .now)
-        try await waitFor { app.scheduledTasks[0].pendingPetReport != nil }
-        // The outbox and run history are saved after the in-memory update; wait for durability
-        // before reading persistence or relaunching from it.
-        try await waitForPersistedReport(in: persistence)
+        try await waitForReportCompletion(task.id, in: app)
+        #expect(await persistence.loadScheduledTaskRuns().count == 1)
+        #expect(await persistence.loadScheduledTasks().first?.pendingPetReport == task.prompt)
         #expect(app.scheduledTasks[0].pendingPetReport == task.prompt)
         #expect(app.scheduledTaskRuns.count == 1 && app.scheduledTaskRuns[0].status == .succeeded)
         #expect(app.taskBoards.isEmpty && app.sessionStates.isEmpty)
@@ -280,15 +279,12 @@ struct PetScheduledReportTests {
     }
 
     @MainActor
-    private func waitForPersistedReport(in persistence: MockAppStatePersistence) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
-        while ContinuousClock.now < deadline {
-            let report = await persistence.loadScheduledTasks().first?.pendingPetReport
-            let runs = await persistence.loadScheduledTaskRuns()
-            if report != nil, runs.count == 1 { return }
+    private func waitForReportCompletion(_ id: UUID, in app: AppState) async throws {
+        // The scheduler claims synchronously and releases the claim after both saves.
+        // Allow the test's time limit to bound the wait even on a busy main actor.
+        while app.scheduledPetChecksInFlight.contains(id) {
             try await Task.sleep(for: .milliseconds(20))
         }
-        Issue.record("The scheduled report outbox and run were not persisted")
     }
 
     @MainActor

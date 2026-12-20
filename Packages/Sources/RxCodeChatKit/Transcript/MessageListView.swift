@@ -46,9 +46,7 @@ struct MessageListView: View {
 
     @State private var settled = SettledTranscript()
     private var settledItems: [ChatMessage] { settled.messages }
-    /// Owns the fade-in. A separate handle so the content-growth path
-    /// (`scrollToBottomDebounced`, which owns `scrollTask`) can't cancel the
-    /// session-ready flip.
+    /// Keep the session fade-in independent of pending scroll requests.
     @State private var readyTask: Task<Void, Never>?
     @State private var isSessionReady = false
     @State private var shouldScrollToBottom = false
@@ -117,10 +115,6 @@ struct MessageListView: View {
         let deletionCount: Int? = isAgentConversation && chatBridge.isStreaming
             ? chatBridge.messages.reduce(0) { $0 + ($1.deletedAgentBubbles?.count ?? 0) } : nil
         let scrollChanges = messageChanges
-            .onChange(of: chatBridge.messages.last?.content) { _, _ in
-                guard isSessionReady, !isAgentConversation else { return }
-                requestScrollToBottomIfAtBottom()
-            }
             .onChange(of: deletionCount) { _, deletionCount in
                 if deletionCount != nil { rebuildSettledItems() }
             }
@@ -198,8 +192,6 @@ struct MessageListView: View {
         }
         readyTask?.cancel()
         requestScrollToBottom()
-        // Fade-in lives on `readyTask` so the content-growth path
-        // (`scrollToBottomDebounced`, which owns `scrollTask`) cannot cancel it.
         readyTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(48))
             guard !Task.isCancelled, !isSessionReady else { return }
@@ -211,10 +203,7 @@ struct MessageListView: View {
         logScrollState("streamingChange")
         let wasAtBottom = isAtBottom
         // Only react when streaming ends — the settled list doesn't change at start.
-        guard old && !new else {
-            if !isAgentConversation { requestScrollToBottomIfAtBottom(wasAtBottom) }
-            return
-        }
+        guard old && !new else { return }
         rebuildSettledItems()
         // The just-finished turn moves from the live rows into the settled list. That row handoff makes the scroll content reload and can
         // momentarily snap the offset. Re-assert the bottom only if the user was
@@ -297,15 +286,7 @@ struct MessageListView: View {
         case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
             AgentTypingBubble()
         case .loadingNext, .streamingIndicator:
-            HStack(alignment: .top, spacing: 0) {
-                StreamingIndicatorView(
-                    isThinking: chatBridge.isThinking,
-                    startDate: chatBridge.streamingStartDate,
-                    agentProvider: chatBridge.agentProvider,
-                    outputTokens: chatBridge.liveOutputTokens
-                )
-                Spacer(minLength: 40)
-            }
+            StreamingIndicatorRow(bridge: chatBridge)
         case .endActions:
             HStack(alignment: .center, spacing: 8) {
                 Spacer(minLength: 0)
@@ -350,7 +331,7 @@ struct MessageListView: View {
             // Only an outgoing message can return the reader to the live edge.
             // While following, the native insertion already scrolls there.
             if last.role == .user, !wasAtBottom { requestScrollToBottom() }
-        } else if last.role != .user {
+        } else if !chatBridge.isStreaming, last.role != .user {
             requestScrollToBottomIfAtBottom(wasAtBottom)
         }
     }
@@ -428,6 +409,23 @@ struct MessageListView: View {
 
     private func logScrollState(_ label: String) {
         PerformanceDiagnostics.increment("chat.scroll_state.\(label)")
+    }
+}
+
+/// Observe token and thinking updates inside the hosted row so they don't refresh the list.
+private struct StreamingIndicatorRow: View {
+    let bridge: ChatBridge
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            StreamingIndicatorView(
+                isThinking: bridge.isThinking,
+                startDate: bridge.streamingStartDate,
+                agentProvider: bridge.agentProvider,
+                outputTokens: bridge.liveOutputTokens
+            )
+            Spacer(minLength: 40)
+        }
     }
 }
 #endif

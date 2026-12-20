@@ -7,6 +7,26 @@ import RxCodeCore
 @MainActor
 @Suite("JSON UI local interactions")
 struct JSONUIInteractionTests {
+    #if os(macOS)
+    @Test func wideTabsRespectTheAvailableTranscriptWidth() {
+        let tabs = JSONUISpec(root: "tabs", elements: [
+            "tabs": .init(type: "Tabs", props: [
+                "tabs": ["Current behavior", "Provider selection", "Recovery after restart", "Job cancellation"]
+            ], children: ["current", "provider", "recovery", "cancel"]),
+            "current": .init(type: "Text", props: ["text": "Keep existing jobs running."]),
+            "provider": .init(type: "Text", props: ["text": "Choose a provider."]),
+            "recovery": .init(type: "Text", props: ["text": "Reopen the project."]),
+            "cancel": .init(type: "Text", props: ["text": "Stop the worker."])
+        ])
+        let host = NSHostingController(rootView: JSONUIRenderer(spec: tabs))
+        for width: CGFloat in [800, 270, 470] {
+            let size = host.sizeThatFits(in: CGSize(width: width, height: 800))
+            #expect(size.width <= width)
+            #expect(size.height > 0)
+        }
+    }
+    #endif
+
     @Test func retainedRendererStatePreservesEditedFields() throws {
         let state = JSONUIInteraction(spec: spec)
         state.perform(["type": "set", "name": "name", "value": "Edited draft"])

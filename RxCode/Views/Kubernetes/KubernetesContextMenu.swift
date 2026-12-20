@@ -47,14 +47,19 @@ struct KubernetesContextMenu: View {
                         .font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
                     Menu {
                         Section("Switch Context") {
-                            ForEach(model.config?.contexts ?? [], id: \.self) { name in
-                                Button {
+                            Picker("Context", selection: Binding(
+                                get: { model.context },
+                                set: { name in
+                                    guard let name else { return }
                                     Task { await model.switchContext(to: name) }
-                                } label: {
-                                    if name == model.context { Label(name, systemImage: "checkmark") }
-                                    else { Text(name) }
+                                }
+                            )) {
+                                ForEach(model.config?.contexts ?? [], id: \.self) { name in
+                                    Text(name).tag(name)
                                 }
                             }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                         }
                         if !compact {
                             Button("Add Cluster…", systemImage: "plus") { model.addingCluster = true }

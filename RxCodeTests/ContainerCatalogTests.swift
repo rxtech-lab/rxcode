@@ -1,8 +1,59 @@
+import SwiftUI
 import XCTest
 @testable import RxCode
 
 @MainActor
 final class ContainerCatalogTests: XCTestCase {
+    func testContainerInspectorKeepsSidebarAndListAnchored() async throws {
+        let runtime = CatalogRuntime()
+        let model = ContainersModel(lifecycle: AppleContainerLifecycle(runtime: runtime),
+                                    system: ContainerSystem(runtime: runtime))
+        let host = NSHostingController(rootView: ContainersWindow(model: model, section: .stopped))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 1120, height: 740))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func tables(in view: NSView) -> [NSTableView] {
+            if let table = view as? NSTableView { return [table] }
+            return view.subviews.flatMap { tables(in: $0) }
+        }
+        func frame(_ view: NSView) -> CGRect { view.convert(view.bounds, to: nil) }
+
+        // Let the initial inventory refresh replace the loading view with the list.
+        for _ in 0..<50 where model.inventory.containers.isEmpty || model.loading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        host.view.layoutSubtreeIfNeeded()
+        let lists = tables(in: host.view).sorted { frame($0).minX < frame($1).minX }
+        let sidebar = try XCTUnwrap(lists.first)
+        let viewport = try XCTUnwrap(lists.dropFirst().first?.enclosingScrollView)
+        // AppKit can constrain the initial window to the display when ordering it onscreen.
+        let originalContentSize = window.contentRect(forFrameRect: window.frame).size
+        let originalSidebar = frame(sidebar)
+        let originalList = frame(viewport)
+
+        model.inspect(.container("web"))
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(16))
+            XCTAssertEqual(frame(sidebar).minX, originalSidebar.minX, accuracy: 1)
+            XCTAssertEqual(frame(sidebar).width, originalSidebar.width, accuracy: 1)
+            XCTAssertEqual(frame(viewport).minX, originalList.minX, accuracy: 1)
+        }
+        XCTAssertEqual(frame(viewport).width, originalList.width - 440, accuracy: 1)
+        window.setContentSize(NSSize(width: 880, height: 580))
+        host.view.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThanOrEqual(frame(viewport).width, 330)
+        window.setContentSize(originalContentSize)
+        host.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(frame(viewport).width, originalList.width - 440, accuracy: 1)
+
+        model.inspectorPresented = false
+        host.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(frame(viewport).width, originalList.width, accuracy: 1)
+    }
+
     func testReferencesKeepPortsSeparateFromTagsAndRejectOptions() throws {
         XCTAssertEqual(ContainerImageReference("alpine")?.id, "docker.io/library/alpine:latest")
         XCTAssertEqual(ContainerImageReference("org/server:v3")?.id, "docker.io/org/server:v3")

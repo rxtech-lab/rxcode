@@ -47,6 +47,7 @@ run_archive() {
     CODE_SIGN_STYLE=Manual \
     OTHER_CODE_SIGN_FLAGS="--options=runtime --timestamp" \
     CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION}" \
+    FLOWCYLINT_PUBLIC_KEY="${FLOWCYLINT_PUBLIC_KEY:-}" \
     archive 2>&1 | tee "$LOG_FILE" | xcpretty || status=${PIPESTATUS[0]}
   return "$status"
 }

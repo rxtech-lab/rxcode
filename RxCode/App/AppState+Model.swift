@@ -345,13 +345,11 @@ extension AppState {
         let key = window.currentSessionId ?? window.newSessionKey
         rememberProjectModelSelection(model, provider: resolvedProvider, in: window)
         updateState(key) { state in
-            state.agentProvider = resolvedProvider
-            state.model = model
+            state.selectModel(model, provider: resolvedProvider, clientID: acpParts?.clientId)
             if modelChanged { state.setEffort(window.sessionEffort) }
-            state.acpClientId = acpParts?.clientId
-            // Drop the cached CLI-reported name so the status line reflects the
-            // user's choice immediately; the next system event will refill it.
-            state.activeModelName = nil
+        }
+        if modelChanged, window.currentSessionId != nil, !mobileSyncObservers.isEmpty {
+            broadcastMobileSessionStatus(sessionID: key)
         }
     }
 
@@ -403,6 +401,9 @@ extension AppState {
         let remembered = rememberProjectEffort(effort, in: window)
         // Drafts follow the preference for whichever model they resolve to.
         updateSessionEffort(window.currentSessionId == nil && remembered ? nil : effort, in: window)
+        if let id = window.currentSessionId, !mobileSyncObservers.isEmpty {
+            broadcastMobileSessionStatus(sessionID: id)
+        }
     }
 
     /// Applies a session-only effort for model compatibility or automated runs.

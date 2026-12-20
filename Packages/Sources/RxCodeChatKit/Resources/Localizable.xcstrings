@@ -277,6 +277,9 @@
         }
       }
     },
+    "%lld failed" : {
+
+    },
     "%lld files" : {
 
     },
@@ -7475,6 +7478,9 @@
     "These values apply to every generation with this model and override the quality preset." : {
 
     },
+    "Thinking level" : {
+
+    },
     "This app was deleted or has not synced yet." : {
 
     },
@@ -8012,6 +8018,9 @@
           }
         }
       }
+    },
+    "Use %@" : {
+
     },
     "Use Add to create a project value." : {
 

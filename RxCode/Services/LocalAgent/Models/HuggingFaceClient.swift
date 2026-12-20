@@ -105,6 +105,10 @@ nonisolated enum HuggingFaceClient {
         }
     }
 
+    private static func digest(_ entry: [String: Any]) -> String? {
+        (entry["lfs"] as? [String: Any])?["oid"] as? String
+    }
+
     /// Every file of an MLX repo, or nil when it has no safetensors weights.
     static func mlxVariant(of repoID: String, revision: String? = nil) async throws -> HFModelVariant? {
         var components = URLComponents(url: base.appending(path: "api/models/\(repoID)/tree/\(revision ?? "main")"), resolvingAgainstBaseURL: false)!
@@ -117,7 +121,11 @@ nonisolated enum HuggingFaceClient {
             files: files.map(\.path).sorted(),
             sizeBytes: files.reduce(0) { $0 + $1.size },
             quantization: LocalModelFormat.mlxQuantization(repoID: repoID, bits: bits),
-            revision: revision, fileSizes: Dictionary(files.map { ($0.path, $0.size) }, uniquingKeysWith: { first, _ in first })
+            revision: revision, fileSizes: Dictionary(files.map { ($0.path, $0.size) }, uniquingKeysWith: { first, _ in first }),
+            fileDigests: Dictionary(entries.compactMap { entry -> (String, String)? in
+                guard let path = entry["path"] as? String, let hash = digest(entry) else { return nil }
+                return (path, hash)
+            }, uniquingKeysWith: { first, _ in first })
         )
     }
 
@@ -152,11 +160,13 @@ nonisolated enum HuggingFaceClient {
         let url = base.appending(path: "api/models/\(repoID)/tree/main")
         guard let entries = try await fetchJSON(url) as? [[String: Any]] else { throw ClientError.malformed }
         var files: [(path: String, size: Int64)] = []
+        var digests = [String: String]()
         for entry in entries {
             guard (entry["type"] as? String) == "file", let path = entry["path"] as? String,
                   path.lowercased().hasSuffix(".gguf"), !path.lowercased().contains("mmproj") else { continue }
             let lfs = entry["lfs"] as? [String: Any]
             let size = (lfs?["size"] as? NSNumber)?.int64Value ?? (entry["size"] as? NSNumber)?.int64Value ?? 0
+            digests[path] = digest(entry)
             files.append((path, size))
         }
         // Nested quantization folders (`Q4_K_M/model-00001-of-00002.gguf`) are
@@ -170,10 +180,17 @@ nonisolated enum HuggingFaceClient {
                 guard let childPath = child["path"] as? String, childPath.lowercased().hasSuffix(".gguf"),
                       !childPath.lowercased().contains("mmproj") else { continue }
                 let lfs = child["lfs"] as? [String: Any]
+                digests[childPath] = digest(child)
                 files.append((childPath, (lfs?["size"] as? NSNumber)?.int64Value ?? (child["size"] as? NSNumber)?.int64Value ?? 0))
             }
         }
-        return group(files).sorted { $0.sizeBytes < $1.sizeBytes }
+        let sizes = Dictionary(files.map { ($0.path, $0.size) }, uniquingKeysWith: { first, _ in first })
+        return group(files).map { variant in
+            var result = variant
+            result.fileSizes = sizes.filter { variant.files.contains($0.key) }
+            result.fileDigests = digests.filter { variant.files.contains($0.key) }
+            return result
+        }.sorted { $0.sizeBytes < $1.sizeBytes }
     }
 
     static func group(_ files: [(path: String, size: Int64)]) -> [HFModelVariant] {

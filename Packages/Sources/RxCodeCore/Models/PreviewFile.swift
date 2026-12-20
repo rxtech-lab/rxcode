@@ -40,6 +40,8 @@ public struct PreviewFile: Identifiable, Sendable {
     public let name: String
     public let editHunks: [EditHunk]
     public let gitDiffMode: GitDiffMode?
+    /// Absolute path of the previous file location for a staged rename, when available.
+    public let gitOriginalPath: String?
     public let showFullFileDiff: Bool
     /// File contents captured before this thread's first edit to the path.
     /// Fixed once set; together with `modifiedContent` forms the snapshot pair
@@ -62,6 +64,7 @@ public struct PreviewFile: Identifiable, Sendable {
         name: String,
         editHunks: [EditHunk] = [],
         gitDiffMode: GitDiffMode? = nil,
+        gitOriginalPath: String? = nil,
         showFullFileDiff: Bool = false,
         originalContent: String? = nil,
         modifiedContent: String? = nil,
@@ -71,6 +74,7 @@ public struct PreviewFile: Identifiable, Sendable {
         self.name = name
         self.editHunks = editHunks
         self.gitDiffMode = gitDiffMode
+        self.gitOriginalPath = gitOriginalPath
         self.showFullFileDiff = showFullFileDiff
         self.originalContent = originalContent
         self.modifiedContent = modifiedContent

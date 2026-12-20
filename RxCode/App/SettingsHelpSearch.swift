@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
-    case general, notifications, agent, memory, media, message, commands, skills, extensions, mcp, mobile, flowcy, tasks, developer
+    case general, notifications, agent, memory, media, message, commands, lint, skills, extensions, mcp, mobile, flowcy, tasks, developer
 
     var id: Self { self }
 
@@ -15,6 +15,7 @@ nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
         case .media: ("Media", "photo.on.rectangle")
         case .message: ("Message", "bubble.left.and.bubble.right")
         case .commands: ("Commands", "command")
+        case .lint: ("Lint", "checkmark.rectangle.stack")
         case .skills: ("Skills", "brain.head.profile")
         case .extensions: ("Extensions", "puzzlepiece")
         case .mcp: ("MCP", "puzzlepiece.extension")

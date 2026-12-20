@@ -209,7 +209,13 @@ private struct WorkingTreeChanges: View {
 
     private func showDiff(_ paths: Set<String>) {
         guard paths.count == 1, let file = files.first(where: { paths.contains($0.displayPath) }) else { return }
-        windowState.diffFile = PreviewFile(path: file.path, name: file.name, gitDiffMode: file.diffMode)
+        windowState.diffFile = PreviewFile(
+            path: file.path,
+            name: file.name,
+            gitDiffMode: file.diffMode,
+            gitOriginalPath: file.originalPath.map { (tree.root as NSString).appendingPathComponent($0) },
+            showFullFileDiff: true
+        )
     }
 
     private func showPreview(_ paths: Set<String>) {

@@ -9,6 +9,8 @@ struct KubernetesWindow: View {
     @State private var autoRefresh = true
     @State private var customNamespace = ""
     @State private var enteringNamespace = false
+    @State private var preferredInspectorWidth: CGFloat = 410
+    @GestureState private var resizeTranslation: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -17,23 +19,29 @@ struct KubernetesWindow: View {
         NavigationSplitView {
             KubernetesSidebar(autoRefresh: $autoRefresh)
         } detail: {
-            // A zero minimum keeps wide pages from overflowing the split view when the
-            // inspector opens at its ideal width; overflowing content is clipped at
-            // the trailing edge instead of shifting the sidebar and detail left.
-            content
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .clipped()
-                .background(ClaudeTheme.background)
-                .navigationTitle(model.page.title)
-                .navigationSubtitle(model.context ?? "No context selected")
-                .toolbar { browserToolbar }
-        }
-        .inspector(isPresented: Binding(
-            get: { model.inspection != nil }, set: { if !$0 { model.inspection = nil } }
-        )) {
-            KubernetesDetail(expanded: false)
-                .id(model.inspection)
-                .inspectorColumnWidth(min: 335, ideal: 410, max: 640)
+            // Keep inspector resizing inside the detail column so presenting it
+            // never moves the navigation sidebar or its toolbar.
+            GeometryReader { geometry in
+                let available = geometry.size.width
+                let width = inspectorWidth(preferredInspectorWidth, available: available)
+                HStack(spacing: 0) {
+                    content
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .clipped()
+                    if let inspection = model.inspection {
+                        KubernetesDetail(expanded: false)
+                            .id(inspection)
+                            .frame(width: inspectorWidth(width - resizeTranslation, available: available))
+                            .overlay(alignment: .leading) {
+                                resizeHandle(width: width, available: available)
+                            }
+                    }
+                }
+            }
+            .background(ClaudeTheme.background)
+            .navigationTitle(model.page.title)
+            .navigationSubtitle(model.context ?? "No context selected")
+            .toolbar { browserToolbar }
         }
         .accessibilityIdentifier(Self.id)
         .sheet(isPresented: $model.addingCluster) { KubernetesAddClusterSheet() }
@@ -94,6 +102,31 @@ struct KubernetesWindow: View {
         }
     }
 
+    private func inspectorWidth(_ proposed: CGFloat, available: CGFloat) -> CGFloat {
+        // Keep the filter and resource names usable at the minimum window size.
+        let maximum = min(640, max(335, available - 360))
+        return min(maximum, max(335, proposed))
+    }
+
+    private func resizeHandle(width: CGFloat, available: CGFloat) -> some View {
+        Rectangle()
+            .fill(.separator)
+            .frame(width: 1)
+            .frame(width: 8)
+            .contentShape(Rectangle())
+            .offset(x: -4)
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizeTranslation) { value, translation, _ in
+                        translation = value.translation.width
+                    }
+                    .onEnded { value in
+                        preferredInspectorWidth = inspectorWidth(width - value.translation.width, available: available)
+                    }
+            )
+    }
+
     private struct MetricsRequest: Equatable {
         let query: KubernetesModel.Query
         let targets: [KubernetesModel.Inspection]
@@ -108,18 +141,21 @@ struct KubernetesWindow: View {
         }
         if model.page.supportsNamespace, model.context != nil {
             ToolbarItem {
+                @Bindable var model = model
+                let namespaces = model.resources[.namespaces] ?? []
                 Menu {
-                    Button { model.namespace = nil } label: {
-                        if model.namespace == nil { Label("All Namespaces", systemImage: "checkmark") }
-                        else { Text("All Namespaces") }
-                    }
-                    Divider()
-                    ForEach(model.resources[.namespaces] ?? []) { namespace in
-                        Button { model.namespace = namespace.name } label: {
-                            if model.namespace == namespace.name { Label(namespace.name, systemImage: "checkmark") }
-                            else { Text(namespace.name) }
+                    Picker("Namespace", selection: $model.namespace) {
+                        Text("All Namespaces").tag(String?.none)
+                        Divider()
+                        if let selected = model.namespace, !namespaces.contains(where: { $0.name == selected }) {
+                            Text(selected).tag(selected)
+                        }
+                        ForEach(namespaces) { namespace in
+                            Text(namespace.name).tag(namespace.name)
                         }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                     Divider()
                     Button("Enter Namespace…") {
                         customNamespace = model.namespace ?? ""

@@ -43,6 +43,36 @@ struct MarkdownImageStacksTests {
         }
     }
 
+    @Test func mobileImageLinksPreserveLabelsAndCode() {
+        let input = """
+        [Preview](</tmp/my photo.png>) ![Second](images/2.jpg)
+        ![](file:///tmp/Third.png)
+        `![Example](/tmp/a.png)` [Notes](notes.md)
+        ```
+        ![Example](/tmp/b.png)
+        ```
+        """
+        let message = ChatMessage(role: .assistant, content: input)
+        #expect(message.attachedChatImagePaths.isEmpty)
+        #expect(message.linkedChatImagePaths == ["/tmp/my photo.png", "images/2.jpg", "/tmp/Third.png"])
+        #expect(ChatImageLink.markdown(input) == """
+        [Preview](/tmp/my%20photo.png) [Second](images/2.jpg)
+        [Third.png](file:///tmp/Third.png)
+        `![Example](/tmp/a.png)` [Notes](notes.md)
+        ```
+        ![Example](/tmp/b.png)
+        ```
+        """)
+        for path in message.linkedChatImagePaths {
+            let url = URL(fileURLWithPath: path.replacingOccurrences(of: " ", with: "%20"))
+            #expect(ChatImageLink.destination(url, in: message) == .local(messageID: message.id, path: path))
+        }
+        #expect(ChatImageLink.destination(URL(fileURLWithPath: "/tmp/a.png"), in: message) == nil)
+        #expect(ChatImageLink.destination(URL(fileURLWithPath: "notes.md"), in: message) == nil)
+        let web = URL(string: "https://example.org/image.PNG?version=3")!
+        #expect(ChatImageLink.destination(web, in: message) == .web(web))
+    }
+
     @Test("stacked paths match the paths a message reports for its images")
     func pathsMatchMessageImages() {
         let text = "![a](/tmp/a%20b.png)\n![b](/tmp/c.png)"

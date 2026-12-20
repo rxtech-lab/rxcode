@@ -68,6 +68,10 @@ extension AppState {
         let encoder = JSONEncoder()
         switch op {
 
+        case .chatReasoningLevels, .updateChatModel:
+            let body = try decodeAutopilotBody(request, as: MobileChatModelRequest.self)
+            return try await performMobileChatModel(body, apply: op == .updateChatModel)
+
         case .debate:
             return try await performMobileDebate(try decodeAutopilotBody(request, as: DebateRequest.self))
 

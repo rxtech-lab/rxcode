@@ -299,7 +299,10 @@ public struct AgentRequestPayload: Codable, Sendable {
         public let sessionID: String
         public let messageID: UUID
         public let path: String
-        public init(sessionID: String, messageID: UUID, path: String) {
+        /// Absent on older phones that automatically fetch images for list rows.
+        public let isLinkPreview: Bool?
+        public init(sessionID: String, messageID: UUID, path: String, isLinkPreview: Bool? = nil) {
+            self.isLinkPreview = isLinkPreview
             self.sessionID = sessionID
             self.messageID = messageID
             self.path = path

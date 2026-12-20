@@ -9,6 +9,7 @@ public struct ToolActivityGroupView: View {
     /// The outcome the agent reported when it finished this activity.
     let completionTitle: String?
     @State private var isExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingActivitySheet = false
     @State private var selectedID: String?
 
@@ -31,61 +32,17 @@ public struct ToolActivityGroupView: View {
         }
     }
 
-    private var statuses: [ToolActivityStatus] {
-        tools.map { ToolActivityStatus(tool: $0, isStreaming: isStreaming) }
-    }
-
-    /// The most relevant state for the whole group: running, then failed, then done.
-    private var overallStatus: ToolActivityStatus {
-        for status in [ToolActivityStatus.running, .failed, .interrupted] where statuses.contains(status) {
-            return status
-        }
-        return .succeeded
-    }
-
     private var activity: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 #if os(iOS)
                 showingActivitySheet = true
                 #else
-                withAnimation(.snappy(duration: 0.25)) { isExpanded.toggle() }
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { isExpanded.toggle() }
                 #endif
             } label: {
-                HStack(spacing: 12) {
-                    ToolActivityBadge(status: overallStatus, systemImage: "wrench.and.screwdriver.fill", size: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Group {
-                                if let completionTitle {
-                                    Text(verbatim: completionTitle)
-                                } else if let latest = tools.last {
-                                    ToolActionLabel(latest)
-                                } else {
-                                    Text("Tool calls")
-                                }
-                            }
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            ToolGroupFileChangesView(tools: tools)
-                        }
-                        Text("\(tools.count == 1 ? "1 tool call" : "\(tools.count) tool calls") · \(summary)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .contentTransition(.numericText())
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(ClaudeTheme.tertiaryLabel)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                ToolActivityHeader(tools: tools, isStreaming: isStreaming, completionTitle: completionTitle,
+                                   isExpanded: isExpanded, showsBreakdown: true)
             }
             .buttonStyle(.plain)
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
@@ -97,7 +54,7 @@ public struct ToolActivityGroupView: View {
                         Button { selectedID = tool.id } label: {
                             ToolActivityStepRow(
                                 tool: tool,
-                                status: statuses[index],
+                                status: ToolActivityStatus(tool: tool, isStreaming: isStreaming),
                                 isFirst: index == 0,
                                 isLast: index == tools.count - 1
                             )
@@ -106,18 +63,11 @@ public struct ToolActivityGroupView: View {
                         .accessibilityIdentifier("tool-activity-\(tool.id)")
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .padding(.leading, 23)
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ClaudeTheme.surfacePrimary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.separator.opacity(0.5), lineWidth: 0.5)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         #if os(iOS)
         .sheet(isPresented: $showingActivitySheet) {
             activitySheet
@@ -167,14 +117,6 @@ public struct ToolActivityGroupView: View {
         .presentationDragIndicator(.visible)
     }
     #endif
-
-    private var summary: String {
-        let counts = Dictionary(grouping: statuses) { $0 }
-        return ToolActivityStatus.allCases.compactMap { status in
-            guard let count = counts[status]?.count else { return nil }
-            return "\(count) \(status.label.lowercased())"
-        }.joined(separator: " · ")
-    }
 }
 
 enum ToolActivityStatus: CaseIterable {
@@ -266,7 +208,7 @@ enum ToolActivityPresentation {
 }
 
 /// Circular status glyph; shows a spinner while the tool is still running.
-private struct ToolActivityBadge: View {
+struct ToolActivityBadge: View {
     let status: ToolActivityStatus
     let systemImage: String
     var size: CGFloat = 24

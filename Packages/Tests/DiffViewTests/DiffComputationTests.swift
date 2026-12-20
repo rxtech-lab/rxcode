@@ -404,4 +404,105 @@ struct DiffComputationTests {
         #expect(lines[2].kind == .removed && lines[2].oldLineNumber == 11 && lines[2].newLineNumber == nil)
         #expect(lines[3].kind == .added && lines[3].oldLineNumber == nil && lines[3].newLineNumber == 11)
     }
+
+    @Test("full-file unified diff strips single-file git headers and hunk marker")
+    func fullFileUnifiedDiffStripsSingleFileHeaders() {
+        let raw = """
+        diff --git a/.github/workflows/pr.yaml b/.github/workflows/pr.yaml
+        index b00e2f1..7874975 100644
+        --- a/.github/workflows/pr.yaml
+        +++ b/.github/workflows/pr.yaml
+        @@ -1,4 +1,5 @@
+         name: PR
+         jobs:
+        -  runs-on: ubuntu-latest
+        +  # Keep fork code off self-hosted runners.
+        +  runs-on: macos-26
+         steps:
+        """
+        let lines = DiffComputation.parseFullFileUnifiedDiff(raw)
+
+        #expect(lines.map(\.text) == [
+            " name: PR",
+            " jobs:",
+            "-  runs-on: ubuntu-latest",
+            "+  # Keep fork code off self-hosted runners.",
+            "+  runs-on: macos-26",
+            " steps:",
+        ])
+        #expect(lines.map(\.oldLineNumber) == [1, 2, 3, nil, nil, 4])
+        #expect(lines.map(\.newLineNumber) == [1, 2, nil, 3, 4, 5])
+    }
+
+    @Test("full-file unified diff handles added and deleted files without patch headers")
+    func fullFileUnifiedDiffHandlesAddedAndDeletedFiles() {
+        let addedRaw = """
+        diff --git a/new.txt b/new.txt
+        new file mode 100644
+        index 0000000..1111111
+        --- /dev/null
+        +++ b/new.txt
+        @@ -0,0 +1,2 @@
+        +alpha
+        +beta
+        """
+        let addedLines = DiffComputation.parseFullFileUnifiedDiff(addedRaw)
+        #expect(addedLines.map(\.text) == ["+alpha", "+beta"])
+        #expect(addedLines.allSatisfy { $0.kind == .added && $0.oldLineNumber == nil })
+        #expect(addedLines.compactMap(\.newLineNumber) == [1, 2])
+
+        let deletedRaw = """
+        diff --git a/old.txt b/old.txt
+        deleted file mode 100644
+        index 1111111..0000000
+        --- a/old.txt
+        +++ /dev/null
+        @@ -1,2 +0,0 @@
+        -alpha
+        -beta
+        """
+        let deletedLines = DiffComputation.parseFullFileUnifiedDiff(deletedRaw)
+        #expect(deletedLines.map(\.text) == ["-alpha", "-beta"])
+        #expect(deletedLines.allSatisfy { $0.kind == .removed && $0.newLineNumber == nil })
+        #expect(deletedLines.compactMap(\.oldLineNumber) == [1, 2])
+    }
+
+    @Test("full-file unified diff preserves headers for binary, pure rename, partial, and conflict diffs")
+    func fullFileUnifiedDiffPreservesNonFullFilePatches() {
+        let binaryRaw = """
+        diff --git a/icon.png b/icon.png
+        index 1111111..2222222 100644
+        Binary files a/icon.png and b/icon.png differ
+        """
+        let binaryLines = DiffComputation.parseFullFileUnifiedDiff(binaryRaw)
+        #expect(binaryLines.count == 3)
+        #expect(binaryLines.last?.text == "Binary files a/icon.png and b/icon.png differ")
+
+        let partialRaw = """
+        diff --git a/file.swift b/file.swift
+        index 1111111..2222222 100644
+        --- a/file.swift
+        +++ b/file.swift
+        @@ -8,3 +8,3 @@
+         keep
+        -old
+        +new
+        """
+        let partialLines = DiffComputation.parseFullFileUnifiedDiff(partialRaw)
+        #expect(partialLines.first?.kind == .meta)
+        #expect(partialLines.contains { $0.kind == .hunk })
+
+        let conflictRaw = """
+        diff --cc file.swift
+        index 1111111,2222222..0000000
+        --- a/file.swift
+        +++ b/file.swift
+        @@@ -1,2 -1,2 +1,2 @@@
+          keep
+        ++resolved
+        """
+        let conflictLines = DiffComputation.parseFullFileUnifiedDiff(conflictRaw)
+        #expect(conflictLines.first?.text == "diff --cc file.swift")
+        #expect(conflictLines.contains { $0.kind == .hunk })
+    }
 }

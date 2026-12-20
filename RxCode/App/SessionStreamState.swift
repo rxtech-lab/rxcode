@@ -61,6 +61,8 @@ struct SessionStreamState {
     var latestTurnID: UUID?
     /// The last turn started in this session, kept after it ends.
     var lastTurnID: UUID?
+    /// Claim the final turn before crossing an actor boundary for lint.
+    var lintTurnID: UUID?
     /// Invalidated by a stop or newer turn while the completed transcript is saving.
     var todoContinuationSource: UUID?
     var todoContinuation = TodoContinuation()
@@ -132,7 +134,7 @@ struct SessionStreamState {
         return ChatMessage(id: id, role: .assistant, content: content, isStreaming: true)
     }
 
-    // Text delta buffer (10-token grouped flush)
+    // Pending text and tool results for the next stream flush.
     var textDeltaBuffer = ""
     var pendingToolResults: [(toolUseId: String, content: String, isError: Bool)] = []
     var flushTask: Task<Void, Never>?
@@ -216,6 +218,14 @@ struct SessionStreamState {
     mutating func recordEditingFileSnapshots(_ snapshots: [String: String?]) {
         editingFileSnapshots.merge(snapshots) { first, _ in first }
         latestStepSnapshots.merge(snapshots) { _, latest in latest }
+    }
+
+    mutating func selectModel(_ id: String, provider: AgentProvider, clientID: String?) {
+        agentProvider = provider
+        model = id
+        acpClientId = clientID
+        // The CLI will report a new name when the next turn starts.
+        activeModelName = nil
     }
 
     mutating func setEffort(_ effort: String?) {

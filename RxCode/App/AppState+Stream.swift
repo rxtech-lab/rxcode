@@ -34,22 +34,15 @@ extension AppState {
         let hasToolResults = !state.pendingToolResults.isEmpty
         let hasAgentParagraphBoundary = hasText && state.textDeltaBuffer.contains("\n")
             && agentContext(forSession: key)?.role == .conversation
-        let textGroup: String?
-        if hasText {
-            if forceText || hasToolResults || hasAgentParagraphBoundary {
-                textGroup = state.textDeltaBuffer
-                state.textDeltaBuffer = ""
-            } else if let group = Self.nextStreamingTextGroup(from: state.textDeltaBuffer) {
-                textGroup = group.text
-                state.textDeltaBuffer = group.remainder
-            } else {
-                textGroup = nil
-            }
-        } else {
-            textGroup = nil
-        }
+        guard hasText || hasToolResults else { return }
 
-        guard textGroup != nil || hasToolResults else { return }
+        let textGroup: String
+        if forceText || hasToolResults || hasAgentParagraphBoundary {
+            textGroup = state.textDeltaBuffer
+            state.textDeltaBuffer = ""
+        } else {
+            textGroup = Self.takeStreamingText(from: &state.textDeltaBuffer)
+        }
 
         let prevMessages = state.messages
 
@@ -108,7 +101,7 @@ extension AppState {
         }
 
         // 2. Text delta flush
-        if let buffered = textGroup, !buffered.isEmpty {
+        if !textGroup.isEmpty {
             if let idx = lastStreamingAssistantIdx() {
                 if state.needsNewMessage {
                     // New turn segment after receiving tool result — start a new ChatMessage
@@ -117,12 +110,12 @@ extension AppState {
                     state.messages[idx].finalizeToolCalls(dropIncomplete: false)
                     Self.stripNoOpText(at: idx, in: &state.messages)
                     state.needsNewMessage = false
-                    state.messages.append(state.makeStreamingAssistantMessage(content: buffered))
+                    state.messages.append(state.makeStreamingAssistantMessage(content: textGroup))
                 } else {
-                    state.messages[idx].appendText(buffered)
+                    state.messages[idx].appendText(textGroup)
                 }
             } else {
-                state.messages.append(state.makeStreamingAssistantMessage(content: buffered))
+                state.messages.append(state.makeStreamingAssistantMessage(content: textGroup))
             }
         }
 
@@ -136,39 +129,19 @@ extension AppState {
         }
     }
 
-    private static let streamingTextGroupTokenCount = 10
-
-    private static func nextStreamingTextGroup(from text: String) -> (text: String, remainder: String)? {
-        var tokenCount = 0
-        var isInsideToken = false
-        var index = text.startIndex
-
-        while index < text.endIndex {
-            let character = text[index]
-            if character.isWhitespace {
-                if isInsideToken {
-                    isInsideToken = false
-                    if tokenCount >= streamingTextGroupTokenCount {
-                        var splitIndex = text.index(after: index)
-                        while splitIndex < text.endIndex, text[splitIndex].isWhitespace {
-                            splitIndex = text.index(after: splitIndex)
-                        }
-                        return (String(text[..<splitIndex]), String(text[splitIndex...]))
-                    }
-                }
-            } else if !isInsideToken {
-                tokenCount += 1
-                isInsideToken = true
-                if tokenCount > streamingTextGroupTokenCount {
-                    return (String(text[..<index]), String(text[index...]))
-                }
-            }
-
-            index = text.index(after: index)
+    /// Show small deltas on the next timer tick, even without a word boundary.
+    /// Pace bursts by whole characters, increasing the budget when behind.
+    private static func takeStreamingText(from buffer: inout String) -> String {
+        let budget = max(24, buffer.utf8.count / 4)
+        let chunk = buffer.prefix(budget)
+        var end = chunk.endIndex
+        if end < buffer.endIndex,
+           let space = chunk.suffix(budget / 2).lastIndex(where: \.isWhitespace) {
+            end = buffer.index(after: space)
         }
-
-        guard tokenCount >= streamingTextGroupTokenCount else { return nil }
-        return (text, "")
+        let result = String(buffer[..<end])
+        buffer.removeSubrange(..<end)
+        return result
     }
 
     // MARK: - Stream Event Handler

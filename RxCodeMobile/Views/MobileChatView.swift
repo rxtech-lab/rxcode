@@ -416,6 +416,15 @@ struct MobileChatView: View {
 
     // MARK: - Active Thread Layout
 
+    @ViewBuilder
+    private var modelControls: some View {
+        if !isAgentConversation, let summary = state.sessionSummary(sessionID: sessionID) {
+            MobileChatModelButton(summary: summary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+        }
+    }
+
     private var activeThreadLayout: some View {
         // Give the Agent transcript its actual viewport. Measuring a floating
         // photo composer would resize its bottom row throughout the send.
@@ -570,6 +579,8 @@ struct MobileChatView: View {
             }
 
             VStack(spacing: 0) {
+                let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+                if isPhone { modelControls }
                 if !isAgentConversation, !queuedMessages.isEmpty {
                     queuedPreviewPill
                         .padding(.horizontal, 12)
@@ -606,6 +617,7 @@ struct MobileChatView: View {
                         .padding(.bottom, 4)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                if !isPhone { modelControls }
                 MobileChatComposer(
                     sessionID: sessionID,
                     attachment: attachmentDraft,

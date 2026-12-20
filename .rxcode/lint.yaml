@@ -1,0 +1,20 @@
+afterTurn: false
+rules:
+  lsp-swift:
+    enabled: true
+    severity: error
+  max-file-lines:
+    enabled: true
+    options:
+      maxLines: 800
+      useGitignore: true
+  max-folder-files:
+    enabled: true
+    options:
+      useGitignore: true
+  swiftui-missing-environment:
+    enabled: true
+    options:
+      useGitignore: true
+    severity: error
+schemaVersion: 1

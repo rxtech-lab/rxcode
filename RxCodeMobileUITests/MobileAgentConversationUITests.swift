@@ -355,6 +355,59 @@ final class MobileAgentConversationUITests: XCTestCase {
     }
 
     @MainActor
+    func testChatImageLinksOpenOnlyOnTap() throws {
+        continueAfterFailure = false
+        let fixture = try sentPhotoFixture()
+        let server = MockRelayServer(fixtures: .standard())
+        server.linkedPhoto = AgentAttachmentReference(photo: try XCTUnwrap(fixture.message.agentPhoto))
+        let reply = ChatMessage(role: .assistant, content: """
+            I saved the landscape in your Downloads folder.
+
+            [View landscape](</Users/me/Downloads/Mountain study.png>)
+
+            ![Original sketch](art/sketch.png)
+            """, isResponseComplete: true)
+        server.setMessages([ChatMessage(role: .user, content: "Show me the finished landscape."), reply], for: "sess-alpha-1")
+        try server.start()
+        defer { server.stop() }
+        let endpoint = try server.serveEncryptedPhoto(fixture.ciphertext)
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-mock", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex,
+                               "-flowcy.appearance", "system", "-uitest-agent-photo-url", endpoint.absoluteString]
+        app.launch()
+        let r = MobileAppRobot(app: app)
+        r.tap(r.projectsTab, "Projects")
+        r.tap(app.buttons["project-row-A0000000-0000-0000-0000-000000000001"], "Project Alpha")
+        r.tap(app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
+        let link = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "View landscape")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertFalse(app.buttons["Mountain study.png"].exists)
+        XCTAssertFalse(app.otherElements["agent-image-loading"].exists)
+        XCTAssertTrue(server.requestedImages.isEmpty)
+        keepScreenshot("Chat image links", in: app)
+        link.tap()
+        let image = app.images["Mountain study.png"]
+        XCTAssertTrue(image.waitForExistence(timeout: 10), app.debugDescription)
+        let request = try XCTUnwrap(server.requestedImages.first)
+        XCTAssertEqual(server.requestedImages.count, 1)
+        XCTAssertEqual(request.sessionID, "sess-alpha-1")
+        XCTAssertEqual(request.messageID, reply.id)
+        XCTAssertEqual(request.path, "/Users/me/Downloads/Mountain study.png")
+        XCTAssertEqual(request.isLinkPreview, true)
+        keepScreenshot("Linked image preview", in: app)
+        let initialWidth = image.frame.width
+        image.doubleTap()
+        XCTAssertGreaterThan(image.frame.width, initialWidth * 1.5)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        app.staticTexts["Original sketch"].tap()
+        XCTAssertTrue(app.images["sketch.png"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(server.requestedImages.map(\.path), ["/Users/me/Downloads/Mountain study.png", "art/sketch.png"])
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
     func testAgentSentPhotoRendersFromEncryptedStorage() throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Photo Review Agent")

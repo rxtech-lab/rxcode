@@ -275,6 +275,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
     @State private var navigation = TranscriptMessageNavigation()
     #if os(macOS)
     @State private var hasAppeared = false
+    @State private var placedUserID: String?
     #else
     @State private var initialHistoryPlaced = false
     @State private var previousAgentHistory: AgentHistory?
@@ -301,6 +302,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
     private let accessibilityIdentifier: String?
     private let messageImages: ((ChatMessage, String) -> AnyView)?
     private let agentPhoto: ((ChatMessage, AgentPhotoReference) -> AnyView)?
+    private let openImageLink: ((ChatImageLink) -> Bool)?
     private let accessoryContent: (ChatTranscriptAccessory) -> AccessoryContent
 
     public init(
@@ -317,6 +319,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         accessibilityIdentifier: String? = nil,
         messageImages: ((ChatMessage, String) -> AnyView)? = nil,
         agentPhoto: ((ChatMessage, AgentPhotoReference) -> AnyView)? = nil,
+        openImageLink: ((ChatImageLink) -> Bool)? = nil,
         @ViewBuilder accessoryContent: @escaping (ChatTranscriptAccessory) -> AccessoryContent
     ) {
         self.items = items
@@ -332,6 +335,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         self.accessibilityIdentifier = accessibilityIdentifier
         self.messageImages = messageImages
         self.agentPhoto = agentPhoto
+        self.openImageLink = openImageLink
         self.accessoryContent = accessoryContent
     }
 
@@ -345,8 +349,12 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         let sliderPinned = !isAgentConversation && !readingHistory
             && (isStreaming || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
             && navigation.surface.hasReservedTail
-        let placingAgentRows = false
+        // Native streaming pins the prompt and snaps to every height change.
+        // After placement, keep its reserved tail but let measured growth glide.
+        let placingTurn = !hasAppeared || placedUserID != latestUserID
         let placingInitialRows = isAgentConversation && !hasAppeared
+        let nativeStreaming = placingInitialRows || (!isAgentConversation && isStreaming && (placingTurn || reduceMotion))
+        let followsLayout = hasAppeared && (isAgentConversation || (isStreaming && !reduceMotion))
         #else
         let bottomInset = readingPosition?.reservedTailHeight ?? 0
         let sliderPinned = false
@@ -368,16 +376,15 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         // Keep the measured photo anchored across that viewport change.
         let placingAgentRows = isAgentConversation && isAtBottom && (placingHistory || latestContent?.isPendingAttachment == true)
         let placingInitialRows = isAgentConversation && !initialHistoryPlaced && isAtBottom
+        let nativeStreaming = placingInitialRows || placingAgentRows || (!isAgentConversation && isStreaming)
+        let followsLayout = isAgentConversation && !placingInitialRows && !placingAgentRows
         #endif
-        let followsAgentLayout = isAgentConversation && !placingInitialRows && !placingAgentRows && !readingHistory && isAtBottom
+        let followsMeasuredGrowth = followsLayout && !readingHistory && isAtBottom
         let releasesPin = !isAgentConversation && readingHistory && (readingPosition?.releasesPin == true
             || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
         MessageList(
             messages: releasesPin ? rowsReleasingPin(on: latestUserID) : items,
-            // Agent conversations use the native insertion animation and follow
-            // changes in measured row height separately. The native streaming
-            // mode otherwise jumps to the end as soon as a row is inserted.
-            isStreaming: (placingInitialRows || placingAgentRows || (!isAgentConversation && isStreaming)) && !readingHistory,
+            isStreaming: nativeStreaming && !readingHistory,
             shouldScrollToBottom: placingInitialRows || shouldScrollToBottom,
             scrollToBottomAnimated: scrollToBottomAnimated && !reduceMotion,
             // A conversation with an agent reads like a messaging app: new
@@ -401,6 +408,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
                 .padding(item.agentLayout != nil || (isAgentConversation && item.isAgentTypingAccessory) ? agentRowPadding : rowPadding)
                 #if os(macOS)
                 .modifier(TranscriptRowMeasurement(id: item.id))
+                .modifier(LiveRowFade(item: item, enabled: !isAgentConversation && !reduceMotion))
                 #endif
                 .background {
                     TranscriptScrollReader(surface: navigation.surface)
@@ -447,13 +455,16 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         .onChange(of: shouldScrollToBottom) { _, requested in
             if requested { navigation.followLatest() }
         }
-        .onChange(of: followsAgentLayout, initial: true) { _, follows in
+        .onChange(of: followsMeasuredGrowth, initial: true) { _, follows in
             navigation.surface.liveFollow.isEnabled = follows
         }
         .onChange(of: reduceMotion, initial: true) { _, reduceMotion in
             navigation.surface.liveFollow.reduceMotion = reduceMotion
         }
         .onChange(of: latestUserID, initial: true) {
+            #if os(macOS)
+            placedUserID = latestUserID
+            #endif
             navigation.reset(latestUserID: latestUserID, isAtBottom: $isAtBottom)
         }
         .onChange(of: showsMessageSlider, initial: true) {
@@ -495,9 +506,12 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         case .message(let message):
             ChatTranscriptMessageRow(item: item, mobileImages: messageImages, agentPhoto: agentPhoto)
                 .equatable()
+                #if os(iOS)
+                .modifier(ChatImageLinkHandler(preview: openImageLink, message: message))
+                #endif
                 // UIKit can assign the same hosting cell to another message on scroll.
                 .id(message.id)
-                .transition(message.agentPhoto != nil || (messageImages != nil && !message.localChatImagePaths.isEmpty)
+                .transition(message.agentPhoto != nil || (messageImages != nil && !message.attachedChatImagePaths.isEmpty)
                             ? .identity : messageFadeTransition(role: message.role))
         case .transientGroup:
             ChatTranscriptMessageRow(item: item)
@@ -534,6 +548,37 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
 }
 
 #if os(macOS)
+/// AppKit hosts each row separately, so SwiftUI insertion transitions do
+/// not run for new rows. Reveal the first batch once per live row, then let
+/// Markdown fade the appended text without dimming earlier content.
+private struct LiveRowFade: ViewModifier {
+    let item: ChatTranscriptListItem
+    let enabled: Bool
+    @State private var revealedID: String?
+
+    private var liveID: String? {
+        guard enabled else { return nil }
+        switch item.kind {
+        case .message(let message):
+            return message.role == .assistant && message.isStreaming ? item.id : nil
+        case .transientGroup(let messages):
+            return messages.last?.isStreaming == true ? item.id : nil
+        case .accessory:
+            return nil
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let id = liveID
+        content
+            .opacity(id == nil || revealedID == id ? 1 : 0)
+            .onChange(of: id, initial: true) {
+                guard let id, id != revealedID else { return }
+                withAnimation(.easeOut(duration: 0.28)) { revealedID = id }
+            }
+    }
+}
+
 /// AgentMessageListUI 1.5 caches heights by message ID, but its hosting cell
 /// reports changes by height alone. Give a recycled cell a distinct layout
 /// pass so it reports the final height even for equally tall messages.
@@ -575,12 +620,9 @@ struct ChatTranscriptMessageRow: View, Equatable {
             } else {
                 VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
                     ChatMessageBubble(message: message)
-                        .environment(\.chatImagePreview, mobileImages.map { images in { images(message, $0) } })
                     if let photo = message.agentPhoto, let agentPhoto { agentPhoto(message, photo) }
                     if let mobileImages {
-                        // Images grouped into a stack already show inside the message.
-                        let stacked = Self.stackedImagePaths(in: message)
-                        ForEach(message.localChatImagePaths.filter { !stacked.contains($0) }, id: \.self) { path in
+                        ForEach(message.attachedChatImagePaths, id: \.self) { path in
                             mobileImages(message, path)
                         }
                     }
@@ -593,12 +635,6 @@ struct ChatTranscriptMessageRow: View, Equatable {
             EmptyView()
         }
     }
-
-    static func stackedImagePaths(in message: ChatMessage) -> Set<String> {
-        guard message.role == .assistant else { return [] }
-        return Set(message.blocks.compactMap(\.text).flatMap(MarkdownImageStacks.stackedImagePaths(in:)))
-    }
-
 }
 
 extension ChatMessage {

@@ -21,7 +21,11 @@ struct MobileSettingsView: View {
             Form {
                 computerStatusSection
 
-                desktopUsageSection
+                if state.desktopUsage != nil || state.usageDashboard.snapshots.contains(where: {
+                    $0.pluginID == ACPUsageProvider.antigravity.pluginID
+                }) {
+                    MobileModelUsage()
+                }
 
                 if let settings = state.desktopSettings {
                     desktopBehaviorSection(settings)
@@ -109,58 +113,6 @@ struct MobileSettingsView: View {
         }
     }
 
-
-
-    /// Agent rate-limit usage mirrored from the paired desktop. Renders one
-    /// section per provider that reported usage; falls back to a hint when the
-    /// desktop synced a usage payload but neither agent is signed in. Renders
-    /// nothing at all when paired with a desktop that predates usage sync.
-    @ViewBuilder
-    private var desktopUsageSection: some View {
-        if let usage = state.desktopUsage {
-            if usage.hasAnyUsage {
-                if let claude = usage.claudeCode {
-                    Section("Claude Code Usage") {
-                        MetricBar(
-                            label: String(localized: "5-hour limit"),
-                            percent: claude.fiveHourPercent,
-                            valueText: Self.percentText(claude.fiveHourPercent),
-                            caption: Self.resetCaption(claude.fiveHourResetsAt)
-                        )
-                        MetricBar(
-                            label: String(localized: "7-day limit"),
-                            percent: claude.sevenDayPercent,
-                            valueText: Self.percentText(claude.sevenDayPercent),
-                            caption: Self.resetCaption(claude.sevenDayResetsAt)
-                        )
-                    }
-                }
-                if let codex = usage.codex {
-                    Section("Codex Usage") {
-                        MetricBar(
-                            label: String(localized: "5-hour limit"),
-                            percent: codex.fiveHourPercent,
-                            valueText: Self.percentText(codex.fiveHourPercent),
-                            caption: Self.resetCaption(codex.fiveHourResetsAt)
-                        )
-                        MetricBar(
-                            label: String(localized: "7-day limit"),
-                            percent: codex.sevenDayPercent,
-                            valueText: Self.percentText(codex.sevenDayPercent),
-                            caption: Self.resetCaption(codex.sevenDayResetsAt)
-                        )
-                    }
-                }
-            } else {
-                Section("Usage") {
-                    Text("Sign in to Claude Code or Codex on your Mac to see usage.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
     /// Live CPU / memory / thermal load mirrored from the active paired desktop.
     /// Renders nothing when paired with a desktop that predates this sync.
     @ViewBuilder
@@ -199,13 +151,6 @@ struct MobileSettingsView: View {
             return String(format: "%.1f%%", value)
         }
         return "\(Int(value.rounded()))%"
-    }
-
-    /// Relative "Resets …" caption for a rate-limit window, or `nil` when the
-    /// desktop didn't report a reset time.
-    private static func resetCaption(_ date: Date?) -> String? {
-        guard let date else { return nil }
-        return String(localized: "Resets \(date.formatted(.relative(presentation: .named)))")
     }
 
     private static func formatBytes(_ bytes: UInt64) -> String {

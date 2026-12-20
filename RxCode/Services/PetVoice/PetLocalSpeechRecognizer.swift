@@ -300,7 +300,7 @@ actor PetLocalSpeechRecognizer: SpeechRecognizing {
             if model.format == .mlx {
                 let root = try await MLXMediaRuntimeInstaller.shared.prepare(
                     .audio,
-                    appSupport: modelsRoot.deletingLastPathComponent(),
+                    appSupport: LocalModelStore.runtimeSupport(for: modelsRoot),
                     status: { _ in }
                 )
                 let outPrefix = FileManager.default.temporaryDirectory.appending(path: "pet-stt-\(UUID().uuidString)")

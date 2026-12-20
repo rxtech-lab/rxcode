@@ -210,6 +210,91 @@ struct TranscriptMessageSliderTests {
                 "New replies should preserve the reader's position in history.")
     }
 
+    @Test func thinkingAndLoadingShareAnInlineRow() async throws {
+        _ = NSApplication.shared
+        let bridge = ChatBridge()
+        let state = WindowState()
+        state.currentSessionId = "inline-indicator"
+        bridge.messages = [
+            ChatMessage(role: .user, content: "Check the message list performance."),
+            ChatMessage(role: .assistant, content: "I’ll check how the list scrolls as a reply grows.", isStreaming: true),
+        ]
+        bridge.isStreaming = true
+        bridge.isThinking = true
+        bridge.streamingStartDate = Date()
+        let host = NSHostingView(rootView: MessageListView().environment(bridge).environment(state))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 360),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        // The indicator follows the reply, before the native list's reserved tail.
+        let indicatorRow = bridge.messages.count + 1
+        let table = try #require(await waitForLayout(in: host) {
+            guard let table = findView(NSTableView.self, in: host) else { return false }
+            return table.numberOfRows == indicatorRow + 2 && table.rect(ofRow: indicatorRow).height > 0
+        } ? findView(NSTableView.self, in: host) : nil)
+        let scroll = try #require(table.enclosingScrollView)
+        let initialY = table.rect(ofRow: indicatorRow).minY
+        bridge.isThinking = false
+        bridge.messages[1].appendText(String(repeating: "\n\nAnother build step passed.", count: 6))
+        try #require(await waitForLayout(in: host) {
+            table.numberOfRows == indicatorRow + 2 && table.rect(ofRow: indicatorRow).minY > initialY
+        })
+        #expect(abs(scroll.frame.height - host.bounds.height) < 1)
+    }
+
+    @Test func codingReplyFollowsMeasuredGrowthAndStopsForReader() async throws {
+        _ = NSApplication.shared
+        let bridge = ChatBridge()
+        let state = WindowState()
+        state.currentSessionId = "streaming-follow"
+        bridge.messages = [
+            ChatMessage(role: .user, content: "Review the build results."),
+            ChatMessage(role: .assistant, content: String(repeating: "Reviewed a build step.\n\n", count: 14), isStreaming: true),
+        ]
+        bridge.isStreaming = true
+        let host = NSHostingView(rootView: MessageListView().environment(bridge).environment(state))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 340),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let table = try #require(await waitForScrollableTable(in: host))
+        let scroll = try #require(table.enclosingScrollView)
+        let clip = scroll.contentView
+        try await Task.sleep(for: .milliseconds(400))
+        func gap() -> CGFloat { table.bounds.maxY - clip.documentVisibleRect.maxY }
+        try #require(await waitForLayout(in: host) { abs(gap()) < 2 })
+
+        let start = clip.bounds.minY
+        let burst = String(repeating: "Another target passed.\n\n", count: 5)
+        bridge.messages[1].appendText(burst)
+        try #require(await waitForLayout(in: host) { clip.bounds.minY > start + 2 })
+        #expect(gap() > 2, "The viewport should move through intermediate offsets.")
+        let firstHeight = table.bounds.height
+        bridge.messages[1].appendText(burst)
+        try #require(await waitForLayout(in: host) { table.bounds.height > firstHeight && abs(gap()) < 2 },
+                     "Expected to reach the second measured bottom. Height \(table.bounds.height), gap \(gap()).")
+
+        let before = clip.bounds.minY
+        bridge.messages[1].appendText(burst)
+        try #require(await waitForLayout(in: host) { clip.bounds.minY > before + 2 })
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        clip.scroll(to: CGPoint(x: 0, y: before - 30))
+        scroll.reflectScrolledClipView(clip)
+        center.post(name: NSView.boundsDidChangeNotification, object: clip)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        let reading = clip.bounds.minY
+        bridge.messages[1].appendText(burst)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(clip.bounds.minY - reading) < 2)
+    }
+
     @Test(arguments: [false, true], [1, 12])
     func ordinaryScrollSurvivesTurnCompletion(endsInError: Bool, replyCount: Int) async throws {
         _ = NSApplication.shared

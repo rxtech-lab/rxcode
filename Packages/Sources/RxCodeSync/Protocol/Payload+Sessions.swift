@@ -20,6 +20,29 @@ public enum SessionAttentionKind: String, Codable, Sendable, Equatable {
     case question
 }
 
+public struct MobileChatModel: Codable, Sendable, Equatable {
+    public var provider: AgentProvider
+    public var model: String
+    /// A nil effort explicitly restores the provider or settings default.
+    public var effort: String?
+
+    public init(provider: AgentProvider, model: String, effort: String? = nil) {
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+    }
+}
+
+public struct MobileChatModelRequest: Codable, Sendable {
+    public let sessionID: String
+    public let selection: MobileChatModel
+
+    public init(sessionID: String, selection: MobileChatModel) {
+        self.sessionID = sessionID
+        self.selection = selection
+    }
+}
+
 public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     public let id: String
     public let projectId: UUID
@@ -60,6 +83,8 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     public let voiceProvider: AgentProvider?
     public let agentProfileID: UUID?
     public let voiceWorkspaceID: String?
+    /// Absent for older Macs and chats managed by an agent profile.
+    public var chatModel: MobileChatModel?
 
     public init(
         id: String,
@@ -81,12 +106,14 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         queuedSendMode: QueuedSendMode? = nil,
         voiceProvider: AgentProvider? = nil,
         agentProfileID: UUID? = nil,
-        voiceWorkspaceID: String? = nil
+        voiceWorkspaceID: String? = nil,
+        chatModel: MobileChatModel? = nil
     ) {
         self.id = id
         self.voiceProvider = voiceProvider
         self.agentProfileID = agentProfileID
         self.voiceWorkspaceID = voiceWorkspaceID
+        self.chatModel = chatModel
         self.projectId = projectId
         self.title = title
         self.updatedAt = updatedAt
@@ -106,7 +133,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectId, title, updatedAt, isPinned, isArchived, isStreaming, attention, progress, todos, queuedMessages, queuedSendMode, hasUncheckedCompletion, isInterrupted, parentThreadId, threadLabel, changedFileCount, voiceProvider, voiceWorkspaceID, agentProfileID
+        case id, projectId, title, updatedAt, isPinned, isArchived, isStreaming, attention, progress, todos, queuedMessages, queuedSendMode, hasUncheckedCompletion, isInterrupted, parentThreadId, threadLabel, changedFileCount, voiceProvider, voiceWorkspaceID, agentProfileID, chatModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,6 +156,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         threadLabel = try container.decodeIfPresent(String.self, forKey: .threadLabel)
         voiceProvider = try? container.decode(AgentProvider.self, forKey: .voiceProvider)
         agentProfileID = try container.decodeIfPresent(UUID.self, forKey: .agentProfileID)
+        chatModel = try container.decodeIfPresent(MobileChatModel.self, forKey: .chatModel)
         voiceWorkspaceID = try container.decodeIfPresent(String.self, forKey: .voiceWorkspaceID)
         changedFileCount = try container.decodeIfPresent(Int.self, forKey: .changedFileCount)
     }

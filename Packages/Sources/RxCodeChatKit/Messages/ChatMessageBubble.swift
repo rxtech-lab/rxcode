@@ -107,7 +107,7 @@ private struct CompactChatMessageBubble: View {
             if let taskPrompt = TaskPromptContent.task(in: text) {
                 TaskPromptView(content: taskPrompt, style: .userBubble)
             } else {
-                MarkdownContentView(text: text, style: .rxCodeChatUser, expandsHorizontally: false)
+                MarkdownContentView(text: ChatImageLink.markdown(text), style: .rxCodeChatUser, expandsHorizontally: false)
             }
         }
         .bubbleStyle(.user)
@@ -115,8 +115,7 @@ private struct CompactChatMessageBubble: View {
     }
 
     private func assistantText(_ text: String) -> some View {
-        // Images next to each other show as one stack of photos.
-        ChatMarkdownWithImageStacks(text: text, message: message) { MarkdownContentView(text: $0) }
+        MarkdownContentView(text: ChatImageLink.markdown(text))
             .foregroundStyle(ClaudeTheme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 2)

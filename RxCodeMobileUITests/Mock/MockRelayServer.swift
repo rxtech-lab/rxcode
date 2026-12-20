@@ -51,10 +51,16 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     private var dynamicSessions: [SessionSummary] = []
     private var dynamicThreadSummaries: [MobileThreadSummary] = []
     private var dynamicMessagesBySession: [String: [ChatMessage]] = [:]
+    private var editsBySession: [String: [SyncFileEdit]] = [:]
+    private var chatSelections: [String: MobileChatModel] = [:]
+    func chatSelection(in sessionID: String) -> MobileChatModel? { queue.sync { chatSelections[sessionID] } }
     private var newSessionRequest: NewSessionRequestPayload?
     var latestNewSessionRequest: NewSessionRequestPayload? { queue.sync { newSessionRequest } }
     private var uploadListeners: [NWListener] = []
     private var uploadedFiles: [String: Data] = [:]
+    var linkedPhoto: AgentAttachmentReference?
+    private var imageRequests: [AgentRequestPayload.ChatImage] = []
+    var requestedImages: [AgentRequestPayload.ChatImage] { queue.sync { imageRequests } }
     private var receivedPhotos: [Data] = []
     var newThreadPhotos: [Data] { queue.sync { receivedPhotos } }
     private var userMessages: [UserMessagePayload] = []
@@ -123,6 +129,10 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
 
     func setMessages(_ messages: [ChatMessage], for sessionID: String) {
         queue.sync { dynamicMessagesBySession[sessionID] = messages }
+    }
+
+    func setThreadEdits(_ edits: [SyncFileEdit], for sessionID: String) {
+        queue.sync { editsBySession[sessionID] = edits }
     }
 
     /// Ephemeral port the listener bound to. Valid after `start()` returns.
@@ -333,6 +343,14 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         else { return }
 
         switch payload {
+        case .autopilotRequest(let request) where request.operation == AutopilotOp.updateChatModel.rawValue:
+            guard let data = request.body,
+                  let change = try? decoder.decode(MobileChatModelRequest.self, from: data),
+                  var summary = baseFixtures.sessions.first(where: { $0.id == change.sessionID }) else { return }
+            chatSelections[change.sessionID] = change.selection
+            summary.chatModel = change.selection
+            send(.autopilotResult(.init(clientRequestID: request.clientRequestID, domain: request.domain,
+                                        operation: request.operation, ok: true, body: try? JSONEncoder().encode(summary))), on: connection)
         case .autopilotRequest(let request) where request.operation == AutopilotOp.debate.rawValue:
             guard let data = request.body,
                   let operation = try? decoder.decode(DebateRequest.self, from: data),
@@ -363,6 +381,11 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
             sendAgentHub(on: connection)
             send(.snapshot(currentSnapshot(activeSessionID: request.activeSessionID)),
                  on: connection)
+        case .agentRequest(let request) where request.operation == .fetchChatImage:
+            if let image = request.chatImage { imageRequests.append(image) }
+            var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: linkedPhoto != nil)
+            result.attachment = linkedPhoto
+            send(.agentResult(result), on: connection)
         case .agentRequest(let request) where request.operation == .refresh:
             sendAgentHub(on: connection)
         case .agentRequest(let request) where request.operation == .avatarStudio:
@@ -438,6 +461,11 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         case .subscribeSession(let request):
             send(.snapshot(currentSnapshot(activeSessionID: request.sessionID)),
                  on: connection)
+        case .threadChangesRequest(let request):
+            send(.threadChangesResult(.init(
+                clientRequestID: request.clientRequestID, sessionID: request.sessionID, ok: true,
+                turnEdits: editsBySession[request.sessionID] ?? [], uncommitted: []
+            )), on: connection)
         case .loadMoreMessages(let request):
             // The fixture window is the whole thread, so there is nothing older.
             send(.moreMessages(MoreMessagesPayload(
@@ -531,7 +559,27 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     /// Builds a `snapshot` payload reflecting the current base fixtures plus
     /// any sessions that were created at runtime via `newSessionRequest`.
     private func currentSnapshot(activeSessionID: String?) -> SnapshotPayload {
-        let sessions = baseFixtures.sessions + dynamicSessions
+        var sessions = baseFixtures.sessions + dynamicSessions
+        var usage: MobileUsageSnapshot?
+        var dashboard: UsageDashboard?
+        if let settings {
+            for index in sessions.indices {
+                sessions[index].chatModel = chatSelections[sessions[index].id] ?? MobileChatModel(
+                    provider: settings.selectedAgentProvider, model: settings.selectedModel, effort: settings.selectedEffort
+                )
+            }
+            let soon = Date.now.addingTimeInterval(7200)
+            let later = Date.now.addingTimeInterval(345600)
+            usage = MobileUsageSnapshot(
+                claudeCode: .init(fiveHourPercent: 34, sevenDayPercent: 62, fiveHourResetsAt: soon, sevenDayResetsAt: later),
+                codex: .init(fiveHourPercent: 18, sevenDayPercent: 43, fiveHourResetsAt: soon, sevenDayResetsAt: later)
+            )
+            dashboard = UsageDashboard(snapshots: [
+                .init(id: UUID(), pluginID: ACPUsageProvider.antigravity.pluginID, title: "Antigravity", scope: "", period: "",
+                      metrics: [.init("0:5h", "Gemini · 5-hour", value: 27, unit: "%", resetsAt: soon),
+                                .init("1:weekly", "Claude · Weekly", value: 56, unit: "%", resetsAt: later)])
+            ])
+        }
         let threadSummaries = baseFixtures.threadSummaries + dynamicThreadSummaries
         let messages = activeSessionID.flatMap { id in
             dynamicMessagesBySession[id] ?? baseFixtures.messagesBySession[id]
@@ -542,13 +590,14 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
             branchBriefings: baseFixtures.branchBriefings,
             briefingPlans: baseFixtures.briefingPlans,
             briefingDocuments: baseFixtures.briefingDocuments,
+            usageDashboard: dashboard,
             threadSummaries: threadSummaries,
             settings: settings,
             activeSessionID: activeSessionID,
             activeSessionMessages: messages,
             activeSessionHasMore: false,
             projectBranches: nil,
-            usage: nil,
+            usage: usage,
             hostMetrics: nil,
             runProfiles: nil,
             runTasks: nil,

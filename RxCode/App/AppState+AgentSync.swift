@@ -321,34 +321,62 @@ extension AppState {
 
     private func uploadChatImage(_ request: AgentRequestPayload.ChatImage) async throws -> AgentAttachmentReference {
         let session = resolveCurrentSessionId(request.sessionID)
-        guard let message = await fullMobileMessages(for: session)?.first(where: { $0.id == request.messageID }),
-              message.localChatImagePaths.contains(request.path)
-                || AgentConversationProjection.visibleMessage(message).attachmentPaths.contains(where: { $0.isImage && $0.path == request.path }),
+        let personal = agentContext(forSession: session)?.role == .conversation
+        guard let messages = await fullMobileMessages(for: session),
               let summary = allSessionSummaries.first(where: { $0.id == session }),
               let project = sessionProject(id: summary.projectId) else { throw AgentAttachmentTransfer.TransferError.invalid }
         let root = URL(fileURLWithPath: summary.worktreePath ?? project.path, isDirectory: true)
-        let url = URL(fileURLWithPath: request.path, relativeTo: root).standardizedFileURL.resolvingSymlinksInPath()
-        let roots = [root, URL(fileURLWithPath: project.path), AttachmentFactory.attachmentsDirectory, AgentSentFileStore.directory]
-        let attached = message.attachmentPaths.contains { $0.isImage && $0.path == url.path }
-        guard attached || Self.isPath(url.path, underAnyProject: roots.map { $0.resolvingSymlinksInPath().path }) else {
-            throw AgentHubError.sendFailed("Save the image in the conversation’s project to share it.")
+        let visible = personal && request.isLinkPreview == true ? AgentConversationProjection.visibleMessages(messages) : messages
+        guard let message = visible.first(where: { $0.id == request.messageID }) else {
+            throw AgentAttachmentTransfer.TransferError.invalid
         }
-        if agentContext(forSession: session)?.role == .conversation {
-            let data = try await Task.detached(priority: .utility) {
-                try Self.readPersonalAgentPhoto(url.path, base: root, roots: Array(roots.prefix(2)),
-                                               attachedPaths: attached ? [url.path] : [])
-            }.value
-            return AgentAttachmentReference(photo: try await uploadPersonalAgentPhoto(data))
+        if request.isLinkPreview != true {
+            guard message.localChatImagePaths.contains(request.path)
+                || AgentConversationProjection.visibleMessage(message).attachmentPaths.contains(where: { $0.isImage && $0.path == request.path })
+            else { throw AgentAttachmentTransfer.TransferError.invalid }
         }
-        let prepared = try await Task.detached(priority: .utility) {
+        let projectRoot = URL(fileURLWithPath: project.path)
+        let data = try await Task.detached(priority: .utility) {
+            if request.isLinkPreview == true {
+                return try Self.readLinkedChatImage(request.path, in: message, base: root)
+            }
+            let url = URL(fileURLWithPath: request.path, relativeTo: root).standardizedFileURL.resolvingSymlinksInPath()
+            let roots = [root, projectRoot, AttachmentFactory.attachmentsDirectory, AgentSentFileStore.directory]
+            let attached = message.attachmentPaths.contains { $0.isImage && $0.path == url.path }
+            guard attached || Self.isPath(url.path, underAnyProject: roots.map { $0.resolvingSymlinksInPath().path }) else {
+                throw AgentHubError.sendFailed("Save the image in the conversation’s project to share it.")
+            }
+            if personal {
+                return try Self.readPersonalAgentPhoto(url.path, base: root, roots: Array(roots.prefix(2)),
+                                                       attachedPaths: attached ? [url.path] : [])
+            }
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                 throw AgentAttachmentTransfer.TransferError.invalid
             }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            return try AgentAttachmentTransfer.prepareUpload(data, filename: url.lastPathComponent, requiresImage: true)
+            return try Data(contentsOf: url, options: .mappedIfSafe)
+        }.value
+        if personal {
+            return AgentAttachmentReference(photo: try await uploadPersonalAgentPhoto(data))
+        }
+        let prepared = try await Task.detached(priority: .utility) {
+            try AgentAttachmentTransfer.prepareUpload(data, filename: (request.path as NSString).lastPathComponent, requiresImage: true)
         }.value
         guard let token = await rxAuth.accessToken() else { throw AgentHubError.sendFailed("Sign in to Flowcy on the Mac to share images.") }
         return try await AgentAttachmentTransfer.upload(prepared.data, filename: prepared.filename, token: token) { _, _ in }
     }
 
+    /// A tap authorizes the exact destination in this message, never a directory.
+    nonisolated static func readLinkedChatImage(_ path: String, in message: ChatMessage, base: URL) throws -> Data {
+        guard message.linkedChatImagePaths.contains(path), !path.utf8.contains(0) else {
+            throw AgentAttachmentTransfer.TransferError.invalid
+        }
+        let expanded = path.hasPrefix("~/") ? (path as NSString).expandingTildeInPath : path
+        let source = URL(fileURLWithPath: expanded, relativeTo: base).standardizedFileURL
+        // The descriptor walk rejects symlinks. Spell out the standard macOS
+        // aliases without asking Foundation to shorten them again.
+        let pathFromRoot = String(source.path.dropFirst())
+        let systemAlias = ["tmp/", "var/", "etc/"].contains { pathFromRoot.hasPrefix($0) }
+        return try readPhotoData(root: URL(fileURLWithPath: "/", isDirectory: true),
+                                 relativePath: systemAlias ? "private/" + pathFromRoot : pathFromRoot)
+    }
 }

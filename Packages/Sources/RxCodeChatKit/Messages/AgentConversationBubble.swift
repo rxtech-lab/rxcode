@@ -63,7 +63,7 @@ public struct AgentConversationBubble: View {
 
     private func deletion(for id: String? = nil) -> AgentMessageDeletion? {
         guard !message.isStreaming else { return nil }
-        let plainUserMessage = isOutgoing && message.localChatImagePaths.isEmpty && message.attachmentPaths.isEmpty
+        let plainUserMessage = isOutgoing && message.attachedChatImagePaths.isEmpty && message.attachmentPaths.isEmpty
         return AgentMessageDeletion(messageID: message.id, bubbleID: plainUserMessage ? nil : id)
     }
 
@@ -173,7 +173,7 @@ public struct AgentConversationBubble: View {
                         deletion: deletion(for: message.isError ? nil : id)
                     )
                 case .attachment(_, let attachment):
-                    if attachment.isImage, let index = message.localChatImagePaths.firstIndex(of: attachment.path) {
+                    if attachment.isImage, let index = message.attachedChatImagePaths.firstIndex(of: attachment.path) {
                         let quote = message.imageQuote(at: index)
                         AgentBubbleInteraction(text: quote, isImage: true, ownMessageID: isOutgoing ? message.id : nil,
                                                reactions: layout.reactions[quote] ?? .init(), actions: actions,
@@ -303,7 +303,7 @@ public struct AgentConversationBubble: View {
         }
         if imagePreview != nil {
             let attachedPaths = Set(message.attachmentPaths.map(\.path))
-            let inline = message.localChatImagePaths.filter {
+            let inline = message.attachedChatImagePaths.filter {
                 !attachedPaths.contains($0) && !message.hidesAgentBubble(agentAttachmentBubbleID($0))
             }.map {
                 AttachmentInfo(name: ($0 as NSString).lastPathComponent, path: $0, type: "image")

@@ -306,6 +306,23 @@ struct PayloadTests {
         #expect(legacy.selectedEffort == "high")
     }
 
+    @Test("Chat model selection preserves ACP client IDs, default effort and legacy summaries")
+    func chatModelSync() throws {
+        var session = SessionSummary(id: "thread", projectId: UUID(), title: "Chat", updatedAt: .now,
+                                     isPinned: false, isArchived: false)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(SessionSummary.self, from: encoder.encode(session))
+        #expect(old.chatModel == nil)
+        session.chatModel = MobileChatModel(provider: .acp, model: "agy::gemini", effort: "high")
+        let updated = try decoder.decode(SessionSummary.self, from: encoder.encode(session))
+        #expect(updated.chatModel == session.chatModel)
+        let reset = MobileChatModelRequest(sessionID: session.id, selection: .init(provider: .acp, model: "agy::gemini"))
+        let request = try decoder.decode(MobileChatModelRequest.self, from: encoder.encode(reset))
+        #expect(request.selection.effort == nil)
+        #expect(request.selection.model == "agy::gemini")
+    }
+
     @Test("session summary carries todo items")
     func sessionSummaryCarriesTodoItems() throws {
         let projectId = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!

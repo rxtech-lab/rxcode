@@ -289,7 +289,9 @@ extension MobileAppState {
             parentThreadId: current.parentThreadId,
             threadLabel: current.threadLabel,
             changedFileCount: current.changedFileCount,
-            queuedSendMode: current.queuedSendMode
+            queuedSendMode: current.queuedSendMode,
+            voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
+            voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
         )
     }
 

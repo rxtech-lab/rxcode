@@ -312,7 +312,7 @@ struct MobileTaskThinkingLevelRow: View {
             }
             .accessibilityIdentifier("task-thinking-level-picker")
             .sheet(isPresented: $showsPicker) {
-                MobileThinkingLevelSheet(levels: levels, selected: effort, defaultTitle: defaultTitle, onSelect: onSelect)
+                MobileThinkingLevelSheet(levels: levels, selected: effort, onSelect: onSelect)
             }
         }
     }

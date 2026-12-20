@@ -23,6 +23,8 @@ struct MobileTranscriptList<Accessory: View>: View {
     let accessibilityIdentifier: String
     var messageImages: ((ChatMessage, String) -> AnyView)?
     var agentPhoto: ((ChatMessage, AgentPhotoReference) -> AnyView)?
+    var loadLinkedImage: ((UUID, String) async throws -> Data)?
+    @State private var imageLink: ChatImageLink?
     @ViewBuilder var accessory: (ChatTranscriptAccessory) -> Accessory
 
     var body: some View {
@@ -31,13 +33,23 @@ struct MobileTranscriptList<Accessory: View>: View {
             scrollToBottomAnimated: scrollToBottomAnimated, isAtBottom: $isAtBottom,
             hasMorePrevious: hasMorePrevious, loadMorePrevious: loadMorePrevious,
             rowPadding: EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16),
-            accessibilityIdentifier: accessibilityIdentifier, messageImages: messageImages, agentPhoto: agentPhoto
+            accessibilityIdentifier: accessibilityIdentifier, messageImages: messageImages, agentPhoto: agentPhoto,
+            openImageLink: { link in
+                if case .local = link, loadLinkedImage == nil { return false }
+                MobileHaptics.buttonTap()
+                imageLink = link
+                return true
+            }
         ) { item in
             if item.kind == .topPadding {
                 Color.clear.frame(height: 8)
             } else {
                 accessory(item)
             }
+        }
+        .sheet(item: $imageLink) { link in
+            MobileLinkedImageSheet(link: link, loadLocal: loadLinkedImage)
+                .mobileSheetPresentation([.large])
         }
     }
 }
@@ -144,7 +156,15 @@ struct MobileChatTranscript: View, Equatable {
                                         messageID: message.id, path: reference.filename, attachmentIndex: nil,
                                         usesBubbleStyle: true, remotePhoto: reference)
                     .id(message.id))
-            } : nil
+            } : nil,
+            loadLinkedImage: { messageID, path in
+                guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
+                let request = AgentRequestPayload.ChatImage(sessionID: snapshot.sessionID, messageID: messageID,
+                                                           path: path, isLinkPreview: true)
+                let data = try await MobileChatImage.fetch(request, state: state)
+                guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
+                return data
+            }
         ) { accessory in
             accessoryContent(accessory)
         }
@@ -162,7 +182,7 @@ struct MobileChatTranscript: View, Equatable {
         .onChange(of: items.flatMap(\.imageSourceMessages).map { "\($0.id):\($0.attachmentPaths.count)" }, initial: true) {
             var seen = Set<UUID>()
             let messages = items.flatMap(\.imageSourceMessages).filter { seen.insert($0.id).inserted }
-            photoWarmer.update(messages.flatMap { message in message.localChatImagePaths.map { photo($0, in: message) } })
+            photoWarmer.update(messages.flatMap { message in message.attachedChatImagePaths.map { photo($0, in: message) } })
         }
     }
 

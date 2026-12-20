@@ -231,6 +231,8 @@ struct ContainersWindow: View {
 
     @State var model = ContainersModel()
     @State var section: Section = .discover
+    @State private var preferredInspectorWidth: CGFloat = 440
+    @GestureState private var resizeTranslation: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -272,32 +274,22 @@ struct ContainersWindow: View {
                 }.buttonStyle(.plain)
             }
         } detail: {
-            Group {
-                if section == .discover {
-                    ContainerCatalogView()
-                } else if section == .registries {
-                    ContainerRegistriesView()
-                } else if section == .runtime {
-                    ContainerSystemView()
-                } else if let error = model.runtimeError {
-                    ContentUnavailableView {
-                        Label("Runtime Unavailable", systemImage: "cube.transparent")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Manage Runtime") { section = .runtime }
-                        Button("Retry") { Task { await model.refresh() } }
-                        Link("Apple Container", destination: URL(string: "https://github.com/apple/container#get-started")!)
+            GeometryReader { geometry in
+                let available = geometry.size.width
+                let width = inspectorWidth(preferredInspectorWidth, available: available)
+                HStack(spacing: 0) {
+                    content
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                    if let selection = model.selection {
+                        ContainerInspector(selection: selection)
+                            .frame(width: inspectorWidth(width - resizeTranslation, available: available))
+                            .overlay(alignment: .leading) {
+                                resizeHandle(width: width, available: available)
+                            }
                     }
-                } else if model.loading && model.inventory.images.isEmpty && model.inventory.containers.isEmpty {
-                    ProgressView()
-                } else if section == .overview {
-                    ContainersOverview(section: $section)
-                } else {
-                    ContainerLibraryView(section: section)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollContentBackground(.hidden)
             .background(ClaudeTheme.background)
             .navigationTitle(section.rawValue)
@@ -312,12 +304,6 @@ struct ContainersWindow: View {
                 }.help("Manage Registries")
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
                     .keyboardShortcut("r").disabled(model.loading)
-            }
-        }
-        .inspector(isPresented: $model.inspectorPresented) {
-            if let selection = model.selection {
-                ContainerInspector(selection: selection)
-                    .inspectorColumnWidth(min: 380, ideal: 440, max: 680)
             }
         }
         .disabled(model.active != nil)
@@ -393,6 +379,57 @@ struct ContainersWindow: View {
             Button("OK", role: .cancel) { model.failure = nil; model.deniedTransfer = nil }
         } message: { Text(model.failure ?? "") }
         .environment(model)
+    }
+
+    @ViewBuilder private var content: some View {
+        if section == .discover {
+            ContainerCatalogView()
+        } else if section == .registries {
+            ContainerRegistriesView()
+        } else if section == .runtime {
+            ContainerSystemView()
+        } else if let error = model.runtimeError {
+            ContentUnavailableView {
+                Label("Runtime Unavailable", systemImage: "cube.transparent")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Manage Runtime") { section = .runtime }
+                Button("Retry") { Task { await model.refresh() } }
+                Link("Apple Container", destination: URL(string: "https://github.com/apple/container#get-started")!)
+            }
+        } else if model.loading && model.inventory.images.isEmpty && model.inventory.containers.isEmpty {
+            ProgressView()
+        } else if section == .overview {
+            ContainersOverview(section: $section)
+        } else {
+            ContainerLibraryView(section: section)
+        }
+    }
+
+    private func inspectorWidth(_ proposed: CGFloat, available: CGFloat) -> CGFloat {
+        // Reserve a Docker Hub card (290 points) and its horizontal padding.
+        let maximum = min(680, max(340, available - 330))
+        return min(maximum, max(380, proposed))
+    }
+
+    private func resizeHandle(width: CGFloat, available: CGFloat) -> some View {
+        Rectangle()
+            .fill(.separator)
+            .frame(width: 1)
+            .frame(width: 8)
+            .contentShape(Rectangle())
+            .offset(x: -4)
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizeTranslation) { value, translation, _ in
+                        translation = value.translation.width
+                    }
+                    .onEnded { value in
+                        preferredInspectorWidth = inspectorWidth(width - value.translation.width, available: available)
+                    }
+            )
     }
 
     private var monitoring: Bool {

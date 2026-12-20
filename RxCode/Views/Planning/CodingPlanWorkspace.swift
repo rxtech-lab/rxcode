@@ -27,6 +27,10 @@ struct CodingPlanWorkspace: View {
     @State private var status: String?
     @GestureState private var dividerTranslation: CGFloat = 0
 
+    private let minimumDebateWidth: CGFloat = 340
+    private let minimumPlanWidth: CGFloat = 380
+    private let dividerWidth: CGFloat = 7
+
     init(room: CodingPlanRoom, returnToChat: (() -> Void)?) {
         self.room = room
         self.returnToChat = returnToChat
@@ -53,7 +57,7 @@ struct CodingPlanWorkspace: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geometry in
-                if geometry.size.width >= 510 {
+                if geometry.size.width >= minimumDebateWidth + dividerWidth + minimumPlanWidth {
                     splitWorkspace(width: geometry.size.width)
                 } else {
                     VStack(spacing: 0) {
@@ -127,11 +131,10 @@ struct CodingPlanWorkspace: View {
 
     private func splitWorkspace(width: CGFloat) -> some View {
         let page = documentPage
-        let dividerWidth: CGFloat = 7
-        let maximum = width - dividerWidth - 260
-        let start = min(max(width * debateFraction, 180), maximum)
+        let maximum = width - dividerWidth - minimumPlanWidth
+        let start = min(max(width * debateFraction, minimumDebateWidth), maximum)
         func debateWidth(_ translation: CGFloat) -> CGFloat {
-            min(max(start + translation, 180), maximum)
+            min(max(start + translation, minimumDebateWidth), maximum)
         }
         return HStack(spacing: 0) {
             debatePane(visibleExplanations: Set(page.explanations.map(\.id))).frame(width: debateWidth(dividerTranslation))

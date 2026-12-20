@@ -593,5 +593,35 @@ struct GitWorkflowIntegrationTests {
         #expect(await GitRepositoryLoader.fileData(at: "image.png", in: head, root: repo.path, maxBytes: 4) == nil)
         #expect(await GitRepositoryLoader.fileData(at: "missing.txt", in: head, root: repo.path) == nil)
     }
+
+    @Test("Commit file diff with fullContext includes unchanged lines from top to bottom")
+    func commitFileDiffFullContextIncludesEntireFile() async throws {
+        let repo = try makeRepo(commits: [])
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let original = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        try Data(original.utf8).write(to: repo.appendingPathComponent("notes.txt"))
+        try git(["add", "notes.txt"], at: repo)
+        try git(["commit", "-q", "-m", "initial"], at: repo)
+
+        let updated = (1...20).map { $0 == 10 ? "line 10 updated" : "line \($0)" }.joined(separator: "\n") + "\n"
+        try Data(updated.utf8).write(to: repo.appendingPathComponent("notes.txt"))
+        try git(["add", "notes.txt"], at: repo)
+        try git(["commit", "-q", "-m", "edit middle"], at: repo)
+
+        let head = try #require(await GitRepositoryLoader.history(at: repo.path, ref: "HEAD", limit: 1).first)
+        let files = await GitRepositoryLoader.files(in: head, at: repo.path)
+        let file = try #require(files.first { $0.path == "notes.txt" })
+
+        let compact = await GitRepositoryLoader.diff(of: file, in: head, at: repo.path)
+        #expect(!compact.contains(" line 1\n"))
+        #expect(!compact.contains(" line 20\n"))
+
+        let full = await GitRepositoryLoader.diff(of: file, in: head, at: repo.path, fullContext: true)
+        #expect(full.contains("@@ -1,20 +1,20 @@"))
+        #expect(full.contains(" line 1\n"))
+        #expect(full.contains("-line 10\n"))
+        #expect(full.contains("+line 10 updated\n"))
+        #expect(full.contains(" line 20"))
+    }
 }
 #endif

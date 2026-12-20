@@ -197,6 +197,9 @@
     "%@ sent · no daily limit" : {
 
     },
+    "%@ used" : {
+
+    },
     "%@ used · unlimited" : {
 
     },
@@ -685,6 +688,7 @@
 
     },
     "5-hour limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -710,6 +714,7 @@
 
     },
     "7-day limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -730,6 +735,9 @@
           }
         }
       }
+    },
+    "24 hours" : {
+
     },
     "30 days" : {
 
@@ -1440,6 +1448,9 @@
         }
       }
     },
+    "Antigravity" : {
+
+    },
     "Any" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1658,6 +1669,9 @@
       }
     },
     "Arranging Graph…" : {
+
+    },
+    "Ask about this plan…" : {
 
     },
     "Ask the agent to change something…" : {
@@ -2352,6 +2366,9 @@
     "Checking task records…" : {
 
     },
+    "Checking thinking levels…" : {
+
+    },
     "Checks %@'s GitHub Actions for outdated versions and opens a pull request when updates are needed." : {
 
     },
@@ -2526,7 +2543,14 @@
         }
       }
     },
+    "Claude Code" : {
+
+    },
+    "Claude Code and Codex share limits across models in each account. Antigravity reports limits by model group." : {
+
+    },
     "Claude Code Usage" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2724,7 +2748,11 @@
         }
       }
     },
+    "Codex" : {
+
+    },
     "Codex Usage" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3349,7 +3377,13 @@
     "Could Not Sign Out" : {
 
     },
+    "Could Not Start Side Chat" : {
+
+    },
     "Could Not Update Assignment" : {
+
+    },
+    "Could Not Update Model" : {
 
     },
     "Couldn’t Change Stream Quality" : {
@@ -3449,6 +3483,9 @@
           }
         }
       }
+    },
+    "Couldn’t Load Image" : {
+
     },
     "Couldn't load tasks. Pull to refresh." : {
       "extractionState" : "stale",
@@ -4123,7 +4160,7 @@
     "Debate host" : {
 
     },
-    "Debate Participants" : {
+    "Debate Options" : {
 
     },
     "Debate unavailable" : {
@@ -7126,6 +7163,9 @@
     "Last 30 days" : {
 
     },
+    "Last known" : {
+
+    },
     "Last Scanned" : {
 
     },
@@ -8095,6 +8135,15 @@
           }
         }
       }
+    },
+    "Model & Usage" : {
+
+    },
+    "Model Usage" : {
+
+    },
+    "Models" : {
+
     },
     "More" : {
 
@@ -9366,6 +9415,9 @@
         }
       }
     },
+    "No usage reported by your Mac." : {
+
+    },
     "No Watched Repositories" : {
 
     },
@@ -10387,6 +10439,9 @@
         }
       }
     },
+    "Previous Side Chats" : {
+
+    },
     "Previously assigned Mac" : {
       "localizations" : {
         "zh-Hans" : {
@@ -11255,6 +11310,9 @@
 
     },
     "Reset Filters" : {
+
+    },
+    "Reset thinking level" : {
 
     },
     "Reset View" : {
@@ -12728,6 +12786,9 @@
     "Shows the full request" : {
 
     },
+    "Side Chat" : {
+
+    },
     "Sign In" : {
       "localizations" : {
         "zh-Hans" : {
@@ -12739,6 +12800,7 @@
       }
     },
     "Sign in to Claude Code or Codex on your Mac to see usage." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13167,6 +13229,9 @@
 
     },
     "Starting release…" : {
+
+    },
+    "Starting side chat…" : {
 
     },
     "Starting thread…" : {
@@ -14987,6 +15052,9 @@
     "Update Flowcy on your Mac to view workflow files, or rescan workflows." : {
 
     },
+    "Update RxCode on your Mac to change this chat’s model." : {
+
+    },
     "Updated" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15030,6 +15098,9 @@
       }
     },
     "Updates" : {
+
+    },
+    "Updating model…" : {
 
     },
     "Updating notifications…" : {
@@ -15501,6 +15572,9 @@
     "Webhooks" : {
 
     },
+    "Weekly" : {
+
+    },
     "Welcome to Flowcy" : {
 
     },
@@ -15674,7 +15748,7 @@
         }
       }
     },
-    "Workspace Default" : {
+    "Workspace Default follows Settings → Tasks on your Mac. Follow Agent uses the current conversation model. Changes apply only to new subagents." : {
 
     },
     "Wrap Lines" : {
@@ -15763,6 +15837,9 @@
     "You" : {
 
     },
+    "You can change models when this turn finishes." : {
+
+    },
     "You no longer have access to this conversation." : {
 
     },
@@ -15839,6 +15916,9 @@
 
     },
     "Your project cards will appear here." : {
+
+    },
+    "Your questions and replies stay out of the debate." : {
 
     },
     "Your reaction didn’t reach your Mac. Reconnect and try again." : {

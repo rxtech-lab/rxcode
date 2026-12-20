@@ -73,7 +73,7 @@ struct NewThreadConfigStrip: View {
             .mobileSheetPresentation([.large])
         }
         .sheet(isPresented: $showingThinkingLevels) {
-            MobileThinkingLevelSheet(levels: reasoningLevels, selected: selectedEffort, defaultTitle: defaultEffortTitle) { effort in
+            MobileThinkingLevelSheet(levels: reasoningLevels, selected: selectedEffort) { effort in
                 selectedEffort = effort
                 rememberSelection()
             }
@@ -165,32 +165,8 @@ struct NewThreadConfigStrip: View {
 
     // MARK: Model
 
-    /// Flat model list synced from the desktop. Used only as a fallback when the
-    /// paired desktop is too old to send structured `modelSections`.
-    private var flatModels: [AgentModel] {
-        state.desktopSettings?.availableModels ?? []
-    }
-
-    /// Model picker sections mirroring the desktop layout: Claude Code, Codex,
-    /// and one section per enabled ACP client. Falls back to grouping the flat
-    /// model list by provider when paired with a desktop that predates
-    /// `modelSections` in the sync protocol.
     private var modelSections: [AgentModelSection] {
-        if let sections = state.desktopSettings?.modelSections, !sections.isEmpty {
-            return sections
-        }
-        var seen: [AgentProvider] = []
-        for model in flatModels where !seen.contains(model.provider) {
-            seen.append(model.provider)
-        }
-        return seen.map { provider in
-            AgentModelSection(
-                id: provider.rawValue,
-                title: provider.displayNameText,
-                provider: provider,
-                models: flatModels.filter { $0.provider == provider }
-            )
-        }
+        state.desktopSettings?.pickerSections ?? []
     }
 
     private var allModels: [AgentModel] {

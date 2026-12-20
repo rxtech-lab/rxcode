@@ -29,6 +29,8 @@ final class ContainerCatalogTests: XCTestCase {
         let lists = tables(in: host.view).sorted { frame($0).minX < frame($1).minX }
         let sidebar = try XCTUnwrap(lists.first)
         let viewport = try XCTUnwrap(lists.dropFirst().first?.enclosingScrollView)
+        // AppKit can constrain the initial window to the display when ordering it onscreen.
+        let originalContentSize = window.contentRect(forFrameRect: window.frame).size
         let originalSidebar = frame(sidebar)
         let originalList = frame(viewport)
 
@@ -43,7 +45,7 @@ final class ContainerCatalogTests: XCTestCase {
         window.setContentSize(NSSize(width: 880, height: 580))
         host.view.layoutSubtreeIfNeeded()
         XCTAssertGreaterThanOrEqual(frame(viewport).width, 330)
-        window.setContentSize(NSSize(width: 1120, height: 740))
+        window.setContentSize(originalContentSize)
         host.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(frame(viewport).width, originalList.width - 440, accuracy: 1)
 

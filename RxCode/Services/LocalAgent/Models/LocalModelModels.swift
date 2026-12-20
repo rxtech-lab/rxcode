@@ -179,6 +179,7 @@ nonisolated struct HFModelVariant: Codable, Identifiable, Hashable, Sendable {
     let quantization: String?
     var revision: String? = nil
     var fileSizes: [String: Int64]? = nil
+    var fileDigests: [String: String]? = nil
 
     var displayName: String { quantization ?? (files.first ?? "") }
 }

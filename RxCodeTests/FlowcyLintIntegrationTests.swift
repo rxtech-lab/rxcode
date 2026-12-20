@@ -106,13 +106,45 @@ final class FlowcyLintIntegrationTests: XCTestCase {
         XCTAssertEqual(app.stateForSession(key).messages.flatMap(\.toolCalls).count, 1)
     }
 
-    func testEmptyBuildSettingReportsLocalInstallBeforeNetworking() async throws {
+    func testNewestStableCompatibleReleaseUsesNumericOrdering() throws {
+        let data = Data("""
+        [
+            {"tag_name":"v2.0.0","draft":false,"prerelease":false},
+            {"tag_name":"v1.11.0","draft":true,"prerelease":false},
+            {"tag_name":"v1.12.0","draft":false,"prerelease":true},
+            {"tag_name":"v1.10.1-beta","draft":false,"prerelease":false},
+            {"tag_name":"v1.10.0","draft":false,"prerelease":false},
+            {"tag_name":"v1.9.0","draft":false,"prerelease":false}
+        ]
+        """.utf8)
+        XCTAssertEqual(try FlowcyLintInstallation.latestCompatibleVersion(from: data), LintVersion("1.10.0"))
+        XCTAssertThrowsError(try FlowcyLintInstallation.latestCompatibleVersion(from: Data("[]".utf8)))
+    }
+
+    func testLocalBuildDoesNotReplaceGitHubDownload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let local = dir.appending(path: "local-test")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["flowcylint", "flowcylint-swift"] {
+            try FileManager.default.createSymbolicLink(at: local.appending(path: name), withDestinationURL: URL(filePath: "/usr/bin/true"))
+        }
+        try Data("local-test".utf8).write(to: dir.appending(path: "active"))
+        do {
+            _ = try await FlowcyLintInstallation(directory: dir).executable()
+            XCTFail("Expected a GitHub download")
+        } catch let error as LintRunnerError {
+            XCTAssertTrue(error.localizedDescription.contains("GitHub"))
+        }
+    }
+
+    func testInvalidReleaseKeyFailsBeforeNetworking() async throws {
         let installation = FlowcyLintInstallation(publicKey: Data())
         do {
             _ = try await installation.install { _ in XCTFail("Expected an immediate key configuration error") }
             XCTFail("An empty release key was accepted")
         } catch let error as LintRunnerError {
-            XCTAssertTrue(error.localizedDescription.contains("make install"))
+            XCTAssertTrue(error.localizedDescription.contains("release key"))
         }
     }
 
@@ -127,7 +159,7 @@ final class FlowcyLintIntegrationTests: XCTestCase {
         let old = try XCTUnwrap(LintVersion("1.9.0"))
         let new = try XCTUnwrap(LintVersion("1.10.0"))
         XCTAssertLessThan(old, new)
-        let runner = FlowcyLintRunner { try await install.executable() }
+        let runner = FlowcyLintRunner(installation: install)
         var inFlight: Task<LintReport, Error>?
         defer { inFlight?.cancel() }
         var previous: URL?
@@ -171,10 +203,32 @@ final class FlowcyLintIntegrationTests: XCTestCase {
                 "version": version.description, "catalog": "abc", "commit": "def", "targets": entries
             ])
             let signature = try key.signature(for: data)
+            do {
+                _ = try await install.activate(file: zip, manifest: data + Data([0x20]), signature: signature,
+                                               version: version, progress: { _ in })
+                XCTFail("Installed an archive from a modified manifest")
+            } catch let error as LintRunnerError {
+                XCTAssertTrue(error.localizedDescription.contains("signature"))
+            }
+            if let previous {
+                let cancelled = Task {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return try await install.activate(file: zip, manifest: data, signature: signature,
+                                                      version: version, progress: { _ in })
+                }
+                do {
+                    _ = try await cancelled.value
+                    XCTFail("Activated a cancelled update")
+                } catch is CancellationError { }
+                let active = try await install.executable()
+                XCTAssertEqual(active, previous)
+            }
             let installed = try await install.activate(file: zip, manifest: data, signature: signature,
                                                        version: version, progress: { _ in })
             let active = try await install.executable()
             XCTAssertEqual(installed, active)
+            let activeVersion = await install.installedVersion
+            XCTAssertEqual(activeVersion, version)
             if let previous {
                 XCTAssertNotEqual(previous, active)
                 let next = try await runner.scan(root: dir.path)
@@ -189,6 +243,12 @@ final class FlowcyLintIntegrationTests: XCTestCase {
                     return try await runner.scan(root: dir.path) { _ in signal.yield(()) }
                 }
                 for await _ in started { break }
+                do {
+                    try await runner.removeInstallation()
+                    XCTFail("Removed the helper while a scan still needed it")
+                } catch let error as LintRunnerError {
+                    XCTAssertTrue(error.localizedDescription.contains("in use"))
+                }
             }
             previous = active
             try Data("changed".utf8).write(to: zip)
@@ -202,5 +262,18 @@ final class FlowcyLintIntegrationTests: XCTestCase {
             let stillActive = try await install.executable()
             XCTAssertEqual(stillActive, installed)
         }
+
+        let policy = dir.appending(path: "lint.yaml")
+        try Data("schemaVersion: 1".utf8).write(to: policy)
+        let local = dir.appending(path: "local-test")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        try await runner.removeInstallation()
+        let version = await install.installedVersion
+        XCTAssertNil(version)
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertFalse(remaining.contains("active"))
+        XCTAssertFalse(remaining.contains { $0.hasPrefix("1.9.0-") || $0.hasPrefix("1.10.0-") })
+        XCTAssertTrue(remaining.contains("local-test"))
+        XCTAssertEqual(try String(contentsOf: policy, encoding: .utf8), "schemaVersion: 1")
     }
 }

@@ -1,30 +1,58 @@
 import SwiftUI
 import RxCodeCore
 
-struct ProjectLintSettings: View {
+struct ProjectLintSheet: View {
+    enum Mode: Identifiable {
+        case run, settings
+        var id: Self { self }
+    }
+
+    let mode: Mode
     let projectName: String
     @State var workspace: LintWorkspace
     @Environment(\.dismiss) private var dismiss
+    @Environment(SettingsNavigation.self) private var navigation
+    @Environment(\.openSettings) private var openSettings
+    @State private var search = ""
+    @State private var addingRule = false
+    @State private var showingResults = false
     @State private var editingSource = false
     @State private var discardAction: (() -> Void)?
+
+    private let installation = LintInstallationModel.shared
+
+    private var canUsePolicy: Bool { workspace.policy != nil && installation.version != nil }
+
+    private var subtitle: String {
+        if mode == .run { return projectName }
+        var parts = [projectName]
+        if workspace.projectOnly { parts.append("Project only") }
+        if workspace.dirty { parts.append("Unsaved changes") }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         @Bindable var model = workspace
         NavigationStack {
             VStack(spacing: 0) {
-                if let policy = workspace.policy {
-                    HStack(spacing: 0) {
-                        sidebar(policy)
-                        Divider()
-                        LintRuleEditor(workspace: workspace, editSource: { editingSource = true })
-                            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                        Divider()
+                if canUsePolicy {
+                    if mode == .run {
                         LintResultsInspector(workspace: workspace)
-                            .frame(minWidth: 310, idealWidth: 344, maxWidth: 460, maxHeight: .infinity)
+                    } else {
+                        settings
                     }
-                    .disabled(workspace.status != nil)
-                    Divider()
-                    footer
+                } else if installation.loaded, installation.version == nil {
+                    ContentUnavailableView {
+                        Label("Flowcy Lint Required", systemImage: "arrow.down.circle")
+                    } description: {
+                        Text("Download Flowcy Lint in Settings to check files and edit rules.")
+                    } actions: {
+                        Button("Open Lint Settings…") {
+                            navigation.open(.lint, section: nil, using: openSettings)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let issue = workspace.installationIssue {
                     ContentUnavailableView {
                         Label("Lint Unavailable", systemImage: "wrench.and.screwdriver")
@@ -32,21 +60,33 @@ struct ProjectLintSettings: View {
                         Text(issue)
                     } actions: {
                         Button("Retry") { reload() }
-                        Button("Install flowcylint…") { reload(install: true) }.buttonStyle(.borderedProminent)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(workspace.busy)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Project Settings")
-            .navigationSubtitle(projectName)
+            .background(ClaudeTheme.background)
+            .navigationTitle(mode == .run ? "Lint" : "Lint Rules")
+            .navigationSubtitle(subtitle)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { confirm { dismiss() } }
                         .keyboardShortcut(.cancelAction)
                         .disabled(workspace.status != nil)
                 }
-                if workspace.policy != nil {
+                if mode == .run, canUsePolicy {
+                    ToolbarItem(placement: .confirmationAction) {
+                        if workspace.scanning {
+                            Button("Cancel Scan", systemImage: "stop.fill") { workspace.stop() }
+                        } else {
+                            Button("Run Again", systemImage: "arrow.clockwise") { workspace.run() }
+                                .disabled(workspace.busy)
+                                .keyboardShortcut("r")
+                        }
+                    }
+                }
+                if mode == .settings, canUsePolicy {
                     ToolbarItem {
                         Menu {
                             Toggle("Project only", isOn: Binding(get: { workspace.projectOnly }, set: { value in
@@ -54,12 +94,29 @@ struct ProjectLintSettings: View {
                             }))
                             .disabled(workspace.scope != "project")
                             Button("Reload Settings", systemImage: "arrow.clockwise") { confirm { reload() } }
-                            Button("Update flowcylint…", systemImage: "arrow.down.circle") {
-                                confirm { reload(install: true) }
-                            }
                         } label: {
-                            Label("Lint Options", systemImage: "ellipsis.circle")
+                            Label("Lint Options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                         }.disabled(workspace.busy)
+                        .help("Lint Options")
+                    }
+                    ToolbarItem {
+                        Button("Edit Source…", systemImage: "chevron.left.forwardslash.chevron.right") {
+                            editingSource = true
+                        }.disabled(workspace.busy)
+                    }
+                    ToolbarItem {
+                        if workspace.scanning {
+                            Button("Cancel Scan", systemImage: "stop.fill") { workspace.stop() }
+                        } else {
+                            Button("Preview", systemImage: "eye") { workspace.preview() }
+                                .help("Check this draft without changing the policy file")
+                                .disabled(workspace.busy)
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { workspace.save() }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(workspace.busy || !workspace.dirty)
                     }
                 }
             }
@@ -70,10 +127,25 @@ struct ProjectLintSettings: View {
             }
         }
         .interactiveDismissDisabled(workspace.dirty || workspace.status != nil)
-        .frame(minWidth: 960, idealWidth: 1050, maxWidth: .infinity,
-               minHeight: 590, idealHeight: 650, maxHeight: .infinity)
+        .frame(minWidth: mode == .run ? 650 : 960, idealWidth: mode == .run ? 800 : 1060, maxWidth: .infinity,
+               minHeight: mode == .run ? 580 : 680, idealHeight: mode == .run ? 680 : 820, maxHeight: .infinity)
         .onAppear { if workspace.policy == nil { reload() } }
+        .onChange(of: installation.version) { _, version in
+            guard version != nil, !workspace.busy, !workspace.dirty else { return }
+            if workspace.installationIssue != nil || mode == .settings { reload() }
+        }
+        .onChange(of: hasPreview) { _, available in
+            if available { search = "" }
+            showingResults = available
+        }
+        .onChange(of: workspace.scope) { search = "" }
+        .onChange(of: addingRule) { _, presented in
+            if !presented { search = "" }
+        }
         .onDisappear { workspace.stop() }
+        .sheet(isPresented: $addingRule) {
+            LintRulePicker(workspace: workspace, projectName: projectName)
+        }
         .sheet(isPresented: $editingSource) {
             LintSourceEditor(workspace: workspace)
         }
@@ -90,8 +162,11 @@ struct ProjectLintSettings: View {
         }
     }
 
-    private func reload(install: Bool = false) {
-        workspace.load(scope: workspace.scope, projectOnly: workspace.projectOnly, install: install)
+    private func reload() {
+        switch mode {
+        case .run: workspace.run()
+        case .settings: workspace.load(scope: workspace.scope, projectOnly: workspace.projectOnly)
+        }
     }
 
     private func confirm(_ action: @escaping () -> Void) {
@@ -99,12 +174,56 @@ struct ProjectLintSettings: View {
         else { action() }
     }
 
-    private func sidebar(_ policy: LintPolicy) -> some View {
-        @Bindable var model = workspace
-        return VStack(alignment: .leading, spacing: 0) {
-            Label("Lint", systemImage: "checklist")
-                .font(.title2.bold())
-                .padding(.horizontal, 18).padding(.top, 22)
+    private var hasPreview: Bool {
+        mode == .settings && (workspace.scanning || workspace.report != nil)
+    }
+
+    private var settings: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            Group {
+                if showingResults && hasPreview {
+                    LintResultsInspector(workspace: workspace)
+                } else if workspace.scope == "project", workspace.listedRules.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Rules Added", systemImage: "checklist")
+                    } description: {
+                        Text(workspace.projectOnly
+                             ? "Catalog defaults still apply."
+                             : "This project uses global settings and catalog defaults.")
+                    } actions: {
+                        Button("Add Rule", systemImage: "plus") { addingRule = true }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(workspace.busy || workspace.availableRules.isEmpty)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    LintRuleEditor(workspace: workspace, editSource: { editingSource = true })
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .disabled(workspace.status != nil)
+    }
+
+    private enum Destination: Hashable {
+        case results
+        case rule(String)
+    }
+
+    private var selection: Binding<Destination> {
+        Binding(get: {
+            showingResults && hasPreview ? .results : .rule(workspace.selectedRule)
+        }, set: { destination in
+            showingResults = destination == .results
+            if case let .rule(id) = destination { workspace.selectedRule = id }
+        })
+    }
+
+    private var sidebar: some View {
+        let rules = workspace.listedRules.filter { $0.matches(search) }
+        return VStack(spacing: 0) {
             Picker("Scope", selection: Binding(get: { workspace.scope }, set: { scope in
                 confirm { workspace.load(scope: scope, projectOnly: false) }
             })) {
@@ -112,93 +231,134 @@ struct ProjectLintSettings: View {
                 Text("Project").tag("project")
             }
             .labelsHidden().pickerStyle(.segmented)
-            .padding(.horizontal, 14).padding(.vertical, 12)
             .disabled(workspace.busy)
-            List(selection: $model.selectedRule) {
-                ruleSection("Rules", rules: policy.catalog.filter { !$0.isLanguageServer })
-                ruleSection("Language Servers", rules: policy.catalog.filter(\.isLanguageServer))
-            }
-            .listStyle(.sidebar)
-            .environment(\.defaultMinListRowHeight, 24)
-            .scrollContentBackground(.hidden)
-            Divider()
-            VStack(alignment: .leading, spacing: 9) {
-                Text("Automation").font(.caption.bold()).foregroundStyle(.secondary)
-                Toggle("Lint after successful turn", isOn: Binding(
-                    get: { workspace.afterTurnSelection },
-                    set: { workspace.update("afterTurn", to: .bool($0)) }
-                )).toggleStyle(.checkbox)
-                HStack {
-                    let status = workspace.resolved?.afterTurn == true ? "Enabled" : "Disabled"
-                    let scope = workspace.resolved?.sources?["afterTurn"] ?? "catalog"
-                    Text("\(status) · \(scope.capitalized)")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if workspace.draft["afterTurn"] != nil {
-                        Button("Inherit") { workspace.update("afterTurn", to: nil) }
-                            .buttonStyle(.link).font(.caption)
-                    }
+            .padding(.horizontal, 14).padding(.top, 16)
+
+            HStack(spacing: 8) {
+                LintRuleSearch(search: $search)
+                if workspace.scope == "project" {
+                    Button("Add Rule", systemImage: "plus") { addingRule = true }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.bordered)
+                        .help("Add Rule")
+                        .disabled(workspace.busy || workspace.availableRules.isEmpty)
                 }
             }
-            .padding(16)
-            .disabled(workspace.busy)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            List(selection: selection) {
+                if hasPreview {
+                    HStack {
+                        Label("Draft Preview", systemImage: "eye")
+                        Spacer()
+                        if workspace.scanning {
+                            ProgressView().controlSize(.mini)
+                        } else if let report = workspace.report {
+                            Text(report.findings.count, format: .number).monospacedDigit()
+                                .font(.callout.weight(.medium))
+                        }
+                    }
+                    .themedListRow(Destination.results, selected: showingResults, usesAccent: false)
+                }
+                ruleSection("Rules", rules: rules.filter { !$0.isLanguageServer })
+                ruleSection("Language Servers", rules: rules.filter(\.isLanguageServer))
+            }
+            // Replace the table when the scope or membership changes so AppKit
+            // does not reconcile a new selection while updating the old rows.
+            .id([workspace.scope] + workspace.listedRules.map(\.id))
+            .listStyle(.sidebar)
+            .environment(\.defaultMinListRowHeight, 29)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if rules.isEmpty, !search.isEmpty, !hasPreview {
+                    ContentUnavailableView("No Rules", systemImage: "magnifyingglass")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            Divider()
+            automation
         }
-        .frame(width: 225)
-        .background(.quinary)
+        .frame(width: 282)
+        .background(ClaudeTheme.sidebarBackground)
+    }
+
+    private var automation: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Toggle("Lint after successful turn", isOn: Binding(
+                get: { workspace.afterTurnSelection },
+                set: { workspace.update("afterTurn", to: .bool($0)) }
+            )).toggleStyle(.switch).controlSize(.small).fontWeight(.medium)
+            HStack {
+                let status = workspace.resolved?.afterTurn == true ? "Enabled" : "Disabled"
+                let scope = workspace.resolved?.sources?["afterTurn"] ?? "catalog"
+                Text("\(status) · \(scope.capitalized)").foregroundStyle(.secondary)
+                if workspace.draft["afterTurn"] != nil {
+                    Button("Inherit") { workspace.update("afterTurn", to: nil) }.buttonStyle(.link)
+                }
+            }.font(.caption)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .disabled(workspace.busy)
     }
 
     @ViewBuilder
     private func ruleSection(_ title: String, rules: [LintPolicy.Rule]) -> some View {
         if !rules.isEmpty {
-            Section(title) {
+            Section {
                 ForEach(rules) { rule in
-                    HStack {
-                        Label(rule.sidebarTitle, systemImage: rule.symbol)
-                        Spacer(minLength: 4)
-                        if workspace.resolved?.effective[rule.id]?.enabled == true {
-                            Image(systemName: "checkmark").font(.caption.bold()).accessibilityLabel("Enabled")
+                    let setting = workspace.resolved?.effective[rule.id]
+                    let enabled = setting?.enabled == true
+                    let error = setting?.severity == "error"
+                    let source = setting?.sources["enabled"] ?? "catalog"
+                    HStack(spacing: 9) {
+                        LintRuleIcon(rule: rule, size: 32)
+                            .opacity(enabled ? 1 : 0.65)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(rule.sidebarTitle).font(.body.weight(.medium)).lineLimit(1)
+                            Text("\(enabled ? "Enabled" : "Disabled") · \(source.capitalized)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if enabled {
+                            let color = error ? ClaudeTheme.statusError : ClaudeTheme.statusWarning
+                            Text(error ? "Error" : "Warning")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(color)
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(color.opacity(0.12), in: Capsule())
+                                .fixedSize()
                         }
                     }
-                    .tag(rule.id)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                    .themedListRow(Destination.rule(rule.id),
+                                   selected: !showingResults && workspace.selectedRule == rule.id, usesAccent: false)
                     .help(rule.id)
                 }
+            } header: {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Text(rules.count, format: .number).monospacedDigit()
+                }
+                .foregroundStyle(ClaudeTheme.textSecondary)
+                .padding(.trailing, 14)
             }
         }
-    }
-
-    private var footer: some View {
-        HStack(spacing: 12) {
-            Button("Edit Source…", systemImage: "chevron.left.forwardslash.chevron.right") { editingSource = true }
-                .disabled(workspace.busy)
-            if workspace.dirty {
-                Text("Unsaved changes").font(.caption).foregroundStyle(.secondary)
-            }
-            if workspace.projectOnly {
-                Label("Project only", systemImage: "folder").font(.caption)
-            }
-            Spacer()
-            if workspace.scanning {
-                ProgressView().controlSize(.small)
-                Button("Cancel Scan") { workspace.stop() }
-            } else {
-                Button("Preview", systemImage: "eye") { workspace.run(save: false) }
-                    .help("Check this draft without changing the policy file")
-                    .disabled(workspace.busy)
-                Button("Save and Run", systemImage: "play.fill") { workspace.run(save: true) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(workspace.busy)
-            }
-        }
-        .padding(.horizontal, 18).padding(.vertical, 13)
     }
 }
 
 struct LintProgress: View {
     let text: String
+    var completed = false
     var body: some View {
         HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
+            if completed {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
+            } else {
+                ProgressView().controlSize(.small)
+            }
             Text(text).fontWeight(.medium)
         }
         .padding()

@@ -310,7 +310,7 @@ private struct ProjectTreeRow: View {
     let onDelete: () -> Void
     let onNewChat: () -> Void
     @State private var showGroups = false
-    @State private var showProjectSettings = false
+    @State private var lintSheet: ProjectLintSheet.Mode?
     @State private var createGroup = false
     @State private var isHovered = false
     @State private var showLocationPopover = false
@@ -443,8 +443,8 @@ private struct ProjectTreeRow: View {
                              groups: appState.localGroups + appState.cloudGroups,
                              creating: createGroup, submit: appState.performGroupCommand)
         }
-        .sheet(isPresented: $showProjectSettings) {
-            ProjectLintSettings(projectName: project.name, workspace: LintWorkspace(root: project.path))
+        .sheet(item: $lintSheet) { mode in
+            ProjectLintSheet(mode: mode, projectName: project.name, workspace: LintWorkspace(root: project.path))
         }
         .contextMenu {
             projectMenuItems
@@ -458,21 +458,28 @@ private struct ProjectTreeRow: View {
         Button { onNewChat() } label: {
             Label("New Chat", systemImage: "square.and.pencil")
         }
-        Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
-        Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
-        if !project.path.isEmpty {
-            Button("Project Settings…", systemImage: "gearshape") { showProjectSettings = true }
-        }
         Button { onOpenInNewWindow() } label: {
             Label("Open in New Window", systemImage: "macwindow.badge.plus")
         }
-        ProjectTreeHookMenuItems(project: project)
+
+        Divider()
+        Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
+        Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
+
+        ProjectTreeHookMenuItems(project: project) { lintSheet = .run }
+
         Divider()
         ProjectCloudMenuItems(project: project)
+
         Divider()
+        if !project.path.isEmpty {
+            Button("Project Settings…", systemImage: "gearshape") { lintSheet = .settings }
+        }
         Button { onRename() } label: {
             Label("Rename Project", systemImage: "pencil")
         }
+
+        Divider()
         Button(role: .destructive) { onDelete() } label: {
             Label("Delete Project", systemImage: "trash")
         }
@@ -485,12 +492,26 @@ private struct ProjectTreeHookMenuItems: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     let project: Project
+    let onLint: () -> Void
 
     var body: some View {
         let items = appState.projectContextMenuItems(for: project)
-        if !items.isEmpty {
+        let commands = items.prefix { item in
+            if case .command = item.action { return true }
+            return false
+        }
+        let integrations = items.dropFirst(commands.count)
+        if !project.path.isEmpty || !commands.isEmpty {
             Divider()
-            MenuItemsView(items)
+            if !project.path.isEmpty {
+                Button("Lint", systemImage: "checklist", action: onLint)
+            }
+            MenuItemsView(Array(commands))
+                .menuActionHandler(appState.desktopMenuActionHandler(navigatingIn: windowState))
+        }
+        if !integrations.isEmpty {
+            Divider()
+            MenuItemsView(Array(integrations))
                 .menuActionHandler(appState.desktopMenuActionHandler(navigatingIn: windowState))
         }
     }

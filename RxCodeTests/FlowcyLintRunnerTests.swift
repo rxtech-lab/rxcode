@@ -153,6 +153,116 @@ final class FlowcyLintRunnerTests: XCTestCase {
         }
     }
 
+    func testProjectLintUsesSavedRulesAndSettingsSaveDoesNotScan() async throws {
+        let root = try folder()
+        let log = root.appending(path: "requests")
+        let runner = try script("""
+        while read -r line; do
+            echo "$line" >> "\(log.path)"
+            method=$(echo "$line" | /usr/bin/plutil -extract method raw -o - -)
+            if [[ "$method" == scan ]]; then
+                parse "$line"
+                complete
+            else
+                id=$(echo "$line" | /usr/bin/plutil -extract id raw -o - -)
+                if [[ -f "\(root.path)/invalid" ]]; then
+                    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"invalid policy"}}\\n' "$id"
+                    continue
+                fi
+                doc='{"revision":"initial","document":{},"effective":{},"catalog":[],"afterTurn":false,"scheme":""}'
+                if [[ "$method" == save ]]; then
+                    doc='{"revision":"saved","document":{"afterTurn":true},"effective":{},"catalog":[],"afterTurn":true,"scheme":""}'
+                fi
+                printf '{"jsonrpc":"2.0","id":%s,"result":%s}\\n' "$id" "$doc"
+            fi
+        done
+        """)
+        let workspace = LintWorkspace(root: root.path, runner: runner)
+        func finish(_ workspace: LintWorkspace) async throws {
+            while workspace.busy { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(workspace.failure)
+            XCTAssertNil(workspace.installationIssue)
+        }
+
+        workspace.load(scope: "project", projectOnly: false)
+        try await finish(workspace)
+        XCTAssertNil(workspace.report)
+        workspace.update("afterTurn", to: true)
+        workspace.preview()
+        try await finish(workspace)
+        XCTAssertTrue(workspace.resultsArePreview)
+        XCTAssertTrue(workspace.dirty)
+        workspace.save()
+        try await finish(workspace)
+        XCTAssertFalse(workspace.dirty)
+        XCTAssertNil(workspace.report)
+
+        let results = LintWorkspace(root: root.path, runner: runner)
+        results.run()
+        results.run()
+        try await finish(results)
+        XCTAssertEqual(results.report?.exitCode, 0)
+        XCTAssertFalse(results.resultsArePreview)
+        let requests = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map {
+            try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8))
+        }
+        XCTAssertEqual(requests.compactMap { $0["method"]?.stringValue },
+                       ["policy", "validate", "scan", "save", "policy", "scan"])
+        let scans = requests.filter { $0["method"] == "scan" }
+        XCTAssertEqual(scans.first?["params"]?["draft"]?["afterTurn"], true)
+        let saved = try XCTUnwrap(scans.last?["params"])
+        XCTAssertNil(saved["draft"])
+        XCTAssertEqual(saved["root"]?.stringValue, root.path)
+        XCTAssertEqual(saved["changed"], false)
+        XCTAssertEqual(saved["projectOnly"], false)
+
+        try Data().write(to: root.appending(path: "invalid"))
+        results.run()
+        while results.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(results.failure, "invalid policy")
+        XCTAssertNil(results.report)
+    }
+
+    func testProjectRuleListTracksOverridesWhileGlobalListsTheCatalog() async throws {
+        let runner = try script("""
+        while read -r line; do
+            id=$(echo "$line" | /usr/bin/plutil -extract id raw -o - -)
+            doc='{"revision":"initial","document":{"rules":{}},"effective":{},"catalog":[{"id":"layout","schema":{}},{"id":"lsp-go","schema":{}}],"afterTurn":false,"scheme":""}'
+            printf '{"jsonrpc":"2.0","id":%s,"result":%s}\\n' "$id" "$doc"
+        done
+        """)
+        let workspace = LintWorkspace(root: try folder().path, runner: runner)
+        defer { workspace.stop() }
+        workspace.load(scope: "project", projectOnly: false)
+        while workspace.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(workspace.listedRules.isEmpty)
+        XCTAssertEqual(workspace.availableRules.map(\.id), ["layout", "lsp-go"])
+        workspace.addRule("layout")
+        XCTAssertEqual(workspace.override("enabled"), true)
+        workspace.set("enabled", to: false)
+        workspace.addRule("layout")
+        XCTAssertEqual(workspace.override("enabled"), false)
+        workspace.addRule("lsp-go")
+        XCTAssertEqual(workspace.selectedRule, "lsp-go")
+        XCTAssertEqual(workspace.listedRules.map(\.id), ["layout", "lsp-go"])
+        XCTAssertTrue(workspace.availableRules.isEmpty)
+        workspace.removeRule("lsp-go")
+        XCTAssertEqual(workspace.selectedRule, "layout")
+        XCTAssertEqual(workspace.override("enabled"), false)
+        workspace.set("enabled", to: nil)
+        XCTAssertTrue(workspace.listedRules.isEmpty)
+        XCTAssertFalse(workspace.dirty)
+
+        workspace.load(scope: "global", projectOnly: false)
+        while workspace.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(workspace.listedRules.map(\.id), ["layout", "lsp-go"])
+        XCTAssertEqual(workspace.selectedRule, "layout")
+        XCTAssertTrue(workspace.availableRules.isEmpty)
+        workspace.set("enabled", to: true)
+        workspace.set("enabled", to: nil)
+        XCTAssertEqual(workspace.listedRules.count, 2)
+    }
+
     func testInstalledRunnerRoundTripsLanguageServerYAMLAndPreservesDraftOnFailure() async throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWCYLINT_PATH"] else {
             throw XCTSkip("Set FLOWCYLINT_PATH to exercise a packaged runner.")
@@ -182,6 +292,7 @@ final class FlowcyLintRunnerTests: XCTestCase {
         """)
         try await workspace.useSource(source)
         XCTAssertTrue(workspace.dirty)
+        XCTAssertEqual(workspace.listedRules.map(\.id), [python.id])
         XCTAssertEqual(workspace.setting?.enabled, true)
         XCTAssertEqual(workspace.setting?.options["server"], "ruff")
         XCTAssertEqual(workspace.setting?.options["checks"], ["F401"])

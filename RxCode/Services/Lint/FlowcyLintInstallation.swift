@@ -51,8 +51,10 @@ private nonisolated struct LintHandshake: Decodable {
 /// Installs immutable runner/helper pairs. Connections keep using their original
 /// directory, even if a scan starts its helper after a new version is activated.
 actor FlowcyLintInstallation {
-    static let shared = FlowcyLintInstallation(override: ProcessInfo.processInfo.environment["FLOWCYLINT_PATH"])
-    private let executableOverride: String?
+    static let shared = FlowcyLintInstallation()
+    private static let repository = "rxtech-lab/flowcylint"
+    // Local builds don't receive the public key from the archive workflow.
+    private static let releaseKey = "YJQXNlsIInwMafMGPqVFaoyPbWGrnKPSi1RzMvK14bU="
     private let directory: URL
     private let publicKey: Data?
     private var installing = false
@@ -64,62 +66,127 @@ actor FlowcyLintInstallation {
     #endif
 
     init(directory: URL = URL.applicationSupportDirectory.appending(path: "FlowcyLint"),
-         publicKey: Data? = nil, override: String? = nil) {
-        self.executableOverride = override
+         publicKey: Data? = nil) {
         self.directory = directory
-        let key = Bundle.main.object(forInfoDictionaryKey: "FlowcyLintPublicKey") as? String
-        self.publicKey = publicKey ?? key.flatMap { Data(base64Encoded: $0) }
+        let key = Bundle.main.object(forInfoDictionaryKey: "FlowcyLintPublicKey") as? String ?? ""
+        self.publicKey = publicKey ?? Data(base64Encoded: key.isEmpty ? Self.releaseKey : key)
     }
 
     private var pointer: URL { directory.appending(path: "active") }
 
-    func executable() throws -> URL {
-        if let path = executableOverride,
-           path.hasPrefix("/"), fileManager.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        if let name = try? String(contentsOf: pointer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-           !name.isEmpty, name != ".", name != "..", !name.contains("/") {
-            let runner = directory.appending(path: name).appending(path: "flowcylint")
-            if fileManager.isExecutableFile(atPath: runner.path) { return runner }
-        }
-        throw LintRunnerError(message: "Install flowcylint below, run make install in flowcy-lint, or set FLOWCYLINT_PATH to a local build.")
+    // Only use versioned pairs activated by the release installer. Legacy
+    // local-* directories can remain on disk for any scans already in flight.
+    private var activePair: (version: LintVersion, runner: URL)? {
+        guard let name = try? String(contentsOf: pointer, encoding: .utf8) else { return nil }
+        guard let version = managedVersion(name) else { return nil }
+        let folder = directory.appending(path: name)
+        let runner = folder.appending(path: "flowcylint")
+        guard fileManager.isExecutableFile(atPath: runner.path),
+              fileManager.isExecutableFile(atPath: folder.appending(path: "flowcylint-swift").path) else { return nil }
+        return (version, runner)
     }
 
-    func install(progress: @escaping @Sendable (String) -> Void) async throws -> URL {
-        guard !installing else { throw LintRunnerError(message: "An installation is in progress.") }
-        guard let publicKey, (try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)) != nil else {
-            throw LintRunnerError(message: "This build has no valid flowcylint release key. Run make install in flowcy-lint, then choose Retry.")
+    var installedVersion: LintVersion? { activePair?.version }
+
+    func executable() throws -> URL {
+        guard let pair = activePair else {
+            throw LintRunnerError(message: "RxCode verifies the signed GitHub release and installs the runner and Swift helper for this Mac.")
         }
-        installing = true
-        defer { installing = false }
-        progress("Checking releases…")
-        let repo = "rxtech-lab/flowcy-lint"
-        let data = try await fetch("https://api.github.com/repos/\(repo)/releases?per_page=100")
+        return pair.runner
+    }
+
+    static func latestCompatibleVersion(from data: Data) throws -> LintVersion {
         let releases = try JSONDecoder().decode([LintRelease].self, from: data)
         let versions = releases.filter { !$0.draft && !$0.prerelease && $0.tag_name.hasPrefix("v") }
             .compactMap { LintVersion(String($0.tag_name.dropFirst())) }.filter { $0.major == 1 }
         guard let version = versions.max() else {
-            throw LintRunnerError(message: "No compatible flowcylint 1.x release was found.")
+            throw LintRunnerError(message: "No compatible Flowcy Lint 1.x release was found on GitHub.")
         }
-        let base = "https://github.com/\(repo)/releases/download/v\(version)/"
+        return version
+    }
+
+    private func managedVersion(_ name: String) -> LintVersion? {
+        let parts = name.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let version = LintVersion(String(parts[0])), version.major == 1,
+              UUID(uuidString: String(parts[1])) != nil else { return nil }
+        return version
+    }
+
+    /// Only remove release directories owned by this installer. Keep local builds and policies.
+    func remove() throws {
+        guard !installing else { throw LintRunnerError(message: "An installation is in progress.") }
+        guard let activePair else { return }
+        let current = activePair.runner.deletingLastPathComponent().lastPathComponent
+        let entries = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let releases = entries.filter { managedVersion($0.lastPathComponent) != nil }
+        // Remove old releases first so a failed cleanup leaves the current version usable.
+        for url in releases where url.lastPathComponent != current { try fileManager.removeItem(at: url) }
+        try fileManager.removeItem(at: directory.appending(path: current))
+        try fileManager.removeItem(at: pointer)
+    }
+
+    func latestVersion() async throws -> LintVersion {
+        let data = try await fetch("https://api.github.com/repos/\(Self.repository)/releases?per_page=100")
+        return try Self.latestCompatibleVersion(from: data)
+    }
+
+    @discardableResult
+    func install(version requested: LintVersion? = nil,
+                 progress: @escaping @Sendable (String) -> Void) async throws -> LintVersion {
+        guard !installing else { throw LintRunnerError(message: "An installation is in progress.") }
+        guard let publicKey, (try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)) != nil else {
+            throw LintRunnerError(message: "This copy of RxCode has no valid Flowcy Lint release key. Update RxCode and try again.")
+        }
+        installing = true
+        defer { installing = false }
+        let title = requested.map { "Flowcy Lint v\($0)" } ?? "Flowcy Lint"
+        return try await DownloadCenter.track(title, kind: .component) { item in
+            try await self.download(version: requested, item: item, progress: progress)
+        }
+    }
+
+    private func download(version requested: LintVersion?, item: UUID,
+                          progress: @escaping @Sendable (String) -> Void) async throws -> LintVersion {
+        let version: LintVersion
+        if let requested {
+            version = requested
+        } else {
+            progress("Checking releases…")
+            version = try await latestVersion()
+        }
+        if let current = activePair, current.version >= version { return current.version }
+        let base = "https://github.com/\(Self.repository)/releases/download/v\(version)/"
         let manifest = try await fetch(base + "manifest.json")
         let signature = try await fetch(base + "manifest.sig")
         let target = try validate(manifest, signature: signature, version: version)
-        progress("Downloading flowcylint \(version)…")
-        let delegate = LintDownloadProgress(progress: progress)
+        progress("Downloading Flowcy Lint \(version)…")
         guard let url = URL(string: base + target.archive) else { throw URLError(.badURL) }
-        let (file, response) = try await URLSession.shared.download(from: url, delegate: delegate)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let downloader = BinaryArchiveDownloader(configuration: .ephemeral) { update in
+            DownloadCenter.update(item, phase: .downloading, receivedBytes: update.downloadedBytes,
+                                  totalBytes: update.expectedBytes)
+        }
+        let (file, response) = try await downloader.download(from: url)
         defer { try? fileManager.removeItem(at: file) }
-        return try activate(file: file, manifest: manifest, signature: signature, version: version, progress: progress)
+        try checkResponse(response)
+        try Task.checkCancellation()
+        DownloadCenter.update(item, phase: .installing)
+        _ = try activate(file: file, manifest: manifest, signature: signature, version: version, progress: progress)
+        return version
     }
 
     private func fetch(_ address: String) async throws -> Data {
         guard let url = URL(string: address) else { throw URLError(.badURL) }
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try checkResponse(response)
         return data
+    }
+
+    private func checkResponse(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            throw LintRunnerError(message: "GitHub returned HTTP \(http.statusCode) while fetching Flowcy Lint. Try again later.")
+        }
     }
 
     private func validate(_ data: Data, signature: Data, version: LintVersion) throws -> LintManifest.Target {
@@ -192,18 +259,5 @@ actor FlowcyLintInstallation {
             throw LintRunnerError(message: "\(executable.lastPathComponent) failed verification.")
         }
         return bytes
-    }
-}
-
-private nonisolated final class LintDownloadProgress: NSObject, URLSessionDownloadDelegate {
-    let progress: @Sendable (String) -> Void
-    init(progress: @escaping @Sendable (String) -> Void) { self.progress = progress }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite total: Int64) {
-        let amount = total > 0 ? "\(totalBytesWritten * 100 / total)%" : "\(totalBytesWritten / 1024) KB"
-        progress("Downloading flowcylint \(amount)…")
     }
 }

@@ -24,6 +24,7 @@ struct SettingsView: View {
                         Text(pane.label.title)
                     } icon: {
                         Image(systemName: pane.label.icon)
+                            .foregroundStyle(pane == selectedPane ? ClaudeTheme.accent : ClaudeTheme.textSecondary)
                     }
                     .themedListRow(pane, selected: pane == selectedPane, usesAccent: false)
                 }
@@ -95,6 +96,7 @@ struct SettingsView: View {
         case .media: MediaGenerationSettingsTab()
         case .message: ChatSettingsTab(scrollRequest: scrollRequest)
         case .commands: CommandsSettingsTab()
+        case .lint: LintSettingsTab()
         case .skills: SkillMarketView(isEmbedded: true)
         case .extensions: ExtensionsSettingsTab()
         case .mcp: MCPSettingsTab()

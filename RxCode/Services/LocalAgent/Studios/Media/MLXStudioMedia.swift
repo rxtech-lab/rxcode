@@ -152,7 +152,7 @@ nonisolated enum MLXStudioMedia {
         let key = session.map {
             ImagePipelineMemory.key(session: $0, model: job.model.id, variant: prompt.images.isEmpty ? "mlx-text" : "mlx-source")
         }
-        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.image, appSupport: job.modelsRoot.deletingLastPathComponent(), status: status)
+        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.image, appSupport: LocalModelStore.runtimeSupport(for: job.modelsRoot), status: status)
         // A plan chosen for this request already carries its edit strength; a remembered one does not.
         var configured = false
         return try await ImageEngineValidation.remembered(key: key, configure: { (failure: (config: ImagePlan, error: String)?) in
@@ -204,7 +204,7 @@ nonisolated enum MLXStudioMedia {
     static func audio(job: AudioGenerationTool.Job, prompt: LocalStudioPrompt, settings: AudioGenerationSettings,
                       status: @escaping @Sendable (String) -> Void) async throws -> HarnessToolOutput {
         let settings = settings.validated
-        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.audio, appSupport: job.modelsRoot.deletingLastPathComponent(), status: status)
+        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.audio, appSupport: LocalModelStore.runtimeSupport(for: job.modelsRoot), status: status)
         let output = try outputURL(in: job.outputDirectory, prompt: prompt.text, ext: job.mode == .speech ? "wav" : "txt")
         let modelPath = job.model.directory(in: job.modelsRoot).path
         let started = Date()
@@ -272,7 +272,7 @@ nonisolated enum MLXStudioMedia {
         defer { if !completed { try? FileManager.default.removeItem(at: output) } }
         let args = try videoArguments(target: target, directory: job.model.directory(in: job.modelsRoot),
                                       prompt: prompt, output: output, settings: settings)
-        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.video, appSupport: job.modelsRoot.deletingLastPathComponent(), status: status)
+        let root = try await MLXMediaRuntimeInstaller.shared.prepare(.video, appSupport: LocalModelStore.runtimeSupport(for: job.modelsRoot), status: status)
         status("Generating \(settings.frames) frames with MLX…")
         let started = Date()
         try await StableDiffusionProcess.run(cli: root.appending(path: "bin/python"), arguments: args, engine: "MLX Video", status: status)

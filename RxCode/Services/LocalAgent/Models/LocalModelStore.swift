@@ -44,7 +44,13 @@ final class LocalModelStore {
     /// The Hugging Face sign-in that unlocks private and gated repos.
     let huggingFace = HuggingFaceAccountStore.shared
     let appSupport: URL
-    var modelsRoot: URL { appSupport.appending(path: "LocalModels") }
+    let modelsRoot: URL
+
+    nonisolated static func runtimeSupport(for modelsRoot: URL) -> URL {
+        modelsRoot.path == SharedModelStorage.root.appending(path: "RxCode").path
+            ? URL.applicationSupportDirectory.appending(path: "RxCode")
+            : modelsRoot.deletingLastPathComponent()
+    }
 
     @ObservationIgnored private var deletingRepos: Set<String> = []
     @ObservationIgnored private var companionTransfers: [String: Int] = [:]
@@ -66,6 +72,8 @@ final class LocalModelStore {
         let base = appSupport ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "RxCode")
         self.appSupport = base
+        let legacy = base.appending(path: "LocalModels")
+        self.modelsRoot = appSupport == nil ? SharedModelStorage.directory("RxCode", legacy: legacy) : legacy
         self.manager = manager
         load()
         runtime = LlamaRuntimeInstaller.locate(appSupport: base)
@@ -526,6 +534,12 @@ final class LocalModelStore {
                     if reuseInstalledFiles, let expected, expected > 0, installedSize == expected {
                         reusableFiles.insert(localPath(file))
                         completedBytes += expected
+                        DownloadCenter.shared.update(item, phase: .downloading, receivedBytes: completedBytes, totalBytes: variant.sizeBytes)
+                        continue
+                    }
+                    if try await SharedModelStorage.reuse(sha256: variant.fileDigests?[file], size: expected, at: destination) {
+                        completedBytes += expected ?? 0
+                        self?.downloads[key]?.receivedBytes = completedBytes
                         DownloadCenter.shared.update(item, phase: .downloading, receivedBytes: completedBytes, totalBytes: variant.sizeBytes)
                         continue
                     }

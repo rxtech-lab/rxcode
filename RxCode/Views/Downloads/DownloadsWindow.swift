@@ -60,7 +60,7 @@ struct DownloadsWindow: View {
                 ContentUnavailableView(
                     "No Downloads",
                     systemImage: "arrow.down.circle",
-                    description: Text("Agent, ACP client and local model downloads appear here.")
+                    description: Text("Agent, model and app component downloads appear here.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

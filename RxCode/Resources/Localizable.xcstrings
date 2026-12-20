@@ -480,6 +480,16 @@
         }
       }
     },
+    "%@ · Line %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Line %2$lld"
+          }
+        }
+      }
+    },
     "%@ · Merged" : {
 
     },
@@ -1396,6 +1406,9 @@
         }
       }
     },
+    "%lld errors" : {
+
+    },
     "%lld files" : {
       "localizations" : {
         "ko" : {
@@ -2195,6 +2208,9 @@
         }
       }
     },
+    "1 error" : {
+
+    },
     "1 hour" : {
 
     },
@@ -2806,6 +2822,9 @@
       }
     },
     "Add “%@”?" : {
+
+    },
+    "Add %@" : {
 
     },
     "Add a branch name after the prefix." : {
@@ -3551,6 +3570,9 @@
     "Add Reviewer…" : {
 
     },
+    "Add Rule" : {
+
+    },
     "Add Scheduled Task?" : {
       "localizations" : {
         "ko" : {
@@ -4048,7 +4070,7 @@
         }
       }
     },
-    "Agent, ACP client and local model downloads appear here." : {
+    "Agent, model and app component downloads appear here." : {
 
     },
     "Agents" : {
@@ -4350,6 +4372,9 @@
           }
         }
       }
+    },
+    "All severities" : {
+
     },
     "All sites" : {
 
@@ -4846,6 +4871,9 @@
         }
       }
     },
+    "Apply Changes" : {
+
+    },
     "Apply file edits without asking. Ask before commands and MCP tools." : {
       "localizations" : {
         "ko" : {
@@ -4861,6 +4889,9 @@
           }
         }
       }
+    },
+    "Apply this split to the working copy?" : {
+
     },
     "Apply to All" : {
 
@@ -6712,6 +6743,9 @@
     "Cancel Request" : {
 
     },
+    "Cancel Scan" : {
+
+    },
     "Cancel Switch" : {
 
     },
@@ -6776,6 +6810,9 @@
     "Cards in done columns and finished stories with no updates for this long are hidden from the board. Open work is never hidden. Reveal older items 10 at a time." : {
 
     },
+    "Catalog defaults still apply." : {
+
+    },
     "Category" : {
 
     },
@@ -6830,6 +6867,9 @@
 
     },
     "Changes since %@" : {
+
+    },
+    "Changes stay in the draft until you save." : {
 
     },
     "Channel" : {
@@ -6979,6 +7019,9 @@
         }
       }
     },
+    "Check this draft without changing the policy file" : {
+
+    },
     "Check your Codex sign-in and refresh." : {
 
     },
@@ -7060,6 +7103,9 @@
         }
       }
     },
+    "Checking…" : {
+
+    },
     "Checkout" : {
 
     },
@@ -7070,6 +7116,9 @@
 
     },
     "Checkout Tag" : {
+
+    },
+    "Checks project files against your global and project rules." : {
 
     },
     "Cherry-pick Commit" : {
@@ -9797,6 +9846,9 @@
         }
       }
     },
+    "Coverage (%lld)" : {
+
+    },
     "CPU" : {
 
     },
@@ -12345,6 +12397,9 @@
     "Discard this draft?" : {
 
     },
+    "Discard unsaved lint settings?" : {
+
+    },
     "Discard…" : {
 
     },
@@ -12715,6 +12770,12 @@
     "Download Chrome below to activate the Chrome engine. WebKit is used until Chrome is ready." : {
 
     },
+    "Download Flowcy Lint" : {
+
+    },
+    "Download Flowcy Lint in Settings to check files and edit rules." : {
+
+    },
     "Download for iOS" : {
       "localizations" : {
         "ko" : {
@@ -12871,6 +12932,9 @@
           }
         }
       }
+    },
+    "Draft Preview" : {
+
     },
     "Draft restored" : {
 
@@ -13284,6 +13348,9 @@
     "Edit Host" : {
 
     },
+    "Edit in Source…" : {
+
+    },
     "Edit integration…" : {
 
     },
@@ -13420,6 +13487,9 @@
           }
         }
       }
+    },
+    "Edit Source…" : {
+
     },
     "Edit Story" : {
       "localizations" : {
@@ -13806,6 +13876,9 @@
         }
       }
     },
+    "Enabled · %@" : {
+
+    },
     "Encrypt & Upload" : {
       "localizations" : {
         "ko" : {
@@ -14069,6 +14142,9 @@
           }
         }
       }
+    },
+    "Errors (%lld)" : {
+
     },
     "esc" : {
       "localizations" : {
@@ -15025,6 +15101,9 @@
     "Find the companion files again?" : {
 
     },
+    "Findings (%lld)" : {
+
+    },
     "finished" : {
 
     },
@@ -15195,6 +15274,12 @@
 
     },
     "Flowcy Default" : {
+
+    },
+    "Flowcy Lint" : {
+
+    },
+    "Flowcy Lint Required" : {
 
     },
     "Flowcy project" : {
@@ -16924,6 +17009,9 @@
     "Importing Chrome cookies…" : {
 
     },
+    "Imports and file changes" : {
+
+    },
     "In Auto mode, the Auto review model judges actions from ACP agents that have no auto mode of their own. Low-risk actions run; risky ones ask you first. It runs on this Mac with llama.cpp." : {
       "localizations" : {
         "ko" : {
@@ -17076,6 +17164,9 @@
     "Incoming Calls" : {
 
     },
+    "Incomplete" : {
+
+    },
     "Index your repositories into a personalized, searchable knowledge base." : {
       "localizations" : {
         "ko" : {
@@ -17107,6 +17198,9 @@
           }
         }
       }
+    },
+    "Inherit" : {
+
     },
     "Inherit global default" : {
       "localizations" : {
@@ -17588,6 +17682,9 @@
         }
       }
     },
+    "Installed version" : {
+
+    },
     "Installing %@…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17758,6 +17855,9 @@
       }
     },
     "Invalid Container ID" : {
+
+    },
+    "Invalid Policy" : {
 
     },
     "Invalid schedule" : {
@@ -18104,6 +18204,9 @@
 
     },
     "Labels" : {
+
+    },
+    "Language Servers" : {
 
     },
     "Laptop" : {
@@ -18641,6 +18744,27 @@
           }
         }
       }
+    },
+    "Lint" : {
+
+    },
+    "Lint after successful turn" : {
+
+    },
+    "Lint checks will stop for all projects until you download Flowcy Lint again. Global and project rules will be kept." : {
+
+    },
+    "Lint Failed" : {
+
+    },
+    "Lint Options" : {
+
+    },
+    "Lint Rules" : {
+
+    },
+    "Lint Unavailable" : {
+
     },
     "Listen Live" : {
 
@@ -22047,6 +22171,9 @@
     "No matching branches" : {
 
     },
+    "No Matching Findings" : {
+
+    },
     "No Matching Lines" : {
 
     },
@@ -22634,6 +22761,12 @@
         }
       }
     },
+    "No Rules" : {
+
+    },
+    "No Rules Added" : {
+
+    },
     "No Running Containers" : {
 
     },
@@ -22854,6 +22987,9 @@
           }
         }
       }
+    },
+    "No supported split for this folder." : {
+
     },
     "No Swift filter" : {
       "localizations" : {
@@ -23616,6 +23752,12 @@
         }
       }
     },
+    "One value per line" : {
+
+    },
+    "One value per line. Use Option-Return to add a line." : {
+
+    },
     "Online" : {
       "localizations" : {
         "ko" : {
@@ -23914,6 +24056,9 @@
       }
     },
     "Open Kubernetes" : {
+
+    },
+    "Open Lint Settings…" : {
 
     },
     "Open Microphone Settings…" : {
@@ -24749,6 +24894,9 @@
     "Participants" : {
 
     },
+    "Passed" : {
+
+    },
     "Passing" : {
       "localizations" : {
         "zh-Hans" : {
@@ -25355,6 +25503,9 @@
         }
       }
     },
+    "Policy Unavailable" : {
+
+    },
     "Pop" : {
 
     },
@@ -25787,6 +25938,9 @@
         }
       }
     },
+    "Project only" : {
+
+    },
     "Project or worktree" : {
 
     },
@@ -25819,6 +25973,9 @@
           }
         }
       }
+    },
+    "Project Settings…" : {
+
     },
     "Project summaries" : {
       "localizations" : {
@@ -27222,6 +27379,9 @@
     "Reload output" : {
 
     },
+    "Reload Settings" : {
+
+    },
     "Reload the repository" : {
 
     },
@@ -27331,6 +27491,9 @@
     "Remove %@ from this Mac?" : {
 
     },
+    "Remove %@ from this project?" : {
+
+    },
     "Remove %@?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -27406,6 +27569,12 @@
           }
         }
       }
+    },
+    "Remove Flowcy Lint" : {
+
+    },
+    "Remove Flowcy Lint from this Mac?" : {
+
     },
     "Remove Form" : {
 
@@ -27498,6 +27667,9 @@
     "Remove Reviewer" : {
 
     },
+    "Remove Rule" : {
+
+    },
     "Remove saved credentials for this server?" : {
 
     },
@@ -27539,6 +27711,9 @@
           }
         }
       }
+    },
+    "Remove the runner and Swift helper from this Mac. Your rules will be kept." : {
+
     },
     "Remove this comment" : {
 
@@ -28505,6 +28680,12 @@
     "Review Source" : {
 
     },
+    "Review Split" : {
+
+    },
+    "Review split…" : {
+
+    },
     "Review temporary files for this thread" : {
 
     },
@@ -28675,6 +28856,9 @@
         }
       }
     },
+    "Rules" : {
+
+    },
     "Run" : {
       "localizations" : {
         "zh-Hans" : {
@@ -28702,6 +28886,9 @@
       }
     },
     "Run a local image or discover images on Docker Hub." : {
+
+    },
+    "Run Again" : {
 
     },
     "Run at" : {
@@ -29201,6 +29388,9 @@
         }
       }
     },
+    "RxCode verifies the signed GitHub release for this Mac. Track progress or cancel in Downloads." : {
+
+    },
     "RxCode will push the branch, draft the title and description, and open the pull request." : {
 
     },
@@ -29477,6 +29667,9 @@
     "Saving rating…" : {
 
     },
+    "Saving rewrites the policy without YAML comments." : {
+
+    },
     "Saving Web design version…" : {
 
     },
@@ -29514,6 +29707,9 @@
         }
       }
     },
+    "Scan Results" : {
+
+    },
     "Scan with the RxCode app on your iPhone or iPad." : {
       "localizations" : {
         "ko" : {
@@ -29545,6 +29741,9 @@
           }
         }
       }
+    },
+    "Scanning…" : {
+
     },
     "Scene %lld" : {
 
@@ -30092,6 +30291,9 @@
         }
       }
     },
+    "Search rules" : {
+
+    },
     "Search skills..." : {
       "localizations" : {
         "en" : {
@@ -30373,6 +30575,9 @@
 
     },
     "Select a remote before pushing." : {
+
+    },
+    "Select a Rule" : {
 
     },
     "Select a script…" : {
@@ -31255,6 +31460,9 @@
 
     },
     "Setups: %lld" : {
+
+    },
+    "Severity" : {
 
     },
     "SF Symbol" : {
@@ -32840,6 +33048,9 @@
     "Source control" : {
 
     },
+    "Source Unavailable" : {
+
+    },
     "Speak Daily Report" : {
 
     },
@@ -32875,6 +33086,9 @@
 
     },
     "Split Below" : {
+
+    },
+    "Split Unavailable" : {
 
     },
     "Spoken Language" : {
@@ -35421,6 +35635,9 @@
     "This checkout protects its branch from deletion." : {
 
     },
+    "This clears all overrides for this rule. Inherited settings may still enable it." : {
+
+    },
     "This client doesn't advertise any sign-in methods. It may use its own saved credentials or environment variables set in Edit." : {
       "localizations" : {
         "zh-Hans" : {
@@ -35658,6 +35875,9 @@
 
     },
     "This project no longer exists." : {
+
+    },
+    "This project uses global settings and catalog defaults." : {
 
     },
     "This publishes a blank screen as the next version, starts a new thread and removes any approval. Earlier versions and their chats remain available." : {
@@ -36760,6 +36980,9 @@
         }
       }
     },
+    "Update to v%@" : {
+
+    },
     "Update…" : {
 
     },
@@ -37034,6 +37257,9 @@
           }
         }
       }
+    },
+    "Use Draft" : {
+
     },
     "Use Filter" : {
       "localizations" : {
@@ -37379,7 +37605,6 @@
 
     },
     "v%@" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -37544,6 +37769,9 @@
       }
     },
     "Verified by RxCode" : {
+
+    },
+    "Verified with finding" : {
 
     },
     "Verifying" : {
@@ -38006,6 +38234,12 @@
           }
         }
       }
+    },
+    "Warning" : {
+
+    },
+    "Warnings (%lld)" : {
+
     },
     "Watch repositories, set scan schedules, and review scan history and pull requests." : {
       "localizations" : {

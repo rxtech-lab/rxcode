@@ -6,17 +6,42 @@ import os
 /// connection. Suspended requests keep the old one alive until they finish.
 actor FlowcyLintRunner {
     static let shared = FlowcyLintRunner()
+    private let installation: FlowcyLintInstallation
     private let executable: (@Sendable () async throws -> URL)?
     private var connection: LintConnection?
 
-    init(executable: (@Sendable () async throws -> URL)? = nil) {
+    init(installation: FlowcyLintInstallation = .shared, executable: (@Sendable () async throws -> URL)? = nil) {
+        self.installation = installation
         self.executable = executable
+    }
+
+    private var activeRequests = 0
+    private var removing = false
+
+    func removeInstallation() async throws {
+        guard !removing, activeRequests == 0 else {
+            throw LintRunnerError(message: "Flowcy Lint is in use. Finish or cancel the current check and try again.")
+        }
+        removing = true
+        defer { removing = false }
+        connection = nil
+        try await installation.remove()
+    }
+
+    // Count requests across connection replacements. An older scan may still need its helper.
+    private func withConnection<T: Sendable>(
+        _ operation: (LintConnection) async throws -> T
+    ) async throws -> T {
+        guard !removing else { throw LintRunnerError(message: "Flowcy Lint is being removed.") }
+        activeRequests += 1
+        defer { activeRequests -= 1 }
+        return try await operation(current())
     }
 
     private func current() async throws -> LintConnection {
         let url: URL
         if let executable { url = try await executable() }
-        else { url = try await FlowcyLintInstallation.shared.executable() }
+        else { url = try await installation.executable() }
         if let connection, connection.executable == url { return connection }
         let connection = LintConnection(executable: url)
         self.connection = connection
@@ -33,13 +58,15 @@ actor FlowcyLintRunner {
         if let draft { params["draft"] = .object(draft) }
         if let revision { params["revision"] = .string(revision) }
         let method = revision == nil ? (draft == nil ? "policy" : "validate") : "save"
-        return try await current().request(method, params)
+        return try await withConnection { try await $0.request(method, params) }
     }
 
     /// The runner owns YAML conversion so all editors agree on scalar types.
     func source(for draft: [String: JSONValue]) async throws -> LintPolicySource {
         do {
-            let text: String = try await current().request("policy/format", ["draft": .object(draft)])
+            let text: String = try await withConnection {
+                try await $0.request("policy/format", ["draft": .object(draft)])
+            }
             return LintPolicySource(format: .yaml, text: text)
         } catch let error as LintRunnerError where error.code == -32601 {
             // Older runners understand JSON only. Surface all other errors.
@@ -52,7 +79,7 @@ actor FlowcyLintRunner {
     func parse(_ source: LintPolicySource) async throws -> [String: JSONValue] {
         switch source.format {
         case .yaml:
-            try await current().request("policy/parse", ["source": .string(source.text)])
+            try await withConnection { try await $0.request("policy/parse", ["source": .string(source.text)]) }
         case .json:
             try JSONDecoder().decode([String: JSONValue].self, from: Data(source.text.utf8))
         }
@@ -70,19 +97,23 @@ actor FlowcyLintRunner {
         ]
         if !paths.isEmpty { params["paths"] = .array(paths.map(JSONValue.string)) }
         if let draft { params["draft"] = .object(draft) }
-        return try await current().scan(id, params, onFinding: onFinding)
+        return try await withConnection { try await $0.scan(id, params, onFinding: onFinding) }
     }
 
     func previewSplit(root: String, path: String, limit: Int) async throws -> LintSplit {
-        try await current().request("split/preview", [
-            "root": .string(root), "path": .string(path), "limit": .number(Double(limit))
-        ])
+        try await withConnection {
+            try await $0.request("split/preview", [
+                "root": .string(root), "path": .string(path), "limit": .number(Double(limit))
+            ])
+        }
     }
 
     func applySplit(root: String, path: String, limit: Int, revision: String) async throws {
-        let _: JSONValue = try await current().request("split/apply", [
-            "root": .string(root), "path": .string(path), "limit": .number(Double(limit)), "revision": .string(revision)
-        ])
+        let _: JSONValue = try await withConnection {
+            try await $0.request("split/apply", [
+                "root": .string(root), "path": .string(path), "limit": .number(Double(limit)), "revision": .string(revision)
+            ])
+        }
     }
 }
 

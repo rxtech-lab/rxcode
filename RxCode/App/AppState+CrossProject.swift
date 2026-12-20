@@ -491,6 +491,7 @@ extension AppState {
                     }
 
                 case .computerUseWindows(let windows):
+                    let firstPreview = computerUseMonitors(forSession: sessionKey).isEmpty
                     updateState(sessionKey) { state in
                         for window in windows {
                             if let index = state.computerUseWindows.firstIndex(where: { $0.id == window.id }) {
@@ -500,6 +501,10 @@ extension AppState {
                                 state.computerUseWindows.insert(window, at: 0)
                             }
                         }
+                    }
+
+                    if firstPreview && !windows.isEmpty && !mobileSyncObservers.isEmpty {
+                        broadcastMobileSessionStatus(sessionID: sessionKey)
                     }
 
                 case .result(var resultEvent):

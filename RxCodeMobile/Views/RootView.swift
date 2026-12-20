@@ -25,6 +25,7 @@ struct RemoteWorkspaceView: View {
     @Environment(MobileCloudState.self) var cloud
     @State private var showOfflineTasksSheet = false
     @State private var showOfflineTasksFullScreen = false
+    @State private var showingScreen = false
     @Environment(\.horizontalSizeClass) private var compactClass
     @Environment(\.verticalSizeClass) private var verticalClass
     @EnvironmentObject var state: MobileAppState
@@ -104,6 +105,8 @@ struct RemoteWorkspaceView: View {
         }
         .mobileDismissesKeyboardOnScroll()
         .mobileVoiceCallPresentation()
+        .environment(\.viewMacScreen, { showingScreen = true })
+        .macScreenViewer(isPresented: $showingScreen, state: state)
     }
 
     private func openOfflineTasks() {
@@ -602,6 +605,7 @@ struct RemoteWorkspaceView: View {
 
 extension EnvironmentValues {
     @Entry var closeRemoteWorkspace: (@MainActor () -> Void)?
+    @Entry var viewMacScreen: (@MainActor () -> Void)?
 }
 
 struct RemoteWorkspaceCloseToolbar: ToolbarContent {
@@ -610,16 +614,38 @@ struct RemoteWorkspaceCloseToolbar: ToolbarContent {
     var regularWidthOnly = false
     @Environment(\.closeRemoteWorkspace) private var closeRemoteWorkspace
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @EnvironmentObject private var state: MobileAppState
+    @Environment(\.viewMacScreen) private var viewMacScreen
 
     var body: some ToolbarContent {
         if let closeRemoteWorkspace, !regularWidthOnly || sizeClass != .compact {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Close", systemImage: "xmark") {
-                    MobileHaptics.buttonTap()
-                    closeRemoteWorkspace()
+                if state.isPaired, let viewMacScreen {
+                    Menu {
+                        Section(state.activePairedDesktop?.displayName ?? "Mac") {
+                            Button("View Mac Screen", systemImage: "rectangle.on.rectangle") {
+                                MobileHaptics.buttonTap()
+                                viewMacScreen()
+                            }
+                            .accessibilityIdentifier("workspace-view-mac-screen")
+                            Button("Close Workspace", systemImage: "xmark") {
+                                MobileHaptics.buttonTap()
+                                closeRemoteWorkspace()
+                            }
+                            .accessibilityIdentifier("close-remote-workspace")
+                        }
+                    } label: {
+                        Label("Mac Actions", systemImage: "desktopcomputer")
+                    }
+                    .accessibilityIdentifier("workspace-mac-actions")
+                } else {
+                    Button("Close", systemImage: "xmark") {
+                        MobileHaptics.buttonTap()
+                        closeRemoteWorkspace()
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("close-remote-workspace")
                 }
-                .labelStyle(.iconOnly)
-                .accessibilityIdentifier("close-remote-workspace")
             }
         }
     }

@@ -13,6 +13,15 @@ extension MobileChatView {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if let session = state.sessionSummary(sessionID: sessionID),
+                       let project = state.projects.first(where: { $0.id == session.projectId }) {
+                        MobileGitHubActions(
+                            repository: project.gitHubRepo,
+                            status: state.ciStatusByProject[project.id],
+                            branch: state.projectBranches[project.id],
+                            session: session
+                        )
+                    }
                     Button {
                         showingBrowser = true
                     } label: {

@@ -28,7 +28,12 @@ nonisolated extension ComputerUseMonitorWindow {
               item["tool"]?.stringValue == "js",
               item["pluginId"]?.stringValue == "unified-computer-use@openai-bundled",
               item["status"]?.stringValue == "completed",
-              let result = item["result"], result["isError"]?.boolValue != true,
+              let result = item["result"] else { return [] }
+        return observed(inResult: result)
+    }
+
+    static func observed(inResult result: JSONValue) -> [Self] {
+        guard result["isError"]?.boolValue != true,
               let surface = result["_meta"]?["codex/toolSurface"] else { return [] }
 
         switch surface["kind"]?.stringValue {
@@ -42,6 +47,13 @@ nonisolated extension ComputerUseMonitorWindow {
         default:
             return []
         }
+    }
+
+    static func transcriptText(in result: JSONValue) -> String {
+        var texts: [String] = []
+        var images: [String] = []
+        collect(result["content"]?.arrayValue ?? [], texts: &texts, images: &images, depth: 0)
+        return texts.joined(separator: "\n")
     }
 
     /// The app identifier comes from tool metadata, so every computer-use call

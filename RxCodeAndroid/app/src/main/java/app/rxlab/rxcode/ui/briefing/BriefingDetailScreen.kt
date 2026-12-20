@@ -136,9 +136,8 @@ fun BriefingDetailScreen(
                             viewModel = viewModel,
                             // Only this branch's PR counts — the synced CI status
                             // tracks the project's current branch (matches iOS).
-                            prNumber = state.ciStatusByProject[groupKey.projectId]
-                                ?.takeIf { branchInfo?.currentBranch == groupKey.branch }
-                                ?.prNumber,
+                            status = state.ciStatusByProject[groupKey.projectId]
+                                ?.takeIf { branchInfo?.currentBranch == groupKey.branch },
                             onOpenSession = onOpenSession,
                         )
                     }

@@ -127,11 +127,7 @@ struct RootView: View {
                     showingRemote = false
                 })
         }
-        .fullScreenCover(isPresented: $state.showingAgentScreen, onDismiss: {
-            state.agentScreen.stop(state: state)
-        }) {
-            MobileAgentScreenView().environmentObject(state)
-        }
+        .macScreenViewer(isPresented: $state.showingAgentScreen, state: state)
     }
 
     private var dashboard: some View {

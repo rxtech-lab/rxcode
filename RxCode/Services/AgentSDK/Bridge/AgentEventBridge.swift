@@ -35,9 +35,13 @@ nonisolated final class AgentEventBridge {
     private var contextWindow: RxAgentCore.ContextWindowInfo?
     private var latestUsage: RxAgentCore.UsageInfo?
     private let generatedImageDirectory: URL?
+    private let monitorsCodex: Bool
+    private var computerUseIDs: Set<String> = []
     private var imageGenerationIDs: Set<String> = []
 
-    init(acpClientID: String? = nil, countAssistantRounds: Bool = false, generatedImageDirectory: URL? = nil) {
+    init(acpClientID: String? = nil, countAssistantRounds: Bool = false, generatedImageDirectory: URL? = nil,
+         monitorsCodex: Bool = false) {
+        self.monitorsCodex = monitorsCodex
         self.generatedImageDirectory = generatedImageDirectory
         assistantRounds = countAssistantRounds ? 0 : nil
         self.acpClientID = acpClientID
@@ -76,6 +80,10 @@ nonisolated final class AgentEventBridge {
             return [.thinkingDelta(text)]
 
         case .toolCallStarted(let id, let name):
+            // The SDK splits the MCP item across start and result events. Only
+            // correlate the exact Codex tool within this turn, never transcript text.
+            if monitorsCodex, name == "mcp__cua_repl__js" { computerUseIDs.insert(id) }
+            else { computerUseIDs.remove(id) }
             if name == "imageGeneration" { imageGenerationIDs.insert(id) }
             return [.toolCallStarted(id: id, name: name)]
 
@@ -83,6 +91,18 @@ nonisolated final class AgentEventBridge {
             return [.toolCallInput(id: id, input: input.mapValues(AppJSON.init))]
 
         case .toolCallResult(let id, let content, let isError):
+            if computerUseIDs.remove(id) != nil, !isError,
+               let result = try? JSONDecoder().decode(AppJSON.self, from: Data(content.utf8)),
+               let surface = result["_meta"]?["codex/toolSurface"],
+               result["pluginId"]?.stringValue.map({ $0 == CodexAppServer.computerUsePluginID }) ?? true {
+                let windows = ComputerUseMonitorWindow.observed(inResult: result)
+                if !windows.isEmpty {
+                    // Keep inline screenshots out of the persisted and synced chat.
+                    let text = ComputerUseMonitorWindow.transcriptText(in: result)
+                    let output = text.isEmpty ? (surface["kind"]?.stringValue == "browserUse" ? "Browser preview" : "Window preview") : text
+                    return [.computerUseWindows(windows), .user(UserMessage(toolUseId: id, content: output, isError: false))]
+                }
+            }
             if imageGenerationIDs.remove(id) != nil, !isError, !content.isEmpty,
                let data = Data(base64Encoded: content) {
                 let output = CodexAppServer.savedImageOutput(

@@ -75,7 +75,7 @@ nonisolated struct MockFixtures: Sendable {
     }
 
     /// The standard fixture set used by every UI test.
-    static func standard(includeToolActivity: Bool = false, includePlan: Bool = false, supportsCalls: Bool = false) -> MockFixtures {
+    static func standard(includeToolActivity: Bool = false, includePlan: Bool = false, supportsCalls: Bool = false, linkedRepository: Bool = false) -> MockFixtures {
         let projectAlpha = UUID(uuidString: "A0000000-0000-0000-0000-000000000001")!
         let projectBeta = UUID(uuidString: "B0000000-0000-0000-0000-000000000002")!
         let branch = "main"
@@ -83,7 +83,8 @@ nonisolated struct MockFixtures: Sendable {
         let now = Date(timeIntervalSince1970: 1_716_000_000)
 
         let projects = [
-            Project(id: projectAlpha, name: "Project Alpha", path: "/tmp/project-alpha"),
+            Project(id: projectAlpha, name: "Project Alpha", path: "/tmp/project-alpha",
+                    gitHubRepo: linkedRepository ? "example/alpha" : nil),
             Project(id: projectBeta, name: "Project Beta", path: "/tmp/project-beta"),
         ]
 
@@ -106,7 +107,8 @@ nonisolated struct MockFixtures: Sendable {
                 title: spec.title,
                 updatedAt: now,
                 isPinned: false,
-                isArchived: false, voiceProvider: supportsCalls ? .codex : nil
+                isArchived: false, voiceProvider: supportsCalls ? .codex : nil,
+                pullRequestURL: linkedRepository && spec.sessionId == "sess-alpha-1" ? "https://github.com/example/alpha/pull/42" : nil
             )
         }
 

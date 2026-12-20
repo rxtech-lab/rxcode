@@ -280,6 +280,7 @@ extension MobileAppState {
             isPinned: current.isPinned,
             isArchived: current.isArchived,
             isStreaming: isStreaming,
+            computerUseStreamID: isStreaming ? current.computerUseStreamID : nil,
             attention: current.attention,
             progress: current.progress,
             todos: current.todos,
@@ -291,7 +292,7 @@ extension MobileAppState {
             changedFileCount: current.changedFileCount,
             queuedSendMode: current.queuedSendMode,
             voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
-            voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
+            voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel, pullRequestURL: current.pullRequestURL
         )
     }
 

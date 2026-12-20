@@ -40,6 +40,8 @@ struct MobileChatView: View {
     @State var showingTodoSheet = false
     @State var showingRunProfiles = false
     @State var showingBrowser = false
+    private struct WatchedTurn: Identifiable { let id: UUID }
+    @State private var watchedTurn: WatchedTurn?
     @State var showingChanges = false
     /// The question request whose sheet is currently presented, if any.
     @State var presentedQuestion: PendingQuestionPayload?
@@ -153,6 +155,9 @@ struct MobileChatView: View {
                 .id("\(state.pairedDesktopPubkey)/\(resolvedSessionID)")
         } else {
             regularChat
+                .fullScreenCover(item: $watchedTurn, onDismiss: { state.agentScreen.stop(state: state) }) { turn in
+                    MobileAgentScreenView(computerUseStreamID: turn.id).environmentObject(state)
+                }
         }
     }
 
@@ -418,10 +423,37 @@ struct MobileChatView: View {
 
     @ViewBuilder
     private var modelControls: some View {
-        if !isAgentConversation, let summary = state.sessionSummary(sessionID: sessionID) {
-            MobileChatModelButton(summary: summary)
+        if let summary = state.sessionSummary(sessionID: sessionID) {
+            let streamID = summary.isStreaming ? summary.computerUseStreamID : nil
+            if !isAgentConversation || streamID != nil {
+                HStack(spacing: 8) {
+                    if !isAgentConversation { MobileChatModelButton(summary: summary) }
+                    if let streamID {
+                        Button {
+                            MobileHaptics.buttonTap()
+                            watchedTurn = WatchedTurn(id: streamID)
+                        } label: {
+                            ViewThatFits(in: .horizontal) {
+                                Label("Watch Codex", systemImage: "macwindow").fixedSize()
+                                Label("Watch", systemImage: "macwindow").fixedSize()
+                                Image(systemName: "macwindow")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 34)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .layoutPriority(1)
+                        .accessibilityLabel("Watch Codex")
+                        .accessibilityIdentifier("watch-codex")
+                    }
+                }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
+            }
         }
     }
 

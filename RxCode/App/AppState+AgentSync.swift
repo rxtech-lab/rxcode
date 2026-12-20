@@ -56,7 +56,10 @@ extension AppState {
     func handleAgentPayload(_ payload: RxCodeSync.Payload, from peer: String) async {
         guard !mobileSyncObservers.isEmpty, MobileSyncService.shared.isPairedPeer(peer) else { return }
         switch payload {
-        case .screenShareRequest(let request): await screenShareService.handle(request, from: peer)
+        case .screenShareRequest(let request):
+            await screenShareService.handle(request, from: peer) { [weak self] streamID in
+                self?.computerUseWindow(for: streamID)
+            }
         case .screenFrameAck(let ack): screenShareService.acknowledge(ack, from: peer)
         case .remoteInput(let event): screenShareService.input(event, from: peer)
         case .agentRequest(let request):

@@ -10,6 +10,26 @@ import XCTest
 final class iPhoneNavigationUITests: XCTestCase {
 
     @MainActor
+    func testProjectAndThreadGitHubActions() throws {
+        let r = try UITestRunner.launch(.phone, on: self, additionalLaunchArguments: ["-uitest-github"]).robot
+        let projectID = "A0000000-0000-0000-0000-000000000001"
+        r.tap(r.projectsTab, "Projects tab")
+        r.tap(r.app.buttons["project-row-\(projectID)"], "Project Alpha")
+        r.tap(r.app.buttons["project-actions-\(projectID)"], "Project actions")
+        r.assertExists(r.app.buttons["Open on GitHub"], "repository link")
+        r.assertExists(r.app.buttons["Pull Requests"], "PR list without branch status")
+        attachScreenshot(r.app, name: "Project GitHub actions")
+        r.app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
+
+        r.tap(r.app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
+        r.assertMessagesShown()
+        r.tap(r.app.buttons["Thread actions"], "Thread actions")
+        r.assertExists(r.app.buttons["Open on GitHub"], "repository link")
+        r.assertExists(r.app.buttons["Open PR #42"], "thread pull request")
+        attachScreenshot(r.app, name: "Thread GitHub actions")
+    }
+
+    @MainActor
     func testComputerUseAndToolPermissionDecisionsReachTheMac() throws {
         let session = try UITestRunner.launch(.phone, on: self)
         let r = session.robot

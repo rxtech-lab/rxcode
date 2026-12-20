@@ -275,6 +275,66 @@ final class SDKExecutionMigrationTests: XCTestCase {
         XCTAssertEqual(detail, "Codex is still writing to this thread. Wait for the other turn to finish, then retry.")
     }
 
+    func testCodexSDKForwardsOnlyApprovedNativeWindows() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("codex")
+        let script = """
+        #!/usr/bin/python3
+        import json, sys
+        def send(obj):
+            print(json.dumps(obj), flush=True)
+        for line in sys.stdin:
+            req = json.loads(line)
+            if 'id' not in req:
+                continue
+            method = req.get('method')
+            if method == 'thread/start':
+                send({'id': req['id'], 'result': {'thread': {'id': 'test-thread'}}})
+            elif method == 'turn/start':
+                send({'id': req['id'], 'result': {'status': 'inProgress'}})
+                send({'id': 123, 'method': 'mcpServer/elicitation/request', 'params': {
+                    'serverName': 'cua_repl', 'elicitationId': 'approval', '_meta': {'tool_name': 'js'}}})
+            elif req['id'] == 123:
+                item = {'type': 'mcpToolCall', 'server': 'cua_repl', 'tool': 'js', 'id': 'call',
+                        'pluginId': 'unified-computer-use@openai-bundled', 'arguments': {'title': 'Inspecting Xcode'}}
+                send({'method': 'item/started', 'params': {'item': item}})
+                surface = {'kind': 'computerUse', 'app': {'kind': 'appId', 'appId': 'com.apple.dt.Xcode'}}
+                item.update(status='completed', result={'content': [], '_meta': {'codex/toolSurface': surface}})
+                send({'method': 'item/completed', 'params': {'item': item}})
+                send({'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}})
+            else:
+                send({'id': req['id'], 'result': {}})
+        """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        for approved in [false, true] {
+            let server = PermissionServer()
+            let (_, prompts) = await server.subscribe()
+            let responder = Task {
+                for await prompt in prompts {
+                    await server.respond(toolUseId: prompt.id, decision: approved ? .allowSessionTool : .deny)
+                    break
+                }
+            }
+            defer { responder.cancel() }
+            let backend = SDKAgentBackend(provider: .codex, capabilities: RxCodeCore.AgentProvider.codex.staticCapabilities,
+                                          permissionServer: server, resolveClient: { _ in .init(CodexClient(binaryPath: executable.path)) })
+            let request = BackendSendRequest(streamId: UUID(), prompt: "test", cwd: directory.path, sessionId: nil,
+                                             model: nil, permissionMode: .default, clientSessionKey: "test")
+            var previews: [ComputerUseMonitorWindow] = []
+            var completed = false
+            for await event in backend.send(request) {
+                if case .computerUseWindows(let windows) = event { previews += windows }
+                if case .result(let result) = event { completed = !result.isError }
+            }
+            await backend.finalize(streamId: request.streamId)
+            XCTAssertTrue(completed)
+            XCTAssertEqual(previews.map(\.id), approved ? [.native(appID: "com.apple.dt.Xcode")] : [])
+        }
+    }
+
     func testCodexSDKBackendEnforcesMCPVerificationBeforeSubmittingTurn() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sdk-codex-mcp-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

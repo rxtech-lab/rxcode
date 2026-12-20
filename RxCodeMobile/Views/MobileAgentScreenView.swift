@@ -12,51 +12,103 @@ final class MobileAgentScreen {
     var error: String?
     private var frameSequence: UInt64 = 0
     private var inputSequence: UInt64 = 0
+    @ObservationIgnored private var computerUseStreamID: UUID?
+    @ObservationIgnored private var viewerID = UUID()
+    @ObservationIgnored private var lastFrame = ContinuousClock.now
+    @ObservationIgnored private var retriedSession = false
+    @ObservationIgnored private var preferredDisplay: UInt32?
+    @ObservationIgnored private var peer = ""
+    @ObservationIgnored private var dimension = 0
+    @ObservationIgnored private var motion = ScreenShareMotion.dataSaver
+    @ObservationIgnored private var requestTask: Task<Void, Never>?
     @ObservationIgnored private var keepAliveTask: Task<Void, Never>?
     @ObservationIgnored private var inputQueue: AsyncStream<RemoteInputPayload>.Continuation?
     @ObservationIgnored private var inputSender: Task<Void, Never>?
 
     var hasControl: Bool {
-        watching && status?.status == .active && status?.controlGranted == true && status?.sessionID != nil
+        computerUseStreamID == nil && watching && status?.status == .active && status?.controlGranted == true && status?.sessionID != nil
     }
 
     func reset() {
         keepAliveTask?.cancel()
         keepAliveTask = nil
+        requestTask?.cancel()
+        requestTask = nil
+        clearSession()
+        preferredDisplay = nil
+        computerUseStreamID = nil
+        watching = false
+        error = nil
+    }
+
+    private func clearSession() {
+        viewerID = UUID()
         stopSendingInput()
         frameDisplayID = nil
-        watching = false
         status = nil
         image = nil
         frameSequence = 0
         inputSequence = 0
-        error = nil
     }
 
-    func start(state: MobileAppState, dimension: Int, motion: ScreenShareMotion = .dataSaver) {
+    func start(state: MobileAppState, dimension: Int, motion: ScreenShareMotion = .dataSaver, computerUseStreamID: UUID? = nil) {
         guard !watching else { return }
         reset()
+        self.computerUseStreamID = computerUseStreamID
         watching = true
-        let tier = ScreenShareResolution(rawValue: dimension)
+        peer = state.pairedDesktopPubkey
+        lastFrame = .now
+        retriedSession = false
+        setQuality(dimension: dimension, motion: motion)
         keepAliveTask = Task {
-            do {
-                try await state.sendAgentPayload(.screenShareRequest(.init(
-                    action: .start, sessionID: nil, maxDimension: tier?.rawValue, adaptiveResolution: tier == nil,
-                    framesPerSecond: Double(motion.rawValue)
-                )))
-                while !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(5))
-                    guard let status else { error = "The Mac did not respond."; continue }
-                    guard status.status == .active else { break }
-                    try await state.sendAgentPayload(.screenShareRequest(.init(action: .keepAlive, sessionID: status.sessionID)))
+            while !Task.isCancelled {
+                guard state.isPaired, state.pairedDesktopPubkey == peer else { reset(); return }
+                let silence = lastFrame.duration(to: .now)
+                guard silence < .seconds(30) else {
+                    stop(state: state)
+                    error = "The Mac did not respond."
+                    return
                 }
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                let request = nextRequest(after: silence)
+                // A half-open socket can block a write. Keep the timer independent
+                // so a missing reply still leads to a retry on the warm relay.
+                requestTask?.cancel()
+                requestTask = Task { [client = state.client, peer] in
+                    if silence >= .seconds(6) { await client.fallBackToRelay(forPeer: peer) }
+                    guard !Task.isCancelled else { return }
+                    try? await client.send(.screenShareRequest(request), toHex: peer)
+                }
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
+    }
+
+    func setQuality(dimension: Int, motion: ScreenShareMotion) {
+        self.dimension = dimension
+        self.motion = motion
+    }
+
+    private func nextRequest(after silence: Duration) -> ScreenShareRequestPayload {
+        // The Mac expires abandoned sessions after 15 seconds. Only restart
+        // automatically if the host can distinguish late replies by viewer ID.
+        if silence >= .seconds(15), !retriedSession, status?.viewerID == viewerID {
+            retriedSession = true
+            clearSession()
+        }
+        if let status, status.status == .active, let id = status.sessionID {
+            return .init(action: .keepAlive, sessionID: id, viewerID: silence >= .seconds(6) ? viewerID : nil)
+        }
+        if let computerUseStreamID {
+            return .init(action: .startComputerUse, computerUseStreamID: computerUseStreamID, viewerID: viewerID)
+        }
+        let tier = ScreenShareResolution(rawValue: dimension)
+        return .init(action: .start, displayID: preferredDisplay, maxDimension: tier?.rawValue, adaptiveResolution: tier == nil,
+                     framesPerSecond: Double(motion.rawValue), viewerID: viewerID)
     }
 
     func stop(state: MobileAppState) {
         let id = status?.sessionID
-        let peer = state.pairedDesktopPubkey
+        let peer = self.peer
         reset()
         if let id { Task { try? await state.client.send(.screenShareRequest(.init(action: .stop, sessionID: id)), toHex: peer) } }
     }
@@ -68,7 +120,19 @@ final class MobileAgentScreen {
             }
             return
         }
+        guard state.pairedDesktopPubkey == peer, next.viewerID == nil || next.viewerID == viewerID else { return }
+        if computerUseStreamID != nil, next.viewerID != viewerID { return }
         if let id = status?.sessionID, next.sessionID != id { return }
+        if next.status == .stopped && status == nil && next.viewerID == nil { return }
+        switch next.status {
+        case .denied, .failed, .stopped:
+            keepAliveTask?.cancel()
+            requestTask?.cancel()
+            watching = false
+        case .active:
+            preferredDisplay = next.activeDisplayID
+        case .starting: break
+        }
         status = next
         if next.status != .active || (next.activeDisplayID != nil && next.activeDisplayID != frameDisplayID) {
             image = nil
@@ -90,12 +154,17 @@ final class MobileAgentScreen {
     }
 
     func receive(_ frame: ScreenFramePayload, state: MobileAppState) {
-        guard watching, status?.status == .active, status?.sessionID == frame.sessionID, frame.seq > frameSequence else { return }
+        guard watching, state.pairedDesktopPubkey == peer, status?.status == .active,
+              status?.sessionID == frame.sessionID, frame.seq > frameSequence else { return }
         frameSequence = frame.seq
 
-        Task { try? await state.sendAgentPayload(.screenFrameAck(.init(sessionID: frame.sessionID, seq: frame.seq))) }
+        let ack = ScreenFrameAckPayload(sessionID: frame.sessionID, seq: frame.seq)
+        Task { [client = state.client, peer] in try? await client.send(.screenFrameAck(ack), toHex: peer) }
         guard status?.activeDisplayID == nil || status?.activeDisplayID == frame.displayID else { return }
-        image = UIImage(data: frame.jpeg)
+        guard let decoded = UIImage(data: frame.jpeg) else { return }
+        lastFrame = .now
+        retriedSession = false
+        image = decoded
         frameDisplayID = frame.displayID
     }
 
@@ -129,7 +198,18 @@ final class MobileAgentScreen {
     }
 }
 
+extension View {
+    func macScreenViewer(isPresented: Binding<Bool>, state: MobileAppState) -> some View {
+        fullScreenCover(isPresented: isPresented, onDismiss: {
+            state.agentScreen.stop(state: state)
+        }) {
+            MobileAgentScreenView().environmentObject(state)
+        }
+    }
+}
+
 struct MobileAgentScreenView: View {
+    var computerUseStreamID: UUID? = nil
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -219,7 +299,8 @@ struct MobileAgentScreenView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onChange(of: screen.hasControl) { _, granted in showingKeyboard = granted }
-        .onAppear { screen.start(state: state, dimension: preferredDimension, motion: preferredMotion) }
+        .onAppear { screen.start(state: state, dimension: preferredDimension, motion: preferredMotion, computerUseStreamID: computerUseStreamID) }
+        .onChange(of: state.activePairedDesktop?.id) { dismiss() }
         .onChange(of: scenePhase) { _, phase in if phase == .background { dismiss() } }
     }
 
@@ -254,7 +335,14 @@ struct MobileAgentScreenView: View {
             .labelStyle(.iconOnly)
             .buttonBorderShape(.circle)
             Spacer()
-            if screen.status?.status == .active, screen.status?.captureMaxDimension != nil {
+            if computerUseStreamID != nil {
+                Label("Following Codex", systemImage: "eye")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect()
+                    .accessibilityIdentifier("computer-use-viewer")
+            } else if screen.status?.status == .active, screen.status?.captureMaxDimension != nil {
                 Button("Stream Quality", systemImage: "slider.horizontal.3") {
                     MobileHaptics.buttonTap()
                     showingResolution = true
@@ -262,7 +350,7 @@ struct MobileAgentScreenView: View {
                 .labelStyle(.iconOnly)
                 .buttonBorderShape(.circle)
             }
-            if let status = screen.status, status.status == .active, status.displays.count > 1 {
+            if computerUseStreamID == nil, let status = screen.status, status.status == .active, status.displays.count > 1 {
                 Button("Choose Display", systemImage: "display.2") {
                     MobileHaptics.buttonTap()
                     showingDisplays = true
@@ -270,7 +358,7 @@ struct MobileAgentScreenView: View {
                 .labelStyle(.iconOnly)
                 .buttonBorderShape(.circle)
             }
-            if !screen.hasControl && screen.status?.status == .active && state.agentHub.remoteAccess.allowsControl {
+            if computerUseStreamID == nil && !screen.hasControl && screen.status?.status == .active && state.agentHub.remoteAccess.allowsControl {
                 Button("Control", systemImage: "cursorarrow.click") {
                     sendControlRequest(.requestControl)
                 }
@@ -351,6 +439,7 @@ struct MobileAgentScreenView: View {
                     action: .setResolution, sessionID: session, maxDimension: tier?.rawValue,
                     adaptiveResolution: tier == nil, framesPerSecond: Double(motion.rawValue)
                 )))
+                screen.setQuality(dimension: dimension, motion: motion)
                 preferredDimension = dimension
                 preferredMotion = motion
             } catch { resolutionError = error.localizedDescription }

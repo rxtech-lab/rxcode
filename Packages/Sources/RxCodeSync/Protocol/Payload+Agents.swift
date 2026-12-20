@@ -469,6 +469,8 @@ public struct ScreenShareDisplay: Codable, Sendable, Hashable, Identifiable {
 public struct ScreenShareRequestPayload: Codable, Sendable {
     public enum Action: String, Codable, Sendable {
         case start
+        /// Separate action so older Macs never start sharing an entire display.
+        case startComputerUse
         case stop
         /// Sent while the viewer is open so the Mac ends abandoned sessions.
         case keepAlive
@@ -485,6 +487,9 @@ public struct ScreenShareRequestPayload: Codable, Sendable {
     }
 
     public let action: Action
+    /// Stable across retries of one viewer's start request. Older viewers omit it.
+    public let viewerID: UUID?
+    public let computerUseStreamID: UUID?
     /// The session the action applies to. `nil` on `start`.
     public let sessionID: UUID?
     public let displayID: UInt32?
@@ -497,14 +502,18 @@ public struct ScreenShareRequestPayload: Codable, Sendable {
 
     public init(
         action: Action,
+        computerUseStreamID: UUID? = nil,
         sessionID: UUID? = nil,
         displayID: UInt32? = nil,
         maxDimension: Int? = nil,
         adaptiveResolution: Bool? = nil,
         framesPerSecond: Double? = nil,
-        agentID: UUID? = nil
+        agentID: UUID? = nil,
+        viewerID: UUID? = nil
     ) {
         self.action = action
+        self.computerUseStreamID = computerUseStreamID
+        self.viewerID = viewerID
         self.sessionID = sessionID
         self.displayID = displayID
         self.maxDimension = maxDimension
@@ -530,6 +539,8 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         }
     }
 
+    /// Echoed even when a start is denied, so late replies cannot replace a new viewer.
+    public let viewerID: UUID?
     public let sessionID: UUID?
     public let status: Status
     public let controlGranted: Bool
@@ -548,8 +559,10 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         activeDisplayID: UInt32? = nil,
         captureMaxDimension: Int? = nil,
         targetFramesPerSecond: Int? = nil,
-        message: String? = nil
+        message: String? = nil,
+        viewerID: UUID? = nil
     ) {
+        self.viewerID = viewerID
         self.sessionID = sessionID
         self.status = status
         self.controlGranted = controlGranted

@@ -363,6 +363,7 @@ struct SessionsList: View {
         if let project {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    MobileGitHubActions(repository: project.gitHubRepo, status: ciStatus, branch: currentBranch)
                     Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
                     Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
                     // The project's action items are now fetched from the Mac as

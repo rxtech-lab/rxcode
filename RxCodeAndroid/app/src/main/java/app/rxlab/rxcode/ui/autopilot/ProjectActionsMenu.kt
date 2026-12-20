@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.MoreVert
@@ -35,7 +34,9 @@ import app.rxlab.rxcode.proto.MenuCommandKind
 import app.rxlab.rxcode.proto.MenuItem
 import app.rxlab.rxcode.proto.Project
 import app.rxlab.rxcode.proto.ProjectBranchInfo
+import app.rxlab.rxcode.proto.ProjectCIStatus
 import app.rxlab.rxcode.state.MobileAppState
+import app.rxlab.rxcode.ui.util.gitHubLinks
 import app.rxlab.rxcode.ui.sheets.ProjectReleaseCreateSheet
 import app.rxlab.rxcode.ui.sheets.ProjectSecretsDownloadSheet
 import kotlinx.coroutines.launch
@@ -56,8 +57,7 @@ import kotlinx.coroutines.launch
  *
  * @param branch current branch — scopes the fetched menu (briefing cards target
  *   their own branch); `"unknown"` is treated as no branch.
- * @param prNumber the open PR number for [branch], if any — only used to refetch
- *   the menu when PR state changes (the desktop decides whether "Create PR" shows).
+ * @param status Current branch status for GitHub links and menu refresh.
  * @param onOpenSession navigate to a chat after an action spawns / targets one.
  * @param onProjectDeleted called after confirming "Delete Project".
  */
@@ -67,14 +67,13 @@ fun ProjectActionsMenu(
     branch: String?,
     branchInfo: ProjectBranchInfo?,
     viewModel: MobileAppState,
-    prNumber: Int? = null,
+    status: ProjectCIStatus? = null,
     includeDeleteProject: Boolean = false,
     onOpenSession: (String) -> Unit = {},
     onProjectDeleted: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    val hasRepo = !project.gitHubRepo.isNullOrEmpty()
     val scopedBranch = branch?.takeIf { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -90,7 +89,7 @@ fun ProjectActionsMenu(
 
     // Prefetch the desktop menu, re-keyed on the git-dirty + PR state it's gated
     // by so it refreshes after commits / PR creation land in the snapshot.
-    LaunchedEffect(project.id, scopedBranch, branchInfo?.hasUncommittedChanges, prNumber) {
+    LaunchedEffect(project.id, scopedBranch, branchInfo?.hasUncommittedChanges, status?.prNumber) {
         menuItems = runCatching { viewModel.fetchProjectMenu(project.id, scopedBranch) }.getOrNull()
     }
 
@@ -143,6 +142,7 @@ fun ProjectActionsMenu(
     }
 
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        GitHubMenuItems(gitHubLinks(project.gitHubRepo, status, scopedBranch)) { menuOpen = false }
         val items = menuItems
         if (items == null) {
             DropdownMenuItem(
@@ -155,21 +155,8 @@ fun ProjectActionsMenu(
             SerializedMenuItems(items, onAction = ::handleAction)
         }
 
-        // Android-local extras the desktop menu doesn't carry.
-        if (hasRepo) {
-            if (!items.isNullOrEmpty()) HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Open on GitHub") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    uriHandler.openUri("https://github.com/${project.gitHubRepo}")
-                },
-            )
-        }
-
         if (includeDeleteProject) {
-            if (hasRepo || !items.isNullOrEmpty()) HorizontalDivider()
+            if (!items.isNullOrEmpty()) HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Delete Project", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = {

@@ -81,16 +81,31 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     private var screenRequests: [ScreenShareRequestPayload] = []
     private var screenInputs: [RemoteInputPayload] = []
     private var screenFrameAcks: [ScreenFrameAckPayload] = []
+    private var staticScreenFrame: ScreenFramePayload?
 
     var receivedScreenRequests: [ScreenShareRequestPayload] { queue.sync { screenRequests } }
     var receivedScreenInputs: [RemoteInputPayload] { queue.sync { screenInputs } }
     var receivedScreenFrameAcks: [ScreenFrameAckPayload] { queue.sync { screenFrameAcks } }
 
-    func sendScreenState(_ state: ScreenShareStatePayload, frame: ScreenFramePayload? = nil) {
+    func sendScreenState(_ state: ScreenShareStatePayload, frame: ScreenFramePayload? = nil, refreshStaticFrame: Bool = false) {
         queue.sync {
             guard let connection else { return }
             send(.screenShareState(state), on: connection)
-            if let frame { send(.screenFrame(frame), on: connection) }
+            if let frame {
+                staticScreenFrame = refreshStaticFrame ? frame : nil
+                send(.screenFrame(frame), on: connection)
+            }
+        }
+    }
+
+    func sendComputerUseStatus(_ streamID: UUID?, in sessionID: String) {
+        queue.sync {
+            guard let connection, let original = baseFixtures.sessions.first(where: { $0.id == sessionID }) else { return }
+            let summary = SessionSummary(id: sessionID, projectId: original.projectId, title: original.title,
+                                         updatedAt: .now, isPinned: false, isArchived: false,
+                                         isStreaming: streamID != nil, computerUseStreamID: streamID)
+            send(.sessionUpdate(.init(sessionID: sessionID, kind: .statusChanged,
+                                      isStreaming: summary.isStreaming, summary: summary)), on: connection)
         }
     }
 
@@ -370,6 +385,14 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
             }
         case .screenShareRequest(let request):
             screenRequests.append(request)
+            // The Mac periodically resends even an unchanged screen with a fresh sequence.
+            if request.action == .keepAlive, let frame = staticScreenFrame, request.sessionID == frame.sessionID {
+                let refresh = ScreenFramePayload(sessionID: frame.sessionID, seq: frame.seq + 1,
+                                                 displayID: frame.displayID, jpeg: frame.jpeg,
+                                                 width: frame.width, height: frame.height)
+                staticScreenFrame = refresh
+                send(.screenFrame(refresh), on: connection)
+            }
         case .screenFrameAck(let ack):
             screenFrameAcks.append(ack)
         case .remoteInput(let event):

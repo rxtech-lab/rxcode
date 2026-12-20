@@ -17,6 +17,7 @@
       "selectedTests" : [
         "MobileAgentComposerUITests/testPhotosAndMultilineCaptionStayAboveSoftwareKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
+        "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
         "TaskDetailSheetUITests/testTaskAndStoryCardsOpenDismissibleDetailSheets()",
         "FlowcyProductionUITests/testDashboardWithoutPairingAndRootNavigation()",

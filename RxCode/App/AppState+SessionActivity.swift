@@ -225,6 +225,13 @@ extension AppState {
         sessionActivity[id]?.recordedTodos = snapshot
     }
 
+    func computerUseWindow(for streamID: UUID) -> ComputerUseMonitorWindow? {
+        for (id, windows) in computerUseWindowsBySession where sessionStates[id]?.activeStreamId == streamID {
+            return windows.max { $0.observedAt < $1.observedAt }
+        }
+        return nil
+    }
+
     func computerUseMonitors(forSession id: String) -> [ComputerUseMonitorWindow] {
         computerUseWindowsBySession[id] ?? []
     }

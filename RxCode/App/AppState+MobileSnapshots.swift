@@ -257,6 +257,7 @@ extension AppState {
         let state = stateForSession(summary.id)
         let provider = state.agentProvider ?? summary.agentProvider
         let agentID = agentOwning(projectId: summary.projectId)?.agent.id
+        let project = sessionProject(id: summary.projectId)
         let sendMode: QueuedSendMode
         if state.isStreaming, !state.queueDispatchInProgress {
             let steer = canSteer(sessionID: summary.id, fallbackProvider: provider)
@@ -272,6 +273,7 @@ extension AppState {
             isPinned: summary.isPinned,
             isArchived: summary.isArchived,
             isStreaming: sessionStates[summary.id]?.isStreaming ?? false,
+            computerUseStreamID: state.isStreaming && !state.computerUseWindows.isEmpty ? state.activeStreamId : nil,
             attention: mobileAttentionKind(forSessionId: summary.id),
             progress: todos.map(mobileProgressSnapshot(for:)),
             todos: todos,
@@ -287,9 +289,10 @@ extension AppState {
             voiceWorkspaceID: activeWorkspace.id,
             chatModel: agentID != nil ? nil : MobileChatModel(
                 provider: provider,
-                model: state.model ?? summary.model ?? fallbackModel(for: provider, project: sessionProject(id: summary.projectId)),
+                model: state.model ?? summary.model ?? fallbackModel(for: provider, project: project),
                 effort: state.effort(fallingBackTo: summary.effort)
-            )
+            ),
+            pullRequestURL: project.flatMap { pullRequest(forThread: summary, in: $0)?.url.absoluteString }
         )
     }
 

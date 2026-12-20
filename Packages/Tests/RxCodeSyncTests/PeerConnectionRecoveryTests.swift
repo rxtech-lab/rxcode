@@ -151,6 +151,16 @@ struct PeerConnectionRecoveryTests {
         await manager.teardown()
     }
 
+    @Test("An unanswered request can abandon a half-open direct path even during promotion grace")
+    func stalledDirectPath() async throws {
+        let (manager, _, _, _) = try await Self.makePromotedManager()
+        #expect(await manager.currentPath == .directLAN)
+        await manager.fallBackToRelay()
+        await manager.fallBackToRelay()
+        #expect(await manager.currentPath == .relay)
+        await manager.teardown()
+    }
+
     @Test("Peer using the relay drops a stale direct link (resume from background)")
     func relayTrafficDropsStaleLink() async throws {
         let (manager, _, _, _) = try await Self.makePromotedManager()

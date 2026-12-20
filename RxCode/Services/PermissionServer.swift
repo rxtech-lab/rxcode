@@ -402,6 +402,10 @@ actor PermissionServer {
         return outcome.decision
     }
 
+    func hasComputerUseGrant(sessionID: String) -> Bool {
+        sessionToolAllows.contains(Self.sessionToolKey(sid: sessionID, tool: "mcp__cua_repl__js", input: [:]))
+    }
+
     func beginSDKTurn(_ id: UUID, mode: PermissionMode) -> PermissionMode {
         if let latest = sdkTurnModes[id] { return latest }
         sdkTurnModes[id] = mode

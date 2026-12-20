@@ -94,6 +94,10 @@ public actor PeerConnectionManager {
 
     public var currentPath: ConnectionPathKind { activePath }
 
+    func fallBackToRelay() {
+        if active != nil { demote() }
+    }
+
     /// Disconnect every link and clear connection state. Called when the hub
     /// stops (app backgrounding); the hub then drops this manager and builds a
     /// fresh one on the next start, so we close sockets cleanly rather than
@@ -150,7 +154,8 @@ public actor PeerConnectionManager {
                 return
             } catch {
                 logger.error("[PeerConn] direct send failed peer=\(String(self.peerHex.prefix(12)), privacy: .public) — failing over to relay")
-                demote()
+                if self.active === active { demote() }
+                try Task.checkCancellation()
             }
         }
         try await relay.send(payload, to: peerKey)

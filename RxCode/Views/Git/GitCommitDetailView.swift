@@ -197,47 +197,54 @@ struct GitCommitFileDiffView: View {
     let commit: GitCommit
     let root: String
     @Binding var mode: GitFileDetailMode
-    @State private var diffLines: [DiffLine]?
+    var onClose: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
-            GitFilePaneHeader(path: file.path) {
-                GitFileDetailModePicker(mode: $mode)
-            }
-            Group {
-                switch mode {
-                case .diff:
-                    if let diffLines {
-                        if diffLines.isEmpty {
-                            ContentUnavailableView("No textual changes", systemImage: "doc.text.magnifyingglass")
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            DiffView(lines: diffLines, display: .scroll, language: SyntaxHighlighter.language(forFilename: file.name))
-                        }
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                case .preview:
-                    if file.status == "D" {
-                        ContentUnavailableView(
-                            "File deleted",
-                            systemImage: "trash",
-                            description: Text("This file was deleted in \(commit.shortID).")
+        Group {
+            switch mode {
+            case .diff:
+                FileDiffView(
+                    filePath: (root as NSString).appendingPathComponent(file.path),
+                    fileName: file.path,
+                    showFullFileDiff: true,
+                    showsDiffBadge: false,
+                    showsCloseButton: onClose != nil,
+                    onClose: onClose,
+                    diffLoader: {
+                        let raw = await GitRepositoryLoader.diff(
+                            of: file,
+                            in: commit,
+                            at: root,
+                            fullContext: true
                         )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        GitCommitFilePreviewContent(path: file.path, commit: commit, root: root)
+                        return await Task.detached(priority: .userInitiated) {
+                            DiffComputation.parseFullFileUnifiedDiff(raw)
+                        }.value
                     }
+                ) {
+                    GitFileDetailModePicker(mode: $mode)
                 }
+            case .preview:
+                VStack(spacing: 0) {
+                    GitFilePaneHeader(path: file.path, onClose: onClose) {
+                        GitFileDetailModePicker(mode: $mode)
+                    }
+                    Group {
+                        if file.status == "D" {
+                            ContentUnavailableView(
+                                "File deleted",
+                                systemImage: "trash",
+                                description: Text("This file was deleted in \(commit.shortID).")
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            GitCommitFilePreviewContent(path: file.path, commit: commit, root: root)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(ClaudeTheme.background)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(ClaudeTheme.background)
-        .task(id: mode == .diff) {
-            guard mode == .diff, diffLines == nil else { return }
-            let raw = await GitRepositoryLoader.diff(of: file, in: commit, at: root)
-            guard !Task.isCancelled else { return }
-            diffLines = DiffComputation.parseUnifiedDiff(raw)
         }
     }
 }
@@ -441,10 +448,12 @@ private struct GitCommitFilePreviewContent: View {
 
 private struct GitFilePaneHeader<Leading: View>: View {
     let path: String
+    let onClose: (() -> Void)?
     @ViewBuilder let leading: () -> Leading
 
-    init(path: String, @ViewBuilder leading: @escaping () -> Leading) {
+    init(path: String, onClose: (() -> Void)? = nil, @ViewBuilder leading: @escaping () -> Leading) {
         self.path = path
+        self.onClose = onClose
         self.leading = leading
     }
 
@@ -458,6 +467,9 @@ private struct GitFilePaneHeader<Leading: View>: View {
                     .truncationMode(.middle)
                     .help(path)
                 Spacer(minLength: 0)
+                if let onClose {
+                    WorkspaceTabStripButton(systemImage: "xmark", help: "Close Preview", action: onClose)
+                }
             }
             .frame(minHeight: 28)
             .padding(.horizontal, 10)

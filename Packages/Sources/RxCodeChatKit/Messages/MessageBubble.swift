@@ -9,7 +9,7 @@ struct MessageBubble: View {
     @Environment(\.openURL) private var openWorkspaceLink
     let message: ChatMessage
     @State private var isCopied = false
-    @State private var cursorVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEditing = false
     @State private var editText = ""
     @FocusState private var isEditFocused: Bool
@@ -81,7 +81,6 @@ struct MessageBubble: View {
                 } else {
                     // Assistant message: render blocks in order
                     let renderBlocks = assistantRenderBlocks()
-                    let cursorBlockId = streamingCursorBlockId(in: renderBlocks)
                     // While the model is paused on an undecided ExitPlanMode in this
                     // same message, sibling tools without results are effectively
                     // suspended — not running. Drop the streaming flag for those so
@@ -94,11 +93,7 @@ struct MessageBubble: View {
                             switch block {
                             case .text(let textBlock):
                                 if let text = textBlock.text, !text.isEmpty {
-                                    assistantTextBubble(
-                                        text: text,
-                                        blockId: textBlock.id,
-                                        showsCursor: textBlock.id == cursorBlockId
-                                    )
+                                    assistantTextBubble(text: text, blockId: textBlock.id, isLast: block.id == renderBlocks.last?.id)
                                 }
                             case .completion(_, let directive):
                                 ActivityCompletionRow(directive: directive)
@@ -124,9 +119,9 @@ struct MessageBubble: View {
                                 ChatTransientToolSummaryView(tools: tools, isStreaming: siblingStreaming)
                             }
                         }
-                        .transition(blockFadeTransition)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     }
-                    .animation(.easeOut(duration: 0.28), value: renderBlocks.map(\.id))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: renderBlocks.map(\.id))
                 }
 
                 // Response complete indicator + elapsed time
@@ -340,31 +335,22 @@ struct MessageBubble: View {
 
     // MARK: - Assistant Text Bubble
 
-    private func assistantTextBubble(text: String, blockId: String, showsCursor: Bool) -> some View {
+    private func assistantTextBubble(text: String, blockId: String, isLast: Bool) -> some View {
         // Images next to each other show as one stack of photos.
         ChatMarkdownWithImageStacks(text: text, message: message) { part in
             SelectionAskableMarkdown(
                 enabled: !message.isStreaming,
                 markdown: MarkdownContentView(
                     text: part,
-                    showsTrailingCursor: showsCursor && text.hasSuffix(part),
-                    isCursorVisible: cursorVisible,
+                    showsTrailingCursor: message.isStreaming && isLast && text.hasSuffix(part),
                     baseURL: markdownBaseURL,
-                    fadeNewText: message.isStreaming
+                    fadeNewText: message.isStreaming && !reduceMotion
                 )
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(ClaudeTheme.textPrimary)
         .padding(.vertical, 2)
-        .task(id: showsCursor) {
-            guard showsCursor else { return }
-            cursorVisible = true
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                cursorVisible.toggle()
-            }
-        }
         .overlay(alignment: .bottomTrailing) {
             if hoveredBlockId == blockId && !message.isStreaming {
                 copyButton(for: text)
@@ -373,21 +359,6 @@ struct MessageBubble: View {
         }
         .onHover { hoveredBlockId = $0 ? blockId : nil }
         .accessibilityLabel("Assistant: \(text)")
-    }
-
-    private func streamingCursorBlockId(in renderBlocks: [AssistantRenderBlock]) -> String? {
-        guard message.isStreaming,
-              latestStreamingAssistantMessageId == message.id,
-              case .text(let textBlock) = renderBlocks.last,
-              textBlock.text?.isEmpty == false
-        else { return nil }
-        return textBlock.id
-    }
-
-    private var latestStreamingAssistantMessageId: UUID? {
-        chatBridge.messages.last {
-            $0.role == .assistant && $0.isStreaming
-        }?.id
     }
 
     // MARK: - Copy Button
@@ -421,17 +392,6 @@ struct MessageBubble: View {
         }
         .buttonStyle(.plain)
         .opacity(0.6)
-    }
-
-    // MARK: - Block Fade Transition
-
-    /// Fade-in for tool cards (Edit, Bash, PlanCard, etc.) and text blocks as they
-    /// are appended to a streaming assistant message. The parent MessageBubble
-    /// transition only fires on first insert of the message — without this, blocks
-    /// added later snap in without animation.
-    private var blockFadeTransition: AnyTransition {
-        let insertion: AnyTransition = .opacity.combined(with: .scale(scale: 0.97, anchor: .bottomLeading))
-        return .asymmetric(insertion: insertion, removal: .identity)
     }
 
     // MARK: - Plan Pause Helpers

@@ -134,7 +134,7 @@ struct SessionStreamState {
         return ChatMessage(id: id, role: .assistant, content: content, isStreaming: true)
     }
 
-    // Text delta buffer (10-token grouped flush)
+    // Pending text and tool results for the next stream flush.
     var textDeltaBuffer = ""
     var pendingToolResults: [(toolUseId: String, content: String, isError: Bool)] = []
     var flushTask: Task<Void, Never>?

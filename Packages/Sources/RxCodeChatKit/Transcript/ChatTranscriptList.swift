@@ -275,6 +275,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
     @State private var navigation = TranscriptMessageNavigation()
     #if os(macOS)
     @State private var hasAppeared = false
+    @State private var placedUserID: String?
     #else
     @State private var initialHistoryPlaced = false
     @State private var previousAgentHistory: AgentHistory?
@@ -345,8 +346,12 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         let sliderPinned = !isAgentConversation && !readingHistory
             && (isStreaming || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
             && navigation.surface.hasReservedTail
-        let placingAgentRows = false
+        // Native streaming pins the prompt and snaps to every height change.
+        // After placement, keep its reserved tail but let measured growth glide.
+        let placingTurn = !hasAppeared || placedUserID != latestUserID
         let placingInitialRows = isAgentConversation && !hasAppeared
+        let nativeStreaming = placingInitialRows || (!isAgentConversation && isStreaming && (placingTurn || reduceMotion))
+        let followsLayout = hasAppeared && (isAgentConversation || (isStreaming && !reduceMotion))
         #else
         let bottomInset = readingPosition?.reservedTailHeight ?? 0
         let sliderPinned = false
@@ -368,16 +373,15 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         // Keep the measured photo anchored across that viewport change.
         let placingAgentRows = isAgentConversation && isAtBottom && (placingHistory || latestContent?.isPendingAttachment == true)
         let placingInitialRows = isAgentConversation && !initialHistoryPlaced && isAtBottom
+        let nativeStreaming = placingInitialRows || placingAgentRows || (!isAgentConversation && isStreaming)
+        let followsLayout = isAgentConversation && !placingInitialRows && !placingAgentRows
         #endif
-        let followsAgentLayout = isAgentConversation && !placingInitialRows && !placingAgentRows && !readingHistory && isAtBottom
+        let followsMeasuredGrowth = followsLayout && !readingHistory && isAtBottom
         let releasesPin = !isAgentConversation && readingHistory && (readingPosition?.releasesPin == true
             || items.last(where: { !$0.isMessageListAccessory })?.isUserMessage == true)
         MessageList(
             messages: releasesPin ? rowsReleasingPin(on: latestUserID) : items,
-            // Agent conversations use the native insertion animation and follow
-            // changes in measured row height separately. The native streaming
-            // mode otherwise jumps to the end as soon as a row is inserted.
-            isStreaming: (placingInitialRows || placingAgentRows || (!isAgentConversation && isStreaming)) && !readingHistory,
+            isStreaming: nativeStreaming && !readingHistory,
             shouldScrollToBottom: placingInitialRows || shouldScrollToBottom,
             scrollToBottomAnimated: scrollToBottomAnimated && !reduceMotion,
             // A conversation with an agent reads like a messaging app: new
@@ -401,6 +405,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
                 .padding(item.agentLayout != nil || (isAgentConversation && item.isAgentTypingAccessory) ? agentRowPadding : rowPadding)
                 #if os(macOS)
                 .modifier(TranscriptRowMeasurement(id: item.id))
+                .modifier(LiveRowFade(item: item, enabled: !isAgentConversation && !reduceMotion))
                 #endif
                 .background {
                     TranscriptScrollReader(surface: navigation.surface)
@@ -447,13 +452,16 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         .onChange(of: shouldScrollToBottom) { _, requested in
             if requested { navigation.followLatest() }
         }
-        .onChange(of: followsAgentLayout, initial: true) { _, follows in
+        .onChange(of: followsMeasuredGrowth, initial: true) { _, follows in
             navigation.surface.liveFollow.isEnabled = follows
         }
         .onChange(of: reduceMotion, initial: true) { _, reduceMotion in
             navigation.surface.liveFollow.reduceMotion = reduceMotion
         }
         .onChange(of: latestUserID, initial: true) {
+            #if os(macOS)
+            placedUserID = latestUserID
+            #endif
             navigation.reset(latestUserID: latestUserID, isAtBottom: $isAtBottom)
         }
         .onChange(of: showsMessageSlider, initial: true) {
@@ -534,6 +542,37 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
 }
 
 #if os(macOS)
+/// AppKit hosts each row separately, so SwiftUI insertion transitions do
+/// not run for new rows. Reveal the first batch once per live row, then let
+/// Markdown fade the appended text without dimming earlier content.
+private struct LiveRowFade: ViewModifier {
+    let item: ChatTranscriptListItem
+    let enabled: Bool
+    @State private var revealedID: String?
+
+    private var liveID: String? {
+        guard enabled else { return nil }
+        switch item.kind {
+        case .message(let message):
+            return message.role == .assistant && message.isStreaming ? item.id : nil
+        case .transientGroup(let messages):
+            return messages.last?.isStreaming == true ? item.id : nil
+        case .accessory:
+            return nil
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let id = liveID
+        content
+            .opacity(id == nil || revealedID == id ? 1 : 0)
+            .onChange(of: id, initial: true) {
+                guard let id, id != revealedID else { return }
+                withAnimation(.easeOut(duration: 0.28)) { revealedID = id }
+            }
+    }
+}
+
 /// AgentMessageListUI 1.5 caches heights by message ID, but its hosting cell
 /// reports changes by height alone. Give a recycled cell a distinct layout
 /// pass so it reports the final height even for equally tall messages.

@@ -23,6 +23,54 @@ nonisolated struct LintPolicy: Decodable, Sendable {
     let sources: [String: String]?
 }
 
+/// A registry operation always targets the policy layer visible in the editor.
+nonisolated struct LintRegistryContext: Sendable {
+    let root: String
+    let scope: String
+    let projectOnly: Bool
+    let revision: String?
+}
+
+nonisolated struct LintRegistrySource: Identifiable, Decodable, Sendable {
+    let name: String
+    let location: String
+    let scope: String
+    let url: String?
+    let repo: String?
+
+    var id: String { name }
+    var title: String { location == "official" ? "Official registry" : name }
+    var address: String { repo ?? url ?? title }
+}
+
+nonisolated struct LintRegistryPage: Decodable, Sendable {
+    let items: [LintRegistryRule]
+    let total: Int
+    let page: Int
+    let pageSize: Int
+
+    var pageCount: Int { total > 0 && pageSize > 0 ? (total - 1) / pageSize + 1 : 1 }
+}
+
+nonisolated struct LintRegistryRule: Identifiable, Decodable, Sendable {
+    let id: String
+    let version: String
+    let description: String?
+    let languages: [String]?
+    let facts: [String]?
+    let defaultSeverity: String
+    let schema: JSONValue
+    let sha256: String
+    let installed: Bool?
+
+    var rule: LintPolicy.Rule { .init(id: id, schema: schema) }
+
+    var languageNames: String {
+        guard let languages, !languages.isEmpty, !languages.contains("*") else { return "All languages" }
+        return languages.joined(separator: ", ")
+    }
+}
+
 nonisolated struct LintPolicySource: Sendable {
     enum Format: String, Sendable {
         case yaml = "YAML"

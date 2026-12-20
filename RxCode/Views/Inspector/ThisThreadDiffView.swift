@@ -11,6 +11,7 @@ extension View {
                 fileName: file.name,
                 editHunks: file.editHunks,
                 gitDiffMode: file.gitDiffMode,
+                gitOriginalPath: file.gitOriginalPath,
                 showFullFileDiff: file.showFullFileDiff,
                 originalContent: file.originalContent,
                 modifiedContent: file.modifiedContent,

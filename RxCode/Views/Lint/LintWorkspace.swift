@@ -35,12 +35,60 @@ final class LintWorkspace {
 
     // Effective settings include the entire catalog, even for an empty project.
     var listedRules: [LintPolicy.Rule] {
-        policy?.catalog.filter { scope == "global" || draft["rules"]?[$0.id] != nil } ?? []
+        resolved?.catalog.filter { scope == "global" || draft["rules"]?[$0.id] != nil } ?? []
     }
 
     var availableRules: [LintPolicy.Rule] {
         guard scope == "project" else { return [] }
-        return policy?.catalog.filter { draft["rules"]?[$0.id] == nil } ?? []
+        return resolved?.catalog.filter { draft["rules"]?[$0.id] == nil } ?? []
+    }
+
+    private var registryContext: LintRegistryContext {
+        LintRegistryContext(root: root, scope: scope, projectOnly: projectOnly, revision: policy?.revision)
+    }
+
+    func sources() async throws -> [LintRegistrySource] {
+        try await runner.registrySources(in: registryContext)
+    }
+
+    func search(fetcher: String, query: String, page: Int) async throws -> LintRegistryPage {
+        try await runner.searchRegistry(in: registryContext, fetcher: fetcher, query: query, page: page)
+    }
+
+    func install(_ rule: LintRegistryRule, from fetcher: String) async throws {
+        try await changeRegistry {
+            let installed = try await runner.installRule(rule, from: fetcher, in: registryContext)
+            selectedRule = installed.id
+        }
+    }
+
+    func addSource(_ source: LintRegistrySource) async throws -> [LintRegistrySource] {
+        try await changeRegistry { try await runner.addSource(source, in: registryContext) }
+    }
+
+    func removeSource(_ name: String) async throws -> [LintRegistrySource] {
+        try await changeRegistry { try await runner.removeSource(name, in: registryContext) }
+    }
+
+    // Registry mutations write the same policy as the editor. Never replace a
+    // draft, and fetch the new revision and schemas before allowing more edits.
+    private func changeRegistry<T>(_ change: () async throws -> T) async throws -> T {
+        guard !dirty, !busy else {
+            throw LintRunnerError(message: "Finish your edits and save the policy before changing registry settings.")
+        }
+        status = "Updating lint settings…"
+        defer { status = nil }
+        let result = try await change()
+        report = nil
+        do {
+            accept(try await runner.policy(root: root, scope: scope, projectOnly: projectOnly))
+            installationIssue = nil
+        } catch {
+            policy = nil
+            installationIssue = error.localizedDescription
+            throw LintRunnerError(message: "Settings were saved. Reload the policy to see changes. \(error.localizedDescription)")
+        }
+        return result
     }
 
     private func reconcileSelection() {
@@ -57,7 +105,7 @@ final class LintWorkspace {
     }
 
     func removeRule(_ id: String) {
-        guard scope == "project", !busy, var rules = draft["rules"]?.objectValue,
+        guard !busy, var rules = draft["rules"]?.objectValue,
               rules.removeValue(forKey: id) != nil else { return }
         update("rules", to: .object(rules))
     }
@@ -149,6 +197,7 @@ final class LintWorkspace {
                 let result = try await validate(draft)
                 try Task.checkCancellation()
                 resolved = result
+                reconcileSelection()
                 validationError = nil
             } catch {
                 if !Task.isCancelled { validationError = error.localizedDescription }

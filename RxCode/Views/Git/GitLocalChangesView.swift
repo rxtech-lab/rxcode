@@ -106,10 +106,13 @@ struct GitLocalChangesView: View {
                             ) { select(folder.prefix + $0) }
                         } else if let tag, tag.hasPrefix("c:"), let draft,
                                   let file = draft.changes.byPath[String(tag.dropFirst(2))] {
-                            GitCommitFileDiffView(file: file, commit: draft.commit, root: tree.root, mode: $detailMode)
-                                .id("\(draft.commit.id):\(file.path)")
+                            GitCommitFileDiffView(file: file, commit: draft.commit, root: tree.root, mode: $detailMode) {
+                                stagedSelection = []
+                                unstagedSelection = []
+                            }
+                            .id("\(draft.commit.id):\(file.path)")
                         } else {
-                            GitLocalChangeDetailView(file: selected, mode: $detailMode) {
+                            GitLocalChangeDetailView(file: selected, root: tree.root, mode: $detailMode) {
                                 stagedSelection = []
                                 unstagedSelection = []
                             }
@@ -436,6 +439,7 @@ private extension View {
 /// Detail column for a working tree file.
 private struct GitLocalChangeDetailView: View {
     let file: GitChangeFile?
+    let root: String
     @Binding var mode: GitFileDetailMode
     let onClose: () -> Void
 
@@ -447,6 +451,8 @@ private struct GitLocalChangeDetailView: View {
                     filePath: file.path,
                     fileName: file.name,
                     gitDiffMode: file.diffMode,
+                    gitOriginalPath: file.originalPath.map { (root as NSString).appendingPathComponent($0) },
+                    showFullFileDiff: true,
                     showsDiffBadge: false,
                     onClose: onClose
                 ) {

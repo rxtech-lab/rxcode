@@ -231,12 +231,18 @@ public enum GitRepositoryLoader {
         return output.stdout
     }
 
-    public static func diff(of file: GitCommitFile, in commit: GitCommit, at root: String) async -> String {
+    public static func diff(
+        of file: GitCommitFile,
+        in commit: GitCommit,
+        at root: String,
+        fullContext: Bool = false
+    ) async -> String {
         let paths = [file.path] + (file.originalPath.map { [$0] } ?? [])
+        let contextArgs = fullContext ? ["-U999999"] : []
         if let parent = commit.parents.first {
-            return await GitHelper.run(["diff", "--no-color", "-M", parent, commit.id, "--"] + paths, at: root) ?? ""
+            return await GitHelper.run(["diff", "--no-color", "-M"] + contextArgs + [parent, commit.id, "--"] + paths, at: root) ?? ""
         }
-        return await GitHelper.run(["show", "--no-color", "--format=", commit.id, "--"] + paths, at: root) ?? ""
+        return await GitHelper.run(["show", "--no-color", "--format=", "-M"] + contextArgs + [commit.id, "--"] + paths, at: root) ?? ""
     }
 
     public static func stashDiff(_ stash: GitStash, at root: String) async -> String {

@@ -36,6 +36,92 @@ final class FlowcyLintRunnerTests: XCTestCase {
         return FlowcyLintRunner { url }
     }
 
+    func testRegistrySearchAndInstallReloadTheSelectedLayerAndKeepPinOnEdits() async throws {
+        let root = try folder()
+        let log = root.appending(path: "registry-requests")
+        let runner = try script("""
+        while read -r line; do
+            echo "$line" >> "\(log.path)"
+            id=$(echo "$line" | /usr/bin/plutil -extract id raw -o - -)
+            method=$(echo "$line" | /usr/bin/plutil -extract method raw -o - -)
+            sources='[{"name":"official","location":"official","scope":"official"}]'
+            rule='{"id":"js","schema":{"title":"Check JS","properties":{"count":{"type":"integer"}}},"sha256":"abcd","version":"1.0.0","defaultSeverity":"warning"}'
+            case "$method" in
+                registry/sources|registry/remove) reply=$sources ;;
+                registry/add) reply='[{"name":"team","location":"release","repo":"owner/repo:v1.0.0","scope":"project"}]' ;;
+                registry/search) reply='{"items":['"$rule"'],"page":2,"pageSize":10,"total":11}' ;;
+                registry/install)
+                    touch "$0.installed"
+                    reply=$rule ;;
+                policy|validate)
+                    if [[ -f "$0.installed" ]]; then
+                        reply='{"revision":"second","document":{"rules":{"js":{"enabled":true,"fetcher":"team","sha256":"abcd","version":"1.0.0"}}},"effective":{},"catalog":['"$rule"'],"afterTurn":false,"scheme":""}'
+                    else
+                        reply='{"revision":"first","document":{},"effective":{},"catalog":[],"afterTurn":false,"scheme":""}'
+                    fi ;;
+                *) exit 12 ;;
+            esac
+            printf '{"id":%s,"result":%s}\\n' "$id" "$reply"
+        done
+        """)
+        let workspace = LintWorkspace(root: root.path, runner: runner)
+        defer { workspace.stop() }
+        workspace.load(scope: "project", projectOnly: true)
+        while workspace.busy { try await Task.sleep(for: .milliseconds(10)) }
+        let sources = try await workspace.sources()
+        XCTAssertEqual(sources.map(\.name), ["official"])
+        let added = try await workspace.addSource(.init(
+            name: "team", location: "release", scope: "project", url: nil, repo: "owner/repo:v1.0.0"
+        ))
+        XCTAssertEqual(added.first?.repo, "owner/repo:v1.0.0")
+        let page = try await workspace.search(fetcher: "team", query: "JS", page: 2)
+        XCTAssertEqual(page.pageCount, 2)
+        let item = try XCTUnwrap(page.items.first)
+        try await workspace.install(item, from: "team")
+        XCTAssertEqual(workspace.selectedRule, "js")
+        XCTAssertEqual(workspace.policy?.revision, "second")
+        XCTAssertEqual(workspace.listedRules.first?.keys, ["count"])
+        XCTAssertFalse(workspace.dirty)
+        workspace.set("count", to: 5, option: true)
+        XCTAssertEqual(workspace.override("sha256"), "abcd")
+        XCTAssertEqual(workspace.override("version"), "1.0.0")
+        XCTAssertEqual(workspace.override("fetcher"), "team")
+        do {
+            _ = try await workspace.removeSource("team")
+            XCTFail("Source removal would drop an unsaved edit")
+        } catch is LintRunnerError {}
+        XCTAssertEqual(workspace.override("count", option: true), 5)
+        let requests = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
+            .map { try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }
+        let search = try XCTUnwrap(requests.first { $0["method"] == "registry/search" }?["params"])
+        XCTAssertEqual(search["query"], "JS")
+        XCTAssertEqual(search["page"], 2)
+        XCTAssertEqual(search["pageSize"], 10)
+        let install = try XCTUnwrap(requests.first { $0["method"] == "registry/install" }?["params"])
+        XCTAssertEqual(install["revision"], "first")
+        XCTAssertEqual(install["sha256"], "abcd")
+        XCTAssertEqual(install["fetcher"], "team")
+        XCTAssertEqual(install["scope"], "project")
+        XCTAssertEqual(install["projectOnly"], true)
+        XCTAssertEqual(install["root"]?.stringValue, root.path)
+        XCTAssertFalse(requests.contains { $0["method"] == "registry/remove" })
+    }
+
+    func testRegistryReportsUpdateForOlderRunners() async throws {
+        let runner = try script("""
+        read -r line
+        id=$(echo "$line" | /usr/bin/plutil -extract id raw -o - -)
+        printf '{"id":%s,"error":{"code":-32601,"message":"unknown method"}}\\n' "$id"
+        """)
+        do {
+            _ = try await LintWorkspace(root: "/", runner: runner).sources()
+            XCTFail("Expected a runner update request")
+        } catch let error as LintRunnerError {
+            XCTAssertEqual(error.code, -32601)
+            XCTAssertTrue(error.message.contains("Update Flowcy Lint"))
+        }
+    }
+
     func testInterruptedScanRetainsPartialFindingsAndReconnects() async throws {
         let runner = try script("""
         read -r line

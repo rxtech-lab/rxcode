@@ -266,6 +266,41 @@ public enum DiffComputation {
         return result
     }
 
+    /// Parses a full-context single-file unified diff (`git diff -U999999`) into
+    /// `DiffLine`s matching `buildSnapshotDiffLines`: when the patch contains a
+    /// single file with one standard `@@ ... @@` hunk starting at the top of the
+    /// file, leading git patch metadata (`diff --git`, `index`, `---`, `+++`)
+    /// and that hunk header are stripped so the diff starts directly at line 1.
+    ///
+    /// Binary diffs, pure renames/mode changes (no hunks), combined conflict
+    /// diffs (`@@@`), and partial or multi-hunk patches preserve their headers.
+    public nonisolated static func parseFullFileUnifiedDiff(_ raw: String) -> [DiffLine] {
+        let parsed = parseUnifiedDiff(raw)
+        guard !parsed.isEmpty else { return [] }
+
+        let diffHeaderCount = parsed.count { $0.kind == .meta && $0.text.hasPrefix("diff ") }
+        guard diffHeaderCount <= 1 else { return parsed }
+
+        var singleHunkIndex: Int?
+        for (index, line) in parsed.enumerated() where line.kind == .hunk {
+            guard singleHunkIndex == nil else { return parsed }
+            singleHunkIndex = index
+        }
+        guard let hunkIndex = singleHunkIndex else { return parsed }
+
+        let hunkHeader = parsed[hunkIndex].text
+        guard hunkHeader.hasPrefix("@@ "),
+              let range = parseHunkHeader(hunkHeader),
+              range.oldStart <= 1,
+              range.newStart <= 1,
+              parsed[..<hunkIndex].allSatisfy({ $0.kind == .meta }) else {
+            return parsed
+        }
+
+        let body = Array(parsed[(hunkIndex + 1)...])
+        return body.isEmpty ? parsed : body
+    }
+
     // MARK: - Helpers
 
     private nonisolated static func parseHunkHeader(_ line: String) -> (oldStart: Int, newStart: Int)? {

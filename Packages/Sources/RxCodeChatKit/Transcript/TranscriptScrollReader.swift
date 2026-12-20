@@ -1,34 +1,76 @@
 import SwiftUI
 
-/// Gives the native insertion animation time to finish before correcting its
-/// destination for self-sizing rows, including a reply that is still growing.
-final class TranscriptLiveScroll {
-    var isEnabled = false {
-        didSet { if !isEnabled { cancel() } }
-    }
-    var reduceMotion = false
-    private var pending: Task<Void, Never>?
-
-    func contentGrew(scroll: @escaping @MainActor (Bool) -> Void) {
-        guard isEnabled, pending == nil else { return }
-        pending = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 16 : 250))
-            guard !Task.isCancelled else { return }
-            pending = nil
-            scroll(!reduceMotion)
-        }
-    }
-
-    func cancel() {
-        pending?.cancel()
-        pending = nil
-    }
-}
-
 // A reader inside a hosted row finds its own transcript. Recycled rows share
 // the same observation and the native list keeps its scrolling delegate.
 #if os(macOS)
 import AppKit
+
+/// Follow the current measured bottom on display frames. A new line can move
+/// the destination mid-flight without restarting an animation or queuing work.
+final class TranscriptLiveScroll: NSObject {
+    var isEnabled = false {
+        didSet { if !isEnabled { cancel() } }
+    }
+    var reduceMotion = false
+    private weak var table: NSTableView?
+    private var link: CADisplayLink?
+    private var lastFrame: CFTimeInterval = 0
+    private var nativeInsertionEnd: CFTimeInterval = 0
+    private var rowCount = 0
+
+    func attach(to table: NSTableView) {
+        cancel()
+        self.table = table
+        rowCount = table.numberOfRows
+    }
+
+    func contentResized(grew: Bool) {
+        guard let table else { return }
+        if table.numberOfRows != rowCount {
+            rowCount = table.numberOfRows
+            // MessageList animates insertions itself. Only correct the
+            // difference between estimated and measured heights afterwards.
+            nativeInsertionEnd = CACurrentMediaTime() + 0.25
+        }
+        guard grew, isEnabled, link == nil else { return }
+        lastFrame = CACurrentMediaTime()
+        let link = table.displayLink(target: self, selector: #selector(advance))
+        self.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func advance(_ link: CADisplayLink) {
+        guard let table, table.window != nil, let scroll = table.enclosingScrollView else {
+            cancel()
+            return
+        }
+        let now = link.targetTimestamp
+        let elapsed = max(0, now - lastFrame)
+        lastFrame = now
+        guard reduceMotion || now >= nativeInsertionEnd else { return }
+
+        let clip = scroll.contentView
+        var target = clip.bounds
+        target.origin.y = table.frame.maxY - target.height
+        let end = clip.constrainBoundsRect(target).minY
+        let distance = end - clip.bounds.minY
+        guard distance > 0.5 else {
+            cancel()
+            return
+        }
+        // Exponential easing is independent of display refresh rate. Always
+        // advance at least one point so AppKit rounding cannot stall the tail.
+        let step = reduceMotion ? distance : max(1, distance * (1 - exp(-elapsed / 0.065)))
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: min(end, clip.bounds.minY + step)))
+        scroll.reflectScrolledClipView(clip)
+        if step >= distance { cancel() }
+    }
+
+    func cancel() {
+        link?.invalidate()
+        link = nil
+    }
+}
 
 @Observable
 final class TranscriptScrollSurface: NSObject {
@@ -56,7 +98,7 @@ final class TranscriptScrollSurface: NSObject {
         guard self.table !== table, let scroll = table.enclosingScrollView else { return }
         let center = NotificationCenter.default
         center.removeObserver(self)
-        liveFollow.cancel()
+        liveFollow.attach(to: table)
         self.table = table
         scheduleTailMeasurement()
         liveScrolling = false
@@ -93,28 +135,9 @@ final class TranscriptScrollSurface: NSObject {
         let height = table.frame.height
         let grew = height > lastContentHeight + 0.5
         lastContentHeight = height
-        guard grew else { return }
-        liveFollow.contentGrew { [weak self] animated in
-            guard let self, !liveScrolling, let scroll = table.enclosingScrollView else { return }
-            let clip = scroll.contentView
-            guard !hasWheelInput(in: clip) else { return }
-            var target = clip.bounds
-            target.origin.y = table.frame.maxY - target.height
-            let origin = clip.constrainBoundsRect(target).origin
-            guard origin.y > clip.bounds.minY + 0.5 else { return }
-            if animated {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.25
-                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    clip.animator().setBoundsOrigin(origin)
-                } completionHandler: {
-                    MainActor.assumeIsolated { scroll.reflectScrolledClipView(clip) }
-                }
-            } else {
-                clip.scroll(to: origin)
-                scroll.reflectScrolledClipView(clip)
-            }
-        }
+        guard !liveScrolling, let clip = table.enclosingScrollView?.contentView,
+              !hasWheelInput(in: clip) else { return }
+        liveFollow.contentResized(grew: grew)
     }
 
     @objc private func scrolled() {
@@ -159,6 +182,7 @@ final class TranscriptScrollSurface: NSObject {
     func scroll(toRow row: Int) -> Bool {
         guard let table, (0..<table.numberOfRows).contains(row),
               let scroll = table.enclosingScrollView else { return false }
+        liveFollow.cancel()
         let clip = scroll.contentView
         var target = clip.bounds
         target.origin.y = table.rect(ofRow: row).minY
@@ -215,6 +239,31 @@ struct TranscriptScrollReader: NSViewRepresentable {
 }
 #else
 import UIKit
+
+/// Gives the native insertion animation time to finish before correcting its
+/// destination for self-sizing rows, including a reply that is still growing.
+final class TranscriptLiveScroll {
+    var isEnabled = false {
+        didSet { if !isEnabled { cancel() } }
+    }
+    var reduceMotion = false
+    private var pending: Task<Void, Never>?
+
+    func contentGrew(scroll: @escaping @MainActor (Bool) -> Void) {
+        guard isEnabled, pending == nil else { return }
+        pending = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 16 : 250))
+            guard !Task.isCancelled else { return }
+            pending = nil
+            scroll(!reduceMotion)
+        }
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+}
 
 final class TranscriptScrollSurface {
     let liveFollow = TranscriptLiveScroll()

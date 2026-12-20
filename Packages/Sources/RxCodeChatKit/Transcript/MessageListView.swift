@@ -46,9 +46,7 @@ struct MessageListView: View {
 
     @State private var settled = SettledTranscript()
     private var settledItems: [ChatMessage] { settled.messages }
-    /// Owns the fade-in. A separate handle so the content-growth path
-    /// (`scrollToBottomDebounced`, which owns `scrollTask`) can't cancel the
-    /// session-ready flip.
+    /// Keep the session fade-in independent of pending scroll requests.
     @State private var readyTask: Task<Void, Never>?
     @State private var isSessionReady = false
     @State private var shouldScrollToBottom = false
@@ -61,7 +59,20 @@ struct MessageListView: View {
     @State private var scrollRequestTask: Task<Void, Never>?
 
     var body: some View {
-        messageList
+        // Keep the status stationary while text wraps and tool cards resize.
+        VStack(alignment: .leading, spacing: 0) {
+            messageList
+            if shouldShowEndLoadingIndicator {
+                StreamingIndicatorView(
+                    isThinking: chatBridge.isThinking,
+                    startDate: chatBridge.streamingStartDate,
+                    agentProvider: chatBridge.agentProvider,
+                    outputTokens: chatBridge.liveOutputTokens
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+            }
+        }
     }
 
     private var messageList: some View {
@@ -117,10 +128,6 @@ struct MessageListView: View {
         let deletionCount: Int? = isAgentConversation && chatBridge.isStreaming
             ? chatBridge.messages.reduce(0) { $0 + ($1.deletedAgentBubbles?.count ?? 0) } : nil
         let scrollChanges = messageChanges
-            .onChange(of: chatBridge.messages.last?.content) { _, _ in
-                guard isSessionReady, !isAgentConversation else { return }
-                requestScrollToBottomIfAtBottom()
-            }
             .onChange(of: deletionCount) { _, deletionCount in
                 if deletionCount != nil { rebuildSettledItems() }
             }
@@ -198,8 +205,6 @@ struct MessageListView: View {
         }
         readyTask?.cancel()
         requestScrollToBottom()
-        // Fade-in lives on `readyTask` so the content-growth path
-        // (`scrollToBottomDebounced`, which owns `scrollTask`) cannot cancel it.
         readyTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(48))
             guard !Task.isCancelled, !isSessionReady else { return }
@@ -211,10 +216,7 @@ struct MessageListView: View {
         logScrollState("streamingChange")
         let wasAtBottom = isAtBottom
         // Only react when streaming ends — the settled list doesn't change at start.
-        guard old && !new else {
-            if !isAgentConversation { requestScrollToBottomIfAtBottom(wasAtBottom) }
-            return
-        }
+        guard old && !new else { return }
         rebuildSettledItems()
         // The just-finished turn moves from the live rows into the settled list. That row handoff makes the scroll content reload and can
         // momentarily snap the offset. Re-assert the bottom only if the user was
@@ -265,10 +267,6 @@ struct MessageListView: View {
             }
         }
 
-        if shouldShowEndLoadingIndicator {
-            items.append(.accessory(.init(id: "desktop-end-loading-indicator", kind: .loadingNext)))
-        }
-
         if isAgentConversation {
             if !chatBridge.hasPendingPlanDecision,
                ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: chatBridge.isStreaming) {
@@ -296,16 +294,6 @@ struct MessageListView: View {
             Color.clear.frame(height: 16)
         case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
             AgentTypingBubble()
-        case .loadingNext, .streamingIndicator:
-            HStack(alignment: .top, spacing: 0) {
-                StreamingIndicatorView(
-                    isThinking: chatBridge.isThinking,
-                    startDate: chatBridge.streamingStartDate,
-                    agentProvider: chatBridge.agentProvider,
-                    outputTokens: chatBridge.liveOutputTokens
-                )
-                Spacer(minLength: 40)
-            }
         case .endActions:
             HStack(alignment: .center, spacing: 8) {
                 Spacer(minLength: 0)
@@ -316,7 +304,7 @@ struct MessageListView: View {
             // Assistant bubbles reserve 40pt on the trailing edge; line the
             // actions up with their hover copy button.
             .padding(.trailing, 40)
-        case .loadingPrevious, .outgoingText, .custom:
+        case .loadingPrevious, .loadingNext, .streamingIndicator, .outgoingText, .custom:
             EmptyView()
         }
     }
@@ -350,7 +338,7 @@ struct MessageListView: View {
             // Only an outgoing message can return the reader to the live edge.
             // While following, the native insertion already scrolls there.
             if last.role == .user, !wasAtBottom { requestScrollToBottom() }
-        } else if last.role != .user {
+        } else if !chatBridge.isStreaming, last.role != .user {
             requestScrollToBottomIfAtBottom(wasAtBottom)
         }
     }

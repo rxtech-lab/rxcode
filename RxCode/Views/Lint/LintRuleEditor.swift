@@ -99,7 +99,7 @@ struct LintRuleEditor: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
-        if let rule = workspace.policy?.catalog.first(where: { $0.id == workspace.selectedRule }),
+        if let rule = workspace.resolved?.catalog.first(where: { $0.id == workspace.selectedRule }),
            let setting = workspace.setting {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -156,11 +156,28 @@ struct LintRuleEditor: View {
                             }
                         }
                     }
-                    if workspace.scope == "project" {
+                    if let fetcher = workspace.override("fetcher")?.stringValue {
+                        group("Installation") {
+                            LabeledContent("Source", value: fetcher).padding(.vertical, 13)
+                            if let version = workspace.override("version")?.stringValue {
+                                Divider()
+                                LabeledContent("Version", value: version).padding(.vertical, 13)
+                            }
+                            if let digest = workspace.override("sha256")?.stringValue {
+                                Divider()
+                                LabeledContent("SHA-256") {
+                                    Text(digest).font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.vertical, 13)
+                            }
+                        }
+                    }
+                    if workspace.draft["rules"]?[rule.id] != nil {
                         Button("Remove Rule", systemImage: "trash", role: .destructive) {
                             confirmingRemoval = true
                         }
-                        .confirmationDialog("Remove \(rule.title) from this project?",
+                        .confirmationDialog("Remove \(rule.title) from \(workspace.scope) settings?",
                                             isPresented: $confirmingRemoval, titleVisibility: .visible) {
                             Button("Remove Rule", role: .destructive) { workspace.removeRule(rule.id) }
                             Button("Cancel", role: .cancel) {}
@@ -244,7 +261,9 @@ struct LintRuleEditor: View {
                         let maximum = definition["maximum"]?.numberValue.flatMap(Int.init(exactly:)) ?? Int.max
                         TextField(title, value: count, format: .number.grouping(.never))
                             .textFieldStyle(.roundedBorder).frame(width: 90)
-                        Stepper(title, value: count, in: minimum...maximum).labelsHidden()
+                        if minimum <= maximum {
+                            Stepper(title, value: count, in: minimum...maximum).labelsHidden()
+                        }
                     case "boolean":
                         Toggle(title, isOn: Binding(
                             get: { displayed.boolValue ?? false }, set: { assign(.bool($0)) }

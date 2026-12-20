@@ -8,6 +8,7 @@ public struct FileDiffView<LeadingHeader: View>: View {
     public let fileName: String
     public let editHunks: [PreviewFile.EditHunk]
     public let gitDiffMode: PreviewFile.GitDiffMode?
+    public let gitOriginalPath: String?
     public let showFullFileDiff: Bool
     /// Pre-edit snapshot — "before" side of the snapshot-pair diff.
     public let originalContent: String?
@@ -20,7 +21,9 @@ public struct FileDiffView<LeadingHeader: View>: View {
     /// True when another thread edited this file between two turns of the
     /// current thread; instructs `buildThreadEditDiff` to isolate this thread's hunks.
     public let preferHunks: Bool
+    private let diffLoader: (@Sendable () async -> [DiffLine])?
     private let showsDiffBadge: Bool
+    private let showsCloseButton: Bool
     private let onQueueFeedback: (@MainActor (String) -> Bool)?
     private let onClose: (() -> Void)?
     private let leadingHeader: () -> LeadingHeader
@@ -38,26 +41,32 @@ public struct FileDiffView<LeadingHeader: View>: View {
         fileName: String,
         editHunks: [PreviewFile.EditHunk] = [],
         gitDiffMode: PreviewFile.GitDiffMode? = nil,
+        gitOriginalPath: String? = nil,
         showFullFileDiff: Bool = false,
         originalContent: String? = nil,
         modifiedContent: String? = nil,
         preferHunks: Bool = false,
         showsDiffBadge: Bool = true,
+        showsCloseButton: Bool = true,
         onQueueFeedback: (@MainActor (String) -> Bool)? = nil,
         onClose: (() -> Void)? = nil,
+        diffLoader: (@Sendable () async -> [DiffLine])? = nil,
         @ViewBuilder leadingHeader: @escaping () -> LeadingHeader
     ) {
         self.filePath = filePath
         self.fileName = fileName
         self.editHunks = editHunks
         self.gitDiffMode = gitDiffMode
+        self.gitOriginalPath = gitOriginalPath
         self.showFullFileDiff = showFullFileDiff
         self.originalContent = originalContent
         self.modifiedContent = modifiedContent
         self.preferHunks = preferHunks
         self.showsDiffBadge = showsDiffBadge
+        self.showsCloseButton = showsCloseButton
         self.onQueueFeedback = onQueueFeedback
         self.onClose = onClose
+        self.diffLoader = diffLoader
         self.leadingHeader = leadingHeader
     }
 
@@ -73,12 +82,16 @@ public struct FileDiffView<LeadingHeader: View>: View {
         }
         .background(ClaudeTheme.background)
         .background {
-            Button("", action: close)
-                .keyboardShortcut(.escape, modifiers: [])
-                .opacity(0)
-                .allowsHitTesting(false)
+            if showsCloseButton {
+                Button("", action: close)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .opacity(0)
+                    .allowsHitTesting(false)
+            }
         }
-        .task(id: filePath) { await loadDiff() }
+        .task(id: "\(filePath)-\(gitDiffMode.map { "\($0)" } ?? "none")-\(gitOriginalPath ?? "")-\(showFullFileDiff)") {
+            await loadDiff()
+        }
     }
 
     private func close() {
@@ -146,15 +159,17 @@ public struct FileDiffView<LeadingHeader: View>: View {
                 .help(isCopied ? "Copied" : "Copy")
             }
 
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: ClaudeTheme.messageSize(11), weight: .medium))
-                    .foregroundStyle(ClaudeTheme.textSecondary)
-                    .frame(width: 22, height: 22)
-                    .background(ClaudeTheme.surfaceSecondary, in: Circle())
+            if showsCloseButton {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: ClaudeTheme.messageSize(11), weight: .medium))
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .frame(width: 22, height: 22)
+                        .background(ClaudeTheme.surfaceSecondary, in: Circle())
+                }
+                .buttonStyle(.borderless)
+                .focusable(false)
             }
-            .buttonStyle(.borderless)
-            .focusable(false)
         }
         .frame(minHeight: 28)
         .padding(.horizontal, 10)
@@ -277,6 +292,11 @@ public struct FileDiffView<LeadingHeader: View>: View {
         navigationState = .empty
         defer { isLoading = false }
 
+        if let diffLoader {
+            diffLines = await diffLoader()
+            return
+        }
+
         // Snapshot-pair path: both originalContent and modifiedContent were
         // captured from disk at the right moments (pre-first-edit and
         // post-each-edit). Diff them directly — no view-time disk read, no
@@ -339,35 +359,60 @@ public struct FileDiffView<LeadingHeader: View>: View {
             return
         }
 
-        let workDir = URL(fileURLWithPath: filePath).deletingLastPathComponent().path
         if case .untracked = gitDiffMode {
-            let contents = (try? String(contentsOfFile: filePath, encoding: .utf8)) ?? ""
-            let hunks = [PreviewFile.EditHunk(oldString: "", newString: contents)]
+            let path = filePath
+            let fullFile = showFullFileDiff
             diffLines = await Task.detached(priority: .userInitiated) {
-                DiffComputation.buildEditDiffLines(from: hunks)
+                let contents = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+                if fullFile {
+                    return DiffComputation.buildSnapshotDiffLines(original: "", current: contents)
+                }
+                let hunks = [PreviewFile.EditHunk(oldString: "", newString: contents)]
+                return DiffComputation.buildEditDiffLines(from: hunks)
             }.value
             return
         }
+        let workDir = Self.existingDirectory(for: filePath)
+        let contextArgs = showFullFileDiff ? ["-U999999"] : []
         let raw: String
         switch gitDiffMode {
         case .unstaged:
-            raw = await GitHelper.run(["diff", "--", filePath], at: workDir) ?? ""
+            raw = await GitHelper.run(["diff", "--no-color"] + contextArgs + ["--", filePath], at: workDir) ?? ""
         case .staged:
-            raw = await GitHelper.run(["diff", "--cached", "--", filePath], at: workDir) ?? ""
+            let paths = [filePath] + (gitOriginalPath.map { [$0] } ?? [])
+            let renameArgs = gitOriginalPath != nil ? ["-M"] : []
+            raw = await GitHelper.run(["diff", "--cached", "--no-color"] + renameArgs + contextArgs + ["--"] + paths, at: workDir) ?? ""
         case .untracked:
             raw = ""
         case .none:
-            if let r1 = await GitHelper.run(["diff", "HEAD", "--", filePath], at: workDir) {
+            if let r1 = await GitHelper.run(["diff", "--no-color"] + contextArgs + ["HEAD", "--", filePath], at: workDir) {
                 raw = r1
-            } else if let r2 = await GitHelper.run(["diff", "--", filePath], at: workDir) {
+            } else if let r2 = await GitHelper.run(["diff", "--no-color"] + contextArgs + ["--", filePath], at: workDir) {
                 raw = r2
             } else {
-                raw = await GitHelper.run(["show", "HEAD", "--", filePath], at: workDir) ?? ""
+                raw = await GitHelper.run(["show", "--no-color", "--format="] + contextArgs + ["HEAD", "--", filePath], at: workDir) ?? ""
             }
         }
+        let fullFile = showFullFileDiff
         diffLines = await Task.detached(priority: .userInitiated) {
-            DiffComputation.parseUnifiedDiff(raw)
+            fullFile
+                ? DiffComputation.parseFullFileUnifiedDiff(raw)
+                : DiffComputation.parseUnifiedDiff(raw)
         }.value
+    }
+
+    private static func existingDirectory(for filePath: String) -> String {
+        let fallback = URL(fileURLWithPath: filePath).deletingLastPathComponent().path
+        var url = URL(fileURLWithPath: fallback)
+        let fileManager = FileManager.default
+        var isDir: ObjCBool = false
+        while url.path != "/" {
+            if fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                return url.path
+            }
+            url.deleteLastPathComponent()
+        }
+        return fallback
     }
 }
 
@@ -377,26 +422,32 @@ public extension FileDiffView where LeadingHeader == EmptyView {
         fileName: String,
         editHunks: [PreviewFile.EditHunk] = [],
         gitDiffMode: PreviewFile.GitDiffMode? = nil,
+        gitOriginalPath: String? = nil,
         showFullFileDiff: Bool = false,
         originalContent: String? = nil,
         modifiedContent: String? = nil,
         preferHunks: Bool = false,
         showsDiffBadge: Bool = true,
+        showsCloseButton: Bool = true,
         onQueueFeedback: (@MainActor (String) -> Bool)? = nil,
-        onClose: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil,
+        diffLoader: (@Sendable () async -> [DiffLine])? = nil
     ) {
         self.init(
             filePath: filePath,
             fileName: fileName,
             editHunks: editHunks,
             gitDiffMode: gitDiffMode,
+            gitOriginalPath: gitOriginalPath,
             showFullFileDiff: showFullFileDiff,
             originalContent: originalContent,
             modifiedContent: modifiedContent,
             preferHunks: preferHunks,
             showsDiffBadge: showsDiffBadge,
+            showsCloseButton: showsCloseButton,
             onQueueFeedback: onQueueFeedback,
-            onClose: onClose
+            onClose: onClose,
+            diffLoader: diffLoader
         ) {
             EmptyView()
         }

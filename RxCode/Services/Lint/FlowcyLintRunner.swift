@@ -100,6 +100,54 @@ actor FlowcyLintRunner {
         return try await withConnection { try await $0.scan(id, params, onFinding: onFinding) }
     }
 
+    // Keep networking, digest verification and policy locking in the same
+    // runner used by the CLI. Older versions can still edit local rules.
+    private func registry<T: Decodable & Sendable>(
+        _ operation: String, in context: LintRegistryContext, _ arguments: [String: JSONValue] = [:]
+    ) async throws -> T {
+        var params = arguments
+        params["root"] = .string(context.root)
+        params["scope"] = .string(context.scope)
+        params["projectOnly"] = .bool(context.projectOnly)
+        if let revision = context.revision { params["revision"] = .string(revision) }
+        do {
+            return try await withConnection { try await $0.request("registry/" + operation, params) }
+        } catch let error as LintRunnerError where error.code == -32601 {
+            throw LintRunnerError(message: "Update Flowcy Lint in Settings to browse the rule registry.", code: error.code)
+        }
+    }
+
+    func registrySources(in context: LintRegistryContext) async throws -> [LintRegistrySource] {
+        try await registry("sources", in: context)
+    }
+
+    func searchRegistry(
+        in context: LintRegistryContext, fetcher: String, query: String, page: Int
+    ) async throws -> LintRegistryPage {
+        try await registry("search", in: context, [
+            "fetcher": .string(fetcher), "query": .string(query), "page": .number(Double(page)), "pageSize": 10
+        ])
+    }
+
+    func installRule(
+        _ rule: LintRegistryRule, from fetcher: String, in context: LintRegistryContext
+    ) async throws -> LintRegistryRule {
+        try await registry("install", in: context, [
+            "rule": .string(rule.id), "fetcher": .string(fetcher), "sha256": .string(rule.sha256)
+        ])
+    }
+
+    func addSource(_ source: LintRegistrySource, in context: LintRegistryContext) async throws -> [LintRegistrySource] {
+        var params: [String: JSONValue] = ["name": .string(source.name), "location": .string(source.location)]
+        if let url = source.url { params["url"] = .string(url) }
+        if let repo = source.repo { params["repo"] = .string(repo) }
+        return try await registry("add", in: context, params)
+    }
+
+    func removeSource(_ name: String, in context: LintRegistryContext) async throws -> [LintRegistrySource] {
+        try await registry("remove", in: context, ["name": .string(name)])
+    }
+
     func previewSplit(root: String, path: String, limit: Int) async throws -> LintSplit {
         try await withConnection {
             try await $0.request("split/preview", [
@@ -229,9 +277,14 @@ private actor LintConnection {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["serve", "--stdio"]
-        if let path, !path.isEmpty {
-            process.environment = ProcessInfo.processInfo.environment.merging(["PATH": path]) { _, path in path }
+        var environment = ProcessInfo.processInfo.environment
+        if let path, !path.isEmpty { environment["PATH"] = path }
+        #if DEBUG
+        if environment["FLOWCYLINT_REGISTRY"] == nil {
+            environment["FLOWCYLINT_REGISTRY"] = "http://127.0.0.1:3000"
         }
+        #endif
+        process.environment = environment
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout

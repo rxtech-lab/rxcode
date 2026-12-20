@@ -15,6 +15,7 @@ struct ProjectLintSheet: View {
     @Environment(\.openSettings) private var openSettings
     @State private var search = ""
     @State private var addingRule = false
+    @State private var browsingRegistry = false
     @State private var showingResults = false
     @State private var editingSource = false
     @State private var discardAction: (() -> Void)?
@@ -86,6 +87,13 @@ struct ProjectLintSheet: View {
                         }
                     }
                 }
+                if mode == .settings, installation.version != nil {
+                    ToolbarItem {
+                        Button("Rule Registry…", systemImage: "shippingbox") { browsingRegistry = true }
+                            .help("Search and install rules or add sources")
+                            .disabled(workspace.busy)
+                    }
+                }
                 if mode == .settings, canUsePolicy {
                     ToolbarItem {
                         Menu {
@@ -143,6 +151,13 @@ struct ProjectLintSheet: View {
             if !presented { search = "" }
         }
         .onDisappear { workspace.stop() }
+        .sheet(isPresented: $browsingRegistry) {
+            LintRuleRegistry(workspace: workspace, projectName: projectName) { id in
+                search = ""
+                showingResults = false
+                workspace.selectedRule = id
+            }
+        }
         .sheet(isPresented: $addingRule) {
             LintRulePicker(workspace: workspace, projectName: projectName)
         }
@@ -196,6 +211,8 @@ struct ProjectLintSheet: View {
                         Button("Add Rule", systemImage: "plus") { addingRule = true }
                             .buttonStyle(.borderedProminent)
                             .disabled(workspace.busy || workspace.availableRules.isEmpty)
+                        Button("Browse Registry…", systemImage: "shippingbox") { browsingRegistry = true }
+                            .disabled(workspace.busy)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

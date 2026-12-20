@@ -45,7 +45,9 @@ extension MobileAppState {
                                           ok: true, body: try FeatureNavigationUITestSupport.response(op))
         }
         #endif
-        if usesCloudTasks && domain != .debates {
+        // Project chats always run on the paired Mac, even with cloud task boards.
+        let requiresMac = domain == .debates || op == .chatReasoningLevels || op == .updateChatModel
+        if usesCloudTasks && !requiresMac {
             let request = AutopilotRequestPayload(domain: domain, operation: op, body: bodyData)
             let body = try await FlowcyDirectService().perform(op, request: request)
             return AutopilotResultPayload(clientRequestID: request.clientRequestID, domain: request.domain,

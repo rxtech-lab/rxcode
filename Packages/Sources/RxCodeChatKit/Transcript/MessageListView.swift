@@ -59,20 +59,7 @@ struct MessageListView: View {
     @State private var scrollRequestTask: Task<Void, Never>?
 
     var body: some View {
-        // Keep the status stationary while text wraps and tool cards resize.
-        VStack(alignment: .leading, spacing: 0) {
-            messageList
-            if shouldShowEndLoadingIndicator {
-                StreamingIndicatorView(
-                    isThinking: chatBridge.isThinking,
-                    startDate: chatBridge.streamingStartDate,
-                    agentProvider: chatBridge.agentProvider,
-                    outputTokens: chatBridge.liveOutputTokens
-                )
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-            }
-        }
+        messageList
     }
 
     private var messageList: some View {
@@ -267,6 +254,10 @@ struct MessageListView: View {
             }
         }
 
+        if shouldShowEndLoadingIndicator {
+            items.append(.accessory(.init(id: "desktop-end-loading-indicator", kind: .loadingNext)))
+        }
+
         if isAgentConversation {
             if !chatBridge.hasPendingPlanDecision,
                ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: chatBridge.isStreaming) {
@@ -294,6 +285,8 @@ struct MessageListView: View {
             Color.clear.frame(height: 16)
         case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
             AgentTypingBubble()
+        case .loadingNext, .streamingIndicator:
+            StreamingIndicatorRow(bridge: chatBridge)
         case .endActions:
             HStack(alignment: .center, spacing: 8) {
                 Spacer(minLength: 0)
@@ -304,7 +297,7 @@ struct MessageListView: View {
             // Assistant bubbles reserve 40pt on the trailing edge; line the
             // actions up with their hover copy button.
             .padding(.trailing, 40)
-        case .loadingPrevious, .loadingNext, .streamingIndicator, .outgoingText, .custom:
+        case .loadingPrevious, .outgoingText, .custom:
             EmptyView()
         }
     }
@@ -416,6 +409,23 @@ struct MessageListView: View {
 
     private func logScrollState(_ label: String) {
         PerformanceDiagnostics.increment("chat.scroll_state.\(label)")
+    }
+}
+
+/// Observe token and thinking updates inside the hosted row so they don't refresh the list.
+private struct StreamingIndicatorRow: View {
+    let bridge: ChatBridge
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            StreamingIndicatorView(
+                isThinking: bridge.isThinking,
+                startDate: bridge.streamingStartDate,
+                agentProvider: bridge.agentProvider,
+                outputTokens: bridge.liveOutputTokens
+            )
+            Spacer(minLength: 40)
+        }
     }
 }
 #endif

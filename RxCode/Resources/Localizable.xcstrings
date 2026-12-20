@@ -421,6 +421,16 @@
         }
       }
     },
+    "%@ · %@ settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ settings"
+          }
+        }
+      }
+    },
     "%@ · %@ tokens" : {
       "localizations" : {
         "zh-Hans" : {
@@ -889,6 +899,9 @@
 
     },
     "%@ saves preferences, facts and decisions here as you talk." : {
+
+    },
+    "%@ settings" : {
 
     },
     "%@ Studio Setup" : {
@@ -1734,6 +1747,9 @@
         }
       }
     },
+    "%lld rules" : {
+
+    },
     "%lld running" : {
 
     },
@@ -2231,6 +2247,9 @@
 
     },
     "1 relationship" : {
+
+    },
+    "1 rule" : {
 
     },
     "1 task" : {
@@ -2962,6 +2981,9 @@
         }
       }
     },
+    "Add a registry or GitHub release" : {
+
+    },
     "Add a relay server" : {
       "localizations" : {
         "ko" : {
@@ -3653,6 +3675,9 @@
         }
       }
     },
+    "Add Source…" : {
+
+    },
     "Add Task…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3662,6 +3687,9 @@
           }
         }
       }
+    },
+    "Add this cached rule to the policy" : {
+
     },
     "Add to .gitignore…" : {
 
@@ -3840,6 +3868,9 @@
 
     },
     "Adding worktree…" : {
+
+    },
+    "Address" : {
 
     },
     "Address name" : {
@@ -6455,6 +6486,9 @@
     "Browse Registry Tags" : {
 
     },
+    "Browse Registry…" : {
+
+    },
     "Browse Tags" : {
 
     },
@@ -8890,6 +8924,9 @@
     "Configuration incomplete" : {
 
     },
+    "Configure" : {
+
+    },
     "Configure %@ Options" : {
 
     },
@@ -11133,6 +11170,9 @@
       }
     },
     "Default Project Scope" : {
+
+    },
+    "Default severity" : {
 
     },
     "Default task agent" : {
@@ -15282,6 +15322,9 @@
     "Flowcy Lint Required" : {
 
     },
+    "Flowcy Lint will verify this WebAssembly module and enable it in your %@ policy. This saves the change immediately." : {
+
+    },
     "Flowcy project" : {
       "localizations" : {
         "ko" : {
@@ -16037,6 +16080,9 @@
       }
     },
     "GitHub Actions fails on a project's current branch." : {
+
+    },
+    "GitHub release" : {
 
     },
     "GitHub Repository" : {
@@ -17280,6 +17326,9 @@
         }
       }
     },
+    "Inputs" : {
+
+    },
     "Insert Example" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17578,6 +17627,9 @@
       }
     },
     "Install…" : {
+
+    },
+    "Installation" : {
 
     },
     "Installation Failed" : {
@@ -19100,6 +19152,9 @@
           }
         }
       }
+    },
+    "Loading rules…" : {
+
     },
     "Loading server details…" : {
 
@@ -21488,6 +21543,9 @@
           }
         }
       }
+    },
+    "Next Page" : {
+
     },
     "Next run %@" : {
 
@@ -24752,6 +24810,16 @@
         }
       }
     },
+    "Page %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Page %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "Pages" : {
 
     },
@@ -25741,6 +25809,9 @@
 
     },
     "Previews and speech use your Flowcy account allowance." : {
+
+    },
+    "Previous Page" : {
 
     },
     "Previously assigned Mac" : {
@@ -27039,6 +27110,9 @@
     "Refresh setup" : {
 
     },
+    "Refresh sources and rules" : {
+
+    },
     "Refresh tools" : {
 
     },
@@ -27134,6 +27208,12 @@
 
     },
     "Registry Unavailable" : {
+
+    },
+    "Registry Update Failed" : {
+
+    },
+    "Registry URL" : {
 
     },
     "registry.example.com:5000" : {
@@ -27485,13 +27565,20 @@
     "Remove %@ and its bubble" : {
 
     },
+    "Remove %@ from %@ settings?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ from %2$@ settings?"
+          }
+        }
+      }
+    },
     "Remove %@ from RxCode?" : {
 
     },
     "Remove %@ from this Mac?" : {
-
-    },
-    "Remove %@ from this project?" : {
 
     },
     "Remove %@?" : {
@@ -27673,6 +27760,9 @@
     "Remove saved credentials for this server?" : {
 
     },
+    "Remove Source…" : {
+
+    },
     "Remove Tag" : {
       "localizations" : {
         "zh-Hans" : {
@@ -27774,6 +27864,9 @@
           }
         }
       }
+    },
+    "Remove this source from the %@ policy? Rules that use it must be removed first." : {
+
     },
     "Remove Variable" : {
       "localizations" : {
@@ -28128,6 +28221,9 @@
       }
     },
     "Repository access" : {
+
+    },
+    "Repository and tag" : {
 
     },
     "Repository unavailable" : {
@@ -28602,6 +28698,9 @@
     "Review Access" : {
 
     },
+    "Review and install %@" : {
+
+    },
     "Review approval" : {
 
     },
@@ -28855,6 +28954,12 @@
           }
         }
       }
+    },
+    "Rule Registry" : {
+
+    },
+    "Rule Registry…" : {
+
     },
     "Rules" : {
 
@@ -29458,6 +29563,9 @@
         }
       }
     },
+    "rxtech-lab/flowcylint:v1.0.0" : {
+
+    },
     "Safe actions run and risky ones ask first. Claude and Codex judge this with their own auto modes. ACP agents use their own auto mode when they have one, otherwise RxCode's Auto Review." : {
       "localizations" : {
         "ko" : {
@@ -29566,6 +29674,9 @@
 
     },
     "Save Version" : {
+
+    },
+    "Save your edits before installing rules or changing sources." : {
 
     },
     "Saved" : {
@@ -30049,6 +30160,9 @@
       }
     },
     "Search agents and models" : {
+
+    },
+    "Search and install rules or add sources" : {
 
     },
     "Search Docs" : {
@@ -31483,6 +31597,9 @@
       }
     },
     "SHA" : {
+
+    },
+    "SHA-256" : {
 
     },
     "Share of each limit a million tokens uses. Tokens are input and output tokens, including cache writes; cache reads aren't counted. Larger models cost more for the same tokens; for light tasks a cheaper model usually does the job and leaves more room. 0% means the limit didn't move, which is common for the 7-day limit." : {
@@ -33048,6 +33165,9 @@
     "Source control" : {
 
     },
+    "Source type" : {
+
+    },
     "Source Unavailable" : {
 
     },
@@ -34380,6 +34500,9 @@
       }
     },
     "TCP ports must be between 1 and 65535. Only this Mac can connect at 127.0.0.1." : {
+
+    },
+    "team" : {
 
     },
     "Team" : {
@@ -37213,6 +37336,9 @@
       }
     },
     "Use a token with read access instead of signing in in the browser. It is stored in your Keychain." : {
+
+    },
+    "Use a trusted source. Its address will be saved in your %@ policy." : {
 
     },
     "Use a unique name and an HTTPS address without credentials, query parameters or fragments. Helm saves the repository on this Mac and downloads its chart index." : {

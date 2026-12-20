@@ -35,6 +35,7 @@ public struct ChatTransientToolSummaryView: View {
     /// The outcome the agent reported when it finished this activity.
     var completionTitle: String?
     @State private var isExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(tools: [ToolCall], isStreaming: Bool = false, completionTitle: String? = nil) {
         self.tools = tools
@@ -43,68 +44,32 @@ public struct ChatTransientToolSummaryView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
                     isExpanded.toggle()
                 }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: completionTitle == nil ? "eye.slash" : "checkmark.circle")
-                        .font(.system(size: ClaudeTheme.messageSize(13)))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                        // Both icons share one width so stacked group titles line up.
-                        .frame(width: ClaudeTheme.messageSize(18))
-                    Group {
-                        if let completionTitle {
-                            Text(verbatim: completionTitle)
-                        } else if let latest = tools.last {
-                            ToolActionLabel(latest)
-                        } else {
-                            Text("Tool calls")
-                        }
-                    }
-                    .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
-                    .foregroundStyle(ClaudeTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    Text(tools.count == 1 ? "1 tool call" : "\(tools.count) tool calls")
-                        .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .modifier(ToolGroupCountTransition(count: tools.count))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: ClaudeTheme.messageSize(10), weight: .medium))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                    ToolGroupFileChangesView(tools: tools)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                ToolActivityHeader(tools: tools, isStreaming: isStreaming,
+                                   completionTitle: completionTitle, isExpanded: isExpanded)
             }
             .buttonStyle(.plain)
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("tool-calls-toggle")
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(tools, id: \.id) { toolCall in
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(tools) { toolCall in
                         ToolResultView(toolCall: toolCall, isMessageStreaming: isStreaming)
-                            .transition(.asymmetric(
-                                insertion: .opacity.combined(with: .move(edge: .top)),
-                                removal: .opacity
-                            ))
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .move(edge: .top)),
-                    removal: .opacity.combined(with: .move(edge: .top))
-                ))
+                .padding(.leading, 23)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(ClaudeTheme.divider).frame(width: 1.5).padding(.leading, 13)
+                }
+                .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: isExpanded)
     }
 }
 
@@ -114,17 +79,14 @@ struct ActivityCompletionRow: View {
     let directive: AgentDirective
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: ClaudeTheme.messageSize(13)))
-                .foregroundStyle(ClaudeTheme.textTertiary)
-                .frame(width: ClaudeTheme.messageSize(18))
+        HStack(spacing: 9) {
+            ToolActivityIcon(symbol: "checkmark", status: .succeeded)
             Text(verbatim: directive.displayTitle)
-                .font(.system(size: ClaudeTheme.messageSize(13), weight: .medium))
+                .font(.system(size: ClaudeTheme.messageSize(14), weight: .medium))
                 .foregroundStyle(ClaudeTheme.textSecondary)
                 .lineLimit(2)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("activity-completion")

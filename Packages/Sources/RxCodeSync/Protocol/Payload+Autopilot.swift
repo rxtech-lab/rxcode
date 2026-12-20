@@ -35,6 +35,8 @@ public enum AutopilotDomain: String, Codable, Sendable {
 /// directly. Grouped by domain in declaration order.
 public enum AutopilotOp: String, Codable, Sendable {
     case debate
+    case chatReasoningLevels
+    case updateChatModel
 
     // Account
     case accountStatus

@@ -255,7 +255,8 @@ extension AppState {
         changedFileCount: Int?
     ) -> RxCodeSync.SessionSummary {
         let state = stateForSession(summary.id)
-        let provider = state.agentProvider ?? summary.agentProvider ?? selectedAgentProvider
+        let provider = state.agentProvider ?? summary.agentProvider
+        let agentID = agentOwning(projectId: summary.projectId)?.agent.id
         let sendMode: QueuedSendMode
         if state.isStreaming, !state.queueDispatchInProgress {
             let steer = canSteer(sessionID: summary.id, fallbackProvider: provider)
@@ -282,8 +283,13 @@ extension AppState {
             changedFileCount: changedFileCount,
             queuedSendMode: sendMode,
             voiceProvider: localStudioKind(state.model ?? summary.model ?? "", provider: provider).isStudio ? nil : provider,
-            agentProfileID: agentOwning(projectId: summary.projectId)?.agent.id,
-            voiceWorkspaceID: activeWorkspace.id
+            agentProfileID: agentID,
+            voiceWorkspaceID: activeWorkspace.id,
+            chatModel: agentID != nil ? nil : MobileChatModel(
+                provider: provider,
+                model: state.model ?? summary.model ?? fallbackModel(for: provider, project: sessionProject(id: summary.projectId)),
+                effort: state.effort(fallingBackTo: summary.effort)
+            )
         )
     }
 

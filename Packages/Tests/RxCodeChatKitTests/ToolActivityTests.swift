@@ -7,6 +7,33 @@ import RxCodeCore
 
 @MainActor
 struct ToolActivityTests {
+    @Test func thinkingKeepsProviderLabelAndTokenCountInOneRow() throws {
+        let reasoning = StreamingIndicatorView(isThinking: true, agentProvider: .codex, outputTokens: 1420)
+        let labels = try reasoning.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        #expect(labels.contains("Reasoning"))
+        #expect(labels.contains("1.4k"))
+        #expect(try reasoning.inspect().findAll(ViewType.ProgressView.self).isEmpty)
+
+        let thinking = StreamingIndicatorView(isThinking: true)
+        #expect(try thinking.inspect().find(text: "Thinking").string() == "Thinking")
+        let responding = StreamingIndicatorView(isThinking: false)
+        #expect(try responding.inspect().findAll(ViewType.Text.self).isEmpty)
+    }
+
+    @Test func desktopGroupKeepsFailuresVisibleWhileAnotherToolRuns() throws {
+        let view = ChatTransientToolSummaryView(tools: [
+            ToolCall(id: "failure", name: "Bash", result: "Permission denied", isError: true),
+            ToolCall(id: "live", name: "Read")
+        ], isStreaming: true)
+        let inspected = try view.inspect()
+        let labels = inspected.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        #expect(labels.contains("Reading a file"))
+        #expect(labels.contains("2 tool calls"))
+        #expect(labels.contains("1 failed"))
+        #expect(!labels.contains("Permission denied"))
+        #expect(try inspected.find(ToolActivityIcon.self).actualView().status == .running)
+    }
+
     @Test func localModelWhitespaceDoesNotSplitActiveToolFromCompletedTools() throws {
         let names = ["question", "bash", "question", "bash"]
         var messages = names.enumerated().map { index, name in

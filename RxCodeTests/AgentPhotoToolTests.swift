@@ -1,6 +1,7 @@
 import CryptoKit
 import ImageIO
 import RxCodeCore
+import RxCodeSync
 import XCTest
 @testable import RxCode
 
@@ -18,6 +19,55 @@ private actor PhotoUploadCalls {
 final class AgentPhotoToolTests: XCTestCase {
     private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lm1sAAAAASUVORK5CYII=")!
     private let photoToolName = IDEToolRegistry.sendAttachmentTool.name
+
+    func testLinkedPreviewReadsOnlyTheNamedExternalImage() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let project = folder.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let photo = folder.appendingPathComponent("outside photo.png")
+        try png.write(to: photo)
+        let alias = folder.appendingPathComponent("alias.png")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: photo)
+        try Data("not an image".utf8).write(to: folder.appendingPathComponent("text.png"))
+        let reply = ChatMessage(role: .assistant, content: """
+            [Preview](<\(photo.path)>) ![Relative](../outside%20photo.png)
+            [Alias](../alias.png) [Invalid](../text.png)
+            """)
+        func read(_ path: String) throws -> Data {
+            try AppState.readLinkedChatImage(path, in: reply, base: project)
+        }
+        XCTAssertEqual(try read(photo.path), png)
+        XCTAssertEqual(try read("../outside photo.png"), png)
+        XCTAssertThrowsError(try read("../alias.png"))
+        XCTAssertThrowsError(try read("../text.png"))
+        XCTAssertThrowsError(try read("./../outside photo.png"))
+
+        let (state, summary) = makeState(folder: project)
+        state.updateState(summary.id) { $0.messages = [reply] }
+        let uploads = PhotoUploadCalls()
+        let reference = makeReference()
+        state.agentPhotoUploader = { bytes in
+            await uploads.record(bytes)
+            return reference
+        }
+        func fetch(preview: Bool?) async throws -> AgentResultPayload {
+            try await state.performPhoneAgentRequest(.init(operation: .fetchChatImage, chatImage: .init(
+                sessionID: summary.id, messageID: reply.id, path: photo.path, isLinkPreview: preview
+            )))
+        }
+        do {
+            _ = try await fetch(preview: nil)
+            XCTFail("Automatic thumbnail requests must stay inside the workspace")
+        } catch {}
+        let sent = ToolCall(id: "linked-photo", name: "ide__agent_send_text",
+                            input: ["text": .string(reply.content)], result: "Sent.")
+        state.updateState(summary.id) { $0.messages[0].blocks = [.toolCall(sent)] }
+        let result = try await fetch(preview: true)
+        XCTAssertEqual(result.attachment?.ticket, reference.ticket)
+        let uploaded = await uploads.data
+        XCTAssertEqual(uploaded, [png])
+    }
 
     func testRegisteredToolDispatchSendsOneNativeMessageAndRestoresClaudeHistory() async throws {
         let folder = try makeTempFolder()

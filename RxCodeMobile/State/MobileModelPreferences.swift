@@ -3,6 +3,34 @@ import RxCodeCore
 import RxCodeSync
 
 extension MobileSettingsSnapshot {
+    /// Flat model list synced from the desktop. Used only as a fallback when the
+    /// paired desktop is too old to send structured `modelSections`.
+    private var flatModels: [AgentModel] {
+        availableModels ?? []
+    }
+
+    /// Model picker sections mirroring the desktop layout: Claude Code, Codex,
+    /// and one section per enabled ACP client. Falls back to grouping the flat
+    /// model list by provider when paired with a desktop that predates
+    /// `modelSections` in the sync protocol.
+    var pickerSections: [AgentModelSection] {
+        if let sections = modelSections, !sections.isEmpty {
+            return sections
+        }
+        var seen: [AgentProvider] = []
+        for model in flatModels where !seen.contains(model.provider) {
+            seen.append(model.provider)
+        }
+        return seen.map { provider in
+            AgentModelSection(
+                id: provider.rawValue,
+                title: provider.displayNameText,
+                provider: provider,
+                models: flatModels.filter { $0.provider == provider }
+            )
+        }
+    }
+
     func reasoningLevels(for provider: AgentProvider?, model: String?) -> [ReasoningLevel] {
         guard let provider, let model else { return [] }
         return reasoningLevelsByModel?[AgentModel.key(for: model, provider: provider)] ?? []

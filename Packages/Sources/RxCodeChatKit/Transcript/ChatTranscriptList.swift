@@ -302,6 +302,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
     private let accessibilityIdentifier: String?
     private let messageImages: ((ChatMessage, String) -> AnyView)?
     private let agentPhoto: ((ChatMessage, AgentPhotoReference) -> AnyView)?
+    private let openImageLink: ((ChatImageLink) -> Bool)?
     private let accessoryContent: (ChatTranscriptAccessory) -> AccessoryContent
 
     public init(
@@ -318,6 +319,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         accessibilityIdentifier: String? = nil,
         messageImages: ((ChatMessage, String) -> AnyView)? = nil,
         agentPhoto: ((ChatMessage, AgentPhotoReference) -> AnyView)? = nil,
+        openImageLink: ((ChatImageLink) -> Bool)? = nil,
         @ViewBuilder accessoryContent: @escaping (ChatTranscriptAccessory) -> AccessoryContent
     ) {
         self.items = items
@@ -333,6 +335,7 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         self.accessibilityIdentifier = accessibilityIdentifier
         self.messageImages = messageImages
         self.agentPhoto = agentPhoto
+        self.openImageLink = openImageLink
         self.accessoryContent = accessoryContent
     }
 
@@ -503,9 +506,12 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         case .message(let message):
             ChatTranscriptMessageRow(item: item, mobileImages: messageImages, agentPhoto: agentPhoto)
                 .equatable()
+                #if os(iOS)
+                .modifier(ChatImageLinkHandler(preview: openImageLink, message: message))
+                #endif
                 // UIKit can assign the same hosting cell to another message on scroll.
                 .id(message.id)
-                .transition(message.agentPhoto != nil || (messageImages != nil && !message.localChatImagePaths.isEmpty)
+                .transition(message.agentPhoto != nil || (messageImages != nil && !message.attachedChatImagePaths.isEmpty)
                             ? .identity : messageFadeTransition(role: message.role))
         case .transientGroup:
             ChatTranscriptMessageRow(item: item)
@@ -614,12 +620,9 @@ struct ChatTranscriptMessageRow: View, Equatable {
             } else {
                 VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
                     ChatMessageBubble(message: message)
-                        .environment(\.chatImagePreview, mobileImages.map { images in { images(message, $0) } })
                     if let photo = message.agentPhoto, let agentPhoto { agentPhoto(message, photo) }
                     if let mobileImages {
-                        // Images grouped into a stack already show inside the message.
-                        let stacked = Self.stackedImagePaths(in: message)
-                        ForEach(message.localChatImagePaths.filter { !stacked.contains($0) }, id: \.self) { path in
+                        ForEach(message.attachedChatImagePaths, id: \.self) { path in
                             mobileImages(message, path)
                         }
                     }
@@ -632,12 +635,6 @@ struct ChatTranscriptMessageRow: View, Equatable {
             EmptyView()
         }
     }
-
-    static func stackedImagePaths(in message: ChatMessage) -> Set<String> {
-        guard message.role == .assistant else { return [] }
-        return Set(message.blocks.compactMap(\.text).flatMap(MarkdownImageStacks.stackedImagePaths(in:)))
-    }
-
 }
 
 extension ChatMessage {

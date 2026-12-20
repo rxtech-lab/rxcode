@@ -306,7 +306,9 @@ extension MobileAppState {
                 attention: current.attention,
                 progress: current.progress,
                 queuedMessages: current.queuedMessages,
-                queuedSendMode: current.queuedSendMode
+                queuedSendMode: current.queuedSendMode,
+                voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
+                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
             )
         }
         await sendThreadAction(sessionID: sessionID, action: .rename, newTitle: trimmed)
@@ -329,7 +331,9 @@ extension MobileAppState {
                 attention: current.attention,
                 progress: current.progress,
                 queuedMessages: current.queuedMessages,
-                queuedSendMode: current.queuedSendMode
+                queuedSendMode: current.queuedSendMode,
+                voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
+                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
             )
         }
         await sendThreadAction(sessionID: sessionID, action: .archive)

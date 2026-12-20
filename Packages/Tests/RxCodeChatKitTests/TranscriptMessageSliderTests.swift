@@ -210,6 +210,42 @@ struct TranscriptMessageSliderTests {
                 "New replies should preserve the reader's position in history.")
     }
 
+    @Test func thinkingAndLoadingShareAnInlineRow() async throws {
+        _ = NSApplication.shared
+        let bridge = ChatBridge()
+        let state = WindowState()
+        state.currentSessionId = "inline-indicator"
+        bridge.messages = [
+            ChatMessage(role: .user, content: "Check the message list performance."),
+            ChatMessage(role: .assistant, content: "I’ll check how the list scrolls as a reply grows.", isStreaming: true),
+        ]
+        bridge.isStreaming = true
+        bridge.isThinking = true
+        bridge.streamingStartDate = Date()
+        let host = NSHostingView(rootView: MessageListView().environment(bridge).environment(state))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 360),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        // The indicator follows the reply, before the native list's reserved tail.
+        let indicatorRow = bridge.messages.count + 1
+        let table = try #require(await waitForLayout(in: host) {
+            guard let table = findView(NSTableView.self, in: host) else { return false }
+            return table.numberOfRows == indicatorRow + 2 && table.rect(ofRow: indicatorRow).height > 0
+        } ? findView(NSTableView.self, in: host) : nil)
+        let scroll = try #require(table.enclosingScrollView)
+        let initialY = table.rect(ofRow: indicatorRow).minY
+        bridge.isThinking = false
+        bridge.messages[1].appendText(String(repeating: "\n\nAnother build step passed.", count: 6))
+        try #require(await waitForLayout(in: host) {
+            table.numberOfRows == indicatorRow + 2 && table.rect(ofRow: indicatorRow).minY > initialY
+        })
+        #expect(abs(scroll.frame.height - host.bounds.height) < 1)
+    }
+
     @Test func codingReplyFollowsMeasuredGrowthAndStopsForReader() async throws {
         _ = NSApplication.shared
         let bridge = ChatBridge()

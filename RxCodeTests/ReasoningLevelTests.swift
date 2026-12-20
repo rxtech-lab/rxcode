@@ -1,5 +1,6 @@
 import struct RxAgentCore.AgentModelOption
 import RxCodeCore
+import RxCodeSync
 import XCTest
 @testable import RxCode
 
@@ -35,6 +36,42 @@ final class ReasoningLevelTests: XCTestCase {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
+    }
+
+    func testPairedChatModelUpdatesOnlyOneThreadAndValidatesEffort() async throws {
+        let id = UUID().uuidString
+        let summary = ChatSession.Summary(id: id, projectId: Project.globalChatID, title: "Phone",
+                                          createdAt: .now, updatedAt: .now, isPinned: false,
+                                          model: "sonnet", effort: "low")
+        appState.allSessionSummaries = [summary]
+        appState.applyCodexCatalog([AgentModelOption(id: "astra", displayName: "Astra", reasoningLevels: .levels("high"))])
+        let selection = MobileChatModel(provider: .codex, model: "astra", effort: "high")
+        let request = MobileChatModelRequest(sessionID: id, selection: selection)
+        let data = try await appState.performMobileChatModel(request, apply: true)
+        let reply = try JSONDecoder().decode(RxCodeSync.SessionSummary.self, from: data)
+        XCTAssertEqual(reply.chatModel, selection)
+        XCTAssertEqual(appState.selectedAgentProvider, .claudeCode)
+        XCTAssertEqual(appState.stateForSession(id).model, "astra")
+        XCTAssertEqual(appState.stateForSession(id).effort, "high")
+
+        var invalid = selection
+        invalid.effort = "low"
+        do {
+            _ = try await appState.performMobileChatModel(.init(sessionID: id, selection: invalid), apply: true)
+            XCTFail("An unsupported level should be rejected")
+        } catch is AppState.MobileRemoteConfigError {}
+        XCTAssertEqual(appState.mobileSessionSummary(for: id)?.chatModel, selection)
+
+        var reset = selection
+        reset.effort = nil
+        _ = try await appState.performMobileChatModel(.init(sessionID: id, selection: reset), apply: true)
+        XCTAssertNil(appState.stateForSession(id).effort(fallingBackTo: "high"))
+        appState.updateState(id) { $0.isStreaming = true }
+        do {
+            _ = try await appState.performMobileChatModel(request, apply: true)
+            XCTFail("An active turn should retain its model and effort")
+        } catch is AppState.MobileRemoteConfigError {}
+        XCTAssertEqual(appState.mobileSessionSummary(for: id)?.chatModel, reset)
     }
 
     // MARK: - Vocabularies

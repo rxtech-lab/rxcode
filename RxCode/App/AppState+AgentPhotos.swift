@@ -130,23 +130,27 @@ extension AppState {
             let resolved = root.resolvingSymlinksInPath().standardizedFileURL.path
             guard let prefix = [lexical, resolved].map({ $0 == "/" ? "/" : $0 + "/" })
                 .first(where: { source.path.hasPrefix($0) }) else { continue }
-            let bytes: Data
-            do {
-                bytes = try ExtensionFileAccess(projectRoot: root).read(String(source.path.dropFirst(prefix.count)))
-            } catch ExtensionFileAccess.Failure.tooLarge {
-                throw IDEToolError.invalidArguments("Choose a source photo of 20 MB or less.")
-            } catch {
-                throw IDEToolError.invalidArguments("RxCode cannot read that photo in this conversation.")
-            }
-            guard let image = CGImageSourceCreateWithData(bytes as CFData, nil),
-                  let identifier = CGImageSourceGetType(image),
-                  UTType(identifier as String)?.conforms(to: .image) == true,
-                  CGImageSourceGetCount(image) > 0 else {
-                throw IDEToolError.invalidArguments("Choose a readable photo.")
-            }
-            return bytes
+            return try readPhotoData(root: root, relativePath: String(source.path.dropFirst(prefix.count)))
         }
         throw IDEToolError.invalidArguments("Choose a photo in this conversation folder or one already attached to the conversation.")
+    }
+
+    nonisolated static func readPhotoData(root: URL, relativePath: String) throws -> Data {
+        let bytes: Data
+        do {
+            bytes = try ExtensionFileAccess(projectRoot: root).read(relativePath)
+        } catch ExtensionFileAccess.Failure.tooLarge {
+            throw IDEToolError.invalidArguments("Choose a source photo of 20 MB or less.")
+        } catch {
+            throw IDEToolError.invalidArguments("RxCode cannot read that photo in this conversation.")
+        }
+        guard let image = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let identifier = CGImageSourceGetType(image),
+              UTType(identifier as String)?.conforms(to: .image) == true,
+              CGImageSourceGetCount(image) > 0 else {
+            throw IDEToolError.invalidArguments("Choose a readable photo.")
+        }
+        return bytes
     }
 
     private nonisolated static func agentPhotoMessageID(scope: UUID, parts: [String]) -> UUID {

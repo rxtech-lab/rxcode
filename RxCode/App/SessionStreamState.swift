@@ -220,6 +220,14 @@ struct SessionStreamState {
         latestStepSnapshots.merge(snapshots) { _, latest in latest }
     }
 
+    mutating func selectModel(_ id: String, provider: AgentProvider, clientID: String?) {
+        agentProvider = provider
+        model = id
+        acpClientId = clientID
+        // The CLI will report a new name when the next turn starts.
+        activeModelName = nil
+    }
+
     mutating func setEffort(_ effort: String?) {
         self.effort = effort
         hasExplicitEffort = true

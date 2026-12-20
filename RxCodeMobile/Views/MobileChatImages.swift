@@ -372,9 +372,17 @@ struct MobileChatImage: View {
             return try await AgentAttachmentTransfer.downloadAgentPhoto(remotePhoto)
         }
         if let sent = try? await Self.downloadSentCopy(transfer) { return sent }
-        let result = try await state.performAgentRequest(.init(operation: .fetchChatImage,
-            chatImage: .init(sessionID: session, messageID: messageID, path: path)), timeout: .seconds(150))
+        return try await Self.fetch(.init(sessionID: session, messageID: messageID, path: path), state: state)
+    }
+
+    static func fetch(_ request: AgentRequestPayload.ChatImage, state: MobileAppState) async throws -> Data {
+        let result = try await state.performAgentRequest(.init(operation: .fetchChatImage, chatImage: request), timeout: .seconds(150))
         guard let reference = result.attachment else { throw AgentAttachmentTransfer.TransferError.invalid }
+        #if DEBUG
+        if let fixture = UITestSupport.agentPhotoFixtureURL {
+            return try await AgentAttachmentTransfer.download(reference, from: fixture)
+        }
+        #endif
         defer {
             if reference.expiresAt == nil { Task { await AgentAttachmentTransfer.discard(reference) } }
         }
@@ -555,5 +563,93 @@ private struct MobileChatPhotoViewer: View {
             }.value
             if !Task.isCancelled { original = image }
         }
+    }
+}
+
+/// Fetch a fresh copy on tap. A linked file can change between previews.
+struct MobileLinkedImageSheet: View {
+    let link: ChatImageLink
+    let loadLocal: ((UUID, String) async throws -> Data)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(uiColor: .systemBackground)
+                if let image {
+                    MobileZoomableImage(image: image, label: link.filename, allowsDoubleTapZoom: true)
+                } else if let failure {
+                    ContentUnavailableView {
+                        Label("Couldn’t Load Image", systemImage: "photo")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("Retry") {
+                            MobileHaptics.buttonTap()
+                            attempt += 1
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView("Loading image…")
+                }
+            }
+            .navigationTitle(link.filename)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        MobileHaptics.buttonTap()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .task(id: attempt) {
+            failure = nil
+            do {
+                let data: Data
+                switch link {
+                case .local(let messageID, let path):
+                    guard let loadLocal else { throw URLError(.fileDoesNotExist) }
+                    data = try await loadLocal(messageID, path)
+                case .web(let url):
+                    data = try await Self.download(url)
+                }
+                try Task.checkCancellation()
+                let decoded = try await Self.decode(data)
+                if !Task.isCancelled { image = decoded }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = error.localizedDescription
+                MobileHaptics.connectionError()
+            }
+        }
+    }
+
+    @concurrent private static func download(_ url: URL) async throws -> Data {
+        let (file, response) = try await URLSession.shared.download(from: url)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= AgentAttachmentTransfer.maximumSize else { throw AgentAttachmentTransfer.TransferError.tooLarge }
+        return try Data(contentsOf: file, options: .mappedIfSafe)
+    }
+
+    @concurrent private static func decode(_ data: Data) async throws -> UIImage {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 4096, kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return UIImage(cgImage: cg)
     }
 }

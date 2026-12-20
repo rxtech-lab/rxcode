@@ -35,7 +35,12 @@ struct AgentTextBubble: View {
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(ClaudeTheme.statusError)
             }
-            MarkdownContentView(text: text, style: AgentBubblePalette.markdown(outgoing: isOutgoing), expandsHorizontally: false)
+            #if os(iOS)
+            let markdown = ChatImageLink.markdown(text)
+            #else
+            let markdown = text
+            #endif
+            MarkdownContentView(text: markdown, style: AgentBubblePalette.markdown(outgoing: isOutgoing), expandsHorizontally: false)
                 .asConversationText(!isOutgoing && !isError)
         }
         .padding(.vertical, AgentBubbleMetrics.verticalPadding)

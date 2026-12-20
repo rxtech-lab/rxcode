@@ -1,8 +1,8 @@
-#if os(macOS)
 import SwiftUI
 import Combine
 import RxCodeCore
 
+#if os(macOS)
 // MARK: - Streaming Message (isolated view — chatBridge.messages dependency confined to this view)
 
 struct StreamingMessageView: View {
@@ -66,42 +66,53 @@ struct EmptySessionView: View {
     }
 }
 
+#endif
+
 // MARK: - Streaming Indicator
 
-struct StreamingIndicatorView: View {
-    let isThinking: Bool
-    var startDate: Date?
-    var agentProvider: AgentProvider = .claudeCode
-    var outputTokens: Int = 0
+public struct StreamingIndicatorView: View {
+    private let isThinking: Bool
+    private let startDate: Date?
+    private let agentProvider: AgentProvider
+    private let outputTokens: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    public init(isThinking: Bool, startDate: Date? = nil, agentProvider: AgentProvider = .claudeCode, outputTokens: Int = 0) {
+        self.isThinking = isThinking
+        self.startDate = startDate
+        self.agentProvider = agentProvider
+        self.outputTokens = outputTokens
+    }
+
+    public var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: isThinking ? "sparkles" : "ellipsis")
+                .font(.system(size: ClaudeTheme.messageSize(14), weight: .semibold))
+                .symbolEffect(.breathe, isActive: !reduceMotion && scenePhase == .active)
+                .foregroundStyle(ClaudeTheme.accent)
+                .frame(width: 28, height: 28)
+                .background(ClaudeTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
             if isThinking {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: ClaudeTheme.size(14), weight: .medium))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                    Text(thinkingLabel)
-                        .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                        .foregroundStyle(ClaudeTheme.textSecondary)
-                    ProgressView()
-                        .controlSize(.small)
-                        .scaleEffect(0.65)
-                        .tint(ClaudeTheme.textTertiary)
-                }
+                Text(thinkingLabel)
+                    .font(.system(size: ClaudeTheme.messageSize(14), weight: .medium))
+                    .foregroundStyle(ClaudeTheme.textPrimary)
+                    .transition(.opacity)
             }
-
-            HStack(spacing: 10) {
-                AnimatedDotsView()
+            if startDate != nil || outputTokens > 0 {
                 metadataView
             }
         }
-        .padding(.vertical, 8)
+        .lineLimit(1)
+        .padding(.vertical, 4)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isThinking)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(isThinking ? "\(thinkingLabel) in progress" : "Response in progress")
     }
 
     private var thinkingLabel: String {
-        agentProvider == .codex ? "reasoning" : "thinking"
+        agentProvider == .codex ? "Reasoning" : "Thinking"
     }
 
     private var metadataView: some View {
@@ -115,18 +126,16 @@ struct StreamingIndicatorView: View {
                     separator
                 }
                 HStack(spacing: 3) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: ClaudeTheme.size(9), weight: .semibold))
                     Text(formatTokenCount(outputTokens))
                         .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(outputTokens)))
+                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(outputTokens)))
                     Text("tok", bundle: .module)
                         .foregroundStyle(ClaudeTheme.textTertiary)
                 }
-                .animation(.easeInOut(duration: 0.25), value: outputTokens)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: outputTokens)
             }
         }
-        .font(.system(size: ClaudeTheme.size(11), weight: .medium, design: .monospaced))
+        .font(.system(size: ClaudeTheme.messageSize(12), weight: .regular, design: .rounded))
         .foregroundStyle(ClaudeTheme.textSecondary)
     }
 
@@ -149,7 +158,7 @@ struct StreamingIndicatorView: View {
     }
 }
 
-/// Compact elapsed-time readout that lives inside the streaming indicator pill.
+/// Compact elapsed-time readout that lives inside the streaming indicator.
 /// Uses `mm:ss` for under an hour and falls back to `Xh Ym` for longer runs.
 private struct InlineElapsedTimeView: View {
     let startDate: Date
@@ -172,8 +181,8 @@ private struct InlineElapsedTimeView: View {
     }
 }
 
-/// Three bouncing dots — the entire "generating response" indicator.
-/// Replaces the previous card with "Thinking..." / "Generating response..." text.
+#if os(macOS)
+/// Three bouncing dots for compact planning surfaces.
 public struct AnimatedDotsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase: Int = 0

@@ -229,44 +229,38 @@ struct ToolResultView: View {
     @ViewBuilder
     private var minimalBody: some View {
         VStack(alignment: .leading, spacing: 4) {
+            let presentation = detailPresentation
             Button {
-                if toolCall.activityShellCommand != nil || (isBashTool && toolCall.result != nil) {
-                    showBashSheet = true
-                } else if isMCPTool {
-                    showDetailSheet = true
-                } else {
-#if os(iOS)
-                    showDetailSheet = true
-#else
+                switch presentation {
+                case .terminal: showBashSheet = true
+                case .sheet: showDetailSheet = true
+                case .inline:
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isExpanded.toggle()
                     }
-#endif
                 }
             } label: {
-                HStack(spacing: 6) {
-                    if displayIsError {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: ClaudeTheme.messageSize(11)))
-                            .foregroundStyle(ClaudeTheme.statusError)
-                            .frame(width: 14, height: 14)
-                    } else {
-                        Image(systemName: sfSymbol)
-                            .font(.system(size: ClaudeTheme.messageSize(11)))
-                            .foregroundStyle(ClaudeTheme.textTertiary)
-                            .frame(width: 14, height: 14)
-                    }
-
+                HStack(spacing: 8) {
+                    ToolActivityIcon(
+                        symbol: sfSymbol,
+                        status: toolCall.isError && !displayIsError ? nil
+                            : ToolActivityStatus(tool: toolCall, isStreaming: isMessageStreaming),
+                        size: 22
+                    )
                     inputSummaryView(maximumNumberOfLines: 1)
-
-                    if toolCall.result == nil && (isMessageStreaming || isRunningHookCard) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityLabel("Running")
+                    if presentation != .inline || toolCall.result?.isEmpty == false {
+                        Image(systemName: presentation == .inline ? "chevron.forward" : "arrow.up.forward")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(ClaudeTheme.textTertiary)
+                            .rotationEffect(.degrees(presentation == .inline && isExpanded ? 90 : 0))
+                            .accessibilityHidden(true)
                     }
                 }
-                .font(.system(size: ClaudeTheme.messageSize(12)))
-                .foregroundStyle(displayIsError ? ClaudeTheme.statusError : ClaudeTheme.textTertiary)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #else
+                .frame(minHeight: 26)
+                #endif
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -274,7 +268,7 @@ struct ToolResultView: View {
 
             if !toolCall.detectedShellFileChanges.isEmpty {
                 ShellDetectedChangesView(changes: toolCall.detectedShellFileChanges)
-                    .padding(.leading, 20)
+                    .padding(.leading, 30)
             }
 
 #if os(macOS)
@@ -289,7 +283,7 @@ struct ToolResultView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 200)
-                .padding(.leading, 20)
+                .padding(.leading, 30)
             }
 #endif
 
@@ -309,6 +303,19 @@ struct ToolResultView: View {
             ToolCallDetailSheet(toolCall: toolCall)
                 .toolCallDetailSheetPresentation()
         }
+    }
+
+    private enum DetailPresentation { case terminal, sheet, inline }
+
+    private var detailPresentation: DetailPresentation {
+        if toolCall.activityShellCommand != nil || (isBashTool && toolCall.result != nil) {
+            return .terminal
+        }
+        #if os(iOS)
+        return .sheet
+        #else
+        return isMCPTool ? .sheet : .inline
+        #endif
     }
 
     private var isBashTool: Bool {

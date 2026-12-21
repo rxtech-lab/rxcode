@@ -37,6 +37,7 @@ public struct RunProfile: Identifiable, Codable, Sendable, Hashable {
     /// Populated when `type == .packageScript`. Optional so existing on-disk
     /// profiles (written before the Package type existed) decode cleanly.
     public var package: PackageRunConfig?
+    public var routing: RunRoutingConfiguration
     public var beforeSteps: [RunStep]
     public var afterSteps: [RunStep]
     public var createdAt: Date
@@ -51,6 +52,7 @@ public struct RunProfile: Identifiable, Codable, Sendable, Hashable {
         xcode: XcodeRunConfig? = nil,
         make: MakeRunConfig? = nil,
         package: PackageRunConfig? = nil,
+        routing: RunRoutingConfiguration = .init(),
         beforeSteps: [RunStep] = [],
         afterSteps: [RunStep] = [],
         createdAt: Date = Date(),
@@ -64,9 +66,27 @@ public struct RunProfile: Identifiable, Codable, Sendable, Hashable {
         self.xcode = xcode
         self.make = make
         self.package = package
+        self.routing = routing
         self.beforeSteps = beforeSteps
         self.afterSteps = afterSteps
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        projectId = try fields.decode(UUID.self, forKey: .projectId)
+        name = try fields.decode(String.self, forKey: .name)
+        type = try fields.decode(RunProfileType.self, forKey: .type)
+        bash = try fields.decode(BashRunConfig.self, forKey: .bash)
+        xcode = try fields.decodeIfPresent(XcodeRunConfig.self, forKey: .xcode)
+        make = try fields.decodeIfPresent(MakeRunConfig.self, forKey: .make)
+        package = try fields.decodeIfPresent(PackageRunConfig.self, forKey: .package)
+        routing = try fields.decodeIfPresent(RunRoutingConfiguration.self, forKey: .routing) ?? .init()
+        beforeSteps = try fields.decode([RunStep].self, forKey: .beforeSteps)
+        afterSteps = try fields.decode([RunStep].self, forKey: .afterSteps)
+        createdAt = try fields.decode(Date.self, forKey: .createdAt)
+        updatedAt = try fields.decode(Date.self, forKey: .updatedAt)
     }
 }

@@ -49,6 +49,13 @@ nonisolated enum AgentImageMetrics {
         }
     }
 
+    /// Preserve the viewport edges. A cropped preview can hide the very control
+    /// the agent was asked to capture.
+    static func screenshotSize(width: Int, height: Int) -> CGSize {
+        let scale = longSide / CGFloat(max(width, height, 1))
+        return CGSize(width: CGFloat(width) * scale, height: CGFloat(height) * scale)
+    }
+
     static func stackSize(_ orientations: [ImageOrientation]) -> CGSize {
         let sizes = orientations.map(cardSize)
         let width = sizes.map(\.width).max() ?? longSide
@@ -234,8 +241,14 @@ struct AgentSinglePhoto: View {
     let imagePreview: ((String) -> AnyView)?
     @State private var showsDetail = false
 
+    private var size: CGSize {
+        if message.isBrowserScreenshot, let width = attachment.width, let height = attachment.height, width > 0, height > 0 {
+            return AgentImageMetrics.screenshotSize(width: width, height: height)
+        }
+        return AgentImageMetrics.cardSize(attachment.cardOrientation(in: message, hostPixelSize: hostPixelSize))
+    }
+
     var body: some View {
-        let size = AgentImageMetrics.cardSize(attachment.cardOrientation(in: message, hostPixelSize: hostPixelSize))
         let card = AgentImageContent(attachment: attachment, display: .card(size), imagePreview: imagePreview)
             .frame(width: size.width, height: size.height)
             .clipShape(.rect(cornerRadius: AgentImageMetrics.cornerRadius, style: .continuous))

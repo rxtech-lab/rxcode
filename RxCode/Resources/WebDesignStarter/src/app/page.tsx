@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { StarterServices } from "@/components/StarterServices";
 import { StarterInteractiveCard } from "@/components/StarterInteractiveCard";
 
 export default function HomePage() {
@@ -28,7 +29,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <StarterInteractiveCard />
+      <StarterServices><StarterInteractiveCard /></StarterServices>
     </main>
   );
 }

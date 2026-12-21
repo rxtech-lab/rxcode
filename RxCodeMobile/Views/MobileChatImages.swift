@@ -238,7 +238,7 @@ struct MobileChatImage: View {
                 .accessibilityLabel((path as NSString).lastPathComponent)
                 .accessibilityIdentifier("agent-image-card")
             } else if let error {
-                Button { attempt += 1 } label: {
+                Button(action: retry) {
                     MobileChatImagePlaceholder(cornerRadius: 20, failure: error)
                 }
                 .buttonStyle(.plain)
@@ -258,7 +258,7 @@ struct MobileChatImage: View {
                     .overlay { Image(uiImage: preview).resizable().scaledToFill() }
                     .clipped()
             } else if let error {
-                Button { attempt += 1 } label: {
+                Button(action: retry) {
                     MobileChatImagePlaceholder(cornerRadius: 0, failure: error)
                 }
                 .buttonStyle(.plain)
@@ -274,7 +274,7 @@ struct MobileChatImage: View {
         if let preview = preview ?? cachedThumbnail {
             MobileChatDetailPhoto(file: file, title: (path as NSString).lastPathComponent, thumbnail: preview)
         } else if let error {
-            Button { attempt += 1 } label: { Label(error, systemImage: "arrow.clockwise") }
+            Button(action: retry) { Label(error, systemImage: "arrow.clockwise") }
                 .font(.callout)
                 .foregroundStyle(.primary)
         } else {
@@ -300,7 +300,7 @@ struct MobileChatImage: View {
                 .accessibilityLabel((path as NSString).lastPathComponent)
                 .accessibilityIdentifier(remotePhoto == nil ? "" : "agent-sent-photo")
             } else if let error {
-                Button { attempt += 1 } label: { Label(error, systemImage: "arrow.clockwise") }
+                Button(action: retry) { Label(error, systemImage: "arrow.clockwise") }
                     .font(.caption)
             } else if let pixels = Self.pixelSize(at: file) {
                 Group {
@@ -321,6 +321,11 @@ struct MobileChatImage: View {
                     .background { MobileRowResizerAnchor(resizer: resizer).accessibilityHidden(true) }
             }
         }
+    }
+
+    private func retry() {
+        MobileHaptics.buttonTap()
+        attempt += 1
     }
 
     private func load() async {
@@ -356,7 +361,13 @@ struct MobileChatImage: View {
                 preview = image
             }
         } catch AgentAttachmentTransfer.TransferError.expired, AgentAttachmentTransfer.TransferError.http(410) {
-            if !Task.isCancelled { expireRemotePhoto() }
+            guard !Task.isCancelled else { return }
+            if remotePhoto != nil {
+                expireRemotePhoto()
+            } else {
+                // A Mac-backed image can request a fresh transfer for the same message.
+                self.error = String(localized: "Transfer expired. Tap to retry.")
+            }
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

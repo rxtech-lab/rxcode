@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import RxCodeCore
+import WebKit
 
 /// Serializes non-blocking reads, EOF completion, and descriptor closure on one queue
 /// so process termination cannot race ahead of buffered pipe output.
@@ -148,17 +149,38 @@ nonisolated enum WebDesignProcess {
         }
     }
 
+    /// Next renders generated code during both build and request handling. Keep every
+    /// workspace's service files out of those processes, including their child workers.
+    /// A fixed policy matches the kernel's resolved path even through /var and symlinks.
+    private static let servicePolicy = """
+    (version 1)
+    (allow default)
+    (deny file-read* file-write* (regex #"/TestServices(/|$)"))
+    """
+
+    fileprivate static func configure(
+        _ process: Process, executable: String, arguments: [String], protectServices: Bool
+    ) {
+        if protectServices {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+            process.arguments = ["-p", servicePolicy, executable] + arguments
+        } else {
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = arguments
+        }
+    }
+
     static func run(
         executable: String,
         arguments: [String],
         cwd: URL,
         environment: [String: String],
+        protectServices: Bool = false,
         timeout: Duration = .seconds(180),
         eofGracePeriod: DispatchTimeInterval = .seconds(2)
     ) async throws -> Output {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
+        configure(process, executable: executable, arguments: arguments, protectServices: protectServices)
         process.currentDirectoryURL = cwd
         process.environment = environment
 
@@ -229,6 +251,9 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
     let port: UInt16
     let workingDirectory: URL
     let baseURL: URL
+    let scope: StudioServiceScope?
+    let toolchain: WebDesignToolchain.Resolved
+    private let session: StudioPreviewSession?
     private let process: Process
     private let stdoutReadHandle: FileHandle
     private let stderrReadHandle: FileHandle
@@ -239,6 +264,9 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
     private init(
         port: UInt16,
         workingDirectory: URL,
+        scope: StudioServiceScope?,
+        session: StudioPreviewSession?,
+        toolchain: WebDesignToolchain.Resolved,
         process: Process,
         stdoutReadHandle: FileHandle,
         stderrReadHandle: FileHandle
@@ -246,13 +274,16 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         self.port = port
         self.workingDirectory = workingDirectory
         self.baseURL = URL(string: "http://127.0.0.1:\(port)")!
+        self.scope = scope
+        self.session = session
+        self.toolchain = toolchain
         self.process = process
         self.stdoutReadHandle = stdoutReadHandle
         self.stderrReadHandle = stderrReadHandle
     }
 
     deinit {
-        stop(removeWorkingDirectory: true)
+        if !stopped { stop() }
     }
 
     var isRunning: Bool { process.isRunning }
@@ -262,12 +293,26 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         return URL(string: "http://127.0.0.1:\(port)\(normalized)") ?? baseURL
     }
 
+    /// Finish the disposable session before handing the compiled site back to Studio.
+    @concurrent
+    func close(keepingBuild: Bool = false) async {
+        await session?.close()
+        stop(removeWorkingDirectory: !keepingBuild)
+    }
+
+    /// Invalidate access synchronously, then wait for process exit and delete build files off the UI thread.
+    func retire() {
+        session?.revoke()
+        Task.detached(priority: .utility) { self.stop() }
+    }
+
     func stop(removeWorkingDirectory: Bool = true) {
         lock.lock()
         let alreadyStopped = stopped
         stopped = true
         lock.unlock()
         if !alreadyStopped {
+            session?.revoke()
             stdoutReadHandle.readabilityHandler = nil
             stderrReadHandle.readabilityHandler = nil
             if process.isRunning {
@@ -293,7 +338,7 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         guard fd >= 0 else {
             throw WebDesignBuildError(stage: .serverStart, message: "Could not create loopback socket.")
         }
-        defer { close(fd) }
+        defer { Darwin.close(fd) }
 
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -326,7 +371,9 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
     static func start(
         workingDirectory: URL,
         toolchain: WebDesignToolchain.Resolved,
-        entryRoute: String
+        entryRoute: String,
+        scope: StudioServiceScope? = nil,
+        verification: Bool = true
     ) async throws -> WebDesignPreviewServer {
         let port = try allocateLoopbackPort()
         let nextBinary = workingDirectory.appending(path: "node_modules/next/dist/bin/next").path
@@ -335,8 +382,11 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         }
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: toolchain.bunPath)
-        process.arguments = [nextBinary, "start", "-H", "127.0.0.1", "-p", String(port)]
+        WebDesignProcess.configure(
+            process, executable: toolchain.bunPath,
+            arguments: [nextBinary, "start", "-H", "127.0.0.1", "-p", String(port)],
+            protectServices: true
+        )
         process.currentDirectoryURL = workingDirectory
 
         var env = toolchain.environment
@@ -351,9 +401,19 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         process.standardOutput = stdoutPipe
         process.standardInput = FileHandle.nullDevice
 
+        // Only Studio owns the capability. Neither the Next process nor the page gets a token.
+        let services: StudioPreviewSession?
+        if let scope {
+            services = try await StudioServices.shared.launch(scope: scope, verification: verification)
+        } else {
+            services = nil
+        }
         let server = WebDesignPreviewServer(
             port: port,
             workingDirectory: workingDirectory,
+            scope: scope,
+            session: services,
+            toolchain: toolchain,
             process: process,
             stdoutReadHandle: stdoutPipe.fileHandleForReading,
             stderrReadHandle: stderrPipe.fileHandleForReading
@@ -383,6 +443,7 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
             try? stdoutPipe.fileHandleForReading.close()
             try? stderrPipe.fileHandleForWriting.close()
             try? stdoutPipe.fileHandleForWriting.close()
+            await server.close()
             throw WebDesignBuildError(stage: .serverStart, message: "Could not launch Next.js server: \(error.localizedDescription)")
         }
 
@@ -399,12 +460,12 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(30)
         while Date() < deadline {
             if Task.isCancelled {
-                server.stop(removeWorkingDirectory: true)
+                await server.close()
                 throw CancellationError()
             }
             if !process.isRunning {
                 let detail = server.stderrSummary
-                server.stop(removeWorkingDirectory: true)
+                await server.close()
                 throw WebDesignBuildError(
                     stage: .serverStart,
                     message: detail.isEmpty ? "Preview server exited with status \(process.terminationStatus)." : detail
@@ -420,7 +481,7 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
             }
         }
         let detail = server.stderrSummary
-        server.stop(removeWorkingDirectory: true)
+        await server.close()
         throw WebDesignBuildError(
             stage: .serverStart,
             message: detail.isEmpty ? "Preview server on 127.0.0.1:\(port) did not respond in time." : detail
@@ -442,4 +503,74 @@ nonisolated final class WebDesignPreviewServer: @unchecked Sendable {
         lock.unlock()
         return copy
     }
+
+    @MainActor
+    func makeWebView() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        if session != nil {
+            let bridge = WebDesignServiceBridge(server: self)
+            config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "rxStudio")
+            config.userContentController.addUserScript(WKUserScript(
+                source: WebDesignServiceBridge.client, injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+        }
+        return WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+    }
+
+    fileprivate func call(_ body: Data) async -> Data? {
+        guard isRunning else { return nil }
+        return await session?.call(body)
+    }
+}
+
+/// A private channel tied to one WKWebView. There is no HTTP service route for other tabs,
+/// preview processes, embedded frames, or sites opened by a redirect to call.
+@MainActor
+private final class WebDesignServiceBridge: NSObject, WKScriptMessageHandlerWithReply {
+    weak var server: WebDesignPreviewServer?
+
+    init(server: WebDesignPreviewServer) { self.server = server }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping @MainActor (Any?, String?) -> Void
+    ) {
+        let origin = message.frameInfo.securityOrigin
+        guard let server, message.frameInfo.isMainFrame,
+              origin.protocol == "http", origin.host == "127.0.0.1", origin.port == Int(server.port),
+              let text = message.body as? String, text.utf8.count <= 1_048_576 else {
+            replyHandler(nil, "Invalid Test Services request.")
+            return
+        }
+        Task {
+            guard let response = await server.call(Data(text.utf8)) else {
+                replyHandler(nil, "This preview has closed.")
+                return
+            }
+            replyHandler(String(decoding: response, as: UTF8.self), nil)
+        }
+    }
+
+    // Capture the version at document start. A delayed event, including a retry, must never
+    // silently acquire a new data version after the user has reset the service.
+    static let client = """
+    (() => {
+      const send = async payload => {
+        const reply = await window.webkit.messageHandlers.rxStudio.postMessage(JSON.stringify(payload));
+        const {ok, value, code, error} = JSON.parse(reply);
+        if (!ok) throw Object.assign(new Error(error), {code});
+        return value;
+      };
+      const versions = send({op: 'services'}).then(Object.freeze);
+      versions.catch(() => {});
+      const call = async (op, args = {}) => {
+        const snapshot = await versions;
+        if (op === 'services') return Object.keys(snapshot);
+        return send({op, args, version: snapshot[op.split('.')[0]]});
+      };
+      Object.defineProperty(window, 'rxStudio', {value: Object.freeze({call})});
+    })();
+    """
 }

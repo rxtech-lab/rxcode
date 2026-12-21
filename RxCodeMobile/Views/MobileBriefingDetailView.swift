@@ -75,7 +75,7 @@ struct MobileBriefingDetailView: View {
 
             if showsActionsMenu {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    MobileActionMenu {
                         if let project {
                             // Render the branch-scoped serialized menu the desktop
                             // returns (Code Review / Create PR target this card's
@@ -103,6 +103,7 @@ struct MobileBriefingDetailView: View {
                             .font(.system(size: 16, weight: .medium))
                     }
                     .accessibilityLabel("Project actions")
+                    .stableMenu(for: project, groupKey, menuItems, gitHubURL, gitHubURLIsPullRequest)
                     .accessibilityIdentifier("briefing-detail-actions")
                 }
             }

@@ -84,6 +84,10 @@ enum SDKBackendFactory {
                             // Design turns generate source in the reply while the project stays read-only.
                             sandbox: request?.isEphemeral == true ? .readOnly : .workspaceWrite,
                             configOverrides: overrides,
+                            // SDK 1.9.2 replaces JSON-RPC errors with any collected stderr.
+                            // Keep optional MCP handshake retries out of that channel.
+                            environment: ProcessInfo.processInfo.environment["RUST_LOG"] == nil
+                                ? ["RUST_LOG": "error,rmcp::transport::worker=off"] : [:],
                             mcpVerification: policy
                         )
                     )

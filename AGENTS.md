@@ -123,6 +123,7 @@ Project notes:
 
 - Prefer existing app services, models, theme tokens, and helper utilities over new abstractions.
 - Keep UI consistent with the established SwiftUI style and `ClaudeTheme` / `AppTheme` tokens.
+- Photo, video, and screen previews must inherit the current app or system appearance. Use adaptive backgrounds and controls without forcing light or dark mode.
 - Avoid blocking the main actor with process, file, network, or parsing work.
 - When adding agent features, consider Claude Code, Codex, and ACP behavior unless the feature is explicitly provider-specific.
 - When changing sync payloads, preserve backward/forward compatibility where possible because mobile and desktop versions can differ.

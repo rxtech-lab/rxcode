@@ -60,6 +60,7 @@ extension AppState {
         agentRelayAuthObservationID = nil
         stopAgentRelayDeliveries()
         screenShareService.stop()
+        MobileSyncService.shared.stopBrowserFeeds()
         MobileSyncService.shared.agentPayloadHandler = nil
     }
 

@@ -26,12 +26,14 @@ final class AppCore {
     let cliStore: CLISessionStore
     let claude: ClaudeService
     let workspaceRegistry: WorkspaceRegistry
+    let threadScheduler: ThreadScheduler
     let accountRateLimits = AccountRateLimits()
     /// Process-wide listener for the optional, user-configured memory MCP API.
     /// Its handler follows the frontmost workspace through `WorkspaceManager`.
     let memoryMCPServer = IDEMCPServer()
 
-    init() {
+    init(threadScheduler: ThreadScheduler? = nil) {
+        self.threadScheduler = threadScheduler ?? ThreadScheduler()
         let metaStore = SessionMetaStore()
         let cliStore = CLISessionStore(metaStore: metaStore)
         self.metaStore = metaStore

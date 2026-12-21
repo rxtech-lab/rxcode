@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import RxCodeCore
 
@@ -140,9 +141,19 @@ struct DesignNodeView: View {
         case .navigationStack: navigation
         case .navigationSplitView: split
         case .tabView: tabs
-        case .text: Text(verbatim: node.props["text"]?.stringValue ?? node.label)
+        case .text:
+            Text(verbatim: node.stateKey.flatMap { runtime.display($0, path: node.props["path"]?.stringValue) }
+                ?? node.props["text"]?.stringValue ?? node.label)
         case .image:
-            if let symbol = node.props["symbol"]?.stringValue { Image(systemName: symbol).accessibilityLabel(node.label) }
+            if let key = node.stateKey, let value = runtime.display(key, path: node.props["path"]?.stringValue),
+               value.hasPrefix("data:image/png;base64,"), value.utf8.count <= 350_000,
+               let data = Data(base64Encoded: String(value.dropFirst("data:image/png;base64,".count))),
+               let source = CGImageSourceCreateWithData(data as CFData, nil),
+               let avatar = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 192
+               ] as CFDictionary) {
+                Image(decorative: avatar, scale: 1).resizable().scaledToFit().clipShape(Circle())
+            } else if let symbol = node.props["symbol"]?.stringValue { Image(systemName: symbol).accessibilityLabel(node.label) }
             else { placeholder("Photo", symbol: "photo") }
         case .spacer: Spacer(minLength: 0)
         case .divider: Divider()

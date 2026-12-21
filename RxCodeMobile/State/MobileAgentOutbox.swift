@@ -201,7 +201,7 @@ extension MobileAppState {
         MobileAgentOutbox(transport: .init(
             peer: { [weak self] in self?.pairedDesktopPubkey ?? "" },
             waitUntilConnected: { [weak self] in
-                guard let states = self?.$connectionState.values else { return }
+                guard let states = self?.connectionUpdates.values else { return }
                 for await state in states where state == .connected { return }
             },
             recognizesRepeats: { [weak self] in

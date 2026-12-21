@@ -8,6 +8,7 @@ final class WorkspaceDesignSession {
     let browser: WorkspaceBrowser
     let devices = DesignTargetService()
     weak var window: WindowState?
+    var requestedAgentTab: UUID?
     var revealBrowser: (() -> WorkspaceBrowser)?
     @ObservationIgnored private let defaults: WorkspaceDefaults?
     @ObservationIgnored private let inspectorDefaults: WorkspaceDefaults?

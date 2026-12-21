@@ -1,0 +1,124 @@
+diff --git a/RxCode/Services/ComputerUseWindowCapture.swift b/RxCode/Services/ComputerUseWindowCapture.swift
+--- a/RxCode/Services/ComputerUseWindowCapture.swift
++++ b/RxCode/Services/ComputerUseWindowCapture.swift
+@@ -151,4 +151,28 @@
+     private static let imageContext = CIContext(options: [.cacheIntermediates: false])
+ 
++    // ScreenCaptureKit can deny capture even while Core Graphics reports access.
++    // Remember the denial across preview windows and paired-phone subscriptions.
++    nonisolated struct PreviewAccess {
++        private var denied = false
++
++        mutating func canCapture(preflight: Bool) -> Bool {
++            // After a negative preflight, the next positive result is a new grant.
++            if !preflight { denied = false }
++            return preflight && !denied
++        }
++
++        mutating func didGrantAccess() { denied = false }
++
++        mutating func recordFailure(_ error: Error) -> Bool {
++            let error = error as NSError
++            guard error.domain == SCStreamErrorDomain,
++                  error.code == SCStreamError.Code.userDeclined.rawValue else { return false }
++            denied = true
++            return true
++        }
++    }
++
++    @MainActor fileprivate static var previewAccess = PreviewAccess()
++
+     static var hasAccess: Bool {
+         CGPreflightScreenCaptureAccess()
+@@ -158,6 +182,9 @@
+     /// no longer shows the prompt.
+     @MainActor static func requestAccess() {
+-        guard !CGRequestScreenCaptureAccess(),
+-              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
++        if CGRequestScreenCaptureAccess() {
++            previewAccess.didGrantAccess()
++            return
++        }
++        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+         else { return }
+         NSWorkspace.shared.open(url)
+@@ -266,5 +293,6 @@
+ 
+     private func refresh(target: ComputerUseNativeWindowTarget) async {
+-        guard ComputerUseWindowCapture.hasAccess else {
++        guard ComputerUseWindowCapture.previewAccess.canCapture(preflight: ComputerUseWindowCapture.hasAccess) else {
++            frame = nil
+             stopStream()
+             status = .needsAccess
+@@ -277,4 +305,5 @@
+         } catch {
+             Self.logger.error("Shareable content unavailable: \(error.localizedDescription, privacy: .public)")
++            handlePermissionFailure(error)
+             return
+         }
+@@ -307,4 +336,5 @@
+         } catch {
+             Self.logger.error("Couldn’t add stream output: \(error.localizedDescription, privacy: .public)")
++            handlePermissionFailure(error)
+             return
+         }
+@@ -319,4 +349,5 @@
+         } catch {
+             Self.logger.error("Live preview failed to start: \(error.localizedDescription, privacy: .public)")
++            handlePermissionFailure(error)
+             if self.stream === stream { stopStream() }
+             return
+@@ -340,4 +371,11 @@
+     }
+ 
++    private func handlePermissionFailure(_ error: Error) {
++        guard ComputerUseWindowCapture.previewAccess.recordFailure(error) else { return }
++        stopStream()
++        frame = nil
++        status = .needsAccess
++    }
++
+     private func stopStream() {
+         guard let stream else { return }
+@@ -352,8 +390,9 @@
+         Task { @MainActor [weak self] in
+             guard let self, self.stream.map(ObjectIdentifier.init) == streamID else { return }
+-            // Drop the stream; the next refresh resolves the window again.
++            // Only retry automatically for transient failures.
+             self.stream = nil
+             streamedWindowID = nil
+             streamedSize = .zero
++            handlePermissionFailure(error)
+         }
+     }
+diff --git a/RxCodeTests/AppStateSnapshotTests.swift b/RxCodeTests/AppStateSnapshotTests.swift
+--- a/RxCodeTests/AppStateSnapshotTests.swift
++++ b/RxCodeTests/AppStateSnapshotTests.swift
+@@ -45,4 +45,27 @@
+     }
+ 
++    func testPreviewDenialOverridesStalePreflightUntilAccessChanges() {
++        var access = ComputerUseWindowCapture.PreviewAccess()
++        XCTAssertTrue(access.canCapture(preflight: true))
++        let denied = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
++        XCTAssertTrue(access.recordFailure(denied))
++        for _ in 0..<10 {
++            XCTAssertFalse(access.canCapture(preflight: true))
++        }
++        XCTAssertFalse(access.canCapture(preflight: false))
++        XCTAssertTrue(access.canCapture(preflight: true))
++        XCTAssertTrue(access.recordFailure(denied))
++        access.didGrantAccess()
++        XCTAssertTrue(access.canCapture(preflight: true))
++    }
++
++    func testPreviewCanRetryTransientFailures() {
++        var access = ComputerUseWindowCapture.PreviewAccess()
++        XCTAssertFalse(access.canCapture(preflight: false))
++        XCTAssertFalse(access.recordFailure(NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.failedToStart.rawValue)))
++        XCTAssertFalse(access.recordFailure(NSError(domain: "Other", code: SCStreamError.Code.userDeclined.rawValue)))
++        XCTAssertTrue(access.canCapture(preflight: true))
++    }
++
+     func testComputerUseCaptureLimitsTheLongestEdgeWithoutUpscaling() {
+         let configuration = SCStreamConfiguration()

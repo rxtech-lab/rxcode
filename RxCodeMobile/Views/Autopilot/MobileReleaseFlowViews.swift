@@ -57,6 +57,7 @@ struct MobileWorkflowFileView: View {
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
+                .stableMenu(for: repoId, workflow, lineDisplay)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

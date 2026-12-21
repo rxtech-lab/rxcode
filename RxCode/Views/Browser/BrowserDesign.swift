@@ -4,7 +4,9 @@ import WebKit
 
 extension WorkspaceBrowserTab {
     /// This isolated content world only accepts data arguments. Page code has no native message handler.
-    func inspectPage(_ operation: String, selector: String = "", text: String = "", point: CGPoint = .zero) async throws -> JSONValue {
+    func inspectPage(_ operation: String, selector: String = "", text: String = "", point: CGPoint = .zero,
+                     access: AgentBrowserSession? = nil) async throws -> JSONValue {
+        try access?.validate()
         let json: String
         if let chromeController {
             json = try await chromeController.evaluateIsolatedScript(
@@ -15,7 +17,7 @@ extension WorkspaceBrowserTab {
                     "newText": .string(text),
                     "x": .number(point.x),
                     "y": .number(point.y),
-                ]
+                ], permit: access?.permit
             )
         } else {
             let value = try await webView.callAsyncJavaScript(Self.inspectionScript, arguments: [
@@ -24,7 +26,9 @@ extension WorkspaceBrowserTab {
             guard let string = value as? String else { throw IDEToolError.handlerFailed("The page did not return an element.") }
             json = string
         }
-        return try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let result = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        if let error = result["targetError"]?.stringValue { throw IDEToolError.handlerFailed(error) }
+        return result
     }
 
     func designSelection(at point: CGPoint, size: CGSize) async throws -> DesignSelection {
@@ -68,6 +72,32 @@ extension WorkspaceBrowserTab {
     };
     const viewport = {w: window.innerWidth, h: window.innerHeight};
     const boundsOnly = operation === 'bounds';
+    const missing = () => JSON.stringify({targetError:'Target missing, hidden or covered. Inspect the page again.'});
+    const pageScroll = (operation === 'scroll' || operation === 'confirm') && !selector;
+    const clips = [{left:0, top:0, right:viewport.w, bottom:viewport.h}];
+    const parents = [];
+    const clip = (node, offsetX, offsetY) => {
+      for (let p = node.parentElement; p; p = p.parentElement) {
+        const css = getComputedStyle(p);
+        if (css.overflowX === 'visible' && css.overflowY === 'visible') continue;
+        const r = p.getBoundingClientRect();
+        clips.push({left:r.left+offsetX, right:r.right+offsetX, top:r.top+offsetY, bottom:r.bottom+offsetY});
+      }
+    };
+    const locate = () => {
+      if (pageScroll) return {x:0.5,y:0.5};
+      clip(el,dx,dy);
+      const r = el.getBoundingClientRect();
+      const left = Math.max(r.left+dx,...clips.map(c=>c.left)), top = Math.max(r.top+dy,...clips.map(c=>c.top));
+      const right = Math.min(r.right+dx,...clips.map(c=>c.right)), bottom = Math.min(r.bottom+dy,...clips.map(c=>c.bottom));
+      if (!(right>left && bottom>top) || !el.checkVisibility({opacityProperty:true,visibilityProperty:true})) return null;
+      const px = (left+right)/2, py = (top+bottom)/2;
+      for (const [tree,node,ox,oy] of [...parents,[root,el,dx,dy]]) {
+        const hit = tree.elementFromPoint(px-ox,py-oy);
+        if (!hit || !node.contains(hit)) return null;
+      }
+      return {x:px/viewport.w,y:py/viewport.h};
+    };
     let root = document, el, prefix = [], dx = 0, dy = 0;
     if (operation === 'pick' || boundsOnly) {
       let px = x * viewport.w, py = y * viewport.h;
@@ -92,19 +122,56 @@ extension WorkspaceBrowserTab {
         break;
       }
     } else if (operation === 'elements') {
-      const items = Array.from(document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role],[contenteditable=true]'))
-        .filter(e => e.getClientRects().length).slice(0,150).map(e => ({selector:path(e), tag:e.localName,
-          label:(e.getAttribute('aria-label') || e.innerText || e.placeholder || e.title || '').trim().slice(0,120)}));
+      const items = [];
+      for (const e of document.querySelectorAll('body *')) {
+        const interactive = e.matches('a[href],button,input:not([type=hidden]),textarea,select,[role],[contenteditable=true]');
+        const scrollable = (e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth)
+          && /(auto|scroll|overlay)/.test(getComputedStyle(e).overflow);
+        if (!(interactive || scrollable) || !e.getClientRects().length) continue;
+        items.push({selector:path(e), tag:e.localName, scrollable,
+          label:(e.getAttribute('aria-label') || e.innerText || e.placeholder || e.title || '').trim().slice(0,120)});
+        if (items.length === 150) break;
+      }
       return JSON.stringify(items);
     } else {
       const parts = selector.startsWith('[') ? (() => {try {const p=JSON.parse(selector); return Array.isArray(p) ? p : [selector];} catch {return [selector];}})() : [selector];
-      for (let i = 0; i < parts.length; i += 2) {
-        el = root.querySelector(parts[i]);
-        if (!el) throw Error('Element no longer exists. Inspect the page again.');
-        if (i + 1 < parts.length) root = parts[i+1] === 'shadow' ? el.shadowRoot : el.contentDocument;
+      if (pageScroll) el = document.scrollingElement;
+      else for (let i = 0; i < parts.length; i += 2) {
+        try { el = root.querySelector(parts[i]); } catch { return missing(); }
+        if (!el) return missing();
+        if (i + 1 < parts.length) {
+          parents.push([root,el,dx,dy]);
+          clip(el,dx,dy);
+          if (parts[i+1] === 'shadow') root = el.shadowRoot;
+          else {
+            const r = el.getBoundingClientRect();
+            dx += r.x + el.clientLeft; dy += r.y + el.clientTop;
+            clips.push({left:dx,top:dy,right:dx+el.clientWidth,bottom:dy+el.clientHeight});
+            root = el.contentDocument;
+          }
+        }
         if (!root) throw Error('This element belongs to an inaccessible frame.');
       }
-      if (operation === 'click') { el.click(); return JSON.stringify({clicked:selector}); }
+      if (!el) return missing();
+      const point = locate();
+      if (operation === 'confirm') {
+        const last = globalThis.__rxcodeAction;
+        return JSON.stringify({confirmed:!!last && last.node === el && last.key === newText && !!point &&
+          last.w === viewport.w && last.h === viewport.h && last.scale === devicePixelRatio &&
+          Math.abs(last.x-point.x)*viewport.w < 1 && Math.abs(last.y-point.y)*viewport.h < 1 &&
+          last.scrollX === el.scrollLeft && last.scrollY === el.scrollTop});
+      }
+      if (!point || el.matches(':disabled')) return missing();
+      if (operation === 'click' || operation === 'scroll') {
+        const sx = el.scrollLeft, sy = el.scrollTop;
+        if (operation === 'click') el.click();
+        else el.scrollBy({left:x,top:y,behavior:'instant'});
+        const scrollX = el.scrollLeft, scrollY = el.scrollTop;
+        const key = String(Math.random());
+        globalThis.__rxcodeAction = {node:el,key,...point,...viewport,scale:devicePixelRatio,scrollX,scrollY};
+        return JSON.stringify({[operation === 'click' ? 'clicked' : 'scrolled']:selector || 'page',
+          ...point,deltaX:scrollX-sx,deltaY:scrollY-sy,key});
+      }
       if (operation === 'type') {
         if (!(el.matches('input:not([type=password]):not([type=file]),textarea') || el.isContentEditable)) throw Error('Select an editable text field.');
         el.focus();

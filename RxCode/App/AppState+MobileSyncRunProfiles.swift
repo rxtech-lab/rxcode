@@ -47,6 +47,8 @@ extension AppState {
             profile.projectId = request.projectID
             profile.updatedAt = now
             if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
+                // Older clients do not round-trip the desktop routing settings.
+                profile.routing = profiles[idx].routing
                 profiles[idx] = profile
             } else {
                 profile.createdAt = now
@@ -129,26 +131,15 @@ extension AppState {
         fromHex: String
     ) async {
         logger.info("[MobileSync] handling run profile stop task=\(request.taskID?.uuidString ?? "<nil>", privacy: .public) project=\(request.projectID?.uuidString ?? "<nil>", privacy: .public) profile=\(request.profileID?.uuidString ?? "<nil>", privacy: .public) mobileKey=\(String(fromHex.prefix(12)), privacy: .public)")
-        let stoppedTask: RunTask?
-        if let taskID = request.taskID {
-            stoppedTask = runService.task(id: taskID)
-            runService.stop(taskId: taskID)
-        } else if let projectID = request.projectID, let profileID = request.profileID {
-            stoppedTask = runService.activeTasks.first {
-                $0.project.id == projectID && $0.profile.id == profileID
-            }
-            if let stoppedTask {
-                runService.stop(taskId: stoppedTask.id)
-            }
-        } else {
-            stoppedTask = nil
-        }
+        let (stoppedTask, failure) = runService.stopMobileRequest(
+            taskID: request.taskID, projectID: request.projectID, profileID: request.profileID
+        )
 
         await replyRunProfileResult(
             requestID: request.clientRequestID,
             projectID: request.projectID ?? stoppedTask?.project.id ?? UUID(),
             ok: stoppedTask != nil,
-            errorMessage: stoppedTask == nil ? "No matching running task was found." : nil,
+            errorMessage: failure,
             task: stoppedTask.map(mobileRunTaskSnapshot),
             toHex: fromHex
         )

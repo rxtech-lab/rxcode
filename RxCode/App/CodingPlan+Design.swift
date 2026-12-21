@@ -158,6 +158,15 @@ nonisolated struct DesignPlanContext: Sendable {
         RxCode runs the image tool before building. Reference these files from the page or CSS using /hero.webp or /hero.png.
         Replace empty frames and broken image references. Preserve existing version images when appropriate.
         List only directly loadable pages in routes. A tab, dialog, or client-side state is not a separate URL.
+        For Test Services, import { studio } from "@/lib/rxStudio" in client components. Call these async methods only in
+        effects and event handlers. studio.services() returns enabled names ("database", "cache", "users") or [] outside Studio.
+        Use studio.database.tables(), rows(table, limit?, offset?) returning {columns, rows, readOnly, hasMore}, insert(table, values),
+        update(table, row, values), delete(table, row). Pass the full row from rows, including id, values and revision.
+        Use studio.cache.get(key) returning {key,type,ttl,value} or null, set(key, {type:"string",value}, ttlMilliseconds?), delete(key).
+        studio.containers.list() returns connected loopback services {name, host, port}[] and [] during verification.
+        Use studio.users.signIn(username, password), current() returning {id,username,avatar?}, or signOut(). Handle error.code
+        invalidCredentials and expiredSession. Keep credentials out of logs, source and storage. Support an empty verification
+        database and disabled services. Never replay stale writes or mutate on mount.
         JSON schema:
         {"title":"Site Title","entryRoute":"/","routes":[{"name":"Home","path":"/"},{"name":"Pricing","path":"/pricing"}],"files":[{"path":"src/app/page.tsx","content":"..."},{"path":"src/app/pricing/page.tsx","content":"..."}],"images":[],"deletedFiles":[],"reply":"Short summary of what changed."}
         """
@@ -189,6 +198,11 @@ nonisolated struct DesignPlanContext: Sendable {
         tabView uses props.tabs [{title,symbol,screenID}] targeting separate content screens. Split views have two children, sidebar and detail.
         Actions use {"type":"navigate","screenID":"..."}, {"type":"back"}, {"type":"presentSheet","screenID":"...","detent":"medium" or "large"},
         {"type":"dismiss"}, {"type":"setState","key":"...","value":...}, or {"type":"toggleState","key":"..."}.
+        For Test Services use button actions {"type":"service","op":"database.rows","args":{"table":"books"},"key":"result"}.
+        Bind args with "$stateKey" or "$result.value.rows.0.id". Bind a text node with props.stateKey="result" and props.path="value.rows.0.values.title" or "error".
+        Text and image nodes can include a read-only service action to load on connection and after an editor change. Use path "value.avatar" for profile images.
+        Operations: database.tables/rows/insert/update/delete (table, values, opaque id and revision for update/delete), cache.scan/get/set/delete (key, type, value, ttl in ms), users.signIn/signOut/current.
+        For sign-in bind username and password from empty state fields, use style secure on the password textField. Never embed credentials.
         Modifiers include padding, background, foreground, cornerRadius, font, width, height. Limit each screen to 64 nodes and 16 levels.
         Preserve surviving element IDs. \(designReplyFormat)
 

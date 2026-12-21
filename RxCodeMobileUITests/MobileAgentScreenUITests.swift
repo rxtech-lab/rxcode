@@ -6,7 +6,12 @@ import XCTest
 final class MobileAgentScreenUITests: XCTestCase {
     @MainActor
     func testWatchCodexFromActiveThread() throws {
-        let session = try UITestRunner.launch(.phone, on: self)
+        XCUIDevice.shared.orientation = .portrait
+        // Use the opposite app theme to catch a preview that ignores the app's appearance setting.
+        let useDarkTheme = XCUIDevice.shared.appearance != .dark
+        let session = try UITestRunner.launch(.phone, on: self, additionalLaunchArguments: [
+            "-flowcy.appearance", useDarkTheme ? "dark" : "light"
+        ])
         let r = session.robot
         let server = session.server
         r.tap(r.projectsTab, "Projects tab")
@@ -26,20 +31,47 @@ final class MobileAgentScreenUITests: XCTestCase {
         waitUntil { server.receivedScreenRequests.contains { $0.action == .startComputerUse } }
         let start = try XCTUnwrap(server.receivedScreenRequests.first)
         XCTAssertEqual(start.computerUseStreamID, streamID)
+        XCTAssertEqual(start.adaptiveResolution, start.maxDimension == nil)
+        XCTAssertNotNil(start.framesPerSecond)
+        XCTAssertNil(start.displayID)
         let id = UUID()
-        let status = ScreenShareStatePayload(sessionID: id, status: .active, viewerID: start.viewerID)
+        let status = ScreenShareStatePayload(sessionID: id, status: .active, captureMaxDimension: 1280,
+                                             targetFramesPerSecond: 4, viewerID: start.viewerID)
         for seq in [UInt64(1), 2] {
-            server.sendScreenState(status, frame: makeFrame(sessionID: id, seq: seq, displayID: 0))
+            server.sendScreenState(status, frame: makeFrame(sessionID: id, seq: seq, displayID: 0), refreshStaticFrame: seq == 2)
             waitUntil { server.receivedScreenFrameAcks.contains { $0.sessionID == id && $0.seq == seq } }
         }
         r.assertExists(r.app.images["Mac Screen"], "preview frame")
         XCTAssertFalse(r.app.buttons["Control"].exists)
         XCTAssertFalse(r.app.buttons["Choose Display"].exists)
         XCTAssertFalse(server.receivedScreenRequests.contains { $0.action == .start })
-        let viewer = XCTAttachment(screenshot: r.app.screenshot())
+        let screenshot = r.app.screenshot()
+        let viewer = XCTAttachment(screenshot: screenshot)
         viewer.name = "Following Codex"
         viewer.lifetime = .keepAlways
         add(viewer)
+        try assertPreviewBackground(screenshot, edgeInset: 0.2, expectsDark: useDarkTheme)
+        let quality = r.app.buttons["Stream Quality"]
+        r.tap(quality, "open Codex stream quality")
+        r.assertExists(r.app.buttons["remote-frame-rate-30"], "Smooth")
+        let choices = XCTAttachment(screenshot: r.app.screenshot())
+        choices.name = "Codex stream quality"
+        choices.lifetime = .keepAlways
+        add(choices)
+        r.tap(r.app.buttons["1440p"], "select 1440p")
+        waitUntil {
+            server.receivedScreenRequests.contains {
+                $0.action == .setResolution && $0.sessionID == id && $0.framesPerSecond == start.framesPerSecond && $0.maxDimension == 2560
+            }
+        }
+        r.tap(quality, "change frame rate")
+        r.tap(r.app.buttons["remote-frame-rate-30"], "switch to Smooth")
+        waitUntil {
+            server.receivedScreenRequests.contains {
+                $0.action == .setResolution && $0.sessionID == id && $0.framesPerSecond == 30 && $0.maxDimension == 2560
+            }
+        }
+        XCTAssertFalse(server.receivedScreenRequests.contains { [.start, .selectDisplay, .requestControl].contains($0.action) })
         r.tap(r.app.buttons["Close Mac Screen"], "close preview")
         waitUntil { server.receivedScreenRequests.contains { $0.action == .stop && $0.sessionID == id } }
         server.sendComputerUseStatus(nil, in: "sess-alpha-1")
@@ -49,6 +81,7 @@ final class MobileAgentScreenUITests: XCTestCase {
     @MainActor
     func testScreenSharingFromPairedComputersAndWorkspace() throws {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         var fixtures = MockFixtures.standard()
         fixtures.agentHub = AgentHubSnapshot(remoteAccess: .init(allowsViewing: true, allowsControl: false))
         let desk = MockRelayServer(fixtures: fixtures)
@@ -62,7 +95,7 @@ final class MobileAgentScreenUITests: XCTestCase {
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", desk.relayURL,
                                "-uitest-desktop-pubkey", desk.desktopPublicKeyHex,
                                "-uitest-second-desktop-pubkey", studio.desktopPublicKeyHex,
-                               "-uitest-second-desktop-relay", studio.relayURL]
+                               "-uitest-second-desktop-relay", studio.relayURL, "-flowcy.appearance", "system"]
         app.launch()
         let remote = app.buttons["flowcy-remote-menu"].firstMatch
         XCTAssertTrue(remote.waitForExistence(timeout: 15))
@@ -97,6 +130,12 @@ final class MobileAgentScreenUITests: XCTestCase {
         studio.sendScreenState(.init(sessionID: session, status: .active),
                                frame: makeFrame(sessionID: session, seq: 1, displayID: 1))
         XCTAssertTrue(app.images["Mac Screen"].waitForExistence(timeout: 5))
+        let screenshot = app.screenshot()
+        let preview = XCTAttachment(screenshot: screenshot)
+        preview.name = "View Mac Screen"
+        preview.lifetime = .keepAlways
+        add(preview)
+        try assertPreviewBackground(screenshot, edgeInset: 0.2)
         app.buttons["Close Mac Screen"].tap()
         waitUntil { studio.receivedScreenRequests.contains { $0.action == .stop && $0.sessionID == session } }
         XCTAssertTrue(actions.waitForExistence(timeout: 5))
@@ -111,6 +150,64 @@ final class MobileAgentScreenUITests: XCTestCase {
         app.buttons["Close Workspace"].firstMatch.tap()
         XCTAssertTrue(remote.waitForExistence(timeout: 5))
         XCTAssertFalse(studio.receivedScreenRequests.contains { $0.action == .requestControl })
+    }
+
+    @MainActor
+    func testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription() throws {
+        continueAfterFailure = false
+        let profile = AgentProfile(name: "Browser Agent")
+        let session = SessionSummary(id: UUID().uuidString, projectId: profile.id, title: profile.name,
+                                     updatedAt: .now, isPinned: false, isArchived: false)
+        var hub = AgentHubSnapshot(workspaceID: "test-workspace", agents: [
+            .init(profile: profile, modelLabel: "Codex", primarySessionId: session.id)
+        ])
+        hub.supportsLiveBrowser = true
+        let fixtures = MockFixtures(projects: [], sessions: [session], branchBriefings: [], briefingPlans: [],
+                                    briefingDocuments: [], threadSummaries: [], messagesBySession: [session.id: []],
+                                    agentHub: hub)
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex,
+                               "-flowcy.assistant.selection", profile.id.uuidString]
+        app.launch()
+        defer { app.terminate() }
+        let tab = app.buttons["Agent"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        app.buttons["agent-actions-menu"].tap()
+        app.buttons["agent-live-browser"].tap()
+        waitUntil { server.receivedBrowserRequests.contains { $0.action == .start } }
+        let first = try XCTUnwrap(server.receivedBrowserRequests.first?.subscription)
+        XCTAssertEqual(first.threadID, session.id)
+        XCTAssertEqual(first.agentID, profile.id)
+        XCTAssertEqual(first.workspaceID, "test-workspace")
+        let browser = UUID(), tabID = UUID()
+        let image = makeFrame(sessionID: browser, seq: 1, displayID: 0).jpeg
+        func send(_ viewer: BrowserSubscription, _ number: UInt64, title: String) {
+            let frame = BrowserFrame(sessionID: browser, tabID: tabID, pageRevision: 1, frameNumber: number,
+                                     title: title, image: image, marker: .init(x: 0.7, y: 0.45, kind: .scrollDown))
+            server.sendBrowserUpdate(.init(subscriptionID: viewer.id, frame: frame))
+        }
+        send(first, 1, title: "Original page")
+        waitUntil { server.receivedBrowserRequests.contains { $0.action == .acknowledge(1) } }
+        XCTAssertTrue(app.images["Original page"].waitForExistence(timeout: 5))
+        app.buttons["Pause"].tap()
+        waitUntil { server.receivedBrowserRequests.contains { $0.subscription == first && $0.action == .stop } }
+        XCTAssertTrue(app.images["Original page"].exists)
+        app.buttons["Resume"].tap()
+        waitUntil { server.receivedBrowserRequests.contains { $0.action == .start && $0.subscription.id != first.id } }
+        let second = try XCTUnwrap(server.receivedBrowserRequests.last { $0.action == .start }?.subscription)
+        send(first, 10, title: "Delayed page")
+        send(second, 2, title: "Fresh page")
+        XCTAssertTrue(app.images["Fresh page"].waitForExistence(timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+        waitUntil { server.receivedBrowserRequests.contains { $0.subscription == second && $0.action == .stop } }
+        XCTAssertFalse(server.receivedBrowserRequests.contains { $0.action == .acknowledge(10) })
+        XCTAssertTrue(server.receivedScreenRequests.isEmpty)
+        XCTAssertTrue(server.receivedScreenInputs.isEmpty)
     }
 
     @MainActor

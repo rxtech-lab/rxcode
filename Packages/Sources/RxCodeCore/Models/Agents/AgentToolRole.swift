@@ -66,7 +66,7 @@ public enum AgentToolRoles {
         IDEToolRegistry.agentRenameTool.name, IDEToolRegistry.agentContactTool.name, IDEToolRegistry.agentSendEmailTool.name,
     ]
 
-    private static let conversationTools = mainAgentTools.union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union([
+    private static let conversationTools = mainAgentTools.union(IDEToolRegistry.browserTools.map(\.name)).union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union([
         IDEToolRegistry.agentMemoryTool.name, IDEToolRegistry.agentNotifyUserTool.name,
         IDEToolRegistry.callUserTool.name, IDEToolRegistry.sendAttachmentTool.name,
         "ide__ask_user", "ide__show_ui", "ide__set_todos", "ide__get_projects", "ide__get_stories",

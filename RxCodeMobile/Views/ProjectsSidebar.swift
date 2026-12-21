@@ -311,6 +311,7 @@ struct ProjectsSidebar: View {
                 Label("Add Project", systemImage: "plus")
             }
         }
+        .stableMenu(for: iconOnly, canAddFromRemoteRepositories)
         .accessibilityLabel("Add Project")
     }
 

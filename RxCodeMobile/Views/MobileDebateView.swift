@@ -314,6 +314,8 @@ struct MobileDebateView: View {
                         }
                     }
                 }
+                .stableMenu(for: sessionID, tab, reviewers, snapshot?.canEditHost, versions,
+                            selectedVersionID, snapshot?.liveWritesPlan)
                 .disabled(!canSync || working != nil)
             }
         } else if tab == .plan, !versions.isEmpty {
@@ -361,7 +363,7 @@ struct MobileDebateView: View {
                 .buttonStyle(MobileCardButtonStyle())
                 .accessibilityIdentifier("debate-open-implementation")
             } else if !threads.isEmpty {
-                Menu {
+                MobileActionMenu {
                     ForEach(threads) { thread in
                         Button(thread.title) { open(thread) }
                     }
@@ -369,6 +371,7 @@ struct MobileDebateView: View {
                     implementationLabel("Implementations", indicator: "chevron.up.chevron.down")
                         .mobileCardSurface()
                 }
+                .stableMenu(for: sessionID, threads.map(\.id), threads.map(\.title))
                 .accessibilityIdentifier("debate-open-implementation")
             } else {
                 implementationLabel("Plan approved")
@@ -423,6 +426,7 @@ struct MobileDebateView: View {
         } label: {
             Label("Versions", systemImage: "clock.arrow.circlepath")
         }
+        .stableMenu(for: sessionID, versions, selectedVersionID, snapshot?.liveWritesPlan)
         .accessibilityIdentifier("debate-plan-versions")
     }
 

@@ -182,6 +182,7 @@ struct MobileTaskRunsView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .stableMenu(for: task.id, sessionID, canFollowUp)
             .accessibilityLabel("Run actions")
             .accessibilityIdentifier("task-runs-actions")
         }

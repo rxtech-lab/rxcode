@@ -2,7 +2,7 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
-struct MobileGitHubLinks {
+struct MobileGitHubLinks: Equatable {
     let repository: URL
     let number: Int?
     let isProjectFallback: Bool
@@ -42,13 +42,18 @@ struct MobileGitHubLinks {
 
 struct MobileGitHubActions: View {
     @Environment(\.openURL) private var openURL
-    let repository: String?
-    let status: ProjectCIStatus?
-    var branch: String? = nil
-    var session: SessionSummary? = nil
+    let links: MobileGitHubLinks?
+
+    init(links: MobileGitHubLinks?) {
+        self.links = links
+    }
+
+    init(repository: String?, status: ProjectCIStatus?, branch: String? = nil, session: SessionSummary? = nil) {
+        links = MobileGitHubLinks(repository: repository, status: status, branch: branch, session: session)
+    }
 
     var body: some View {
-        if let links = MobileGitHubLinks(repository: repository, status: status, branch: branch, session: session) {
+        if let links {
             Section {
                 Button("Open on GitHub", systemImage: "arrow.up.right.square") {
                     MobileHaptics.buttonTap()

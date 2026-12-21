@@ -362,7 +362,7 @@ struct SessionsList: View {
     private var toolbarContent: some ToolbarContent {
         if let project {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MobileActionMenu {
                     MobileGitHubActions(repository: project.gitHubRepo, status: ciStatus, branch: currentBranch)
                     Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
                     Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
@@ -387,6 +387,7 @@ struct SessionsList: View {
                         .font(.system(size: 16, weight: .medium))
                 }
                 .accessibilityLabel("Project actions")
+                .stableMenu(for: project, projectMenuItems, currentBranch, ciStatus)
                 .accessibilityIdentifier("project-actions-\(projectID.uuidString)")
             }
         }

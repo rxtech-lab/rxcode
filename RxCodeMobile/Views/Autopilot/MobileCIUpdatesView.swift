@@ -431,6 +431,7 @@ struct MobileCIRepoDetailView: View {
             } label: {
                 Label("Actions", systemImage: "ellipsis.circle")
             }
+            .stableMenu(for: repo.id, model.automation == nil)
             .disabled(busyTitle != nil)
         }
     }

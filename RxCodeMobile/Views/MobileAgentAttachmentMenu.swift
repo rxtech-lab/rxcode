@@ -278,6 +278,7 @@ struct MobileAgentAttachmentMenu: View {
                 .contentShape(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
+        .stableMenu(for: ObjectIdentifier(draft), draft.files.isEmpty)
         .buttonStyle(.plain)
         .disabled(!draft.canAddAttachments)
         .accessibilityLabel("Attach File or Photo")

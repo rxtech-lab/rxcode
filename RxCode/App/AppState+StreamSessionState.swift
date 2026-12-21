@@ -62,6 +62,7 @@ extension AppState {
         extraMutations: ((inout SessionStreamState) -> Void)? = nil
     ) {
         flushPendingUpdates(for: sessionKey, forceText: true)
+        if let id = sessionStates[sessionKey]?.activeStreamId { core.threadScheduler.finish(id) }
         let reportContext = sessionStates[sessionKey]?.activeStreamId.flatMap(agentReport(id:))
         let reportLink = reportContext.flatMap { agentJob(id: $0.jobID)?.sessionKey }.flatMap(threadDeepLink(for:))
         settleTurn(sessionID: sessionKey, interrupted: interrupted)

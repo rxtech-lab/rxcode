@@ -272,7 +272,7 @@ struct MobileTaskDetailView: View {
                         Label("Fix Check Error", systemImage: "wrench.and.screwdriver")
                     }
                 }
-                Menu {
+                MobileActionMenu {
                     ForEach(board.effectiveColumns) { target in
                         Button {
                             if state.moveStartsRun(task, to: target.id) {
@@ -288,6 +288,7 @@ struct MobileTaskDetailView: View {
                 } label: {
                     Label("Move To", systemImage: "arrow.right.square")
                 }
+                .stableMenu(for: task, column.id, board.effectiveColumns)
                 .disabled(isLocked)
             } footer: {
                 if isLocked {
@@ -490,6 +491,7 @@ struct MobileStoryDetailView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                .stableMenu(for: projectID, story, state.usesCloudTasks, state.canEditCard(story))
             }
         }
         .confirmationDialog("Delete Story?", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {

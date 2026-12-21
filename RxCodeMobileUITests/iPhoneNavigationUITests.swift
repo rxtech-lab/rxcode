@@ -54,6 +54,26 @@ final class iPhoneNavigationUITests: XCTestCase {
         }
 
         let list = r.app.descendants(matching: .any)["chat-message-list"].firstMatch
+        let computerUse = PendingConfirmationPayload(
+            id: UUID().uuidString, sessionID: "sess-alpha-1", projectID: nil,
+            title: "Confirm computer use", message: "Allow the agent to control your Mac for the rest of this session?",
+            confirmLabel: "Confirm for This Session", cancelLabel: "Reject", isDestructive: false,
+            permission: PermissionDetailPayload(toolName: "computer_use", summary: nil, inputJSON: "{}")
+        )
+        session.server.sendConfirmations([computerUse])
+        let confirm = list.buttons["permission-allow"]
+        let reject = list.buttons["permission-deny"]
+        r.assertExists(confirm, "inline computer-use confirmation")
+        r.assertExists(reject, "inline computer-use rejection")
+        XCTAssertEqual(confirm.label, computerUse.confirmLabel)
+        XCTAssertEqual(confirm.frame.width, reject.frame.width, accuracy: 1)
+        XCTAssertEqual(confirm.frame.height, reject.frame.height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(confirm.frame.height, 44)
+        attachScreenshot(r.app, name: "Computer use permission")
+        r.tap(confirm, "confirm computer use for this session")
+        r.assertDisappears(confirm, "resolved computer-use card")
+        XCTAssertEqual(session.server.confirmationDecision(for: computerUse.id), true)
+
         for (button, confirmed, always) in [
             ("permission-allow", true, false), ("permission-always-allow", true, true), ("permission-deny", false, false),
         ] {
@@ -157,6 +177,39 @@ final class iPhoneNavigationUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    func testNewThreadTypingDuringBackgroundStream() throws {
+        let session = try UITestRunner.launch(.phone, on: self)
+        let r = session.robot
+        r.tap(r.projectsTab, "Projects")
+        r.tap(r.anyProjectRow, "Project")
+        r.tap(r.app.buttons["project-new-thread"], "New Thread")
+        r.assertExists(r.newThreadInput, "New Thread input")
+        XCTAssertFalse(r.newThreadSendButton.isEnabled)
+
+        let server = session.server
+        let updates = Task.detached {
+            var message = ChatMessage(role: .assistant, content: "Working", isStreaming: true)
+            server.sendMessageUpdate(message, in: "sess-alpha-1", kind: .messageAppended, isStreaming: true)
+            for step in 1...400 {
+                try await Task.sleep(for: .milliseconds(25))
+                message.blocks[0].text = "Working on step \(step)"
+                server.sendMessageUpdate(message, in: "sess-alpha-1", isStreaming: true)
+            }
+        }
+        defer { updates.cancel() }
+        // Type without tapping the editor to verify initial focus.
+        let prompt = "Review the project changes and summarize the remaining work."
+        r.newThreadInput.typeText(prompt)
+        XCTAssertEqual(r.newThreadInput.value as? String, prompt)
+        XCTAssertTrue(r.newThreadSendButton.isEnabled)
+        attachScreenshot(r.app, name: "New Thread during sync")
+        updates.cancel()
+        r.tap(r.newThreadSendButton, "Send")
+        r.assertMessagesShown()
+        XCTAssertEqual(server.latestNewSessionRequest?.initialText, prompt)
     }
 
     @MainActor
@@ -385,132 +438,6 @@ final class iPhoneNavigationUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.0)
         r.assertExists(r.chatScreen, "chat screen remains after snapshot settles")
         r.assertMessagesShown()
-    }
-
-    @MainActor
-    func testChatModelThinkingAndUsage() throws {
-        let claude = AgentModel(provider: .claudeCode, id: "sonnet", displayName: "Sonnet")
-        let codex = AgentModel(provider: .codex, id: "gpt-5.4", displayName: "GPT-5.4")
-        let gemini = AgentModel(provider: .acp, id: "agy::gemini", displayName: "Gemini Pro")
-        let settings = MobileSettingsSnapshot(
-            selectedAgentProvider: .claudeCode, selectedModel: claude.id, selectedACPClientId: "",
-            selectedEffort: "medium", permissionMode: .default, summarizationProvider: "",
-            summarizationProviderDisplayName: "", openAISummarizationEndpoint: "", openAISummarizationModel: "",
-            notificationsEnabled: true, focusMode: false, autoArchiveEnabled: false, archiveRetentionDays: 7,
-            autoPreviewSettings: .init(), availableEfforts: ["low", "medium", "high", "max"],
-            reasoningLevelsByModel: [claude.key: .levels(["low", "medium", "high"]),
-                                     codex.key: .levels(["low", "medium", "high", "max"]),
-                                     gemini.key: .levels(["low", "high"])],
-            availableModels: [claude, codex, gemini],
-            modelSections: [.init(id: "claudeCode", title: "Claude Code", provider: .claudeCode, models: [claude]),
-                            .init(id: "codex", title: "Codex", provider: .codex, models: [codex]),
-                            .init(id: "acp:agy", title: "Google Antigravity", provider: .acp, models: [gemini])]
-        )
-        let session = try UITestRunner.launch(.phone, on: self, settings: settings)
-        let r = session.robot
-        let id = "sess-alpha-2"
-        session.server.setThreadEdits([
-            SyncFileEdit(path: "App.swift", name: "App.swift", containsWrite: false,
-                         hunks: [.init(oldString: "let count = 1", newString: "let count = 2")])
-        ], for: id)
-        r.tap(r.projectsTab, "Projects tab")
-        r.tap(r.app.buttons["project-row-A0000000-0000-0000-0000-000000000001"], "Project Alpha")
-        r.tap(r.app.buttons["thread-row-\(id)"].firstMatch, "Alpha Thread Two")
-        r.assertMessagesShown()
-        let controls = r.app.buttons["chat-model-controls"]
-        let banner = r.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Tap to view the diff")).firstMatch
-        r.assertExists(banner, "thread changes banner")
-        r.assertExists(controls, "chat model and usage")
-        XCTAssertLessThanOrEqual(controls.frame.maxY, banner.frame.minY)
-        r.tap(controls, "open chat model")
-        let choose = r.app.buttons["chat-choose-model"]
-        r.tap(choose, "choose model")
-        r.assertExists(r.app.buttons["Gemini Pro"], "ACP model")
-        captureModelScreen("Model picker")
-        r.tap(r.app.buttons["GPT-5.4"], "Codex model")
-        let slider = r.app.sliders["composer-effort-slider"]
-        r.assertExists(slider, "thinking slider")
-        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        XCTAssertTrue(r.app.buttons["chat-model-done"].isEnabled)
-        for title in ["Claude Code", "Codex", "Antigravity"] {
-            r.assertExists(r.app.staticTexts[title].firstMatch, title)
-        }
-        captureModelScreen("Model and usage")
-        r.tap(r.app.buttons["chat-model-done"], "save chat model")
-        r.assertExists(controls, "updated chat")
-        XCTAssertEqual(session.server.chatSelection(in: id), .init(provider: .codex, model: codex.id, effort: "max"))
-        XCTAssertTrue(controls.label.contains("GPT-5.4"))
-        captureModelScreen("Chat composer")
-        r.tap(controls, "reopen chat model")
-        r.tap(r.app.buttons["composer-effort-reset"], "reset thinking")
-        r.tap(r.app.buttons["chat-model-done"], "save default")
-        r.assertExists(controls, "chat after reset")
-        XCTAssertEqual(session.server.chatSelection(in: id), .init(provider: .codex, model: codex.id))
-
-        r.tap(controls, "change provider")
-        r.tap(choose, "choose ACP client")
-        r.tap(r.app.buttons["Gemini Pro"], "Antigravity model")
-        r.assertExists(slider, "Antigravity thinking slider")
-        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        r.tap(r.app.buttons["chat-model-done"], "save Antigravity model")
-        r.assertExists(controls, "chat after changing providers")
-        XCTAssertEqual(session.server.chatSelection(in: id), .init(provider: .acp, model: gemini.id, effort: "high"))
-    }
-
-    @MainActor
-    private func captureModelScreen(_ title: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = title
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    @MainActor
-    func testNewThreadRemembersModelAndThinkingLevel() throws {
-        let model = AgentModel(provider: .codex, id: "test-codex", displayName: "Test Codex")
-        let settings = MobileSettingsSnapshot(
-            selectedAgentProvider: .claudeCode, selectedModel: "test-claude", selectedACPClientId: "",
-            selectedEffort: "low", permissionMode: .default, summarizationProvider: "",
-            summarizationProviderDisplayName: "", openAISummarizationEndpoint: "", openAISummarizationModel: "",
-            notificationsEnabled: true, focusMode: false, autoArchiveEnabled: false, archiveRetentionDays: 7,
-            autoPreviewSettings: .init(), availableEfforts: ["low", "high"],
-            reasoningLevelsByModel: [model.key: .levels(["low", "high"])],
-            availableModels: [.init(provider: .claudeCode, id: "test-claude", displayName: "Test Claude"), model]
-        )
-        let session = try UITestRunner.launch(.phone, on: self, settings: settings)
-        let r = session.robot
-        r.tap(r.briefingTab, "Briefing")
-        r.tap(r.anyBriefingCard, "project briefing")
-        r.tap(r.briefingDetailNewThreadButton, "new thread")
-
-        let modelPicker = r.app.buttons["new-thread-model-picker"]
-        let thinkingLevel = r.app.buttons["new-thread-thinking-level"]
-        // The system shows a QuickPath tutorial on first keyboard use.
-        let tutorial = r.app.buttons["Continue"].firstMatch
-        if tutorial.waitForExistence(timeout: 2), tutorial.isHittable { tutorial.tap() }
-        // Drag the sheet header, outside the text editor and the system keyboard.
-        let hint = r.app.staticTexts["Describe a task, paste a snippet, or ask a question."]
-        hint.swipeUp()
-        r.tap(modelPicker, "model picker")
-        r.tap(r.app.buttons["Test Codex"], "Codex model")
-        r.tap(thinkingLevel, "thinking level")
-        let slider = r.app.sliders["composer-effort-slider"]
-        r.assertExists(slider, "thinking slider")
-        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        captureModelScreen("New thread thinking")
-        r.tap(r.app.buttons["thinking-done"], "save thinking level")
-        r.tap(r.app.navigationBars["New Thread"].buttons["Cancel"], "close new thread")
-
-        r.tap(r.briefingDetailNewThreadButton, "reopen new thread")
-        XCTAssertTrue(modelPicker.waitForExistence(timeout: 5))
-        XCTAssertTrue(modelPicker.label.contains("Test Codex"))
-        XCTAssertTrue(thinkingLevel.label.contains("High"))
-        r.createNewThread(with: "Use the saved model and thinking level.")
-        r.assertMessagesShown()
-        let request = try XCTUnwrap(session.server.latestNewSessionRequest)
-        XCTAssertEqual(request.selectedAgentProvider, .codex)
-        XCTAssertEqual(request.selectedModel, model.id)
-        XCTAssertEqual(request.selectedEffort, "high")
     }
 
     /// Case 3: Projects tab → project → thread list → thread → messages → back →

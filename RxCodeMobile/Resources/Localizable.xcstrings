@@ -2701,6 +2701,9 @@
         }
       }
     },
+    "Close Workspace" : {
+
+    },
     "Closed" : {
 
     },
@@ -2930,6 +2933,22 @@
     },
     "Configure Planner and Reviewers…" : {
 
+    },
+    "Confirm" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认"
+          }
+        }
+      }
     },
     "Confirmation needed: %@. Tap to review." : {
 
@@ -6369,6 +6388,9 @@
         }
       }
     },
+    "Following Codex" : {
+
+    },
     "Follows %lld of %lld events" : {
       "localizations" : {
         "en" : {
@@ -7611,6 +7633,9 @@
           }
         }
       }
+    },
+    "Mac Actions" : {
+
     },
     "Mac Default" : {
 
@@ -9904,7 +9929,13 @@
         }
       }
     },
+    "Open PR #%@" : {
+
+    },
     "Open Project Board" : {
+
+    },
+    "Open Project PR #%@" : {
 
     },
     "Open Pull Request" : {
@@ -15439,6 +15470,9 @@
     "View Log" : {
 
     },
+    "View Mac Screen" : {
+
+    },
     "View pull request" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15557,7 +15591,13 @@
     "Waiting for your answer" : {
 
     },
+    "Watch" : {
+
+    },
     "Watch a repository to keep its GitHub Actions and dependencies up to date." : {
+
+    },
+    "Watch Codex" : {
 
     },
     "Watch Repository" : {

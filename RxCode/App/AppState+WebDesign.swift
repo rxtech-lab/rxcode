@@ -10,26 +10,22 @@ extension AppState {
         room.designError = nil
         room.designTask = Task {
             defer { if room.designRunID == run { finishDesignRun(room, advanceQueue: !Task.isCancelled) } }
-            var candidateServer: WebDesignPreviewServer?
             var verifiedPreview: WebDesignVerifiedPreview?
             do {
-                let candidate = try await WebDesignBuilder.buildStarterCandidate(baseURL: storageRoot) { stage in
+                let candidate = try await WebDesignBuilder.buildStarterCandidate(baseURL: storageRoot, planID: plan.id) { stage in
                     await MainActor.run {
                         guard room.designRunID == run else { return }
                         room.designProgress = stage
                     }
                 }
-                candidateServer = candidate.server
-                try Task.checkCancellation()
-                guard room.designRunID == run else {
-                    candidate.server.stop(removeWorkingDirectory: true)
+                guard room.designRunID == run, !Task.isCancelled else {
+                    await candidate.server.close()
                     return
                 }
 
                 room.designProgress = String(localized: "Verifying rendered preview…")
                 let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, captureSnapshot: true)
                 verifiedPreview = verified
-                candidateServer = nil
                 try Task.checkCancellation()
                 guard room.designRunID == run else {
                     verified.release()
@@ -65,7 +61,6 @@ extension AppState {
                 room.designComments = try threadStore.designComments(planID: plan.id)
             } catch {
                 verifiedPreview?.release()
-                candidateServer?.stop(removeWorkingDirectory: true)
                 if room.designRunID == run && !Task.isCancelled {
                     room.designError = error.localizedDescription
                 }
@@ -98,7 +93,6 @@ extension AppState {
         room.designError = nil
         room.designTask = Task {
             defer { if room.designRunID == run { finishDesignRun(room, advanceQueue: !Task.isCancelled) } }
-            var candidateServer: WebDesignPreviewServer?
             var verifiedPreview: WebDesignVerifiedPreview?
             do {
                 // Provision the runtime before invoking the agent.
@@ -180,6 +174,7 @@ extension AppState {
 
                     return try await WebDesignBuilder.buildAgentCandidate(
                         baseURL: storageRoot,
+                        planID: plan.id,
                         baseSourceFolder: baseSourceURL,
                         payload: payload,
                         imageData: images
@@ -201,17 +196,14 @@ extension AppState {
                     // A second failure remains available for manual Retry.
                     candidate = try await buildCandidate(repairing: error)
                 }
-                candidateServer = candidate.server
-                try Task.checkCancellation()
-                guard room.designRunID == run else {
-                    candidate.server.stop(removeWorkingDirectory: true)
+                guard room.designRunID == run, !Task.isCancelled else {
+                    await candidate.server.close()
                     return
                 }
 
                 room.designProgress = String(localized: "Verifying rendered preview…")
                 let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, verifyAgentDraft: true)
                 verifiedPreview = verified
-                candidateServer = nil
                 try Task.checkCancellation()
                 guard room.designRunID == run else {
                     verified.release()
@@ -255,7 +247,6 @@ extension AppState {
                 }
             } catch {
                 verifiedPreview?.release()
-                candidateServer?.stop(removeWorkingDirectory: true)
                 if room.designRunID == run && !Task.isCancelled {
                     room.designError = error.localizedDescription
                 }

@@ -23,6 +23,12 @@ struct MobilePermissionCard: View {
 
     private var isComputerUse: Bool { ComputerUsePresentation.recognizes(permission.toolName) }
 
+    private var allowLabel: String {
+        // The computer-use question already states the session duration.
+        guard isComputerUse, confirmation.message?.isEmpty == false else { return confirmation.confirmLabel }
+        return String(localized: "Confirm")
+    }
+
     private var icon: String {
         isComputerUse ? "desktopcomputer" : ToolCategory(toolName: permission.toolName).sfSymbol
     }
@@ -110,18 +116,23 @@ struct MobilePermissionCard: View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Button(role: .destructive) { send(.deny) } label: {
-                    Text(confirmation.cancelLabel).frame(maxWidth: .infinity)
+                    Text(confirmation.cancelLabel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("permission-deny")
 
                 Button { send(.allowOnce) } label: {
-                    Text(confirmation.confirmLabel).frame(maxWidth: .infinity)
+                    Text(allowLabel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(ClaudeTheme.accent)
+                .accessibilityLabel(confirmation.confirmLabel)
                 .accessibilityIdentifier("permission-allow")
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.center)
             if let label = permission.alwaysAllowLabel {
                 Button { send(.allowAlways) } label: {
                     Text(label).frame(maxWidth: .infinity)

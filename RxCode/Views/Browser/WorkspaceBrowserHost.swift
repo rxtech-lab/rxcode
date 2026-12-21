@@ -33,6 +33,19 @@ struct WorkspaceBrowserHost: ViewModifier {
                     revealBrowser().open(url)
                 }
             ))
+            .toolbar {
+                let thread = appState.resolveCurrentSessionId(windowState.currentSessionId ?? windowState.newSessionKey)
+                if let session = appState.agentBrowsers[thread] {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Agent Browser", systemImage: "cursorarrow.rays") {
+                            design.requestedAgentTab = session.id
+                            _ = revealBrowser()
+                        }
+                        .help("Watch Agent Browser")
+                        .accessibilityIdentifier("watch-agent-browser")
+                    }
+                }
+            }
             .sheet(isPresented: $showsSheet) {
                 NavigationStack {
                     WorkspaceBrowserView()

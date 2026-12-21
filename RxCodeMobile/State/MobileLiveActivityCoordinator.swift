@@ -59,7 +59,7 @@ final class MobileLiveActivityCoordinator {
         guard !observationStarted else { return }
         observationStarted = true
         startObserving()
-        state.$connectionState
+        state.connectionUpdates
             .receive(on: DispatchQueue.main)
             .sink { [weak self] connectionState in
                 if case .connected = connectionState {
@@ -71,7 +71,7 @@ final class MobileLiveActivityCoordinator {
         // locally with `Activity.request` — no push-to-start budget. Watch the
         // mirrored session list and start it as soon as the first job begins;
         // backgrounded jobs still rely on the desktop's push-to-start.
-        state.$sessions
+        state.sessionUpdates
             .receive(on: DispatchQueue.main)
             .sink { [weak self] sessions in
                 self?.startActivityIfNeeded(for: sessions)
@@ -289,9 +289,7 @@ final class MobileLiveActivityCoordinator {
     /// activity whose desktop crashed or quit mid-job.
     private let staleActivityEndThreshold: TimeInterval = 2 * 3600
 
-    /// Reconcile every live job activity against the latest app state. Safe
-    /// from any trigger except the `$sessions` sink, where app state has not
-    /// yet committed the new value — pass it explicitly there instead.
+    /// Reconcile every live job activity against the latest app state.
     private func reconcileActivities() {
         guard #available(iOS 16.2, *) else { return }
         reconcileActivities(for: state?.sessions ?? [])

@@ -328,9 +328,12 @@ final class BrowserEngineManager {
     @ObservationIgnored private let appSupport: URL
     @ObservationIgnored private var installTask: Task<Void, Never>?
 
+    let browserSessions = NSHashTable<AgentBrowserSession>.weakObjects()
+
     var selectedEngine: BrowserEngineKind {
         didSet {
             guard selectedEngine != oldValue else { return }
+            browserSessions.allObjects.forEach { $0.end() }
             defaults.set(selectedEngine.rawValue, forKey: Self.enginePreferenceKey)
             if selectedEngine == .webkit {
                 Task { await ChromeBrowserService.shared.stop() }

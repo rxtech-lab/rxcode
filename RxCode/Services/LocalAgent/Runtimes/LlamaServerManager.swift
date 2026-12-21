@@ -528,7 +528,7 @@ nonisolated enum LocalModelContext {
             // an image, audio or a calibrated decision.
             if studioToolNames.contains(tool.name) { return nil }
             // Keep core and project memory tools callable on the first turn.
-            if alwaysCallableTools.contains(tool.name) { return tool }
+            if alwaysCallableTools.contains(tool.name) || tool.name.hasPrefix("ide__browser_") { return tool }
             let parameters = compactSchema(tool.parameters)
             let schemaBytes = try encoder.encode(parameters).count
             let shouldDefer = canReadDocumentation

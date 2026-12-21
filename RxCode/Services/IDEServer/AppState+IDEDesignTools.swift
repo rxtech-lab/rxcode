@@ -6,6 +6,7 @@ import WebKit
 extension AppState {
     func handleDesignTool(_ name: String, arguments: JSONValue, sessionKey: String) async throws -> JSONValue {
         let key = resolveCurrentSessionId(sessionKey)
+        if name.hasPrefix("ide__browser_") { return try await browserTool(name, arguments, thread: key) }
         let contexts = designSessions.values.filter { $0.window != nil }
         let exact = contexts.filter { context in
             guard let w = context.window else { return false }
@@ -16,7 +17,6 @@ extension AppState {
         guard candidates.count == 1, let design = candidates.first, let window = design.window else {
             throw IDEToolError.handlerFailed("Open this thread in one workspace window so the tool can target its browser and inspector.")
         }
-        if name.hasPrefix("ide__browser_") { return try await browserTool(name, arguments, design) }
         if name == "ide__swiftui_preview" || name == "ide__document_preview" {
             guard let path = window.selectedProject?.path, let relative = arguments["path"]?.stringValue else {
                 throw IDEToolError.invalidArguments("Select a project and provide a file path.")
@@ -45,7 +45,7 @@ extension AppState {
             guard preview.source == source, let image = preview.image, let data = designPNG(image) else {
                 throw IDEToolError.handlerFailed(preview.error ?? "The preview selection changed.")
             }
-            return try designImageResult(data)
+            return try Self.designImageResult(data)
         }
         let isMac = name.hasPrefix("ide__app_")
         if name == "ide__app_list_windows" || name == "ide__simulator_list" {
@@ -65,7 +65,7 @@ extension AppState {
             return textResult("Typed in \(target.name).")
         }
         let frame = try await design.devices.capture(target)
-        if name.hasSuffix("_screenshot") { return try designImageResult(frame) }
+        if name.hasSuffix("_screenshot") { return try Self.designImageResult(frame) }
         guard let x = arguments["x"]?.numberValue, let y = arguments["y"]?.numberValue,
               (0..<1).contains(x), (0..<1).contains(y), let bitmap = NSBitmapImageRep(data: frame) else {
             throw IDEToolError.invalidArguments("Use x and y fractions from 0 up to, but excluding, 1.")
@@ -76,67 +76,116 @@ extension AppState {
         return textResult("Clicked \(target.name).")
     }
 
-    private func browserTool(_ name: String, _ args: JSONValue, _ design: WorkspaceDesignSession) async throws -> JSONValue {
-        let browser = design.inspectorBrowser
-        func info(_ tab: WorkspaceBrowserTab) -> JSONValue {
-            .object(["tab_id": .string(tab.id.uuidString), "title": .string(tab.title),
-                     "url": tab.address.map { .string($0.absoluteString) } ?? .null, "selected": .bool(tab.id == browser.selectedID)])
+    private func browserTool(_ name: String, _ args: JSONValue, thread: String) async throws -> JSONValue {
+        func info(_ session: AgentBrowserSession) -> JSONValue {
+            let tab = session.tab
+            return .object(["tab_id": .string(tab.id.uuidString), "title": .string(tab.title),
+                            "url": tab.address.map { .string($0.absoluteString) } ?? .null,
+                            "selected": .bool(true), "shared": .bool(session.shared)])
         }
-        if name == "ide__browser_open" {
-            guard let url = WorkspaceBrowser.webAddress(args["url"]?.stringValue ?? "") else { throw IDEToolError.invalidArguments("Provide a web address.") }
-            let tab = browser.addTab(url: url)
-            _ = design.revealBrowser?()
-            return info(tab)
-        }
-        browser.restoreSessionIfNeeded()
+        let url = args["url"]?.stringValue.flatMap(WorkspaceBrowser.webAddress)
         if name == "ide__browser_tabs" {
-            return .array(browser.tabs.map(info))
+            guard let session = agentBrowsers[thread] else { return .array([]) }
+            try session.validate()
+            return .array([info(session)])
         }
-        guard let id = args["tab_id"]?.stringValue.flatMap(UUID.init(uuidString:)),
-              let tab = browser.tabs.first(where: { $0.id == id }) else { throw IDEToolError.invalidArguments("List browser tabs and provide a current tab_id.") }
-        func reveal() {
-            browser.selectedID = id
-            _ = design.revealBrowser?()
-        }
-        switch name {
-        case "ide__browser_select_tab": reveal()
-        case "ide__browser_close_tab": browser.close(id); return textResult("Closed tab.")
-        case "ide__browser_navigate":
-            switch args["action"]?.stringValue {
-            case "back" where tab.canGoBack: tab.goBack()
-            case "forward" where tab.canGoForward: tab.goForward()
-            case "reload": tab.reload()
-            case "open":
-                guard let url = WorkspaceBrowser.webAddress(args["url"]?.stringValue ?? "") else { throw IDEToolError.invalidArguments("Provide a web address.") }
-                tab.load(url)
-            default: throw IDEToolError.invalidArguments("This navigation action is unavailable.")
+        let session: AgentBrowserSession
+        if name == "ide__browser_open" {
+            guard url != nil else { throw IDEToolError.invalidArguments("Provide a web address.") }
+            session = agentBrowsers.open(for: thread)
+        } else {
+            guard let id = args["tab_id"]?.stringValue.flatMap(UUID.init(uuidString:)),
+                  let active = agentBrowsers[thread], active.tab.id == id else {
+                throw IDEToolError.invalidArguments("This thread has no access to that tab. List its tabs or ask the user to share again.")
             }
-        case "ide__browser_inspect": return try await tab.inspectPage("elements")
-        case "ide__browser_click", "ide__browser_type":
-            guard let selector = args["selector"]?.stringValue, !selector.isEmpty else { throw IDEToolError.invalidArguments("Provide an HTML selector.") }
-            if name.hasSuffix("_click") { return try await tab.inspectPage("click", selector: selector) }
-            guard let text = args["text"]?.stringValue else { throw IDEToolError.invalidArguments("Provide text.") }
-            return try await tab.inspectPage("type", selector: selector, text: text)
-        case "ide__browser_screenshot":
-            reveal()
-            if tab.engine == .webkit {
-                for _ in 0..<30 where tab.webView.window == nil || tab.webView.bounds.isEmpty {
-                    try await Task.sleep(for: .milliseconds(40))
+            session = active
+        }
+        let tab = session.tab
+        if name == "ide__browser_close_tab" {
+            session.end()
+            return textResult(session.shared ? "Released the shared tab." : "Closed the agent tab.")
+        }
+        let turnID = sessionStates[thread]?.activeStreamId
+        return try await session.perform {
+            switch name {
+            case "ide__browser_select_tab": return info(session)
+            case "ide__browser_open", "ide__browser_navigate":
+                let action = name == "ide__browser_open" ? "open" : args["action"]?.stringValue ?? ""
+                try await session.navigate(action, url: url)
+                if session.ended { return textResult("Navigation was dispatched before browser access ended.") }
+                return info(session)
+            default: break
+            }
+            try await session.waitForPage()
+            let revision = session.revision
+            switch name {
+            case "ide__browser_inspect":
+                let result = try await tab.inspectPage("elements", access: session)
+                try session.validate()
+                return result
+            case "ide__browser_click", "ide__browser_type", "ide__browser_scroll":
+                let selector = args["selector"]?.stringValue ?? ""
+                let operation = String(name.dropFirst("ide__browser_".count))
+                guard operation == "scroll" || !selector.isEmpty else {
+                    throw IDEToolError.invalidArguments("Provide an HTML selector.")
                 }
-                guard !tab.webView.bounds.isEmpty else {
-                    throw IDEToolError.handlerFailed("The tab has no visible screenshot.")
+                let delta = CGPoint(x: args["delta_x"]?.numberValue ?? 0, y: args["delta_y"]?.numberValue ?? 0)
+                if operation == "scroll", delta == .zero {
+                    throw IDEToolError.invalidArguments("Provide a nonzero delta_x or delta_y in CSS pixels.")
                 }
+                if operation == "type", args["text"]?.stringValue == nil {
+                    throw IDEToolError.invalidArguments("Provide text.")
+                }
+                session.feed.beginAction()
+                defer { session.feed.finishAction() }
+                let result = try await tab.inspectPage(operation, selector: selector,
+                                                       text: args["text"]?.stringValue ?? "", point: delta, access: session)
+                await session.feed.confirm(result, selector: selector, revision: revision, session: session)
+                var fields = result.objectValue ?? [:]
+                fields["key"] = nil
+                if session.ended { fields["access"] = .string("Action dispatched before access ended. Share the tab again to continue.") }
+                return .object(fields)
+            case "ide__browser_screenshot":
+                let capturedAt = Date()
+                let image = try await session.snapshot()
+                let (result, chatData) = try await Task.detached(priority: .userInitiated) {
+                    guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                        throw IDEToolError.handlerFailed("The screenshot could not be encoded. Capture again.")
+                    }
+                    let result = try Self.designImageResult(data)
+                    let thumbnail = result["content"]?.arrayValue?.first?["data"]?.stringValue
+                    let chatData = data.count <= 20 * 1024 * 1024 ? data : thumbnail.flatMap { Data(base64Encoded: $0) } ?? data
+                    return (result, chatData)
+                }.value
+                try session.validate()
+                guard revision == session.revision else {
+                    throw IDEToolError.handlerFailed("The page changed during capture. Capture again.")
+                }
+                guard args["post_to_chat"]?.boolValue == true else { return result }
+                let role = agentToolRole(forSession: thread)
+                guard role == .mainAgent || role == .direct else {
+                    throw IDEToolError.notSupported("Only the agent in the user's thread can post a screenshot.")
+                }
+                let status: String
+                do {
+                    guard let turnID, sessionStates[resolveCurrentSessionId(thread)]?.activeStreamId == turnID else {
+                        throw IDEToolError.handlerFailed("The requesting turn ended. Request a new screenshot.")
+                    }
+                    let id = try await postBrowserScreenshot(chatData, sessionKey: thread, tabID: tab.id,
+                                                            caption: args["caption"]?.stringValue,
+                                                            requestID: args["request_id"]?.stringValue, capturedAt: capturedAt)
+                    status = "Saved screenshot \(id.uuidString) in this thread. Paired devices can request an encrypted copy from this Mac."
+                } catch {
+                    status = "Screenshot captured. Posting failed. \(error.localizedDescription) Retry with the same request_id."
+                }
+                let blocks = result["content"]?.arrayValue ?? []
+                return .object(["content": .array(blocks + [.object(["type": .string("text"), "text": .string(status)])])])
+            default: throw IDEToolError.unknownTool(name)
             }
-            guard let snapshot = try await tab.takeSnapshot(), let data = designPNG(snapshot) else {
-                throw IDEToolError.handlerFailed("The tab has no visible screenshot.")
-            }
-            return try designImageResult(data)
-        default: throw IDEToolError.unknownTool(name)
         }
-        return info(tab)
     }
 
-    private func designImageResult(_ data: Data) throws -> JSONValue {
+    nonisolated private static func designImageResult(_ data: Data) throws -> JSONValue {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1600,

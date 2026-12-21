@@ -1,4 +1,5 @@
 import SwiftUI
+import ScreenCaptureKit
 import Observation
 import os
 import XCTest
@@ -43,6 +44,20 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertTrue(appState.registeredWindows().first === other)
     }
 
+    func testComputerUseCaptureLimitsTheLongestEdgeWithoutUpscaling() {
+        let configuration = SCStreamConfiguration()
+        let rect = CGRect(x: 0, y: 0, width: 600, height: 1200)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, to: configuration)
+        XCTAssertEqual(configuration.width, 320)
+        XCTAssertEqual(configuration.height, 640)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, maxDimension: 1920, to: configuration)
+        XCTAssertEqual(configuration.width, 960)
+        XCTAssertEqual(configuration.height, 1920)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, maxDimension: 3840, to: configuration)
+        XCTAssertEqual(configuration.width, 1200)
+        XCTAssertEqual(configuration.height, 2400)
+    }
+
     func testComputerUseStreamSendsOnlyTheSelectedPreviewAndEndsWithTurn() async throws {
         @MainActor final class Transport: ScreenShareTransport {
             var states: [ScreenShareStatePayload] = []
@@ -62,19 +77,43 @@ final class AppStateSnapshotTests: XCTestCase {
         let service = ScreenShareService(transport: phone)
         defer { service.stop() }
         let turn = UUID()
-        let start = ScreenShareRequestPayload(action: .startComputerUse, computerUseStreamID: turn, viewerID: UUID())
+        let start = ScreenShareRequestPayload(action: .startComputerUse, computerUseStreamID: turn,
+                                              maxDimension: 1280, framesPerSecond: 4, viewerID: UUID())
         let source: ScreenShareService.WindowSource = { $0 == turn ? phone.window : nil }
-        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 64, height: 32)).cgImage)
-        phone.window = .init(id: .browser(browserID: "test", tabID: "1"), title: "Tab", preview: image)
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 2000, height: 1000)).cgImage)
+        let data = try XCTUnwrap(ComputerControl.encodeJPEG(image, quality: 0.8))
+        phone.window = ComputerUseMonitorWindow.observed(inResult: .object([
+            "_meta": .object(["codex/toolSurface": .object([
+                "kind": .string("browserUse"), "browserId": .string("test"),
+                "screenshot": .object([
+                    "tabId": .string("1"), "url": .string("data:image/jpeg;base64,\(data.base64EncodedString())")
+                ])
+            ])])
+        ])).first
+        XCTAssertEqual(phone.window?.preview?.width, 640)
         await service.handle(start, from: "phone", window: source)
         XCTAssertEqual(phone.states.last?.status, .denied)
         service.apply(.init(allowsViewing: true, allowsControl: true))
         await service.handle(start, from: "phone", window: source)
         for _ in 0..<50 where phone.frames.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
         let frame = try XCTUnwrap(phone.frames.first)
-        XCTAssertEqual(frame.width, 64)
-        XCTAssertEqual(frame.height, 32)
-        XCTAssertNotNil(NSImage(data: frame.jpeg))
+        XCTAssertEqual(frame.width, 1280)
+        XCTAssertEqual(frame.height, 640)
+        XCTAssertEqual(NSBitmapImageRep(data: frame.jpeg)?.pixelsWide, 1280)
+        XCTAssertEqual(phone.states.last?.captureMaxDimension, 1280)
+        XCTAssertEqual(phone.states.last?.targetFramesPerSecond, 4)
+        service.acknowledge(.init(sessionID: frame.sessionID, seq: frame.seq), from: "phone")
+        await service.handle(.init(action: .setResolution, sessionID: frame.sessionID,
+                                   maxDimension: 2560, framesPerSecond: 30), from: "phone", window: source)
+        for _ in 0..<50 where phone.frames.count < 2 { try await Task.sleep(for: .milliseconds(30)) }
+        let updated = try XCTUnwrap(phone.frames.last)
+        XCTAssertEqual(updated.sessionID, frame.sessionID)
+        XCTAssertEqual(updated.width, 2000)
+        XCTAssertEqual(updated.height, 1000)
+        XCTAssertEqual(NSBitmapImageRep(data: updated.jpeg)?.pixelsWide, 2000)
+        XCTAssertEqual(phone.states.last?.captureMaxDimension, 2560)
+        XCTAssertEqual(phone.states.last?.targetFramesPerSecond, 30)
+        await service.handle(.init(action: .selectDisplay, sessionID: frame.sessionID, displayID: 1), from: "phone", window: source)
         await service.handle(.init(action: .requestControl, sessionID: frame.sessionID), from: "phone", window: source)
         await service.handle(start, from: "phone", window: source)
         await Task.yield()

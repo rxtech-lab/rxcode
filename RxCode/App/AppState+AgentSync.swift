@@ -37,6 +37,7 @@ extension AppState {
             hooks: agentHookCatalog, recognizesRepeatedMessages: true,
             supportsAgentRelay: relayAccountID != nil,
             agentRelayAccountTag: relayAccountID.map(AgentRelayAccount.tag(for:)))
+        hub.supportsLiveBrowser = true
         hub.apps = agentApps.apps
         hub.projectGroups = localGroups
         hub.groupContacts = groupContacts
@@ -56,6 +57,8 @@ extension AppState {
     func handleAgentPayload(_ payload: RxCodeSync.Payload, from peer: String) async {
         guard !mobileSyncObservers.isEmpty, MobileSyncService.shared.isPairedPeer(peer) else { return }
         switch payload {
+        case .browserFeedRequest(let request):
+            MobileSyncService.shared.handleBrowserFeed(request, from: peer, in: self)
         case .screenShareRequest(let request):
             await screenShareService.handle(request, from: peer) { [weak self] streamID in
                 self?.computerUseWindow(for: streamID)
@@ -339,9 +342,20 @@ extension AppState {
             else { throw AgentAttachmentTransfer.TransferError.invalid }
         }
         let projectRoot = URL(fileURLWithPath: project.path)
+        let screenshots = threadStore.browserScreenshotsDirectory
         let data = try await Task.detached(priority: .utility) {
             if request.isLinkPreview == true {
                 return try Self.readLinkedChatImage(request.path, in: message, base: root)
+            }
+            if message.isBrowserScreenshot {
+                // The store's path may have a different spelling after resolving
+                // symlinks. Authorize the recorded path, then open only that file
+                // relative to the store and reject links and non-regular files.
+                let name = (request.path as NSString).lastPathComponent
+                guard let capture = message.attachmentPaths.first, capture.isImage,
+                      capture.path == request.path, screenshots.appendingPathComponent(name).path == request.path
+                else { throw AgentAttachmentTransfer.TransferError.invalid }
+                return try Self.readPhotoData(root: screenshots, relativePath: name)
             }
             let url = URL(fileURLWithPath: request.path, relativeTo: root).standardizedFileURL.resolvingSymlinksInPath()
             let roots = [root, projectRoot, AttachmentFactory.attachmentsDirectory, AgentSentFileStore.directory]

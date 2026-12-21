@@ -38,6 +38,8 @@ final class MobileSyncService: ObservableObject {
     /// Additional clients for multi-relay support (keyed by SavedRelayServer.id).
     var additionalClients: [UUID: SyncClient] = [:]
     var additionalEventTasks: [UUID: Task<Void, Never>] = [:]
+    var browserViewers: [String: BrowserFeedSender] = [:]
+    var browserGenerations: [String: UInt64] = [:]
     var subscribedSessions: [String: String] = [:]
     lazy var voiceCalls = DesktopVoiceCallHost(sync: self)
     var eventTask: Task<Void, Never>?
@@ -278,6 +280,7 @@ final class MobileSyncService: ObservableObject {
     }
 
     func stop() {
+        stopBrowserFeeds()
         wakeObservation = nil
         powerObservation = nil
         power.update(mode: .never, hasPairedRelay: false)
@@ -397,6 +400,7 @@ final class MobileSyncService: ObservableObject {
         // The mobile just completed a live pairing handshake — it is online.
         device.onlineState = .online
         device.lastOnlineTransitionAt = .now
+        stopBrowserFeed(for: device.pubkeyHex)
         pairedDevices.removeAll { $0.pubkeyHex == device.pubkeyHex }
         pairedDevices.append(device)
         savePairedDevices()
@@ -442,6 +446,7 @@ final class MobileSyncService: ObservableObject {
         let pubkeyHex = device.pubkeyHex
 
         // Optimistically remove from UI first for immediate feedback
+        stopBrowserFeed(for: pubkeyHex)
         pairedDevices.removeAll { $0.pubkeyHex == pubkeyHex }
         savePairedDevices()
         subscribedSessions.removeValue(forKey: pubkeyHex)
@@ -703,106 +708,6 @@ final class MobileSyncService: ObservableObject {
         guard let index = savedRelayServers.firstIndex(where: { $0.id == server.id }) else { return }
         savedRelayServers[index] = server
         saveSavedRelayServers()
-    }
-
-    static func pushEndpointURL(from relayURL: URL) -> URL? {
-        guard var components = URLComponents(url: relayURL, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        switch components.scheme?.lowercased() {
-        case "ws":
-            components.scheme = "http"
-        case "wss":
-            components.scheme = "https"
-        case "http", "https":
-            break
-        default:
-            return nil
-        }
-
-        var path = components.path
-        if path.isEmpty || path == "/" {
-            path = "/push"
-        } else {
-            let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let base = trimmed.split(separator: "/").last == "ws"
-                ? trimmed.split(separator: "/").dropLast().joined(separator: "/")
-                : trimmed
-            path = "/" + ([base, "push"].filter { !$0.isEmpty }.joined(separator: "/"))
-        }
-        components.path = path
-        components.queryItems = nil
-        return components.url
-    }
-
-    func pushEndpointURL(for device: PairedDevice) -> URL? {
-        if let relayURLString = device.relayURL, let deviceRelayURL = URL(string: relayURLString) {
-            return Self.pushEndpointURL(from: deviceRelayURL)
-        }
-        return Self.pushEndpointURL(from: relayURL)
-    }
-
-    static func apnsEnvironmentForPush(_ device: PairedDevice) -> String? {
-        normalizedAPNSEnvironment(device.apnsEnvironment)
-    }
-
-    static func pushProvider(for device: PairedDevice) -> String {
-        let raw = device.pushProvider?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        if raw?.isEmpty == false {
-            return raw!
-        }
-        return (device.apnsToken?.isEmpty == false) ? "apns" : "unknown"
-    }
-
-    static func pushToken(for device: PairedDevice) -> String? {
-        if let token = device.pushToken, !token.isEmpty {
-            return token
-        }
-        return device.apnsToken
-    }
-
-    static func apnsToken(for device: PairedDevice) -> String? {
-        if pushProvider(for: device) == "apns", let token = device.pushToken, !token.isEmpty {
-            return token
-        }
-        return device.apnsToken
-    }
-
-    static func normalizedAPNSEnvironment(_ environment: String?) -> String? {
-        guard let raw = environment?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased(),
-              !raw.isEmpty
-        else { return nil }
-
-        switch raw {
-        case "production", "prod", "release":
-            return "production"
-        case "sandbox", "development", "dev", "debug":
-            return "sandbox"
-        default:
-            return raw
-        }
-    }
-
-    static func responseBodyString(_ data: Data) -> String {
-        let raw = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return raw.isEmpty ? "Empty response" : raw
-    }
-
-    static func testNotificationCollapseID(for device: PairedDevice) -> String {
-        "rxcode-test-\(device.pubkeyHex.prefix(32))"
-    }
-
-    /// Collapse repeated alerts for the same session + kind so a device shows
-    /// the latest banner instead of stacking one per stream event.
-    static func notificationCollapseID(for payload: NotificationPayload) -> String? {
-        guard payload.notificationID == nil else { return nil }
-        let scope = payload.sessionID ?? "global"
-        return "rxcode-\(payload.kind.rawValue)-\(scope.prefix(48))"
     }
 }
 

@@ -239,8 +239,11 @@ extension AppState {
         room.plan.lastError = nil
         let planID = room.plan.id.uuidString
         resumeTaskForStreamingSession(planID)
+        let scheduler = core.threadScheduler
+        let wait = scheduler.reserve(run)
         debatingCodingPlanIDs.insert(planID)
         room.task = Task { [weak self, weak room] in
+            defer { scheduler.finish(run) }
             guard let self, let room else { return }
             defer {
                 if room.runID == run {
@@ -256,6 +259,7 @@ extension AppState {
                     }
                 }
             }
+            guard await scheduler.admitted(run, after: wait), room.runID == run else { return }
             do {
                 while let step = room.plan.nextStep, room.runID == run {
                     let turnID = UUID()

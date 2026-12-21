@@ -224,12 +224,17 @@ struct GeneratedVideoToolView: View {
             Group {
                 if let path {
                     ChatVideoPlayer(player: AVPlayer(url: URL(fileURLWithPath: path)))
+                        #if os(iOS)
+                        .aspectRatio(aspectRatio, contentMode: .fit)
+                        #endif
                 } else {
                     ContentUnavailableView("Video not available", systemImage: "film")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(macOS)
             .background(Color.black)
+            #endif
             .navigationTitle("Generated video")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -637,6 +637,7 @@ struct RemoteWorkspaceCloseToolbar: ToolbarContent {
                     } label: {
                         Label("Mac Actions", systemImage: "desktopcomputer")
                     }
+                    .stableMenu(for: state.pairedDesktopPubkey, state.activePairedDesktop?.displayName)
                     .accessibilityIdentifier("workspace-mac-actions")
                 } else {
                     Button("Close", systemImage: "xmark") {

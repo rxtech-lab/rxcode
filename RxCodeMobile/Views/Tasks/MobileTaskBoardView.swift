@@ -418,6 +418,7 @@ struct MobileTaskBoardView: View {
             } label: {
                 Image(systemName: "plus")
             }
+            .stableMenu(for: projectID, currentView, state.usesCloudTasks)
             .disabled(!hasLoaded || currentView.hasFilterScript)
             .accessibilityIdentifier("task-board-add")
         }

@@ -142,6 +142,21 @@ final class WorkspaceBrowser {
         return tab
     }
 
+    /// A separate, unsaved browser owns the thread's tab. It never activates
+    /// the user's extension window, tab strip or first responder.
+    func makeAgentTab() -> WorkspaceBrowserTab {
+        let tab: WorkspaceBrowserTab
+        if activeEngine == .chrome {
+            tab = WorkspaceBrowserTab(chromeIn: self)
+        } else {
+            let config = WKWebViewConfiguration()
+            config.preferences.inactiveSchedulingPolicy = .none
+            tab = WorkspaceBrowserTab(configuration: config, browser: self)
+        }
+        tabs.append(tab)
+        return tab
+    }
+
     private func appendTab(
         configuration: WKWebViewConfiguration? = nil,
         engine: BrowserEngineKind? = nil
@@ -219,37 +234,99 @@ final class WorkspaceBrowser {
 
     enum CookieImportStatus: Equatable {
         case importing
-        case imported(Int)
+        case imported(ChromeCookieImportReport)
         case failed(String)
     }
 
     /// Progress of the latest Chrome cookie import, shown as an overlay on the browser.
     var cookieImportStatus: CookieImportStatus?
+    @ObservationIgnored private var cookieReloadNavigation: WKNavigation?
 
-    /// Copies a Chrome profile's cookies into the active browser engine's cookie store.
-    func importChromeCookies(from profile: ChromeProfile, sites: [String]) async {
+    /// The picker passes the original tab so selection changes cannot redirect an import.
+    func importChromeCookies(
+        into tab: WorkspaceBrowserTab,
+        read: @escaping @Sendable () throws -> ChromeCookieReadResult
+    ) async {
+        guard cookieImportStatus != .importing else { return }
+        let address = tab.address
+        let store = tab.engine == .webkit ? tab.webView.configuration.websiteDataStore.httpCookieStore : nil
+        cookieReloadNavigation = nil
         cookieImportStatus = .importing
-        do {
-            let cookies = try await Task.detached(priority: .userInitiated) {
-                try ChromeCookieImporter.cookies(from: profile, sites: sites)
-            }.value
 
-            var imported = 0
-            if activeEngine == .chrome {
-                imported = try await ChromeBrowserService.shared.importCookies(cookies)
-            } else {
-                let store = WKWebsiteDataStore.default().httpCookieStore
-                for cookie in cookies {
-                    guard let httpCookie = cookie.httpCookie else { continue }
-                    await store.setCookie(httpCookie)
-                    imported += 1
+        func checkDestination() -> Bool {
+            guard activeEngine == tab.engine else {
+                cookieImportStatus = .failed(String(localized: "The browser engine changed during import. No tab was reloaded."))
+                return false
+            }
+            guard !tab.isClosed, tabs.contains(where: { $0 === tab }) else {
+                cookieImportStatus = .failed(String(localized: "The destination tab closed during import. No other tab was reloaded."))
+                return false
+            }
+            return true
+        }
+
+        guard checkDestination() else { return }
+        let result: ChromeCookieReadResult
+        do {
+            result = try await Task.detached(priority: .userInitiated, operation: read).value
+        } catch {
+            guard checkDestination() else { return }
+            cookieImportStatus = .failed(error.localizedDescription)
+            return
+        }
+        guard checkDestination() else { return }
+        var report = ChromeCookieImportReport(
+            matched: result.matched, expired: result.expired, readable: result.cookies.count,
+            isWebKit: store != nil
+        )
+        if let store {
+            var written = [ChromeCookie]()
+            for cookie in result.cookies {
+                guard let converted = cookie.httpCookie else { continue }
+                guard checkDestination() else { return }
+                written.append(cookie)
+                await store.setCookie(converted)
+            }
+            guard checkDestination() else { return }
+            report.converted = written.count
+            if !written.isEmpty {
+                let stored = Dictionary(grouping: await store.allCookies(), by: \.domain)
+                for cookie in written {
+                    if stored[cookie.domain]?.contains(where: cookie.preserved(in:)) == true {
+                        report.verified += 1
+                    }
                 }
             }
+        } else {
+            do {
+                report.converted = try await ChromeBrowserService.shared.importCookies(result.cookies.filter(\.isSupported))
+            } catch {
+                guard checkDestination() else { return }
+                // Avoid exposing a CDP error that might include the command arguments.
+                cookieImportStatus = .failed(String(localized: "Chrome could not store the cookies. Try again or sign in on the site."))
+                return
+            }
+        }
+        guard checkDestination() else { return }
+        if let address, report.skipped < report.matched {
+            if tab.address != address {
+                report.outcome = .pageChanged
+            } else if tab.engine == .webkit {
+                cookieReloadNavigation = tab.webView.reloadFromOrigin()
+                if cookieReloadNavigation == nil { report.outcome = .reloadFailed }
+            } else {
+                tab.reload()
+            }
+        }
+        cookieImportStatus = .imported(report)
+    }
 
-            cookieImportStatus = .imported(imported)
-            if let tab = selectedTab, tab.address != nil { tab.reload() }
-        } catch {
-            cookieImportStatus = .failed(error.localizedDescription)
+    fileprivate func completeCookieReload(_ navigation: WKNavigation?, outcome: ChromeCookieImportReport.Outcome) {
+        guard let navigation, navigation === cookieReloadNavigation else { return }
+        cookieReloadNavigation = nil
+        if case .imported(var report) = cookieImportStatus {
+            report.outcome = outcome
+            cookieImportStatus = .imported(report)
         }
     }
 
@@ -290,6 +367,10 @@ final class WorkspaceBrowser {
 final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
     let id = UUID()
     let engine: BrowserEngineKind
+    private(set) var isClosed = false
+    weak var agentSession: AgentBrowserSession? {
+        didSet { objectWillChange.send() }
+    }
     let webView: WKWebView
     let chromeController: ChromeTabController?
     @Published private(set) var requestedURL: URL?
@@ -353,10 +434,12 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
             self.failure = self.chromeController?.failure
             self.objectWillChange.send()
         }
+        controller.onNavigation = { [weak self] in self?.agentSession?.didNavigate() }
         controller.onURLCommit = { [weak self] url in
             self?.rememberAddress(url)
         }
         controller.onPopupURL = { [weak self] url in
+            guard self?.agentSession == nil else { return }
             self?.browser?.addTab(url: url)
         }
     }
@@ -389,6 +472,7 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
     private func rememberWebViewAddress() {
         let url = webView.url
         guard url != observedWebURL else { return }
+        if observedWebURL != nil { agentSession?.didNavigate() }
         observedWebURL = url
         if let url, failure == nil { rememberAddress(url) }
     }
@@ -442,6 +526,9 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
     }
 
     func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        agentSession?.end()
         if let chromeController {
             chromeController.close()
         }
@@ -452,6 +539,7 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        agentSession?.didNavigate()
         self.navigation = navigation
         failure = nil
     }
@@ -471,11 +559,24 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
     }
 
     private func handleFailure(_ error: Error, for navigation: WKNavigation?) {
+        browser?.completeCookieReload(navigation, outcome: .reloadFailed)
         let error = error as NSError
         guard navigation === self.navigation, !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) else { return }
         requestedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url ?? requestedURL
         failure = error.localizedDescription
         rememberAddress(requestedURL)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
+            let outcome: ChromeCookieImportReport.Outcome = switch http.statusCode {
+            case 401, 403: .siteDenied(http.statusCode)
+            case 400...599: .reloadFailed
+            default: .complete
+            }
+            browser?.completeCookieReload(navigation, outcome: outcome)
+        }
+        return response.canShowMIMEType ? .allow : .cancel
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -494,7 +595,7 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard action.targetFrame == nil, let url = action.request.url,
+        guard agentSession == nil, action.targetFrame == nil, let url = action.request.url,
               WorkspaceBrowser.isWebURL(url) || url.absoluteString == "about:blank"
                 || BrowserExtensionManager.shared.isExtensionURL(url) else { return nil }
         // WebKit completes the original request in this view, preserving POST bodies and window.opener.

@@ -19,6 +19,7 @@ final class ChromeTabController: ObservableObject {
     @Published private(set) var failure: String?
 
     var onStateChange: (() -> Void)?
+    var onNavigation: (() -> Void)?
     var onURLCommit: ((URL) -> Void)?
     var onFrame: ((CGImage, CGSize) -> Void)?
     var onPopupURL: ((URL) -> Void)?
@@ -27,13 +28,16 @@ final class ChromeTabController: ObservableObject {
     private(set) var latestFrameLogicalSize: CGSize = .zero
 
     private var targetId: String?
-    private var sessionId: String?
+    private(set) var sessionId: String?
     private var attachTask: Task<String, Error>?
     private var browserHandlerID = UUID()
     private var viewportSize: CGSize = CGSize(width: 1024, height: 768)
     private var viewportScale: CGFloat = NSScreen.main?.backingScaleFactor ?? 2.0
     private var isScreencastActive = false
     private var isVisible = false
+    private var hasViewer = false
+    private var needsFrames: Bool { isVisible || hasViewer }
+    private(set) var latestFrameDate: Date?
     private var resizeDebounceTask: Task<Void, Never>?
     private var frameDecodeTask: Task<Void, Never>?
     private var isClosed = false
@@ -88,10 +92,13 @@ final class ChromeTabController: ObservableObject {
                 sessionId: sid
             )
 
-            await MainActor.run {
-                self?.targetId = tid
-                self?.sessionId = sid
+            guard let self, !self.isClosed else {
+                await ChromeBrowserService.shared.unregisterSessionHandler(sessionId: sid)
+                await ChromeBrowserService.shared.closeTarget(targetId: tid)
+                throw ChromeBrowserError.connectionClosed
             }
+            self.targetId = tid
+            self.sessionId = sid
             return sid
         }
 
@@ -99,7 +106,7 @@ final class ChromeTabController: ObservableObject {
         do {
             let sid = try await task.value
             attachTask = nil
-            if isVisible {
+            if needsFrames {
                 await startScreencast()
             }
             return sid
@@ -110,6 +117,48 @@ final class ChromeTabController: ObservableObject {
     }
 
     // MARK: - Navigation
+
+    /// Unlike UI navigation, await dispatch so a revoked grant cannot leave
+    /// a detached navigation task behind.
+    func navigateForAgent(_ action: String, url: URL?, permit: BrowserDispatchPermit) async throws {
+        let sid = try await ensureSession()
+        let method: String
+        var params: [String: JSONValue] = [:]
+        switch action {
+        case "open":
+            guard let url else { throw IDEToolError.invalidArguments("Provide a web address.") }
+            method = "Page.navigate"
+            params["url"] = .string(url.absoluteString)
+        case "reload": method = "Page.reload"
+        case "back", "forward":
+            let history = try await ChromeBrowserService.shared.send(method: "Page.getNavigationHistory", sessionId: sid)
+            guard let current = history["currentIndex"]?.numberValue, let entries = history["entries"]?.arrayValue else {
+                throw IDEToolError.handlerFailed("History unavailable.")
+            }
+            let index = Int(current) + (action == "back" ? -1 : 1)
+            guard entries.indices.contains(index), index >= minimumHistoryIndex(in: entries), let id = entries[index]["id"] else {
+                throw IDEToolError.handlerFailed("This history entry is unavailable.")
+            }
+            method = "Page.navigateToHistoryEntry"
+            params["entryId"] = id
+        default: throw IDEToolError.invalidArguments("This navigation action is unavailable.")
+        }
+        guard !isClosed, sessionId == sid else { throw ChromeBrowserError.connectionClosed }
+        isLoading = true
+        failure = nil
+        notifyChange()
+        do {
+            let response = try await ChromeBrowserService.shared.send(method: method, params: params, sessionId: sid, permit: permit)
+            if let message = response["errorText"]?.stringValue, !message.isEmpty {
+                throw IDEToolError.handlerFailed(message)
+            }
+            await refreshHistoryAndMetadata()
+        } catch {
+            isLoading = false
+            notifyChange()
+            throw error
+        }
+    }
 
     func load(_ targetURL: URL) {
         failure = nil
@@ -231,13 +280,20 @@ final class ChromeTabController: ObservableObject {
     func setVisible(_ visible: Bool) {
         guard isVisible != visible else { return }
         isVisible = visible
+        updateFeed()
+    }
+
+    func setViewer(_ subscribed: Bool) {
+        guard hasViewer != subscribed else { return }
+        hasViewer = subscribed
+        updateFeed()
+    }
+
+    private func updateFeed() {
         Task { [weak self] in
             guard let self else { return }
-            if visible {
-                await self.startScreencast()
-            } else {
-                await self.stopScreencast()
-            }
+            if self.needsFrames { await self.startScreencast() }
+            else { await self.stopScreencast() }
         }
     }
 
@@ -262,14 +318,14 @@ final class ChromeTabController: ObservableObject {
                 ],
                 sessionId: sid
             )
-            if self.isVisible {
+            if self.needsFrames {
                 await self.restartScreencast()
             }
         }
     }
 
     private func startScreencast() async {
-        guard let sid = sessionId, !isScreencastActive, !isClosed else { return }
+        guard let sid = sessionId, needsFrames, !isScreencastActive, !isClosed else { return }
         isScreencastActive = true
         let maxW = Int(max(viewportSize.width * viewportScale, 320))
         let maxH = Int(max(viewportSize.height * viewportScale, 240))
@@ -333,6 +389,8 @@ final class ChromeTabController: ObservableObject {
                 )
             }
 
+            guard needsFrames, isScreencastActive else { return }
+            let date = event.params["metadata"]?["timestamp"]?.numberValue.map(Date.init(timeIntervalSince1970:)) ?? .now
             let metaWidth = event.params["metadata"]?["deviceWidth"]?.numberValue ?? Double(viewportSize.width)
             let metaHeight = event.params["metadata"]?["deviceHeight"]?.numberValue ?? Double(viewportSize.height)
             let logicalSize = CGSize(width: metaWidth, height: metaHeight)
@@ -343,7 +401,9 @@ final class ChromeTabController: ObservableObject {
                       let source = CGImageSourceCreateWithData(raw as CFData, nil),
                       let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
                 await MainActor.run { [weak self] in
-                    guard let self, !self.isClosed else { return }
+                    guard let self, !self.isClosed, !Task.isCancelled, self.needsFrames,
+                          date >= self.latestFrameDate ?? .distantPast else { return }
+                    self.latestFrameDate = date
                     self.latestFrame = cgImage
                     self.latestFrameLogicalSize = logicalSize
                     self.onFrame?(cgImage, logicalSize)
@@ -366,6 +426,10 @@ final class ChromeTabController: ObservableObject {
         case "Page.frameNavigated":
             let frame = event.params["frame"]
             guard frame?["parentId"] == nil else { return }
+            onNavigation?()
+            frameDecodeTask?.cancel()
+            latestFrameDate = nil
+            latestFrame = nil
             if let urlString = frame?["url"]?.stringValue, let parsed = URL(string: urlString),
                WorkspaceBrowser.isWebURL(parsed) {
                 let changed = self.url != parsed
@@ -376,6 +440,7 @@ final class ChromeTabController: ObservableObject {
             Task { await refreshHistoryAndMetadata() }
 
         case "Page.navigatedWithinDocument":
+            onNavigation?()
             if let urlString = event.params["url"]?.stringValue, let parsed = URL(string: urlString),
                WorkspaceBrowser.isWebURL(parsed) {
                 let changed = self.url != parsed
@@ -410,118 +475,12 @@ final class ChromeTabController: ObservableObject {
         }
     }
 
-    // MARK: - Input Forwarding
-
-    func dispatchMouse(
-        type: String,
-        point: CGPoint,
-        button: String = "none",
-        buttons: Int = 0,
-        clickCount: Int = 0,
-        modifiers: Int = 0,
-        deltaX: Double = 0,
-        deltaY: Double = 0
-    ) {
-        guard let sid = sessionId else { return }
-        var params: [String: JSONValue] = [
-            "type": .string(type),
-            "x": .number(Double(point.x)),
-            "y": .number(Double(point.y)),
-            "modifiers": .number(Double(modifiers)),
-            "button": .string(button),
-            "buttons": .number(Double(buttons)),
-            "clickCount": .number(Double(clickCount)),
-        ]
-        if type == "mouseWheel" {
-            params["deltaX"] = .number(deltaX)
-            params["deltaY"] = .number(deltaY)
-        }
-        Task {
-            _ = try? await ChromeBrowserService.shared.send(method: "Input.dispatchMouseEvent", params: params, sessionId: sid)
-        }
-    }
-
-    func dispatchKey(
-        type: String,
-        key: String,
-        code: String,
-        text: String? = nil,
-        unmodifiedText: String? = nil,
-        windowsVirtualKeyCode: Int,
-        modifiers: Int = 0,
-        commands: [String]? = nil
-    ) {
-        guard let sid = sessionId else { return }
-        var params: [String: JSONValue] = [
-            "type": .string(type),
-            "key": .string(key),
-            "code": .string(code),
-            "windowsVirtualKeyCode": .number(Double(windowsVirtualKeyCode)),
-            "nativeVirtualKeyCode": .number(Double(windowsVirtualKeyCode)),
-            "modifiers": .number(Double(modifiers)),
-        ]
-        if let text, !text.isEmpty {
-            params["text"] = .string(text)
-            params["unmodifiedText"] = .string(unmodifiedText ?? text)
-        }
-        if let commands, !commands.isEmpty {
-            params["commands"] = .array(commands.map(JSONValue.string))
-        }
-        Task {
-            _ = try? await ChromeBrowserService.shared.send(method: "Input.dispatchKeyEvent", params: params, sessionId: sid)
-        }
-    }
-
-    func insertText(_ text: String) {
-        guard let sid = sessionId, !text.isEmpty else { return }
-        Task {
-            _ = try? await ChromeBrowserService.shared.send(
-                method: "Input.insertText",
-                params: ["text": .string(text)],
-                sessionId: sid
-            )
-        }
-    }
-
-    func copySelectionToPasteboard(cut: Bool = false) {
-        guard let sid = sessionId else { return }
-        Task {
-            let js = """
-            (() => {
-              const active = document.activeElement;
-              if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && typeof active.selectionStart === 'number') {
-                const text = active.value.slice(active.selectionStart, active.selectionEnd);
-                if (\(cut ? "true" : "false") && text.length > 0) {
-                  const start = active.selectionStart, end = active.selectionEnd;
-                  active.setRangeText('', start, end, 'start');
-                  active.dispatchEvent(new Event('input', {bubbles: true}));
-                }
-                return text;
-              }
-              const text = window.getSelection()?.toString() || '';
-              if (\(cut ? "true" : "false") && text.length > 0) {
-                document.execCommand('delete');
-              }
-              return text;
-            })()
-            """
-            guard let response = try? await ChromeBrowserService.shared.send(
-                method: "Runtime.evaluate",
-                params: ["expression": .string(js), "returnByValue": .bool(true)],
-                sessionId: sid
-            ),
-                  let text = response["result"]?["value"]?.stringValue,
-                  !text.isEmpty else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        }
-    }
-
     // MARK: - Isolated JS Evaluation & Screenshots
 
     func evaluateIsolatedScript(
         body: String,
-        arguments: [String: JSONValue]
+        arguments: [String: JSONValue],
+        permit: BrowserDispatchPermit? = nil
     ) async throws -> String {
         let sid = try await ensureSession()
         let frameTree = try await ChromeBrowserService.shared.send(method: "Page.getFrameTree", sessionId: sid)
@@ -559,7 +518,7 @@ final class ChromeTabController: ObservableObject {
                 "returnByValue": .bool(true),
                 "awaitPromise": .bool(true),
             ],
-            sessionId: sid
+            sessionId: sid, permit: permit
         )
 
         if let exception = evaluated["exceptionDetails"] {
@@ -574,12 +533,12 @@ final class ChromeTabController: ObservableObject {
         return string
     }
 
-    func takeSnapshot() async throws -> NSImage? {
+    func takeSnapshot(permit: BrowserDispatchPermit? = nil) async throws -> NSImage? {
         guard let sid = sessionId else { return nil }
         let response = try await ChromeBrowserService.shared.send(
             method: "Page.captureScreenshot",
             params: ["format": .string("png")],
-            sessionId: sid
+            sessionId: sid, permit: permit
         )
         guard let base64 = response["data"]?.stringValue,
               let data = Data(base64Encoded: base64) else {

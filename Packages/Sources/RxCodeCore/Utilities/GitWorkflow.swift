@@ -370,7 +370,8 @@ public enum GitWorkflow {
         _ branches: [GitLocalBranch],
         alsoDelete remotes: [GitRemoteBranch],
         worktrees reviewedWorktrees: [GitWorktreeService.WorktreeInfo] = [],
-        at root: String
+        at root: String,
+        didRemoveCheckout: @Sendable (String) async -> Void = { _ in }
     ) async -> String? {
         guard !branches.isEmpty else { return String(localized: "Select a local branch to delete.") }
         let branchesByName = Dictionary(grouping: reviewedWorktrees, by: \.branch)
@@ -413,9 +414,11 @@ public enum GitWorkflow {
                 return String(localized: "\(failure)\n\nAlready deleted\n\(deleted.joined(separator: "\n"))")
             }
             for worktree in linked {
+                let canonical = RunInstanceKey.canonical(worktree.path.path)
                 if let error = await GitWorktreeService.shared.removeWorktree(worktree, from: root) {
                     return withProgress(error)
                 }
+                await didRemoveCheckout(canonical)
                 deleted.append(worktree.path.path)
             }
             let format = "--format=%(worktreepath)"

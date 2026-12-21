@@ -36,6 +36,7 @@ extension AppState {
     }
 
     func setArchivedNoWindow(_ session: ChatSession, archived: Bool) async {
+        if archived { agentBrowsers.end(session.id) }
         let now = Date()
         if let si = allSessionSummaries.firstIndex(where: { $0.id == session.id }) {
             allSessionSummaries[si].isArchived = archived
@@ -350,7 +351,9 @@ extension AppState {
         let path = sessionStates[sessionId]?.worktreePath
             ?? allSessionSummaries.first(where: { $0.id == sessionId })?.worktreePath
         guard let path else { return }
+        let root = RunInstanceKey.canonical(path)
         try await GitWorktreeService.shared.removeWorktree(URL(fileURLWithPath: path), force: force)
+        runService.retire(.checkout(root))
         await clearWorktree(path: path, sessionId: sessionId)
     }
 
@@ -370,9 +373,11 @@ extension AppState {
 
         sessionsRemovingWorktree.formUnion(ids)
         defer { sessionsRemovingWorktree.subtract(ids) }
+        let canonical = RunInstanceKey.canonical(path)
         return await GitWorkflow.deleteWorktree(
             checkout, alsoDelete: branch, at: root, force: force, reviewedStatus: reviewedStatus
         ) {
+            await self.runService.retire(.checkout(canonical))
             for id in ids {
                 await self.clearWorktree(path: path, sessionId: id)
             }
@@ -465,6 +470,7 @@ extension AppState {
 
         // Remove from projects list and persist
         projects.removeAll { $0.id == project.id }
+        runService.retire(.project(project.id))
         do {
             try await persistence.saveProjects(projects)
         } catch {
@@ -483,6 +489,7 @@ extension AppState {
     }
 
     private func deleteHistoryMember(_ session: ChatSession, in window: WindowState) async {
+        agentBrowsers.end(session.id)
         discardCodingPlanRun(threadID: session.id)
         if window.currentSessionId == session.id {
             detachCurrentStream(in: window)
@@ -520,7 +527,10 @@ extension AppState {
             toDelete = toDelete.filter { $0.isArchived }
         }
         let ids = Set(toDelete.map(\.id))
-        for id in ids { discardCodingPlanRun(threadID: id) }
+        for id in ids {
+            agentBrowsers.end(id)
+            discardCodingPlanRun(threadID: id)
+        }
 
         // Only disrupt the current window's stream if its session is actually
         // being deleted — otherwise a project-scoped delete would clobber an

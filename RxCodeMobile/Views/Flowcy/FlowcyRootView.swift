@@ -238,7 +238,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if let actions, !compactOnly || actions.showInSidebar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MobileActionMenu {
                     Button("Connect New Remote", systemImage: "plus") {
                         MobileHaptics.buttonTap()
                         actions.connect()
@@ -258,6 +258,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
                         }
                     }
                 } label: { Label("Remote Workspace", systemImage: "desktopcomputer") }
+                .stableMenu(for: state.pairedDesktops.map(\.id), state.pairedDesktops.map(\.displayName))
                 .accessibilityIdentifier("flowcy-remote-menu")
                 .sheet(isPresented: $showingPairedComputers) {
                     MobilePairedComputersView()

@@ -25,6 +25,13 @@ struct DesignPlayerApp: App {
                                 try JSONEncoder().encode(displayed).write(to: DesignPlayerRequest.displayFile(in: .documentsDirectory), options: .atomic)
                             } catch { self.error = error.localizedDescription }
                         }
+                        .task(id: loaded.request) {
+                            guard runtime.mock.usesServices else { return }
+                            let channel = DesignPlayerChannel(loaded, documents: .documentsDirectory)
+                            do { try await runtime.connect { try await channel.call($0) } }
+                            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                        }
+                        .onDisappear { runtime.disconnect() }
                         .onAppear {
                             guard incoming == loaded else { return }
                             do {

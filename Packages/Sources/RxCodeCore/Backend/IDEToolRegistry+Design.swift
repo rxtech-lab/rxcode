@@ -1,6 +1,21 @@
 import Foundation
 
 extension IDEToolRegistry {
+    public static let browserTools = designTools.filter { $0.name.hasPrefix("ide__browser_") }
+
+    public static func browserInstructions(for provider: AgentProvider) -> String {
+        let prefix = provider == .claudeCode ? mcpToolPrefix : ""
+        return """
+        For web tasks use the built-in RxCode Agent Browser. Start with \(prefix)ide__browser_tabs. Use the tab \
+        shared with this thread or create a dedicated background tab with \(prefix)ide__browser_open. Use the returned \
+        tab_id with ide__browser_navigate, ide__browser_inspect, ide__browser_click, ide__browser_type, \
+        ide__browser_scroll and ide__browser_screenshot. Inspect again if a target changes. When asked to show \
+        progress or save a screenshot, set post_to_chat to true. Respect Take Over and wait until the user shares \
+        the tab again. If these tools are unavailable or blocked, explain the blocker and get the user's permission \
+        before opening an external browser or controlling one through another tool.
+        """
+    }
+
     public static let designTools: [IDETool] = {
         let string = JSONValue.object(["type": .string("string")])
         let fraction = JSONValue.object(["type": .string("number"), "minimum": .number(0), "exclusiveMaximum": .number(1)])
@@ -13,17 +28,22 @@ extension IDEToolRegistry {
             ]))
         }
         return [
-            tool("browser_tabs", "List tabs and their IDs, titles, addresses, and selection in this workspace window."),
-            tool("browser_open", "Open an HTTP(S) or localhost URL in a new workspace browser tab.", ["url": string], ["url"]),
-            tool("browser_select_tab", "Show the specified browser tab.", tab, ["tab_id"]),
-            tool("browser_close_tab", "Close the specified browser tab.", tab, ["tab_id"]),
+            tool("browser_tabs", "List only the dedicated or explicitly shared browser tab for this thread."),
+            tool("browser_open", "Open an HTTP(S) or localhost URL in this thread’s background tab. Reuses the active tab.", ["url": string], ["url"]),
+            tool("browser_select_tab", "Select this thread’s tab for tools without changing the visible workspace.", tab, ["tab_id"]),
+            tool("browser_close_tab", "Close this thread’s dedicated browser tab or release a shared tab.", tab, ["tab_id"]),
             tool("browser_navigate", "Navigate a browser tab to a URL or go back, forward, or reload.", [
                 "tab_id": string, "url": string, "action": .object(["type": .string("string"), "enum": .array(["open","back","forward","reload"].map(JSONValue.string))])
             ], ["tab_id", "action"]),
             tool("browser_inspect", "List visible interactive HTML elements and their selectors.", tab, ["tab_id"]),
             tool("browser_click", "Click an HTML element using a selector from browser_inspect or a Design refinement.", ["tab_id": string, "selector": string], ["tab_id", "selector"]),
             tool("browser_type", "Set the text in an editable HTML element.", ["tab_id": string, "selector": string, "text": string], ["tab_id", "selector", "text"]),
-            tool("browser_screenshot", "Return a screenshot of this browser tab as an image.", tab, ["tab_id"]),
+            tool("browser_scroll", "Scroll by CSS pixels, positive down/right. Omit selector for the page or use a scrollable panel selector from inspect.", [
+                "tab_id": string, "selector": string, "delta_x": ["type": "number"], "delta_y": ["type": "number"]
+            ], ["tab_id"]),
+            tool("browser_screenshot", "Return the visible page as an image. Set post_to_chat when the user requests a screenshot. Reuse request_id for delivery retries.", [
+                "tab_id": string, "post_to_chat": ["type": "boolean"], "caption": string, "request_id": string
+            ], ["tab_id"]),
             tool("simulator_list", "List booted simulators for iOS or Android emulators.", ["platform": .object(["type": .string("string"), "enum": .array([.string("iOS"), .string("Android")])])], ["platform"]),
             tool("simulator_screenshot", "Return an image of the selected booted simulator.", target, ["target_id"]),
             tool("simulator_inspect", "Identify a simulator accessibility element at normalized x/y from the screenshot’s top left.", point, ["target_id", "x", "y"]),

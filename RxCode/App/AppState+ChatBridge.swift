@@ -197,6 +197,7 @@ extension AppState {
                     bridge.interruptedSessionID = nil
                 }
                 bridge.streamingStartDate = state.streamingStartDate
+                bridge.threadQueuePosition = state.activeStreamId.flatMap(self.core.threadScheduler.position)
                 bridge.liveOutputTokens = state.currentTurnOutputTokens
                 bridge.lastTurnContextUsedPercentage = state.lastTurnContextUsedPercentage
                 let selection = effectiveModelSelection(in: window)

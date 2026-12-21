@@ -263,6 +263,13 @@ actor SDKAgentBackend: AgentBackend {
                         return result["isError"]?.boolValue == true ? .error(result.prettyJSONString) : .text(result.prettyJSONString)
                     }
                     let blocks = result["content"]?.arrayValue ?? []
+                    // The local SDK accepts text results only. Keep browser DOM and tab IDs intact
+                    // without putting image bytes into the text context.
+                    if tool.name.hasPrefix("ide__browser_") {
+                        if blocks.isEmpty { return .text(result.prettyJSONString) }
+                        let status = blocks.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+                        return .text(status.isEmpty ? "Screenshot captured. Use browser_inspect for page content." : status)
+                    }
                     let text = blocks.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
                     return result["isError"]?.boolValue == true ? .error(text) : .text(text)
                 }

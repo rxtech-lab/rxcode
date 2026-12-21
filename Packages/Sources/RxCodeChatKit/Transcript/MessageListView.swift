@@ -228,7 +228,7 @@ struct MessageListView: View {
         // position to the end of a temporarily shorter document.
         let messages = chatBridge.messages
         var displayed = settled
-        if (messages.last?.isStreaming != true
+        if (!chatHasStreamingTail(messages)
             && (settled.source != messages || settled.agentConversation != isAgentConversation))
             || (isAgentConversation && settled.messages.first?.id != messages.first?.id) {
             displayed = SettledTranscript(
@@ -284,7 +284,11 @@ struct MessageListView: View {
         case .topPadding:
             Color.clear.frame(height: 16)
         case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
-            AgentTypingBubble()
+            if let position = chatBridge.threadQueuePosition {
+                ThreadQueueIndicator(position: position)
+            } else {
+                AgentTypingBubble()
+            }
         case .loadingNext, .streamingIndicator:
             StreamingIndicatorRow(bridge: chatBridge)
         case .endActions:
@@ -307,7 +311,7 @@ struct MessageListView: View {
     private func rebuildSettledItems() {
         PerformanceDiagnostics.increment("chat.settled_rebuild.total")
         let source = chatBridge.messages
-        let settledSource = source.last?.isStreaming == true ? nil : source
+        let settledSource = chatHasStreamingTail(source) ? nil : source
         let messages = settledOnlyMessages(from: source)
         guard messages != settledItems || settled.source != settledSource || settled.agentConversation != isAgentConversation else {
             PerformanceDiagnostics.increment("chat.settled_rebuild.skipped_unchanged")
@@ -381,7 +385,7 @@ struct MessageListView: View {
     /// Returns the last consecutive assistant sequence (including streaming turn) while streaming.
     /// Returns an empty array when not streaming so no separate streaming rows render.
     private func activeResponseMessages(from messages: [ChatMessage]) -> [ChatMessage] {
-        guard messages.last?.isStreaming == true else { return [] }
+        guard chatHasStreamingTail(messages) else { return [] }
         return chatSuppressPlanReadyFollowups(in: Array(messages[chatStreamingBoundaryIndex(in: messages)...]))
     }
 
@@ -390,7 +394,7 @@ struct MessageListView: View {
     /// In focus mode, further filters to only user messages and completed assistant responses.
     private func settledOnlyMessages(from messages: [ChatMessage]) -> [ChatMessage] {
         var settled: [ChatMessage]
-        if messages.last?.isStreaming == true {
+        if chatHasStreamingTail(messages) {
             let boundary = chatStreamingBoundaryIndex(in: messages)
             settled = Array(messages[..<boundary]).filter { !$0.isStreaming }
         } else {
@@ -412,18 +416,35 @@ struct MessageListView: View {
     }
 }
 
+struct ThreadQueueIndicator: View {
+    let position: Int
+
+    var body: some View {
+        Label("Queued · #\(position) in line", systemImage: "clock")
+            .font(.callout.weight(.medium).monospacedDigit())
+            .foregroundStyle(ClaudeTheme.textSecondary)
+            .padding(.vertical, 6)
+            .help("This thread starts automatically when a slot opens. Use Stop to cancel.")
+            .accessibilityIdentifier("thread-queue-position")
+    }
+}
+
 /// Observe token and thinking updates inside the hosted row so they don't refresh the list.
 private struct StreamingIndicatorRow: View {
     let bridge: ChatBridge
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            StreamingIndicatorView(
-                isThinking: bridge.isThinking,
-                startDate: bridge.streamingStartDate,
-                agentProvider: bridge.agentProvider,
-                outputTokens: bridge.liveOutputTokens
-            )
+            if let position = bridge.threadQueuePosition {
+                ThreadQueueIndicator(position: position)
+            } else {
+                StreamingIndicatorView(
+                    isThinking: bridge.isThinking,
+                    startDate: bridge.streamingStartDate,
+                    agentProvider: bridge.agentProvider,
+                    outputTokens: bridge.liveOutputTokens
+                )
+            }
             Spacer(minLength: 40)
         }
     }

@@ -131,6 +131,8 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
     public var recognizesRepeatedMessages: Bool?
     /// Whether this desktop can publish its personal Agent transcripts to the relay.
     public var supportsAgentRelay: Bool?
+    /// Only advertised by Macs that accept read-only browser subscriptions.
+    public var supportsLiveBrowser: Bool?
     /// A tag for comparing signed-in accounts inside the encrypted hub.
     public var agentRelayAccountTag: String?
 
@@ -165,7 +167,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case projectGroups, groupContacts
         case workspaceID, agents, memory, jobs, apps, schedules, remoteAccess, canCaptureScreen, canControlInput, hooks
-        case recognizesRepeatedMessages, supportsAgentRelay, agentRelayAccountTag
+        case recognizesRepeatedMessages, supportsAgentRelay, agentRelayAccountTag, supportsLiveBrowser
     }
 
     public init(from decoder: Decoder) throws {
@@ -183,6 +185,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
         canControlInput = (try? c.decodeIfPresent(Bool.self, forKey: .canControlInput)) ?? false
         hooks = try? c.decodeIfPresent([AgentHookInfo].self, forKey: .hooks)
         recognizesRepeatedMessages = try? c.decodeIfPresent(Bool.self, forKey: .recognizesRepeatedMessages)
+        supportsLiveBrowser = try? c.decodeIfPresent(Bool.self, forKey: .supportsLiveBrowser)
         supportsAgentRelay = try? c.decodeIfPresent(Bool.self, forKey: .supportsAgentRelay)
         agentRelayAccountTag = try? c.decodeIfPresent(String.self, forKey: .agentRelayAccountTag)
     }

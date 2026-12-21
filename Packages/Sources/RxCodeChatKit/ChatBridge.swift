@@ -22,6 +22,7 @@ public final class ChatBridge {
     /// preventing the empty → populated "blink" when switching to a session not in memory.
     public var isLoadingFromDisk: Bool = false
     public var streamingStartDate: Date?
+    public var threadQueuePosition: Int?
     /// Running output-token count for the in-flight turn. Resets on each new stream and
     /// updates as the CLI emits cumulative usage. Surfaced beside the streaming indicator.
     public var liveOutputTokens: Int = 0

@@ -50,6 +50,7 @@ extension AppState {
         }
 
         if startBackgroundServices && !AppSupport.isUnitTesting {
+            Task { await RunRouteRegistry.shared.restore() }
             Task { [ideMCPServer] in
                 await ideMCPServer.setHandler(self)
             }

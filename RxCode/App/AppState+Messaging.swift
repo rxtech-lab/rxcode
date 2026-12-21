@@ -461,6 +461,7 @@ extension AppState {
         if isNewSession {
             let draftSpeeds = streamState(in: window).fastModeByModel
             let tempId = "pending-\(streamId.uuidString)"
+            agentBrowsers.redirect(from: window.newSessionKey, to: tempId)
             window.currentSessionId = tempId
             window.insertPendingPlaceholder(tempId)
             window.sessionAgentProvider = effectiveProvider
@@ -616,30 +617,17 @@ extension AppState {
             rememberSideChatVersion(planVersionID, sessionID: sessionKey)
         }
 
-        // Kick off LLM title generation as soon as the first user message lands —
-        // the rename runs concurrently with the stream so the sidebar title updates
-        // without waiting for the assistant to reply.
-        if isFirstSend, !(sessionStates[sessionKey]?.titleGenerationTriggered ?? false) {
-            updateState(sessionKey) { $0.titleGenerationTriggered = true }
-            let titleKey = sessionKey
-            Task { [weak self] in
-                guard let self else { return }
-                await self.maybeGenerateLLMTitle(for: titleKey, firstUserMessage: titleSource)
-            }
-        }
-
         updateState(sessionKey) { state in
             state.isStreaming = true
             state.hasUncheckedCompletion = false
             state.activeStreamId = streamId
             state.lastTurnID = streamId
-            state.streamingStartDate = Date()
+            state.streamingStartDate = nil
             state.currentTurnOutputTokensByMessage.removeAll(keepingCapacity: true)
             state.currentTurnOutputTokensUnkeyed = 0
         }
         broadcastMobileSessionStatus(sessionID: sessionKey, kind: .streamingStarted)
         resumeTaskForStreamingSession(sessionKey)
-        await beginTurnRecovery(sessionID: sessionKey, streamID: streamId)
 
         // Plan-mode boolean overrides the dropdown for the CLI `--permission-mode` flag only.
         // The dropdown choice is preserved and re-applied automatically once plan-mode is toggled back off.
@@ -649,48 +637,57 @@ extension AppState {
         // ExitPlanMode is always exempt from auto-approve (see PermissionServer.autoApproveReason),
         // so the plan card still surfaces.
         let hookSessionMode = basePermissionMode
-        var hookSettingsPath: String?
-        if effectiveProvider == .claudeCode, !cliPermissionMode.skipsHookPipeline {
-            do {
-                hookSettingsPath = try await permission.writeHookSettingsFile()
-            } catch {
-                logger.error("Failed to write hook settings: \(error.localizedDescription)")
+        return await scheduleThreadTurn(streamId, sessionKey: sessionKey, tempFilePaths: tempFilePaths) { [self] in
+            // Generate the title alongside the admitted turn, never while waiting.
+            if isFirstSend, !(sessionStates[sessionKey]?.titleGenerationTriggered ?? false) {
+                updateState(sessionKey) { $0.titleGenerationTriggered = true }
+                let titleKey = sessionKey
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.maybeGenerateLLMTitle(for: titleKey, firstUserMessage: titleSource)
+                }
             }
-        }
 
-        // Resume already has the sid; new sessions register on first system event.
-        if let sid = cliSessionId {
-            await permission.registerSession(sid: sid, projectKey: project.path,
-                                             mode: sessionStates[sessionKey]?.permissionMode ?? hookSessionMode)
-        }
+            var hookSettingsPath: String?
+            if effectiveProvider == .claudeCode, !cliPermissionMode.skipsHookPipeline {
+                do {
+                    hookSettingsPath = try await permission.writeHookSettingsFile()
+                } catch {
+                    logger.error("Failed to write hook settings: \(error.localizedDescription)")
+                }
+            }
 
-        guard sessionStates[sessionKey]?.activeStreamId == streamId else { return nil }
+            // Resume already has the sid; new sessions register on first system event.
+            if let sid = cliSessionId {
+                await permission.registerSession(sid: sid, projectKey: project.path,
+                                                 mode: sessionStates[sessionKey]?.permissionMode ?? hookSessionMode)
+            }
 
-        let effectiveCwd = sessionStates[sessionKey]?.worktreePath
-            ?? allSessionSummaries.first(where: { $0.id == sessionKey })?.worktreePath
-            ?? project.path
-        if let debugLogPrefix {
-            logger.info("\(debugLogPrefix, privacy: .public) phase=sendPromptReady stream=\(streamId) sessionKey=\(sessionKey, privacy: .public) provider=\(effectiveProvider.rawValue, privacy: .public) model=\(effectiveModel, privacy: .public) cwd=\(effectiveCwd, privacy: .public)")
-        }
+            guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
 
-        let acpSelection = effectiveProvider == .acp ? acpSelectionParts(for: effectiveModel) : nil
-        let userInitiated = !isStopHookReprompt && (!skipAppendingUserMessage || initialMessages != nil || readMessageIDs != nil)
-        await CodingAnalyticsRecorder.shared.begin(
-            threadID: sessionKey, projectID: project.id, turnID: streamId,
-            prompt: userInitiated ? (displayText ?? prompt) : nil,
-            provider: effectiveProvider,
-            clientID: effectiveProvider == .acp
-                ? (acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId ?? selectedACPClientId) : nil,
-            model: acpSelection?.model ?? effectiveModel,
-            usageLimits: codingAnalyticsLimits(provider: effectiveProvider, model: effectiveModel,
-                clientID: acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId, phase: .start)
-        )
+            let effectiveCwd = sessionStates[sessionKey]?.worktreePath
+                ?? allSessionSummaries.first(where: { $0.id == sessionKey })?.worktreePath
+                ?? project.path
+            if let debugLogPrefix {
+                logger.info("\(debugLogPrefix, privacy: .public) phase=sendPromptReady stream=\(streamId) sessionKey=\(sessionKey, privacy: .public) provider=\(effectiveProvider.rawValue, privacy: .public) model=\(effectiveModel, privacy: .public) cwd=\(effectiveCwd, privacy: .public)")
+            }
 
-        let receiptMessageIDs = readMessageIDs ?? (!skipAppendingUserMessage && isAgentProject(project.id) ? [messageID] : [])
-        let includePriorContext = implementationPlan == nil && benchmark == nil
-        guard sessionStates[sessionKey]?.activeStreamId == streamId else { return nil }
-        let task = Task { [weak self, window] in
-            guard let self else { return }
+            let acpSelection = effectiveProvider == .acp ? acpSelectionParts(for: effectiveModel) : nil
+            let userInitiated = !isStopHookReprompt && (!skipAppendingUserMessage || initialMessages != nil || readMessageIDs != nil)
+            await CodingAnalyticsRecorder.shared.begin(
+                threadID: sessionKey, projectID: project.id, turnID: streamId,
+                prompt: userInitiated ? (displayText ?? prompt) : nil,
+                provider: effectiveProvider,
+                clientID: effectiveProvider == .acp
+                    ? (acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId ?? selectedACPClientId) : nil,
+                model: acpSelection?.model ?? effectiveModel,
+                usageLimits: codingAnalyticsLimits(provider: effectiveProvider, model: effectiveModel,
+                    clientID: acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId, phase: .start)
+            )
+
+            let receiptMessageIDs = readMessageIDs ?? (!skipAppendingUserMessage && isAgentProject(project.id) ? [messageID] : [])
+            let includePriorContext = implementationPlan == nil && benchmark == nil
+            guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
             await self.processStream(
                 streamId: streamId,
                 receiptMessageIDs: receiptMessageIDs,
@@ -713,12 +710,6 @@ extension AppState {
                 assistantMessageID: assistantMessageID,
                 window: window
             )
-            for path in tempFilePaths {
-                try? FileManager.default.removeItem(atPath: path)
-            }
-            self.agentTurnEnded(streamId, sessionKey: sessionKey)
         }
-        sessionStates[sessionKey, default: SessionStreamState()].streamTask = task
-        return streamId
     }
 }

@@ -123,19 +123,74 @@ extension AppState {
 
         var prompt = "Continue the interrupted task from where you stopped."
         let provider = state.agentProvider ?? summary.agentProvider
-        if provider != .flowcy && (resumeSessionId(for: provider, threadId: key) == nil || provider == .acp || provider == .localAgent) {
-            // A turn can fail before receiving a native ID. ACP clients can also
-            // open a fresh native session when their original process has exited.
-            let context = state.messages[lastUserIndex...]
-                .filter { !$0.isError }
-                .map { message in
-                    let blocks = message.blocks.compactMap { block in
-                        block.text ?? block.toolCall.map { "\($0.name): \($0.result ?? "unfinished")" }
-                    }
-                    return ([message.role.rawValue] + blocks + message.attachmentPaths.map(\.path)).joined(separator: "\n")
-                }.joined(separator: "\n\n")
-            prompt += "\n\nInterrupted turn:\n\(context)"
+        let turn = state.messages[lastUserIndex...]
+        let restart = provider == .codex && Self.rejectedCodexRecovery(turn)
+        if provider != .flowcy && (restart || resumeSessionId(for: provider, threadId: key) == nil || provider == .acp || provider == .localAgent) {
+            prompt += "\n\nInterrupted turn:\n" + Self.interruptedTurnContext(turn)
         }
-        return await sendPrompt(prompt, skipAppendingUserMessage: true, in: window)
+        return await sendPrompt(prompt, skipAppendingUserMessage: true, forceFreshSession: restart, in: window)
+    }
+
+    // Codex can issue a thread ID before rejecting turn/start. Such a thread has
+    // no persisted rollout. Older SDK failures surfaced only the MCP stderr.
+    private static func rejectedCodexRecovery(_ turn: ArraySlice<ChatMessage>) -> Bool {
+        guard let last = turn.last, last.isError else { return false }
+        let error = last.content
+        if error.contains("no rollout found for thread id") { return true }
+        guard error.hasPrefix("Agent process exited with code -1."), error.contains("rmcp::transport::worker") else {
+            return false
+        }
+        var size = 0
+        for message in turn where !message.isError {
+            for block in message.blocks {
+                size += block.toolCall?.result?.unicodeScalars.count ?? 0
+                if size > 1_048_576 { return true }
+            }
+        }
+        return false
+    }
+
+    /// Keep the request intact. Bound replayed output separately so a single
+    /// large tool result cannot crowd out the latest progress or block resume.
+    static func interruptedTurnContext(_ turn: ArraySlice<ChatMessage>) -> String {
+        guard let request = turn.first else { return "" }
+        let original = ([request.role.rawValue, request.content] + request.attachmentPaths.map(\.path))
+            .joined(separator: "\n")
+        var remaining = 96_000
+        var recent: [String] = []
+        for message in turn.dropFirst().reversed() where !message.isError {
+            var lines: [String] = []
+            func append(_ value: String, limit: Int) {
+                guard remaining > 0 else { return }
+                let line = recoveryExcerpt(value, limit: min(remaining, limit))
+                remaining -= line.unicodeScalars.count + 1
+                lines.append(line)
+            }
+
+            for path in message.attachmentPaths.reversed() { append(path.path, limit: 4096) }
+            for block in message.blocks.reversed() {
+                guard remaining > 0 else { break }
+                if let text = block.text {
+                    append(text, limit: 16_384)
+                } else if let call = block.toolCall {
+                    let result = recoveryExcerpt(call.result ?? "unfinished", limit: 4096)
+                    append("\(call.name): \(result)", limit: 4608)
+                }
+            }
+            recent.append(([message.role.rawValue] + lines.reversed()).joined(separator: "\n"))
+            remaining -= message.role.rawValue.utf8.count + 2
+            if remaining <= 0 {
+                recent.append("[Earlier progress omitted]")
+                break
+            }
+        }
+        return ([original] + recent.reversed()).joined(separator: "\n\n")
+    }
+
+    private static func recoveryExcerpt(_ value: String, limit: Int) -> String {
+        let scalars = value.unicodeScalars
+        guard scalars.dropFirst(limit).isEmpty == false else { return value }
+        let half = limit / 2
+        return String(scalars.prefix(half)) + "\n[Output shortened]\n" + String(scalars.suffix(half))
     }
 }

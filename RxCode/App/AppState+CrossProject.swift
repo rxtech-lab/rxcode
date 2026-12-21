@@ -684,64 +684,13 @@ extension AppState {
                 logger.info("\(debugLogPrefix, privacy: .public) phase=streamEnded stream=\(streamId) eventCount=\(eventCount, privacy: .public) total=\(String(format: "%.2f", elapsed), privacy: .public)s")
             }
 
-            // Consume any remaining stderr — used as error message content below.
-            // If already consumed at result.isError time, this returns nil.
-            let stderrOutput = await consumeAgentStderr(agentProvider: agentProvider, streamId: streamId)
-
-            // The turn already got its result but stayed open for background
-            // tasks. The stream has closed, so those tasks can't report back.
-            // Finish the turn with that result instead of marking it
-            // interrupted. Its usage was already added when it first arrived.
-            if let deferred = deferredResult, !Task.isCancelled,
-               stateForSession(sessionKey).activeStreamId == streamId,
-               stateForSession(sessionKey).isStreaming {
-                let stale = stateForSession(sessionKey).liveBackgroundTaskIds.count
-                logger.info("[Stream:UI] stream ended with \(stale) unreported background task(s); completing turn with its deferred result")
-                updateState(sessionKey) { $0.liveBackgroundTaskIds.removeAll() }
-                sessionKey = await handleStreamResult(
-                    ResultEvent(
-                        durationMs: nil, totalCostUsd: deferred.totalCostUsd, sessionId: deferred.sessionId,
-                        isError: deferred.isError, totalTurns: nil, usage: nil,
-                        contextWindow: deferred.contextWindow, originKind: deferred.originKind
-                    ),
-                    sessionKey: sessionKey, streamId: streamId, agentProvider: agentProvider,
-                    projectId: projectId, cwd: cwd, eventCount: eventCount, reportedError: reportedError ?? stderrOutput,
-                    turnMode: permissionMode, includeIDEMCP: includeIDEMCP, in: window
-                )
-            }
-
-            let stillOwnsTurn = stateForSession(sessionKey).activeStreamId == streamId
-            let interrupted = stillOwnsTurn && stateForSession(sessionKey).isStreaming && !Task.isCancelled
-            if interrupted {
-                let message = reportedError ?? stderrOutput ?? (eventCount == 0 ? "No response received" : "Response was interrupted")
-                await interruptStream(sessionID: sessionKey, streamID: streamId, projectID: projectId, message: message)
-            }
-
-            // Fallback completion record: covers cancellations, no-events errors,
-            // and any path where `.result` was not received. The `.result` case
-            // already records a completion before reaching here — recordStreamCompletion
-            // is idempotent (it overwrites with the latest), but if a prior call set a
-            // successful completion we don't want to clobber it with an error.
-            if !recordedStreamCompletionIds.contains(streamId) {
-                let assistantText = lastAssistantResponseText(in: stateForSession(sessionKey).messages)
-                let errorMsg: String? = interrupted ? (stderrOutput ?? "Response was interrupted") : eventCount == 0
-                    ? (stderrOutput ?? "Stream ended with no events.")
-                    : (Task.isCancelled ? "Stream was cancelled." : nil)
-                if let errorMsg {
-                    updateState(sessionKey) { $0.lastTurnError = errorMsg }
-                }
-                recordStreamCompletion(
-                    streamId: streamId,
-                    sessionId: sessionKey,
-                    assistantText: assistantText,
-                    error: errorMsg
-                )
-            }
-            recordedStreamCompletionIds.remove(streamId)
-            streamPartialResponseDeliveredIds.remove(streamId)
-            streamDebugLogPrefixes.removeValue(forKey: streamId)
+            sessionKey = await finishStreamAttempt(
+                streamId: streamId, sessionKey: sessionKey,
+                agentProvider: agentProvider, projectId: projectId, cwd: cwd, eventCount: eventCount,
+                deferredResult: deferredResult, reportedError: reportedError, permissionMode: permissionMode,
+                includeIDEMCP: includeIDEMCP, in: window
+            )
         }
         return false
     }
-
 }

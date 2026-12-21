@@ -64,14 +64,16 @@ nonisolated extension ComputerUseMonitorWindow {
         collect(content, texts: &texts, images: &images, depth: 0)
 
         let header = texts.lazy.compactMap(accessibilityHeader(in:)).last
-        let preview = images.last.flatMap(thumbnail(from:))
+        let snapshot = images.last.flatMap { Data(base64Encoded: $0) }
+        let preview = snapshot.flatMap { thumbnail(from: $0) }
         let windowTitle = header?.title
         return Self(
             id: .native(appID: appID),
             title: windowTitle ?? header?.appName ?? appID,
             appName: header?.appName,
             windowTitle: windowTitle,
-            preview: preview
+            preview: preview,
+            snapshotData: preview == nil ? nil : snapshot
         )
     }
 
@@ -129,25 +131,25 @@ nonisolated extension ComputerUseMonitorWindow {
               let url = screenshot["url"]?.stringValue,
               let comma = url.firstIndex(of: ","),
               ["data:image/jpeg;base64", "data:image/png;base64"].contains(String(url[..<comma])),
-              let preview = thumbnail(from: String(url[url.index(after: comma)...])) else { return nil }
+              let snapshot = Data(base64Encoded: String(url[url.index(after: comma)...])),
+              let preview = thumbnail(from: snapshot) else { return nil }
         let title = screenshot["pageUrl"]?.stringValue.flatMap { URL(string: $0)?.host() } ?? "Browser Tab"
-        return Self(id: .browser(browserID: browserID, tabID: tabID), title: title, preview: preview)
+        return Self(id: .browser(browserID: browserID, tabID: tabID), title: title, preview: preview, snapshotData: snapshot)
     }
 
-    private static func thumbnail(from base64: String) -> CGImage? {
-        guard let data = Data(base64Encoded: base64),
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    static func thumbnail(from data: Data, maxDimension: Int = ComputerUseWindowCapture.maxPreviewSize) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: ComputerUseWindowCapture.maxPreviewSize,
+            kCGImageSourceThumbnailMaxPixelSize: maxDimension,
             kCGImageSourceShouldCacheImmediately: true,
         ] as CFDictionary)
     }
 }
 
 nonisolated enum ComputerUseWindowCapture {
-    static let maxPreviewSize: CGFloat = 640
+    static let maxPreviewSize = 640
     private static let imageContext = CIContext(options: [.cacheIntermediates: false])
 
     static var hasAccess: Bool {
@@ -163,16 +165,16 @@ nonisolated enum ComputerUseWindowCapture {
         NSWorkspace.shared.open(url)
     }
 
-    static func configuration(for filter: SCContentFilter) -> SCStreamConfiguration {
+    static func configuration(for filter: SCContentFilter, maxDimension: Int = maxPreviewSize) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
-        apply(contentRect: filter.contentRect, pixelScale: CGFloat(filter.pointPixelScale), to: configuration)
+        apply(contentRect: filter.contentRect, pixelScale: CGFloat(filter.pointPixelScale), maxDimension: maxDimension, to: configuration)
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         return configuration
     }
 
-    static func apply(contentRect rect: CGRect, pixelScale: CGFloat, to configuration: SCStreamConfiguration) {
-        let scale = min(pixelScale, maxPreviewSize / max(rect.width, rect.height, 1))
+    static func apply(contentRect rect: CGRect, pixelScale: CGFloat, maxDimension: Int = maxPreviewSize, to configuration: SCStreamConfiguration) {
+        let scale = min(pixelScale, CGFloat(maxDimension) / max(rect.width, rect.height, 1))
         configuration.width = max(1, Int(rect.width * scale))
         configuration.height = max(1, Int(rect.height * scale))
     }
@@ -242,10 +244,14 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
 
     private static let outputQueue = DispatchQueue(label: "app.rxlab.flowcy.code.computer-use-stream")
     private static let logger = Logger(subsystem: "app.rxlab.flowcy.code", category: "ComputerUsePreview")
-    private static let framesPerSecond: Int32 = 10
+    let framesPerSecond: Int
+    let maxDimension: Int
     private static let refreshInterval: Duration = .seconds(2)
 
-    init(target: ComputerUseNativeWindowTarget) {
+    init(target: ComputerUseNativeWindowTarget, maxDimension: Int = ComputerUseWindowCapture.maxPreviewSize,
+         framesPerSecond: Int = 10) {
+        self.maxDimension = maxDimension
+        self.framesPerSecond = framesPerSecond
         self.target = target
         super.init()
     }
@@ -294,12 +300,17 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         }
     }
 
+    private func configuration(for filter: SCContentFilter) -> SCStreamConfiguration {
+        let configuration = ComputerUseWindowCapture.configuration(for: filter, maxDimension: maxDimension)
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(framesPerSecond))
+        configuration.queueDepth = 3
+        return configuration
+    }
+
     private func startStream(for window: SCWindow) async {
         stopStream()
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let configuration = ComputerUseWindowCapture.configuration(for: filter)
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.framesPerSecond)
-        configuration.queueDepth = 3
+        let configuration = configuration(for: filter)
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         do {
@@ -333,9 +344,7 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         guard abs(size.width - streamedSize.width) > 2 || abs(size.height - streamedSize.height) > 2 else { return }
         streamedSize = size
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let configuration = ComputerUseWindowCapture.configuration(for: filter)
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.framesPerSecond)
-        configuration.queueDepth = 3
+        let configuration = configuration(for: filter)
         try? await stream.updateConfiguration(configuration)
     }
 

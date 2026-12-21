@@ -91,7 +91,7 @@ extension DesignSimulatorSession: DesignSimulatorServing {}
         room.designSimulatorStatus = .failed(error.localizedDescription)
     }
 
-    func watch(_ version: DesignVersion?, room: CodingPlanRoom) async {
+    func watch(_ version: DesignVersion?, room: CodingPlanRoom, serviceScope: StudioServiceScope? = nil) async {
         let run = UUID()
         generation = run
         if connection?.deviceID != deviceID { lastConfirmed = nil }
@@ -121,6 +121,17 @@ extension DesignSimulatorSession: DesignSimulatorServing {}
             lastConfirmed = displayed
             confirmed = displayed
             room.designSimulatorStatus = .viewing(displayed.number)
+            var bridge: Task<Void, Never>?
+            if let serviceScope, displayed.mock?.usesServices == true {
+                let grant = try await StudioServices.shared.launch(scope: serviceScope, verification: false)
+                let channel = DesignPlayerChannel(loaded.request, documents: loaded.documents)
+                bridge = Task {
+                    defer { grant.revoke() }
+                    do { try await channel.serve { await grant.call($0) } }
+                    catch { if !Task.isCancelled, generation == run { self.error = error.localizedDescription } }
+                }
+            }
+            defer { bridge?.cancel() }
             await targets.invalidateDesignHierarchy()
             while !Task.isCancelled, generation == run {
                 let display = try await session.display(loaded)

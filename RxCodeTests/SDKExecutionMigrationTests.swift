@@ -459,6 +459,8 @@ final class ClientMCPTests: XCTestCase {
                 switch provider {
                 case .codex:
                     XCTAssertEqual(trace["method"]?.stringValue, resume ? "thread/resume" : "thread/start")
+                    XCTAssertEqual(trace["rustLog"]?.stringValue,
+                                   ProcessInfo.processInfo.environment["RUST_LOG"] ?? "error,rmcp::transport::worker=off")
                     XCTAssertNil(trace["params"]?["config"]?["mcp_servers"])
                     XCTAssertNil(trace["params"]?["config"]?["plugins"])
                     XCTAssertTrue(args.contains("mcp_servers.rxcode-ide.required=true"))
@@ -519,11 +521,11 @@ final class ClientMCPTests: XCTestCase {
         let binary = dir.appendingPathComponent("client")
         let script = """
         #!/usr/bin/python3
-        import json, pathlib, sys
+        import json, os, pathlib, sys
         def send(data):
             print(json.dumps(data), flush=True)
         def record(req):
-            pathlib.Path(__file__).with_name("trace").write_text(json.dumps(dict(req, args=sys.argv[1:])))
+            pathlib.Path(__file__).with_name("trace").write_text(json.dumps(dict(req, args=sys.argv[1:], rustLog=os.getenv("RUST_LOG"))))
         for line in sys.stdin:
             req = json.loads(line)
             if req.get("type") == "user":

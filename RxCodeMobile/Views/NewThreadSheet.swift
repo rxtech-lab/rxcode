@@ -12,6 +12,16 @@ import TipKit
 /// handing the new session ID back to the caller so it can navigate.
 private let newThreadLogger = Logger(subsystem: "com.idealapp.RxCodeMobile", category: "NewThread")
 
+private let newThreadAccent = LinearGradient(
+    colors: [
+        Color(red: 0.95, green: 0.6, blue: 0.4),
+        Color(red: 0.85, green: 0.5, blue: 0.55),
+        Color(red: 0.65, green: 0.5, blue: 0.7),
+    ],
+    startPoint: .topLeading,
+    endPoint: .bottomTrailing
+)
+
 struct NewThreadSheet: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
@@ -120,15 +130,15 @@ struct NewThreadSheet: View {
                              action: .create { createdDebateID = $0 })
                 .mobileSheetPresentation([.large])
         }
-        .onAppear {
-            seedConfigIfNeeded()
+        .onChange(of: state.desktopSettings, initial: true) { _, settings in
+            seedConfigIfNeeded(settings)
         }
-        .onChange(of: state.desktopSettings) { _, _ in
-            seedConfigIfNeeded()
-        }
-        .onReceive(state.$sessions) { sessions in
-            // @Published emits before assignment; inspect the emitted value.
-            attemptJumpToNewSession(in: sessions)
+        .background {
+            // Subscribe only after sending. The current value also covers a
+            // session that arrived before SwiftUI mounted this subscription.
+            if awaitingFromSessionIDs != nil {
+                Color.clear.onReceive(state.sessionUpdates, perform: attemptJumpToNewSession)
+            }
         }
         .onDisappear {
             submitWatchdog?.cancel()
@@ -153,7 +163,7 @@ struct NewThreadSheet: View {
         VStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(accentGradient)
+                .foregroundStyle(newThreadAccent)
                 .padding(.bottom, 2)
 
             Text("What should we build in \(projectName)?")
@@ -170,24 +180,10 @@ struct NewThreadSheet: View {
         .padding(.top, 8)
     }
 
-    // MARK: - Style helpers
-
-    private var accentGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color(red: 0.95, green: 0.6, blue: 0.4),
-                Color(red: 0.85, green: 0.5, blue: 0.55),
-                Color(red: 0.65, green: 0.5, blue: 0.7),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
     // MARK: - Actions
 
-    private func seedConfigIfNeeded() {
-        guard let settings = state.desktopSettings else { return }
+    private func seedConfigIfNeeded(_ settings: MobileSettingsSnapshot?) {
+        guard let settings else { return }
         if !didSeedPermissionMode {
             didSeedPermissionMode = true
             selectedPermissionMode = settings.permissionMode
@@ -219,7 +215,7 @@ struct NewThreadSheet: View {
             let levels = state.desktopSettings?.reasoningLevels(for: selectedProvider, model: selectedModelID) ?? []
             let effort = levels.first { $0.id == selectedEffort }?.id
             if files.isEmpty {
-                awaitingFromSessionIDs = Set(state.sessions.filter { $0.projectId == projectID }.map(\.id))
+                awaitingFromSessionIDs = Set(state.sessions.lazy.filter { $0.projectId == projectID }.map(\.id))
             }
             do {
                 let sessionID = try await state.requestNewSession(
@@ -279,7 +275,7 @@ struct NewThreadSheet: View {
 
     private func attemptJumpToNewSession(in sessions: [SessionSummary]) {
         guard let existing = awaitingFromSessionIDs else { return }
-        let newest = sessions
+        let newest = sessions.lazy
             .filter { $0.projectId == projectID && !existing.contains($0.id) }
             .max(by: { $0.updatedAt < $1.updatedAt })
         guard let newest else { return }
@@ -311,20 +307,6 @@ private struct NewThreadComposer: View {
     @State private var pickingPhotos = false
     @FocusState private var isFocused: Bool
 
-    private var canSend: Bool {
-        !isSubmitting && !attachments.isPreparing
-            && (!attachments.files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-
-    private var accentGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(red: 0.95, green: 0.6, blue: 0.4),
-                     Color(red: 0.85, green: 0.5, blue: 0.55),
-                     Color(red: 0.65, green: 0.5, blue: 0.7)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
-    }
-
     var body: some View {
         composer
         .modifier(MobileDraftPhotoPicker(isPresented: $pickingPhotos, draft: attachments))
@@ -336,12 +318,14 @@ private struct NewThreadComposer: View {
         }
         .onChange(of: focusDismissalGeneration) { _, _ in isFocused = false }
         .task {
-            // Let the sheet mount before asking the keyboard to attach.
-            do { try await Task.sleep(for: .milliseconds(200)) }
-            catch { return }
-            guard focusDismissalGeneration == 0, !voiceSession.isPresented else { return }
+            // Request keyboard focus after the field mounts, without a fixed delay.
+            await Task.yield()
+            guard !Task.isCancelled, focusDismissalGeneration == 0,
+                  !pickingPhotos, !voiceSession.isPresented, !isSubmitting else { return }
             isFocused = true
-            newThreadLogger.debug("PERFORMANCE: mobile new-thread composer ready")
+        }
+        .onChange(of: isFocused) { _, focused in
+            if focused { newThreadLogger.debug("PERFORMANCE: mobile new-thread composer ready") }
         }
     }
 
@@ -379,7 +363,10 @@ private struct NewThreadComposer: View {
                         .disabled(isSubmitting)
                         .accessibilityIdentifier("new-thread-voice-input")
                     Spacer()
-                    sendButton
+                    NewThreadSendButton(text: $text, attachments: attachments, isSubmitting: isSubmitting) { body in
+                        isFocused = false
+                        onSubmit(body)
+                    }
                 }
             }
             .opacity(voiceSession.isPresented ? 0 : 1)
@@ -416,22 +403,33 @@ private struct NewThreadComposer: View {
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.secondary.opacity(0.18), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
+}
 
-    private var sendButton: some View {
+/// Only the field and send affordance need to read the draft while typing.
+private struct NewThreadSendButton: View {
+    @Binding var text: String
+    let attachments: MobileAgentAttachmentDraft
+    let isSubmitting: Bool
+    let onSubmit: (String) -> Void
+
+    private static let contentCharacters = CharacterSet.whitespacesAndNewlines.inverted
+
+    var body: some View {
+        let canSend = !isSubmitting && !attachments.isPreparing
+            && (!attachments.files.isEmpty || text.unicodeScalars.contains(where: Self.contentCharacters.contains))
         Button {
-            isFocused = false
             onSubmit(text.trimmingCharacters(in: .whitespacesAndNewlines))
         } label: {
             ZStack {
                 Circle()
-                    .fill(canSend ? AnyShapeStyle(accentGradient) : AnyShapeStyle(Color.secondary.opacity(0.18)))
+                    .fill(canSend ? AnyShapeStyle(newThreadAccent) : AnyShapeStyle(Color.secondary.opacity(0.18)))
                     .frame(width: 36, height: 36)
 
                 if isSubmitting {

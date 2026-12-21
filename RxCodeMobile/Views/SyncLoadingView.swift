@@ -163,6 +163,7 @@ struct SyncLoadingView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .stableMenu(for: activeDesktopID, pairedDesktops.map(\.id), pairedDesktops.map(desktopPickerTitle))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -522,15 +523,14 @@ private struct AnimatedDotsView: View {
                     .opacity(index < dotCount ? 1 : 0.3)
             }
         }
-        .onAppear {
-            startAnimation()
-        }
-    }
-
-    private func startAnimation() {
-        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in
-            withAnimation(.easeInOut(duration: 0.2)) {
-                dotCount = (dotCount + 1) % 4
+        .task {
+            // Each reconnect gets a new splash. Stop ticking as soon as it leaves.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(400)) }
+                catch { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    dotCount = (dotCount + 1) % 4
+                }
             }
         }
     }

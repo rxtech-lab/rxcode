@@ -377,6 +377,7 @@ private struct MobileCIPullRequestDetailView: View {
                 } label: {
                     Label("Actions", systemImage: "ellipsis.circle")
                 }
+                .stableMenu(for: url, pr.isOpen, pr.merged, pr.number)
                 .disabled(closing)
             }
         }

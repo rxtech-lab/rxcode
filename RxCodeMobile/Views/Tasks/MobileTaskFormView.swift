@@ -201,7 +201,7 @@ struct MobileTaskFormView: View {
     private var agentSection: some View {
         Section {
             if !task.agent.planMode {
-                Menu {
+                MobileActionMenu {
                     Button {
                         task.agent.provider = nil
                         task.agent.model = nil
@@ -243,6 +243,7 @@ struct MobileTaskFormView: View {
                             .foregroundStyle(task.agent.isAssigned ? .primary : .secondary)
                     }
                 }
+                .stableMenu(for: task.id, task.agent, state.taskModelSections)
                 MobileTaskThinkingLevelRow(provider: task.agent.provider, model: task.agent.model,
                                            effort: task.agent.effort) { effort in
                     task.agent.effort = effort
@@ -591,7 +592,7 @@ struct MobileTaskClassificationSection: View {
             ))
             .textInputAutocapitalization(.never)
             if !suggestions.isEmpty {
-                Menu {
+                MobileActionMenu {
                     ForEach(suggestions, id: \.self) { value in
                         Button(value) { text.wrappedValue = value }
                     }
@@ -599,6 +600,7 @@ struct MobileTaskClassificationSection: View {
                     Image(systemName: "chevron.up.chevron.down")
                         .foregroundStyle(.secondary)
                 }
+                .stableMenu(for: title, suggestions)
             }
         }
     }

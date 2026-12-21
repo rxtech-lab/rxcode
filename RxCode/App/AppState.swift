@@ -185,11 +185,7 @@ final class AppState: IDEToolHandling {
     // MARK: - Theme
 
     var selectedTheme: AppTheme = .rxcode {
-        didSet {
-            workspaceDefaults.set(selectedTheme.rawValue, for: "selectedTheme")
-            ThemeStore.shared.current = selectedTheme
-            themeRevision += 1
-        }
+        didSet { selectedThemeDidChange() }
     }
 
     /// Incrementing causes NavigationSplitView to rebuild and immediately apply theme colors
@@ -198,19 +194,11 @@ final class AppState: IDEToolHandling {
     // MARK: - Font Size
 
     var fontSizeAdjustment: Int = 0 {
-        didSet {
-            workspaceDefaults.set(fontSizeAdjustment, for: "fontSizeAdjustment")
-            ThemeStore.shared.fontSizeAdjustment = fontSizeAdjustment
-            themeRevision += 1
-        }
+        didSet { fontSizeAdjustmentDidChange() }
     }
 
     var messageFontSizeAdjustment: Int = 0 {
-        didSet {
-            workspaceDefaults.set(messageFontSizeAdjustment, for: "messageFontSizeAdjustment")
-            ThemeStore.shared.messageFontSizeAdjustment = messageFontSizeAdjustment
-            themeRevision += 1
-        }
+        didSet { messageFontSizeAdjustmentDidChange() }
     }
 
     var selectedModel: String = "opus" {
@@ -458,22 +446,12 @@ final class AppState: IDEToolHandling {
     /// pet companion's proactive alerts, and is synced to mobile as
     /// "Response notifications".
     var notificationsEnabled: Bool = true {
-        didSet {
-            workspaceDefaults.set(notificationsEnabled, for: "notificationsEnabled")
-            if notificationsEnabled != notificationRouting.isEnabled(.responseComplete) {
-                notificationRouting[.responseComplete] = notificationsEnabled ? .all : []
-            }
-        }
+        didSet { notificationsEnabledDidChange() }
     }
 
     /// Which platforms (this Mac, paired devices) each notification goes to.
     var notificationRouting = NotificationRouting() {
-        didSet {
-            workspaceDefaults.set(notificationRouting.storageValue, for: NotificationRouting.defaultsKey)
-            NotificationService.shared.routing = notificationRouting
-            let responseEnabled = notificationRouting.isEnabled(.responseComplete)
-            if notificationsEnabled != responseEnabled { notificationsEnabled = responseEnabled }
-        }
+        didSet { notificationRoutingDidChange() }
     }
 
     // MARK: - GitHub Actions CI
@@ -641,11 +619,7 @@ final class AppState: IDEToolHandling {
         else { return AttachmentAutoPreviewSettings() }
         return settings
     }() {
-        didSet {
-            if let data = try? JSONEncoder().encode(autoPreviewSettings) {
-                workspaceDefaults.set(data, for: AppState.autoPreviewSettingsKey)
-            }
-        }
+        didSet { autoPreviewSettingsDidChange() }
     }
 
     /// Pending session to navigate to when a project window opens or is already open.
@@ -938,6 +912,7 @@ final class AppState: IDEToolHandling {
     /// to scrub stale entries out of each window's in-memory queue mirror.
     struct WeakWindowRef { weak var window: WindowState? }
     var liveWindowRefs: [WeakWindowRef] = []
+    let agentBrowsers = AgentBrowserSessions()
     @ObservationIgnored var designSessions: [ObjectIdentifier: WorkspaceDesignSession] = [:]
 
     var mobileSnapshotBroadcastTask: Task<Void, Never>?

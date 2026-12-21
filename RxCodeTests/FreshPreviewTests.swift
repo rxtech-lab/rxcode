@@ -28,17 +28,18 @@ extension CodingPlanTests {
         let routes = [WebDesignRoute(name: "Home", path: "/"), WebDesignRoute(name: "Dashboard", path: "/dashboard")]
         let metadata = WebDesignVersionMetadata(title: "Workspace", entryRoute: "/", routes: routes,
                                                 sourceFolderPath: source.path, snapshotPath: nil, fileFingerprints: [:], dependencyVersions: [:])
-        let original = try await WebDesignBuilder.preparePublishedPreview(baseURL: root, metadata: metadata)
+        let planID = UUID()
+        let original = try await WebDesignBuilder.preparePublishedPreview(baseURL: root, planID: planID, metadata: metadata)
         defer { original.server.stop() }
         var controllers: [WebDesignPreviewController] = []
         defer { for controller in controllers { controller.shutdown() } }
+        let preview = try await WebDesignRenderVerifier.verify(candidate: original, captureSnapshot: false)
         for action in ["access-nav", "pages", "signin"] {
-            let preview = try await WebDesignRenderVerifier.verify(candidate: original, captureSnapshot: false)
             let controller = WebDesignPreviewController()
-            let version = DesignVersion(id: UUID(), planID: UUID(), number: 1, createdAt: .now,
+            let version = DesignVersion(id: UUID(), planID: planID, number: 1, createdAt: .now,
                                         platform: .web, mock: nil, data: Data(), web: metadata)
             controllers.append(controller)
-            controller.promote(preview, version: version)
+            try await controller.promote(preview, version: version)
             try await checkDashboard(controller, action: action, dashboard: routes[1])
         }
     }

@@ -16,6 +16,7 @@ nonisolated struct WebDesignBuiltCandidate: @unchecked Sendable {
 nonisolated enum WebDesignBuilder {
     static func buildStarterCandidate(
         baseURL: URL,
+        planID: UUID,
         title: String = WebDesignTemplate.starterTitle,
         onStage: @Sendable (String) async -> Void = { _ in }
     ) async throws -> WebDesignBuiltCandidate {
@@ -27,6 +28,7 @@ nonisolated enum WebDesignBuilder {
         do {
             try WebDesignFingerprints.copyCleanSource(from: templateDir, to: candidateDir)
             return try await installBuildAndVerify(
+                scope: StudioServiceScope(root: baseURL, planID: planID),
                 workingDirectory: candidateDir,
                 toolchain: toolchain,
                 title: title,
@@ -43,6 +45,7 @@ nonisolated enum WebDesignBuilder {
 
     static func buildAgentCandidate(
         baseURL: URL,
+        planID: UUID,
         baseSourceFolder: URL?,
         payload: WebDesignCandidatePayload,
         imageData: [String: Data] = [:],
@@ -58,6 +61,15 @@ nonisolated enum WebDesignBuilder {
         do {
             let sourceToCopy = baseSourceFolder ?? templateDir
             try WebDesignFingerprints.copyCleanSource(from: sourceToCopy, to: candidateDir)
+            // A refinement of a pre-services version may import the client for the first time.
+            if baseSourceFolder != nil {
+                let client = "src/lib/rxStudio.ts"
+                let target = candidateDir.appending(path: client)
+                if !FileManager.default.fileExists(atPath: target.path) {
+                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: templateDir.appending(path: client), to: target)
+                }
+            }
             try apply(payload: payload, to: candidateDir)
             for image in payload.images ?? [] {
                 guard let data = imageData[image.path], !data.isEmpty else {
@@ -68,6 +80,7 @@ nonisolated enum WebDesignBuilder {
                 try data.write(to: target, options: .atomic)
             }
             return try await installBuildAndVerify(
+                scope: StudioServiceScope(root: baseURL, planID: planID),
                 workingDirectory: candidateDir,
                 toolchain: toolchain,
                 title: payload.title,
@@ -85,6 +98,7 @@ nonisolated enum WebDesignBuilder {
     /// Rebuilds and starts an isolated preview server for an already published immutable Web version.
     static func preparePublishedPreview(
         baseURL: URL,
+        planID: UUID,
         metadata: WebDesignVersionMetadata,
         onStage: @Sendable (String) async -> Void = { _ in }
     ) async throws -> WebDesignBuiltCandidate {
@@ -96,6 +110,7 @@ nonisolated enum WebDesignBuilder {
         do {
             try WebDesignFingerprints.copyCleanSource(from: sourceURL, to: previewDir)
             return try await installBuildAndVerify(
+                scope: StudioServiceScope(root: baseURL, planID: planID),
                 workingDirectory: previewDir,
                 toolchain: toolchain,
                 title: metadata.title,
@@ -181,6 +196,7 @@ nonisolated enum WebDesignBuilder {
     }
 
     private static func installBuildAndVerify(
+        scope: StudioServiceScope,
         workingDirectory: URL,
         toolchain: WebDesignToolchain.Resolved,
         title: String,
@@ -202,6 +218,7 @@ nonisolated enum WebDesignBuilder {
             arguments: ["install", "--frozen-lockfile"],
             cwd: workingDirectory,
             environment: env,
+            protectServices: true,
             timeout: .seconds(240)
         )
         guard install.exitCode == 0 else {
@@ -216,6 +233,7 @@ nonisolated enum WebDesignBuilder {
                 arguments: ["--bun", "run", "typecheck"],
                 cwd: workingDirectory,
                 environment: env,
+                protectServices: true,
                 timeout: .seconds(120)
             )
             guard tc.exitCode == 0 else {
@@ -230,6 +248,7 @@ nonisolated enum WebDesignBuilder {
             arguments: ["--bun", "run", "build"],
             cwd: workingDirectory,
             environment: env,
+            protectServices: true,
             timeout: .seconds(240)
         )
         guard build.exitCode == 0 else {
@@ -241,7 +260,8 @@ nonisolated enum WebDesignBuilder {
         let server = try await WebDesignPreviewServer.start(
             workingDirectory: workingDirectory,
             toolchain: toolchain,
-            entryRoute: entryRoute
+            entryRoute: entryRoute,
+            scope: scope
         )
 
         do {
@@ -249,7 +269,7 @@ nonisolated enum WebDesignBuilder {
             await onStage("Verifying routes…")
             try await verifyRoutes(routes, entryRoute: entryRoute, server: server, requireDirectRoutes: requireDirectRoutes)
         } catch {
-            server.stop(removeWorkingDirectory: true)
+            await server.close()
             throw error
         }
 

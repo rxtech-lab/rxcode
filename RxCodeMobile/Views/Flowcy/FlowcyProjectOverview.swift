@@ -95,6 +95,7 @@ struct FlowcyProjectOverview: View {
                         Button("Scan CI", systemImage: "arrow.triangle.2.circlepath") { openAction(.ci) }
                         Button("Scan Dependencies", systemImage: "shippingbox") { openAction(.dependencies) }
                     } label: { Label("Quick Actions", systemImage: "bolt") }
+                    .stableMenu(for: project.id, project.repositoryFullName, ciStatus)
                 }
             }
             ToolbarItem(placement: .primaryAction) {

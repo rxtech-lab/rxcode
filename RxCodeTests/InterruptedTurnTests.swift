@@ -200,6 +200,88 @@ final class InterruptedTurnTests: XCTestCase {
         XCTAssertEqual(reopened.streamState(in: restored).messages.filter { $0.role == .user }.count, 1)
     }
 
+    func testResumeRebuildsOversizedRejectedCodexTurnWithoutLosingTranscript() async throws {
+        let app = await openWorkspace()
+        let id = UUID().uuidString
+        let output = "begin" + String(repeating: "x", count: 3_000_000) + "end"
+        let messages = [
+            ChatMessage(role: .user, content: "Finish the implementation"),
+            ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "read", name: "Read", result: output))]),
+            ChatMessage(role: .assistant, content: "Ready to run tests"),
+            ChatMessage(role: .assistant, content: "Agent process exited with code -1.\nrmcp::transport::worker: worker quit", isError: true)
+        ]
+        let session = ChatSession(id: id, projectId: project.id, messages: messages, agentProvider: .codex,
+                                  model: "test", origin: .codexAppServer)
+        seed(session, in: app)
+        let window = window(for: session, app: app)
+        app.setTurnUnfinished(true, sessionID: id)
+        let backend = MockAgentBackend(provider: .codex)
+        app.agentBackendOverrides[.codex] = backend
+        let replacement = UUID().uuidString
+        await backend.enqueueScript([.systemInit(sessionId: replacement), .assistantText("Done"),
+                                     .result(sessionId: replacement)], forCwd: project.path)
+
+        _ = await app.resumeInterruptedTurn(in: window)
+        let task = try XCTUnwrap(app.streamState(in: window).streamTask)
+        await task.value
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.count, 1)
+        let sent = try XCTUnwrap(requests.first)
+        XCTAssertNil(sent.sessionId)
+        XCTAssertLessThan(sent.prompt.unicodeScalars.count, 1_048_576)
+        XCTAssertTrue(sent.prompt.contains("Finish the implementation"))
+        XCTAssertTrue(sent.prompt.contains("Read: begin"))
+        XCTAssertTrue(sent.prompt.contains("end\n\nassistant\nReady to run tests"))
+        XCTAssertFalse(sent.prompt.contains("rmcp::transport"))
+        XCTAssertEqual(app.messages(in: window).flatMap(\.toolCalls).first?.result, output)
+        XCTAssertEqual(window.currentSessionId, replacement)
+    }
+
+    func testCodexResumePreservesNativeSessionUnlessRolloutIsMissing() async throws {
+        for missing in [false, true] {
+            let app = await openWorkspace()
+            let id = UUID().uuidString
+            let error = missing ? "Protocol violation: no rollout found for thread id \(id)"
+                : "Agent process exited with code -1.\nrmcp::transport::worker: worker quit"
+            let session = ChatSession(id: id, projectId: project.id, messages: [
+                ChatMessage(role: .user, content: "Run the checks"),
+                ChatMessage(role: .assistant, content: error, isError: true)
+            ], agentProvider: .codex, model: "test", origin: .codexAppServer)
+            seed(session, in: app)
+            let window = window(for: session, app: app)
+            app.setTurnUnfinished(true, sessionID: id)
+            let backend = MockAgentBackend(provider: .codex)
+            app.agentBackendOverrides[.codex] = backend
+            await backend.enqueueScript([.systemInit(sessionId: id), .assistantText("Done"), .result(sessionId: id)],
+                                        forCwd: project.path)
+            _ = await app.resumeInterruptedTurn(in: window)
+            let task = try XCTUnwrap(app.streamState(in: window).streamTask)
+            await task.value
+            let requests = await backend.receivedRequests
+            let sent = try XCTUnwrap(requests.last)
+            XCTAssertEqual(sent.sessionId, missing ? nil : id)
+            XCTAssertEqual(sent.prompt.contains("Interrupted turn:"), missing)
+        }
+    }
+
+    func testRecoveryBoundsManyBlocksAndKeepsMostRecentProgress() {
+        let blocks = (1...100).map { index in
+            MessageBlock.toolCall(ToolCall(id: "\(index)", name: "Read", result: String(repeating: "🌱", count: 8000)))
+        }
+        let turn = [
+            ChatMessage(role: .user, content: "Review the build"),
+            ChatMessage(role: .assistant, content: "Old progress"),
+            ChatMessage(role: .assistant, blocks: blocks + [.text("Latest progress")])
+        ]
+        let context = AppState.interruptedTurnContext(turn[...])
+        XCTAssertLessThan(context.unicodeScalars.count, 100_000)
+        XCTAssertTrue(context.hasPrefix("user\nReview the build"))
+        XCTAssertTrue(context.contains("[Earlier progress omitted]"))
+        XCTAssertFalse(context.contains("Old progress"))
+        XCTAssertTrue(context.hasSuffix("Latest progress"))
+        XCTAssertFalse(context.contains("�"))
+    }
+
     func testOpenTodosResumeTheSameThreadUntilCompleted() async throws {
         let app = await openWorkspace()
         let id = UUID().uuidString
@@ -398,5 +480,123 @@ nonisolated final class AgentProcessLifetimeTests: XCTestCase {
         for pid in [-1, 0, 1, getpid(), getppid()] {
             XCTAssertThrowsError(try AgentProcessLifetime.watch(child: pid))
         }
+    }
+}
+
+@MainActor
+final class ThreadSchedulerTests: XCTestCase {
+    func testPersistenceAndLiveLimitChanges() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = ThreadScheduler(defaults: defaults)
+        XCTAssertEqual(scheduler.limit, 0)
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        XCTAssertNil(scheduler.reserve(a))
+        XCTAssertNil(scheduler.reserve(b))
+        scheduler.setLimit(1)
+        XCTAssertEqual(ThreadScheduler(defaults: defaults).limit, 1)
+        XCTAssertNotNil(scheduler.reserve(c))
+        XCTAssertNotNil(scheduler.reserve(d))
+        scheduler.finish(a)
+        XCTAssertEqual(scheduler.running, [b])
+        XCTAssertEqual(scheduler.position(of: c), 1)
+        scheduler.setLimit(2)
+        XCTAssertEqual(scheduler.running, [b, c])
+        XCTAssertEqual(scheduler.position(of: d), 1)
+        scheduler.finish(a)
+        XCTAssertEqual(scheduler.queuedCount, 1)
+        scheduler.setLimit(0)
+        XCTAssertEqual(scheduler.running, [b, c, d])
+        XCTAssertEqual(scheduler.queuedCount, 0)
+    }
+
+    func testDebateWaitsBehindChatAndCanBeStoppedBeforeDispatch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = ThreadScheduler(defaults: defaults)
+        scheduler.setLimit(1)
+        let chat = UUID()
+        XCTAssertNil(scheduler.reserve(chat))
+        let workspace = AppWorkspace(id: UUID().uuidString, name: "Plan queue", createdAt: .now, updatedAt: .now)
+        let app = AppState(core: AppCore(threadScheduler: scheduler), workspace: workspace, startBackgroundServices: false)
+        let project = Project(name: "Queue", path: NSTemporaryDirectory())
+        app.projects = [project]
+        let backend = MockAgentBackend(provider: .codex)
+        app.agentBackendOverrides[.codex] = backend
+        let model = AgentModel(provider: .codex, id: "planner", displayName: "Planner")
+        let key = try await app.startCodingPlan(goal: "Add tests", source: "", configuration: .init(planner: model, reviewers: []),
+                                                project: project, worktreePath: nil, worktreeBranch: nil, in: nil)
+        let room = try XCTUnwrap(app.codingPlanRoom(for: key))
+        let task = try XCTUnwrap(room.task)
+        XCTAssertEqual(app.queuePosition(for: key), 1)
+        room.stop()
+        await task.value
+        XCTAssertEqual(scheduler.queuedCount, 0)
+        XCTAssertEqual(scheduler.running, [chat])
+        let requests = await backend.receivedRequests
+        XCTAssertTrue(requests.isEmpty)
+        scheduler.finish(chat)
+    }
+
+    func testWaitingTurnsCancelAndAdvanceAcrossWorkspacesAfterFailure() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = ThreadScheduler(defaults: defaults)
+        scheduler.setLimit(1)
+        let core = AppCore(threadScheduler: scheduler)
+        let backend = MockAgentBackend(provider: .codex)
+        let project = Project(name: "Queue", path: NSTemporaryDirectory())
+        func workspace() -> AppState {
+            let workspace = AppWorkspace(id: UUID().uuidString, name: "Queue", createdAt: .now, updatedAt: .now)
+            let app = AppState(core: core, workspace: workspace, startBackgroundServices: false)
+            app.projects = [project]
+            app.agentBackendOverrides[.codex] = backend
+            return app
+        }
+        func start(_ title: String, in app: AppState) async throws -> (WindowState, UUID, Task<Void, Never>) {
+            let session = ChatSession(id: UUID().uuidString, projectId: project.id, title: title,
+                                      messages: [ChatMessage(role: .user, content: "Prior question")],
+                                      agentProvider: .codex, model: "test")
+            app.threadStore.upsert(session.summary)
+            app.allSessionSummaries.append(session.summary)
+            let window = WindowState()
+            window.selectedProject = project
+            app.switchToSession(session, messages: session.messages, in: window)
+            let sent = await app.sendPrompt(title, includeIDEMCP: false, in: window)
+            let id = try XCTUnwrap(sent)
+            return (window, id, try XCTUnwrap(app.sessionStates[session.id]?.streamTask))
+        }
+
+        let first = workspace(), second = workspace()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        await backend.enqueueScript([.result(sessionId: "failed", isError: true, sideEffect: {
+            for await _ in gate {}
+        })], forCwd: project.path)
+        let (_, running, firstTask) = try await start("First", in: first)
+        let (cancelWindow, cancelled, cancelTask) = try await start("Cancel", in: second)
+        let (nextWindow, next, nextTask) = try await start("Next", in: second)
+        let key = try XCTUnwrap(nextWindow.currentSessionId)
+        XCTAssertEqual(scheduler.running, [running])
+        XCTAssertEqual(scheduler.position(of: cancelled), 1)
+        XCTAssertEqual(second.queuePosition(for: key), 2)
+        XCTAssertEqual(second.inProgressSessionCount, 0)
+        XCTAssertFalse(second.canSteer(in: nextWindow))
+        XCTAssertNil(second.sessionStates[key]?.streamingStartDate)
+        XCTAssertEqual(second.sidebarRuns(in: nextWindow).first?.status, .queued(1))
+        await second.cancelStreaming(in: cancelWindow)
+        await cancelTask.value
+        XCTAssertEqual(second.queuePosition(for: key), 1)
+        XCTAssertEqual(scheduler.running, [running])
+        release.finish()
+        await firstTask.value
+        await nextTask.value
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.map(\.streamId), [running, next])
+        XCTAssertTrue(scheduler.running.isEmpty)
+        XCTAssertEqual(scheduler.queuedCount, 0)
     }
 }

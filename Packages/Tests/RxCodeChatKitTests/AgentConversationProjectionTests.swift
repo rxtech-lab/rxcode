@@ -91,6 +91,58 @@ struct AgentConversationProjectionTests {
         #expect(texts(ChatTranscriptListItem.items(for: messages, agentConversation: true)).isEmpty)
     }
 
+    @Test("browser screenshots keep their own captions and times in chat and Agent transcripts")
+    func browserScreenshots() throws {
+        let captured = Date(timeIntervalSince1970: 1_810_000_000)
+        var screenshot = ChatMessage(role: .assistant, content: "After the click", isResponseComplete: true, timestamp: captured)
+        screenshot.isBrowserScreenshot = true
+        screenshot.attachmentPaths = [.init(name: "Browser screenshot", path: "capture.png", type: "image", width: 900, height: 600)]
+        let messages = [
+            ChatMessage(role: .assistant, blocks: [send("Ready."), sendImage("chart.png"), .text("Private notes")],
+                        timestamp: captured.addingTimeInterval(-1)),
+            screenshot
+        ]
+        let restored = try JSONDecoder().decode([ChatMessage].self, from: JSONEncoder().encode(messages))
+        #expect(restored == messages)
+        let agent = ChatTranscriptListItem.items(for: restored, agentConversation: true)
+        #expect(texts(agent) == ["Ready.", "After the click"])
+        #expect(agent.last?.agentLayout?.timestamp == captured)
+        #expect(agent.last?.imageSourceMessages == [screenshot])
+        #expect(agent.first?.imageSourceMessages.count == 1)
+        let firstAction = [ChatMessage(role: .assistant, content: "Private notes"), screenshot]
+        #expect(texts(ChatTranscriptListItem.items(for: firstAction, agentConversation: true)) == ["After the click"])
+        let landscape = AgentImageMetrics.screenshotSize(width: 1600, height: 900)
+        #expect(landscape.width * 9 == landscape.height * 16)
+        let portrait = AgentImageMetrics.screenshotSize(width: 640, height: 880)
+        #expect(portrait.height == AgentImageMetrics.longSide)
+        #expect(ChatTranscriptListItem.items(for: [screenshot]).first?.imageSourceMessages == [screenshot])
+        screenshot.content = ""
+        #expect(ChatTranscriptListItem.items(for: [screenshot], agentConversation: true).first?.imageSourceMessages == [screenshot])
+        #expect(ChatTranscriptListItem.items(for: [screenshot]).first?.imageSourceMessages == [screenshot])
+    }
+
+    @Test("posting screenshots keeps the preceding assistant row live until the provider finishes")
+    func screenshotsDuringStreaming() {
+        var first = ChatMessage(role: .assistant, isResponseComplete: true)
+        first.isBrowserScreenshot = true
+        first.attachmentPaths = [.init(name: "Browser screenshot", path: "first.png", type: "image")]
+        var second = ChatMessage(role: .assistant, content: "After scrolling", isResponseComplete: true)
+        second.isBrowserScreenshot = true
+        second.attachmentPaths = [.init(name: "Browser screenshot", path: "second.png", type: "image")]
+        var messages = [
+            ChatMessage(role: .user, content: "Show me the page before and after the scroll."),
+            ChatMessage(role: .assistant, blocks: [send("Here they are.")], isStreaming: true),
+            first, second
+        ]
+        #expect(chatHasStreamingTail(messages))
+        let live = Array(messages[chatStreamingBoundaryIndex(in: messages)...])
+        let items = ChatTranscriptListItem.items(for: live, agentConversation: true)
+        #expect(items.map(\.id) == live.map { ChatTranscriptListItem.message($0).id })
+        #expect(items.suffix(2).flatMap(\.imageSourceMessages) == [first, second])
+        messages[1].isStreaming = false
+        #expect(!chatHasStreamingTail(messages))
+    }
+
     @Test("a reply_to quote shows as a quoted reply")
     func replyQuote() {
         let user = ChatMessage(role: .user, content: "Can you ship it?")

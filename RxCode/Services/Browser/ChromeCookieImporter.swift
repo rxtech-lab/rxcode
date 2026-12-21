@@ -23,8 +23,18 @@ nonisolated struct ChromeCookie: Sendable, Equatable {
     var isHTTPOnly: Bool
     /// Chrome's `samesite` column: -1 unspecified, 0 none, 1 lax, 2 strict.
     var sameSite: Int
+    var isPartitioned = false
+
+    /// A partitioned cookie cannot safely be flattened into a regular cookie.
+    var isSupported: Bool {
+        !isPartitioned && (-1...2).contains(sameSite) && (sameSite != 0 || isSecure)
+            && (path.isEmpty || path.hasPrefix("/"))
+            && (!name.hasPrefix("__Secure-") || isSecure)
+            && (!name.hasPrefix("__Host-") || (isSecure && !domain.hasPrefix(".") && path == "/"))
+    }
 
     var httpCookie: HTTPCookie? {
+        guard isSupported else { return nil }
         var properties: [HTTPCookiePropertyKey: Any] = [
             .domain: domain, .path: path.isEmpty ? "/" : path, .name: name, .value: value,
         ]
@@ -32,28 +42,78 @@ nonisolated struct ChromeCookie: Sendable, Equatable {
         if isSecure { properties[.secure] = "TRUE" }
         if isHTTPOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
         switch sameSite {
-        case 1: properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax.rawValue
+        // WebKit can return None for an omitted policy. Keep Chrome's default
+        // cross-site restrictions by spelling out Lax for unspecified cookies.
+        case -1, 1: properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax.rawValue
+        case 0: properties[.sameSitePolicy] = "None"
         case 2: properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict.rawValue
-        default: break
+        default: return nil
         }
-        return HTTPCookie(properties: properties)
+        guard let cookie = HTTPCookie(properties: properties), preserved(in: cookie) else { return nil }
+        return cookie
+    }
+
+    /// Compare the value only in memory. The leading dot distinguishes a
+    /// subdomain cookie from a host-only cookie and must survive the round trip.
+    func preserved(in cookie: HTTPCookie) -> Bool {
+        guard domain == cookie.domain, name == cookie.name, (path.isEmpty ? "/" : path) == cookie.path,
+              value.utf8.elementsEqual(cookie.value.utf8), isSecure == cookie.isSecure, isHTTPOnly == cookie.isHTTPOnly,
+              cookie.isSessionOnly == (expires == nil) else { return false }
+        switch (expires, cookie.expiresDate) {
+        case (nil, nil): break
+        case let (source?, destination?) where abs(destination.timeIntervalSince(source)) < 1: break
+        default: return false
+        }
+        switch sameSite {
+        case -1, 1: return cookie.sameSitePolicy == .sameSiteLax
+        case 0: return cookie.sameSitePolicy?.rawValue.lowercased() == "none"
+        case 2: return cookie.sameSitePolicy == .sameSiteStrict
+        default: return false
+        }
     }
 
     /// Whether the cookie applies to one of the sites, such as `github.com`.
     func matches(sites: [String]) -> Bool {
         guard !sites.isEmpty else { return true }
         let host = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
-        return sites.contains { host == $0 || host.hasSuffix("." + $0) }
+        return sites.contains { host == $0 || host.hasSuffix("." + $0) || (domain.hasPrefix(".") && $0.hasSuffix(domain)) }
     }
 }
 
+nonisolated struct ChromeCookieReadResult: Sendable {
+    var matched = 0
+    var expired = 0
+    var cookies: [ChromeCookie] = []
+}
+
+/// Only counts and the reload outcome leave the import operation.
+nonisolated struct ChromeCookieImportReport: Equatable, Sendable {
+    enum Outcome: Equatable {
+        case complete, siteDenied(Int), reloadFailed, pageChanged
+    }
+    let matched: Int
+    let expired: Int
+    let readable: Int
+    let isWebKit: Bool
+    var converted = 0
+    var verified = 0
+    var outcome = Outcome.complete
+
+    var unreadable: Int { matched - expired - readable }
+    var unsupported: Int { readable - converted }
+    var skipped: Int { matched - (isWebKit ? verified : converted) }
+}
+
 nonisolated enum ChromeCookieImportError: LocalizedError, Equatable {
+    case profileDenied
     case keychainDenied
     case keychainMissing
     case unreadableDatabase(String)
 
     var errorDescription: String? {
         switch self {
+        case .profileDenied:
+            String(localized: "Access to the Chrome profile was denied. Choose the Chrome folder and allow access, then try again.")
         case .keychainDenied:
             String(localized: "Keychain access to Chrome Safe Storage was denied.")
         case .keychainMissing:
@@ -111,13 +171,14 @@ nonisolated enum ChromeCookieImporter {
     }
 
     /// Decrypts the profile's unexpired cookies. Prompts for Keychain access.
-    static func cookies(from profile: ChromeProfile, sites: [String] = [], now: Date = Date()) throws -> [ChromeCookie] {
+    static func cookies(from profile: ChromeProfile, sites: [String] = [], now: Date = Date()) throws -> ChromeCookieReadResult {
         let directory = profile.dataDirectory
         let accessing = directory.startAccessingSecurityScopedResource()
         defer { if accessing { directory.stopAccessingSecurityScopedResource() } }
 
-        let key = try deriveKey(password: try safeStoragePassword())
-        return try readCookies(at: profile.cookiesURL, key: key, sites: sites, now: now)
+        return try readCookies(at: profile.cookiesURL, sites: sites, now: now) {
+            try deriveKey(password: try safeStoragePassword())
+        }
     }
 
     /// Splits user input such as "github.com, https://vercel.com" into bare hosts.
@@ -199,20 +260,27 @@ nonisolated enum ChromeCookieImporter {
 
     // MARK: - Database
 
-    private static func readCookies(at url: URL, key: Data, sites: [String], now: Date) throws -> [ChromeCookie] {
+    static func readCookies(at url: URL, sites: [String], now: Date, keyProvider: () throws -> Data) throws -> ChromeCookieReadResult {
         // Chrome keeps the database locked while running, so read a private copy.
         let fileManager = FileManager.default
         let directory = fileManager.temporaryDirectory.appendingPathComponent("rxcode-chrome-cookies-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? fileManager.removeItem(at: directory) }
         let copy = directory.appendingPathComponent("Cookies")
-        do { try fileManager.copyItem(at: url, to: copy) }
-        catch { throw ChromeCookieImportError.unreadableDatabase(error.localizedDescription) }
-        for suffix in ["-wal", "-journal"] {
-            let sidecar = URL(fileURLWithPath: url.path + suffix)
-            if fileManager.fileExists(atPath: sidecar.path) {
-                try? fileManager.copyItem(at: sidecar, to: URL(fileURLWithPath: copy.path + suffix))
+        do {
+            try fileManager.copyItem(at: url, to: copy)
+            for suffix in ["-wal", "-journal"] {
+                let sidecar = URL(fileURLWithPath: url.path + suffix)
+                if fileManager.fileExists(atPath: sidecar.path) {
+                    try fileManager.copyItem(at: sidecar, to: URL(fileURLWithPath: copy.path + suffix))
+                }
             }
+        } catch let error as CocoaError where error.code == .fileReadNoPermission || error.code == .fileWriteNoPermission {
+            // FileManager.copyItem can report a denied source as a failed write
+            // to the private snapshot, even when its directory is writable.
+            throw ChromeCookieImportError.profileDenied
+        } catch {
+            throw ChromeCookieImportError.unreadableDatabase(error.localizedDescription)
         }
 
         var database: OpaquePointer?
@@ -225,33 +293,50 @@ nonisolated enum ChromeCookieImporter {
 
         let stripsDomainDigest = schemaVersion(database) >= 24
         var statement: OpaquePointer?
-        let sql = "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies"
+        let hasPartition = sqlite3_table_column_metadata(database, nil, "cookies", "top_frame_site_key", nil, nil, nil, nil, nil) == SQLITE_OK
+        let partition = hasPartition ? "top_frame_site_key" : "''"
+        let sql = """
+            SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite, \(partition)
+            FROM cookies
+            """
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
             throw ChromeCookieImportError.unreadableDatabase(String(cString: sqlite3_errmsg(database)))
         }
         defer { sqlite3_finalize(statement) }
 
-        var cookies: [ChromeCookie] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        var result = ChromeCookieReadResult()
+        var key: Data?
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: break
+            case SQLITE_DONE: return result
+            default: throw ChromeCookieImportError.unreadableDatabase(String(cString: sqlite3_errmsg(database)))
+            }
             let expiresUTC = sqlite3_column_int64(statement, 5)
             let expires = expiresUTC == 0 ? nil : chromeDate(expiresUTC)
-            if let expires, expires <= now { continue }
             var cookie = ChromeCookie(
                 domain: text(statement, 0), path: text(statement, 4), name: text(statement, 1), value: text(statement, 2),
                 expires: expires, isSecure: sqlite3_column_int(statement, 6) != 0,
-                isHTTPOnly: sqlite3_column_int(statement, 7) != 0, sameSite: Int(sqlite3_column_int(statement, 8))
+                isHTTPOnly: sqlite3_column_int(statement, 7) != 0, sameSite: Int(sqlite3_column_int(statement, 8)),
+                isPartitioned: !text(statement, 9).isEmpty
             )
-            guard !cookie.domain.isEmpty, !cookie.name.isEmpty, cookie.matches(sites: sites) else { continue }
-            if cookie.value.isEmpty {
+            guard cookie.matches(sites: sites) else { continue }
+            result.matched += 1
+            if let expires, expires <= now {
+                result.expired += 1
+                continue
+            }
+            guard !cookie.domain.isEmpty, !cookie.name.isEmpty else { continue }
+            if cookie.value.isEmpty && sqlite3_column_bytes(statement, 3) > 0 {
+                if key == nil { key = try keyProvider() }
                 let count = Int(sqlite3_column_bytes(statement, 3))
-                guard count > 0, let bytes = sqlite3_column_blob(statement, 3),
+                guard let key, let bytes = sqlite3_column_blob(statement, 3),
                       let value = decrypt(Data(bytes: bytes, count: count), key: key, stripsDomainDigest: stripsDomainDigest)
                 else { continue }
                 cookie.value = value
             }
-            cookies.append(cookie)
+            result.cookies.append(cookie)
         }
-        return cookies
     }
 
     private static func schemaVersion(_ database: OpaquePointer?) -> Int {

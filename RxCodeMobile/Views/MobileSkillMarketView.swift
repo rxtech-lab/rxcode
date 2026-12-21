@@ -99,7 +99,7 @@ struct MobileSkillMarketView: View {
     }
 
     private var filterMenu: some View {
-        Menu {
+        MobileActionMenu {
             Button {
                 selectedFilter = "All"
             } label: {
@@ -138,6 +138,7 @@ struct MobileSkillMarketView: View {
         } label: {
             Image(systemName: selectedFilter == "All" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
+        .stableMenu(for: selectedFilter, availableMarketplaces)
         .accessibilityLabel("Filter Skills")
     }
 

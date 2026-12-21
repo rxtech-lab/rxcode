@@ -302,6 +302,7 @@ struct GitRenameBranchSheet: View {
 }
 
 struct GitDeleteBranchesSheet: View {
+    @Environment(AppState.self) private var appState
     let store: GitWorkflowStore
     let branches: [GitLocalBranch]
     let remotes: [GitRemoteBranch]
@@ -325,9 +326,10 @@ struct GitDeleteBranchesSheet: View {
             confirmRole: .destructive,
             store: store,
             action: {
-                await GitWorkflow.deleteBranches(
+                let service = appState.runService
+                return await GitWorkflow.deleteBranches(
                     remaining, alsoDelete: selectedRemotes, worktrees: linked.filter(selectedWorktrees.contains), at: store.root
-                )
+                ) { path in await service.retire(.checkout(path)) }
             }
         ) {
             Section {

@@ -17,6 +17,10 @@ extension AppState {
 
     /// Replace the in-memory list and persist atomically.
     func setRunProfiles(_ profiles: [RunProfile], for projectId: UUID) {
+        let kept = Set(profiles.map(\.id))
+        for old in runProfiles(for: projectId) where !kept.contains(old.id) {
+            runService.retire(.profile(projectId, old.id))
+        }
         runProfilesByProject[projectId] = profiles
         logger.info("[MobileSync] desktop run profiles changed project=\(projectId.uuidString, privacy: .public) count=\(profiles.count, privacy: .public)")
         scheduleMobileSnapshotBroadcast()

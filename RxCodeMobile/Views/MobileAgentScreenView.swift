@@ -98,11 +98,10 @@ final class MobileAgentScreen {
         if let status, status.status == .active, let id = status.sessionID {
             return .init(action: .keepAlive, sessionID: id, viewerID: silence >= .seconds(6) ? viewerID : nil)
         }
-        if let computerUseStreamID {
-            return .init(action: .startComputerUse, computerUseStreamID: computerUseStreamID, viewerID: viewerID)
-        }
         let tier = ScreenShareResolution(rawValue: dimension)
-        return .init(action: .start, displayID: preferredDisplay, maxDimension: tier?.rawValue, adaptiveResolution: tier == nil,
+        return .init(action: computerUseStreamID == nil ? .start : .startComputerUse,
+                     computerUseStreamID: computerUseStreamID, displayID: computerUseStreamID == nil ? preferredDisplay : nil,
+                     maxDimension: tier?.rawValue, adaptiveResolution: tier == nil,
                      framesPerSecond: Double(motion.rawValue), viewerID: viewerID)
     }
 
@@ -224,7 +223,7 @@ struct MobileAgentScreenView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color(uiColor: .systemBackground).ignoresSafeArea()
             screenContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(.container)
@@ -294,8 +293,6 @@ struct MobileAgentScreenView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("remote-mac-viewer")
-        .tint(.white)
-        .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onChange(of: screen.hasControl) { _, granted in showingKeyboard = granted }
@@ -342,7 +339,8 @@ struct MobileAgentScreenView: View {
                     .padding(.vertical, 10)
                     .glassEffect()
                     .accessibilityIdentifier("computer-use-viewer")
-            } else if screen.status?.status == .active, screen.status?.captureMaxDimension != nil {
+            }
+            if screen.status?.status == .active, screen.status?.captureMaxDimension != nil {
                 Button("Stream Quality", systemImage: "slider.horizontal.3") {
                     MobileHaptics.buttonTap()
                     showingResolution = true
@@ -377,7 +375,7 @@ struct MobileAgentScreenView: View {
                     Section("Frame Rate") {
                         ForEach(ScreenShareMotion.allCases, id: \.rawValue) { mode in
                             Button {
-                                applySettings(dimension: 0, motion: mode)
+                                applySettings(dimension: preferredDimension, motion: mode)
                             } label: {
                                 HStack {
                                     Text(mode == .smooth ? "Smooth" : "Data Saver")

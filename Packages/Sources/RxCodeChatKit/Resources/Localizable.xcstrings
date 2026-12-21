@@ -1441,6 +1441,9 @@
     "Cancel Reply" : {
 
     },
+    "Captured %@" : {
+
+    },
     "Change color theme" : {
       "localizations" : {
         "en" : {
@@ -5627,6 +5630,9 @@
     "Question" : {
 
     },
+    "Queued · #%lld in line" : {
+
+    },
     "Read" : {
 
     },
@@ -7562,6 +7568,9 @@
 
     },
     "This stops the running sandbox and any work in progress." : {
+
+    },
+    "This thread starts automatically when a slot opens. Use Stop to cancel." : {
 
     },
     "This tool was called without arguments." : {

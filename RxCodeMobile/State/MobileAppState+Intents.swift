@@ -78,7 +78,7 @@ extension MobileAppState {
 
     /// True iff the desktop reports the given session as actively streaming.
     func isSessionStreaming(_ sessionID: String) -> Bool {
-        sessions.first(where: { $0.id == resolveSessionID(sessionID) })?.isStreaming ?? false
+        sessionListIndex.streamingSessionIDs.contains(resolveSessionID(sessionID))
     }
 
     /// True iff the desktop reports the given session as currently producing

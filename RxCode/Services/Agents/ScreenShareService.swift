@@ -66,8 +66,8 @@ final class ScreenShareService {
         guard let peer, let session else { return }
         let state = ScreenShareStatePayload(sessionID: session, status: .active, controlGranted: granted,
                                             displays: displays, activeDisplayID: displayID,
-                                            captureMaxDimension: computerUseStreamID == nil ? sizing.maxDimension : nil,
-                                            targetFramesPerSecond: computerUseStreamID == nil ? sizing.framesPerSecond : nil, viewerID: viewerID)
+                                            captureMaxDimension: sizing.maxDimension,
+                                            targetFramesPerSecond: sizing.framesPerSecond, viewerID: viewerID)
         Task { await transport.send(.screenShareState(state), toHex: peer) }
     }
 
@@ -136,17 +136,14 @@ final class ScreenShareService {
         guard peer == sender, let session, request.sessionID == session else { return }
         lastContact = .now
         // A window preview never switches to a display or accepts input.
-        if computerUseStreamID != nil {
-            if request.action == .stop { stop() }
-            else if request.viewerID != nil { publishState() }
-            return
-        }
         switch request.action {
         case .stop: stop()
         case .setResolution:
             sizing = ScreenShareFrameSizing(request: request)
             pendingSample = nil
             publishState()
+        case _ where computerUseStreamID != nil:
+            if request.viewerID != nil { publishState() }
         case .selectDisplay:
             refreshDisplays(preferred: request.displayID)
             publishState()
@@ -175,6 +172,19 @@ final class ScreenShareService {
         if previous != sizing.maxDimension { publishState() }
     }
 
+    private func expireDeliverySample(at tick: ContinuousClock.Instant) {
+        if let sample = pendingSample, sample.sent.duration(to: tick) >= .seconds(2) {
+            pendingSample = nil
+            recordDelivery(sample.sent.duration(to: tick))
+        }
+    }
+
+    /// Smooth can span a relay round trip without building an unbounded backlog.
+    private func canSend(sequence: UInt64, timedOut: Bool) -> Bool {
+        let limit: UInt64 = sizing.framesPerSecond == 30 ? 4 : 1
+        return sequence - min(sequence, acknowledged) < limit || timedOut
+    }
+
     /// Own the subscription independently of the desktop chat's visibility.
     /// Follow native frames or Codex's inline browser snapshots, never the desktop.
     private func followComputerUse(sessionID: UUID, peer: String, streamID: UUID, window: WindowSource) async {
@@ -183,38 +193,54 @@ final class ScreenShareService {
         defer { subscription?.cancel() }
         var sequence: UInt64 = 0
         var lastFrame: CGImage?
+        var lastDimension = 0
         var lastSent = ContinuousClock.now
         while !Task.isCancelled && session == sessionID {
+            let tick = ContinuousClock.now
             guard transport.isPairedPeer(peer), Date.now.timeIntervalSince(lastContact) < 15,
                   let current = window(streamID) else { stop(); return }
 
-            if live?.target != current.nativeTarget {
+            expireDeliverySample(at: tick)
+            let fps = sizing.framesPerSecond
+            let dimension = sizing.maxDimension
+            if live?.target != current.nativeTarget ||
+                (live != nil && (live?.maxDimension != dimension || live?.framesPerSecond != fps)) {
                 subscription?.cancel()
-                live = current.nativeTarget.map { ComputerUseLiveWindowStream(target: $0) }
+                live = current.nativeTarget.map {
+                    ComputerUseLiveWindowStream(target: $0, maxDimension: dimension, framesPerSecond: fps)
+                }
                 if let live { subscription = Task { await live.run() } }
             }
-            let timedOut = lastSent.duration(to: .now) >= .seconds(2)
-            if let frame = live?.frame ?? current.preview,
-               timedOut || (sequence == acknowledged && lastFrame !== frame) {
-                let jpeg = await Task.detached(priority: .utility) {
-                    ComputerControl.encodeJPEG(frame, quality: 0.75)
+            let timedOut = lastSent.duration(to: tick) >= .seconds(2)
+            let nativeFrame = live?.frame
+            if let frame = nativeFrame ?? current.preview,
+               timedOut || lastFrame !== frame || lastDimension != dimension,
+               canSend(sequence: sequence, timedOut: timedOut) {
+                let snapshot = nativeFrame == nil ? current.snapshotData : nil
+                let encoded = await Task.detached(priority: .utility) { () -> ScreenShareCapture.Frame? in
+                    let image = snapshot.flatMap { ComputerUseMonitorWindow.thumbnail(from: $0, maxDimension: dimension) } ?? frame
+                    guard let jpeg = ComputerControl.encodeJPEG(image, quality: 0.75) else { return nil }
+                    return .init(jpeg: jpeg, width: image.width, height: image.height)
                 }.value
                 guard !Task.isCancelled, session == sessionID else { return }
                 guard transport.isPairedPeer(peer), let latest = window(streamID) else { stop(); return }
-                if let jpeg, latest.id == current.id, latest.nativeTarget == current.nativeTarget {
+                if let encoded, latest.id == current.id, latest.nativeTarget == current.nativeTarget,
+                   sizing.maxDimension == dimension, sizing.framesPerSecond == fps {
                     sequence += 1
                     lastFrame = frame
+                    lastDimension = dimension
                     lastSent = .now
+                    if pendingSample == nil { pendingSample = (sequence, lastSent) }
                     await transport.send(.screenFrame(.init(
-                        sessionID: sessionID, seq: sequence, displayID: 0, jpeg: jpeg,
-                        width: frame.width, height: frame.height
+                        sessionID: sessionID, seq: sequence, displayID: 0, jpeg: encoded.jpeg,
+                        width: encoded.width, height: encoded.height
                     )), toHex: peer)
                 }
             } else if live?.status == .needsAccess && current.preview == nil {
                 stop(message: "Allow Screen Recording for RxCode on the Mac to watch Codex work live.")
                 return
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(until: tick + .seconds(1.0 / Double(fps)), clock: .continuous)
         }
     }
 
@@ -260,13 +286,8 @@ final class ScreenShareService {
                 }
 
                 let timedOut = lastSent.duration(to: tick) >= .seconds(2)
-                if let sample = pendingSample, sample.sent.duration(to: tick) >= .seconds(2) {
-                    pendingSample = nil
-                    recordDelivery(sample.sent.duration(to: tick))
-                }
-                // A small pipeline lets Smooth span a relay round trip without building a backlog.
-                let window: UInt64 = fps == 30 ? 4 : 1
-                if sequence - min(sequence, acknowledged) < window || timedOut {
+                expireDeliverySample(at: tick)
+                if canSend(sequence: sequence, timedOut: timedOut) {
                     let latest: ScreenShareCapture.Frame?
                     do {
                         latest = try source?.latest(resend: timedOut)

@@ -50,6 +50,16 @@ extension DesignMock {
                 switch action {
                 case .navigate(let id), .presentSheet(let id, _): link(id)
                 case .setState(let key, _), .toggleState(let key): state(key)
+                case .service(let op, let args, let key):
+                    state(key)
+                    if args.objectValue == nil { report("Service arguments must be an object.") }
+                    if op == "users.signIn" {
+                        guard let password = args["password"]?.stringValue, password.hasPrefix("$"),
+                              stateKeys.contains(String(password.dropFirst())) else {
+                            report("Bind the test password to an empty state field.")
+                            continue
+                        }
+                    }
                 case .dismiss, .back: break
                 }
             }

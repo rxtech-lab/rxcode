@@ -71,16 +71,9 @@ struct MobileBriefingView: View {
         .navigationTitle("Briefing")
         .navigationSubtitle(subtitle(sections))
         .popoverTip(MobileTips.BriefingTip(), arrowEdge: .top)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                MobileConnectionPathBadge()
-            }
-            if hasAnyData {
-                ToolbarItem(placement: .topBarTrailing) {
-                    MobileBriefingFilterMenu(filters: $filters, projects: projectsWithData)
-                }
-            }
-        }
+        .modifier(MobileBriefingToolbar(filters: $filters, hasAnyData: hasAnyData) {
+            projectsWithData
+        })
         .animation(.smooth(duration: 0.3), value: filters)
         .refreshable {
             await state.refreshSnapshot()
@@ -264,16 +257,9 @@ struct BriefingListView: View {
         .background(MobileCard.pageBackground)
         .accessibilityIdentifier("briefing-list-screen")
         .navigationTitle("Briefing")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                MobileConnectionPathBadge()
-            }
-            if hasAnyData {
-                ToolbarItem(placement: .topBarTrailing) {
-                    MobileBriefingFilterMenu(filters: $filters, projects: projectsWithData)
-                }
-            }
-        }
+        .modifier(MobileBriefingToolbar(filters: $filters, hasAnyData: hasAnyData) {
+            projectsWithData
+        })
         .animation(.smooth(duration: 0.3), value: filters)
         .refreshable {
             await state.refreshSnapshot()

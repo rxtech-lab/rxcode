@@ -39,11 +39,15 @@ final class ChatTerminationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let active = workspaces?.loadedAppStates.filter {
+        let loaded = workspaces?.loadedAppStates ?? []
+        let active = loaded.filter {
             $0.agentHubHasUnsavedChanges || $0.sessionActivity.values.contains(where: \.isStreaming)
-        } ?? []
-        guard !active.isEmpty else { return .terminateNow }
+        }
+        guard !loaded.isEmpty else { return .terminateNow }
         Task {
+            for workspace in loaded { workspace.runService.stopAll() }
+            for workspace in loaded { await workspace.runService.shutdown() }
+            await RunRouteRegistry.shared.shutdown()
             for workspace in active {
                 await workspace.checkpointActiveTurns()
                 await workspace.flushAgentHub()

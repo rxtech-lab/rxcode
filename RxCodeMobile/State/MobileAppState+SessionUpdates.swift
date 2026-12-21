@@ -178,10 +178,15 @@ extension MobileAppState {
             sessions.removeAll { $0.id == previous }
         }
 
+        // Most tokens replace the tail. Reuse the lookup for relay revision
+        // checks and avoid holding a second copy of the transcript on write.
+        let messageIndex = update.message.flatMap { message in
+            messagesBySession[update.sessionID]?.lastIndex { $0.id == message.id }
+        }
         if let revision = update.agentRelayRevision {
             var history = agentRelayHistory[update.sessionID] ?? MobileAgentRelayHistory()
             if let message = update.message {
-                let hasMessage = messagesBySession[update.sessionID]?.contains { $0.id == message.id } == true
+                let hasMessage = messageIndex != nil
                 guard history.accepts(revision, for: message.id, replacing: hasMessage) else { return }
                 if hasMessage || update.kind == .messageAppended {
                     history.messageRevisions[message.id] = revision
@@ -216,7 +221,7 @@ extension MobileAppState {
         case .messageAppended:
             if let m = update.message {
                 // A subscription snapshot can already contain this live append.
-                if messagesBySession[update.sessionID]?.contains(where: { $0.id == m.id }) == true { break }
+                if messageIndex != nil { break }
                 if restoredThreadHistories.contains(update.sessionID), messagesBySession[update.sessionID] == nil {
                     threadHistoryAnchors[update.sessionID] = m.id
                 }
@@ -225,15 +230,12 @@ extension MobileAppState {
                 saveThreadHistoryAfterMessageUpdate(session: update.sessionID, isStreaming: m.isStreaming)
             }
         case .messageUpdated:
-            if let m = update.message,
-               var list = messagesBySession[update.sessionID],
-               let idx = list.firstIndex(where: { $0.id == m.id }),
-               list[idx] != m {
-                if list[idx].isStreaming && !m.isStreaming { reactToMessage(m, session: update.sessionID) }
-                var merged = m
-                merged.mergeAgentBubbleDeletions(list[idx].deletedAgentBubbles)
-                list[idx] = merged
-                messagesBySession[update.sessionID] = list
+            if var m = update.message, let idx = messageIndex,
+               let previous = messagesBySession[update.sessionID]?[idx] {
+                m.mergeAgentBubbleDeletions(previous.deletedAgentBubbles)
+                guard previous != m else { break }
+                if previous.isStreaming && !m.isStreaming { reactToMessage(m, session: update.sessionID) }
+                messagesBySession[update.sessionID]?[idx] = m
                 saveThreadHistoryAfterMessageUpdate(session: update.sessionID, isStreaming: m.isStreaming)
             }
         case .streamingFinished:
@@ -269,9 +271,10 @@ extension MobileAppState {
     }
 
     func updateSessionStreamingFlag(sessionID: String, isStreaming: Bool) {
+        // Each token carries the session flag. Only find the row on a transition.
+        guard sessionListIndex.streamingSessionIDs.contains(sessionID) != isStreaming else { return }
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
         let current = sessions[index]
-        guard current.isStreaming != isStreaming else { return }
         sessions[index] = SessionSummary(
             id: current.id,
             projectId: current.projectId,

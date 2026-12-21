@@ -71,7 +71,11 @@ public enum RunTaskExecutor {
     public static func buildWrapperScript(
         profile: RunProfile,
         projectPath: String,
-        outputLogPath: String? = nil
+        outputLogPath: String? = nil,
+        launchPlan: RunLaunchPlan? = nil,
+        port: Int? = nil,
+        executionID: UUID? = nil,
+        markerURL: URL? = nil
     ) -> String {
         let cwd = resolveWorkingDirectory(profile.bash.workingDirectory, projectPath: projectPath)
 
@@ -122,10 +126,25 @@ public enum RunTaskExecutor {
             lines.append("")
         }
 
-        let mainLines = mainCommandLines(for: profile, projectPath: projectPath)
+        var mainLines = mainCommandLines(for: profile, projectPath: projectPath)
         if !mainLines.isEmpty {
             lines.append("# --- main ---")
+            // Keep the wrapper's environment for the EXIT trap. zsh's $$ is
+            // the parent shell's PID even in a subshell, so use sysparams.
+            let isolated = markerURL != nil || executionID != nil || (launchPlan != nil && port != nil)
+            if isolated { lines.append("(") }
+            if let executionID {
+                lines.append("export RXCODE_EXECUTION_ID=\(executionID.uuidString)")
+            }
+            if let markerURL {
+                lines.append("zmodload zsh/system")
+                lines.append("printf '%s\\n' \"${sysparams[pid]}\" > \(shellEscape(markerURL.path))")
+            }
+            if let launchPlan, let port {
+                mainLines = launchPlan.applying(port: port, to: mainLines)
+            }
             lines.append(contentsOf: mainLines)
+            if isolated { lines.append(")") }
         }
 
         return lines.joined(separator: "\n") + "\n"

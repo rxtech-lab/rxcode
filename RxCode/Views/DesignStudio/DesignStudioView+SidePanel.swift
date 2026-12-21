@@ -18,7 +18,10 @@ extension DesignStudioView {
     }
 
     @ViewBuilder var sidePanel: some View {
-        if isWebDesign {
+        if panel == .services {
+            StudioServicesPanel(scope: serviceScope, tab: $serviceTab) { panel = .chat }
+                .id(serviceScope)
+        } else if isWebDesign {
             chat.frame(maxHeight: .infinity)
         } else {
             VStack(spacing: 0) {
@@ -32,6 +35,7 @@ extension DesignStudioView {
                 switch panel {
                 case .chat: chat
                 case .element: inspector
+                case .services: EmptyView()
                 }
             }
             .frame(maxHeight: .infinity)

@@ -151,7 +151,7 @@ private struct MobileAgentDocumentMemoryView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 if scopes.count > 1 {
-                    Menu {
+                    MobileActionMenu {
                         ForEach(scopes) { option in
                             Button {
                                 MobileHaptics.buttonTap()
@@ -174,6 +174,7 @@ private struct MobileAgentDocumentMemoryView: View {
                         }
                         .font(.subheadline.weight(.medium))
                     }
+                    .stableMenu(for: agentID, projectID, scopes)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 } else {

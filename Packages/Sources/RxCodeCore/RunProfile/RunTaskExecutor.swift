@@ -96,8 +96,7 @@ public enum RunTaskExecutor {
         lines.append("[ -n \"$__rxcode_user_path\" ] && export PATH=\"$__rxcode_user_path\"")
         if let outputLogPath {
             lines.append(": > \(shellEscape(outputLogPath))")
-            // A short-lived PTY session can hang up before tee drains the pipe.
-            lines.append("exec > >(trap '' HUP; exec /usr/bin/tee -a \(shellEscape(outputLogPath))) 2>&1")
+            lines.append("exec > >(/usr/bin/tee -a \(shellEscape(outputLogPath))) 2>&1")
         }
         lines.append("")
         // Trap is registered first so it fires for any subsequent failure —
@@ -109,6 +108,16 @@ public enum RunTaskExecutor {
             lines.append("  \(step.command)")
         }
         lines.append("  printf '\\n[rxcode] exited with code %d\\n' \"$__rxcode_rc\"")
+        if let outputLogPath {
+            // Keep the PTY alive until tee has written the footer. Waiting after
+            // waitpid is too late if the terminal hangup killed the writer.
+            // Bound the wait in case the log becomes unwritable.
+            lines.append("  local __rxcode_attempt")
+            lines.append("  for __rxcode_attempt in {1..20}; do")
+            lines.append("    [[ $(/usr/bin/tail -c 64 \(shellEscape(outputLogPath)) 2>/dev/null) == *\"[rxcode] exited with code $__rxcode_rc\" ]] && break")
+            lines.append("    /bin/sleep 0.01")
+            lines.append("  done")
+        }
         lines.append("  return $__rxcode_rc")
         lines.append("}")
         lines.append("trap __rxcode_after EXIT")

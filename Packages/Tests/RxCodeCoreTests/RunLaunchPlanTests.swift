@@ -120,6 +120,7 @@ struct RunLaunchPlanTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let marker = root.appendingPathComponent("it's the main PID")
+        let log = root.appendingPathComponent("command output.log")
         let id = UUID()
         var value = profile(
             #"/bin/zsh -fc 'echo "main $$ $PORT $RXCODE_PORT $RXCODE_EXECUTION_ID"; exit 17'"#,
@@ -129,7 +130,7 @@ struct RunLaunchPlanTests {
         value.afterSteps = [.init(command: #"echo "after $PORT $RXCODE_PORT $RXCODE_EXECUTION_ID""#)]
         let plan = RunLaunchPlan(profile: value, projectPath: root.path)
         let script = RunTaskExecutor.buildWrapperScript(
-            profile: value, projectPath: root.path, launchPlan: plan,
+            profile: value, projectPath: root.path, outputLogPath: log.path, launchPlan: plan,
             port: 41001, executionID: id, markerURL: marker
         )
         let process = Process()
@@ -143,9 +144,13 @@ struct RunLaunchPlanTests {
         try process.run()
         process.waitUntilExit()
         #expect(process.terminationStatus == 17)
+        // The service reads the log as soon as the wrapper exits.
+        let finalLog = try String(contentsOf: log, encoding: .utf8)
+        #expect(finalLog.hasSuffix("[rxcode] exited with code 17\n"))
         let pid = try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(pid != String(process.processIdentifier))
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(finalLog == output)
         #expect(output.contains("before 3000 prior old"))
         #expect(output.contains("main \(pid) 41001 41001 \(id.uuidString)"))
         #expect(output.contains("after 3000 prior old"))

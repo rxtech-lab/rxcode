@@ -459,8 +459,6 @@ final class RunService {
         let quick = task.attemptStarted.duration(to: .now) < .seconds(10)
         task.worker?.cancel()
         task.worker = Task { [weak self, weak task] in
-            // tee can finish writing the final line just after waitpid.
-            try? await Task.sleep(for: .milliseconds(60))
             let output = await RunTask.readOutput(file)
             guard let self, let task, lifetime.isActive else { return }
             task.terminalOutputTail = output

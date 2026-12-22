@@ -479,6 +479,7 @@ public struct ScreenShareRequestPayload: Codable, Sendable {
         case keepAlive
         case selectDisplay
         case setResolution
+        case wakeScreen
         case requestControl
         case releaseControl
         case unsupported
@@ -547,6 +548,8 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
     public let sessionID: UUID?
     public let status: Status
     public let controlGranted: Bool
+    /// Older hosts omit this capability. Waking does not grant pointer or keyboard access.
+    public let canWakeScreen: Bool?
     public let displays: [ScreenShareDisplay]
     public let activeDisplayID: UInt32?
     /// Current longest-edge limit. Older hosts omit this field.
@@ -558,6 +561,7 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         sessionID: UUID?,
         status: Status,
         controlGranted: Bool = false,
+        canWakeScreen: Bool? = nil,
         displays: [ScreenShareDisplay] = [],
         activeDisplayID: UInt32? = nil,
         captureMaxDimension: Int? = nil,
@@ -569,6 +573,7 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         self.sessionID = sessionID
         self.status = status
         self.controlGranted = controlGranted
+        self.canWakeScreen = canWakeScreen
         self.displays = displays
         self.activeDisplayID = activeDisplayID
         self.captureMaxDimension = captureMaxDimension

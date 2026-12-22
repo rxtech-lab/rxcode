@@ -1,4 +1,5 @@
 import Foundation
+import IOKit.pwr_mgt
 import RxCodeCore
 import RxCodeSync
 import ScreenCaptureKit
@@ -36,13 +37,18 @@ final class ScreenShareService {
     private var captureTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
     private var policy = AgentRemoteAccessPolicy()
+    private var wakeAssertion = IOPMAssertionID(0)
+    private var canWakeScreen: Bool { computerUseStreamID == nil && policy.allowsControl }
 
     func apply(_ policy: AgentRemoteAccessPolicy) {
+        let controlChanged = self.policy.allowsControl != policy.allowsControl
         self.policy = policy
         if !policy.allowsViewing { stop() }
-        else if !policy.allowsControl && granted {
-            granted = false
-            inputTask?.cancel()
+        else if controlChanged {
+            if !policy.allowsControl {
+                granted = false
+                inputTask?.cancel()
+            }
             publishState()
         }
     }
@@ -62,12 +68,12 @@ final class ScreenShareService {
         granted = false
     }
 
-    private func publishState() {
+    private func publishState(message: String? = nil) {
         guard let peer, let session else { return }
         let state = ScreenShareStatePayload(sessionID: session, status: .active, controlGranted: granted,
-                                            displays: displays, activeDisplayID: displayID,
+                                            canWakeScreen: canWakeScreen, displays: displays, activeDisplayID: displayID,
                                             captureMaxDimension: sizing.maxDimension,
-                                            targetFramesPerSecond: sizing.framesPerSecond, viewerID: viewerID)
+                                            targetFramesPerSecond: sizing.framesPerSecond, message: message, viewerID: viewerID)
         Task { await transport.send(.screenShareState(state), toHex: peer) }
     }
 
@@ -144,6 +150,15 @@ final class ScreenShareService {
             publishState()
         case _ where computerUseStreamID != nil:
             if request.viewerID != nil { publishState() }
+        case .wakeScreen:
+            guard canWakeScreen, transport.isPairedPeer(sender) else { return }
+            // Light the physical display once and let macOS apply its normal idle timeout.
+            let result = IOPMAssertionDeclareUserActivity(
+                "RxCode Wake Screen" as CFString, kIOPMUserActiveLocal, &wakeAssertion
+            )
+            if result != kIOReturnSuccess {
+                publishState(message: "macOS couldn’t wake the display.")
+            }
         case .selectDisplay:
             refreshDisplays(preferred: request.displayID)
             publishState()
@@ -259,7 +274,19 @@ final class ScreenShareService {
             while !Task.isCancelled && session == sessionID {
                 let tick = ContinuousClock.now
                 guard transport.isPairedPeer(peer), Date.now.timeIntervalSince(lastContact) < 15 else { stop(); return }
-                guard let target = displayID else { throw ComputerControl.ControlError.displayUnavailable }
+                guard let target = displayID else {
+                    // Sleeping displays can disappear from the active list. Keep the session
+                    // available for Wake Screen until a keepalive finds a display again.
+                    guard canWakeScreen else { throw ComputerControl.ControlError.displayUnavailable }
+                    if let previous = stream {
+                        stream = nil
+                        source = nil
+                        activeDisplay = nil
+                        try? await previous.stopCapture()
+                    }
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
                 let fps = sizing.framesPerSecond
                 let dimension = sizing.maxDimension
                 let changed = activeDisplay != target || activeDimension != dimension || activeFPS != fps
@@ -275,7 +302,7 @@ final class ScreenShareService {
                     } catch {
                         guard session == sessionID, !Task.isCancelled else { return }
                         if refreshDisplays() { publishState() }
-                        if displayID != nil && target != displayID { continue }
+                        if target != displayID { continue }
                         throw error
                     }
                     source = next
@@ -293,7 +320,7 @@ final class ScreenShareService {
                         latest = try source?.latest(resend: timedOut)
                     } catch {
                         if refreshDisplays() { publishState() }
-                        if displayID != nil && target != displayID { continue }
+                        if target != displayID { continue }
                         throw error
                     }
                     if let frame = latest {

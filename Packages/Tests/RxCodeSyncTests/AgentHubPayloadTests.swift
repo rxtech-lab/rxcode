@@ -453,7 +453,7 @@ struct AgentHubPayloadTests {
             return
         }
         #expect(retry.viewerID == viewer)
-        let state = ScreenShareStatePayload(sessionID: UUID(), status: .active, controlGranted: true,
+        let state = ScreenShareStatePayload(sessionID: UUID(), status: .active, controlGranted: true, canWakeScreen: true,
                                             displays: [ScreenShareDisplay(id: 1, name: "Built-in", width: 1512, height: 982)],
                                             activeDisplayID: 1, viewerID: viewer)
         guard case .screenShareState(let value) = try roundTrip(.screenShareState(state)).decoded else {
@@ -461,6 +461,18 @@ struct AgentHubPayloadTests {
             return
         }
         #expect(value == state)
+        let legacy = try JSONDecoder().decode(ScreenShareStatePayload.self, from: Data(
+            #"{"status":"active","controlGranted":false,"displays":[]}"#.utf8
+        ))
+        #expect(legacy.canWakeScreen == nil)
+
+        let wake = ScreenShareRequestPayload(action: .wakeScreen, sessionID: state.sessionID)
+        guard case .screenShareRequest(let decodedWake) = try roundTrip(.screenShareRequest(wake)).decoded else {
+            Issue.record("Expected wake screen request")
+            return
+        }
+        #expect(decodedWake.action == .wakeScreen)
+        #expect(decodedWake.sessionID == state.sessionID)
 
         let request = ScreenShareRequestPayload(action: .requestControl, sessionID: state.sessionID)
         guard case .screenShareRequest(let decodedRequest) = try roundTrip(.screenShareRequest(request)).decoded else {

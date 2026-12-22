@@ -380,6 +380,12 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         else { return }
 
         switch payload {
+        case .autopilotRequest(let request) where request.operation == AutopilotOp.menuForProject.rawValue:
+            guard let data = request.body,
+                  let query = try? decoder.decode(AutopilotProjectMenuBody.self, from: data) else { return }
+            let menu = AutopilotMenuResult(items: baseFixtures.projectMenus[query.projectId] ?? [])
+            send(.autopilotResult(.init(clientRequestID: request.clientRequestID, domain: request.domain,
+                                        operation: request.operation, ok: true, body: try? JSONEncoder().encode(menu))), on: connection)
         case .autopilotRequest(let request) where request.operation == AutopilotOp.updateChatModel.rawValue:
             guard let data = request.body,
                   let change = try? decoder.decode(MobileChatModelRequest.self, from: data),

@@ -19,6 +19,7 @@ nonisolated struct MockFixtures: Sendable {
     let messagesBySession: [String: [ChatMessage]]
     var voiceCalls: VoiceCallCapabilities?
     var agentHub: AgentHubSnapshot?
+    var projectMenus: [UUID: [MenuItem]] = [:]
 
     static func backupPlan() -> ([DebatePlanVersion], [DebateMessage]) {
         let draft = DebatePlanVersion(id: UUID(), title: "Planner draft",

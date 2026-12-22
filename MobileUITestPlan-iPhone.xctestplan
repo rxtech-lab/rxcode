@@ -44,6 +44,7 @@
         "MobileAgentScreenUITests/testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription()",
         "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",
         "MobileAgentScreenUITests/testViewerRecoversWhenRelayLosesStartReply()",
+        "MobileAgentScreenUITests/testWakeScreenBeforeFirstFrame()",
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
         "iPhoneNavigationUITests/testProjectAndThreadGitHubActions()",
         "iPhoneNavigationUITests/testChatModelThinkingAndUsage()",

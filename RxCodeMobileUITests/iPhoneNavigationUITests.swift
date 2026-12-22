@@ -11,15 +11,42 @@ final class iPhoneNavigationUITests: XCTestCase {
 
     @MainActor
     func testProjectAndThreadGitHubActions() throws {
-        let r = try UITestRunner.launch(.phone, on: self, additionalLaunchArguments: ["-uitest-github"]).robot
-        let projectID = "A0000000-0000-0000-0000-000000000001"
+        continueAfterFailure = false
+        var fixtures = MockFixtures.standard(linkedRepository: true)
+        let projectID = try XCTUnwrap(fixtures.projects.first?.id)
+        let url = MenuDeepLink.url(action: MenuDeepLink.releaseCreate, projectId: projectID)
+        fixtures.projectMenus[projectID] = [
+            MenuItem(id: "releases", title: "Releases", systemImage: "tag", children: [
+                MenuItem(id: "create", title: "Create Release", systemImage: "plus", action: .deepLink(url))
+            ])
+        ]
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex]
+        app.launch()
+        let r = MobileAppRobot(app: app)
+        r.tap(app.buttons["flowcy-remote-menu"].firstMatch, "Remote Workspace")
+        r.tap(app.buttons["Mock Desktop"], "paired Mac")
+        r.assertExists(app.buttons["workspace-mac-actions"].firstMatch, "paired workspace")
         r.tap(r.projectsTab, "Projects tab")
         r.tap(r.app.buttons["project-row-\(projectID)"], "Project Alpha")
         r.tap(r.app.buttons["project-actions-\(projectID)"], "Project actions")
         r.assertExists(r.app.buttons["Open on GitHub"], "repository link")
         r.assertExists(r.app.buttons["Pull Requests"], "PR list without branch status")
+        r.assertExists(app.buttons["Releases"], "Mac actions")
         attachScreenshot(r.app, name: "Project GitHub actions")
-        r.app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
+        r.tap(app.buttons["project-actions-done"], "dismiss project actions")
+        r.assertDisappears(app.buttons["project-actions-done"], "project actions")
+
+        r.tap(app.buttons["project-actions-\(projectID)"], "reopen project actions")
+        r.tap(app.buttons["Releases"], "Mac submenu")
+        r.tap(app.buttons["Create Release"], "Mac action")
+        r.tap(app.navigationBars["Create Release"].buttons["Cancel"], "cancel release")
+        r.assertExists(app.buttons["project-actions-\(projectID)"], "same paired project")
+        attachScreenshot(app, name: "Paired project after cancelling release")
 
         r.tap(r.app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
         r.assertMessagesShown()

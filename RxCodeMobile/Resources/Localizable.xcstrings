@@ -1355,7 +1355,6 @@
 
     },
     "All projects" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2379,6 +2378,9 @@
 
     },
     "Choose a Model" : {
+
+    },
+    "Choose a run to stop" : {
 
     },
     "Choose a setting from the sidebar." : {
@@ -4964,7 +4966,6 @@
 
     },
     "Disconnected" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7275,6 +7276,12 @@
           }
         }
       }
+    },
+    "Live Browser" : {
+
+    },
+    "Live Browser will reconnect when your Mac is available." : {
+
     },
     "Live Generation" : {
 
@@ -13355,6 +13362,9 @@
         }
       }
     },
+    "Stop run" : {
+
+    },
     "Stop watching %@?" : {
 
     },
@@ -14035,6 +14045,9 @@
         }
       }
     },
+    "The page will appear when the agent opens its browser." : {
+
+    },
     "The paired Mac changed before the request finished." : {
       "localizations" : {
         "ko" : {
@@ -14679,6 +14692,9 @@
 
     },
     "Touch and hold a passage to comment on it." : {
+
+    },
+    "Transfer expired. Tap to retry." : {
 
     },
     "Transport" : {
@@ -15585,6 +15601,9 @@
     "Waiting for %@" : {
 
     },
+    "Waiting for a Tab" : {
+
+    },
     "Waiting for Host Sync" : {
 
     },
@@ -15678,6 +15697,9 @@
       }
     },
     "What this agent is for and how it should work" : {
+
+    },
+    "Which run should stop?" : {
 
     },
     "Why is this delayed?" : {

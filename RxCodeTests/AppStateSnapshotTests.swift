@@ -115,10 +115,12 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertEqual(phone.states.last?.targetFramesPerSecond, 30)
         await service.handle(.init(action: .selectDisplay, sessionID: frame.sessionID, displayID: 1), from: "phone", window: source)
         await service.handle(.init(action: .requestControl, sessionID: frame.sessionID), from: "phone", window: source)
+        await service.handle(.init(action: .wakeScreen, sessionID: frame.sessionID), from: "phone", window: source)
         await service.handle(start, from: "phone", window: source)
         await Task.yield()
         XCTAssertEqual(phone.states.last?.sessionID, frame.sessionID)
         XCTAssertTrue(phone.states.allSatisfy { !$0.controlGranted && $0.displays.isEmpty && $0.activeDisplayID == nil })
+        XCTAssertTrue(phone.states.allSatisfy { $0.canWakeScreen != true })
         phone.window = nil
         for _ in 0..<50 where phone.states.last?.status != .stopped { try await Task.sleep(for: .milliseconds(30)) }
         XCTAssertEqual(phone.states.last?.status, .stopped)

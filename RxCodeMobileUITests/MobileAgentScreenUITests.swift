@@ -43,6 +43,7 @@ final class MobileAgentScreenUITests: XCTestCase {
         }
         r.assertExists(r.app.images["Mac Screen"], "preview frame")
         XCTAssertFalse(r.app.buttons["Control"].exists)
+        XCTAssertFalse(r.app.buttons["Wake Screen"].exists)
         XCTAssertFalse(r.app.buttons["Choose Display"].exists)
         XCTAssertFalse(server.receivedScreenRequests.contains { $0.action == .start })
         let screenshot = r.app.screenshot()
@@ -130,6 +131,7 @@ final class MobileAgentScreenUITests: XCTestCase {
         studio.sendScreenState(.init(sessionID: session, status: .active),
                                frame: makeFrame(sessionID: session, seq: 1, displayID: 1))
         XCTAssertTrue(app.images["Mac Screen"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Wake Screen"].exists)
         let screenshot = app.screenshot()
         let preview = XCTAttachment(screenshot: screenshot)
         preview.name = "View Mac Screen"
@@ -265,7 +267,7 @@ final class MobileAgentScreenUITests: XCTestCase {
     }
 
     @MainActor
-    func testFullScreenViewerForwardsKeyboardAndPointerInput() throws {
+    private func openScreenViewer() throws -> (XCUIApplication, MockRelayServer) {
         continueAfterFailure = false
         let profile = AgentProfile(name: "Screen Test Agent")
         var fixtures = MockFixtures.standard()
@@ -273,9 +275,8 @@ final class MobileAgentScreenUITests: XCTestCase {
                                              remoteAccess: .init(allowsViewing: true, allowsControl: true))
         let server = MockRelayServer(fixtures: fixtures)
         try server.start()
-        defer { server.stop() }
+        addTeardownBlock { server.stop() }
         XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex]
@@ -286,16 +287,74 @@ final class MobileAgentScreenUITests: XCTestCase {
         XCTAssertTrue(app.buttons[profile.name].waitForExistence(timeout: 10))
         app.buttons[profile.name].tap()
         let actions = app.buttons["agent-actions-menu"]
+        // Compact iPads move the agent button into overflow in portrait.
+        if !actions.waitForExistence(timeout: 2), app.buttons["TopOverflowBarButtonItem"].exists {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
         actions.tap()
         app.buttons["agent-remoteDesktop"].tap()
+        waitUntil { server.receivedScreenRequests.contains { $0.action == .start } }
+        XCUIDevice.shared.orientation = .portrait
+        return (app, server)
+    }
 
+    @MainActor
+    func testWakeScreenBeforeFirstFrame() throws {
+        let (app, server) = try openScreenViewer()
         let sessionID = UUID()
         let displays = [
             ScreenShareDisplay(id: 1, name: "Built-in", width: 1512, height: 982),
             ScreenShareDisplay(id: 2, name: "Studio Display", width: 2560, height: 1440)
         ]
         let frame = makeFrame(sessionID: sessionID, seq: 1, displayID: 1)
-        waitUntil { server.receivedScreenRequests.contains { $0.action == .start } }
+        let active = ScreenShareStatePayload(sessionID: sessionID, status: .active, canWakeScreen: true,
+                                             displays: displays, activeDisplayID: 1,
+                                             captureMaxDimension: 1280, targetFramesPerSecond: 4)
+        server.sendScreenState(.init(sessionID: sessionID, status: .active, canWakeScreen: true))
+        let wake = app.buttons["Wake Screen"]
+        XCTAssertTrue(wake.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No Active Display"].exists)
+        let sleeping = XCTAttachment(screenshot: app.screenshot())
+        sleeping.name = "Sleeping display"
+        sleeping.lifetime = .keepAlways
+        add(sleeping)
+        wake.tap()
+        waitUntil { server.receivedScreenRequests.contains { $0.action == .wakeScreen && $0.sessionID == sessionID } }
+        XCTAssertFalse(server.receivedScreenRequests.contains { $0.action == .requestControl })
+        XCTAssertTrue(server.receivedScreenInputs.isEmpty)
+        server.sendScreenState(.init(sessionID: sessionID, status: .active, canWakeScreen: true,
+                                     message: "macOS couldn’t wake the display."))
+        let alert = app.alerts["Screen Sharing"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["OK"].tap()
+        wake.tap()
+        waitUntil { server.receivedScreenRequests.filter { $0.action == .wakeScreen }.count == 2 }
+        server.sendScreenState(active, frame: frame)
+        XCTAssertTrue(app.images["Mac Screen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(wake.isHittable)
+        XCTAssertLessThanOrEqual(app.buttons["Control"].frame.height, wake.frame.height + 4)
+        let toolbar = XCTAttachment(screenshot: app.screenshot())
+        toolbar.name = "Wake Screen toolbar"
+        toolbar.lifetime = .keepAlways
+        add(toolbar)
+        server.sendScreenState(.init(sessionID: sessionID, status: .active, canWakeScreen: false,
+                                     displays: displays, activeDisplayID: 1))
+        XCTAssertTrue(wake.waitForNonExistence(timeout: 5))
+        app.buttons["Close Mac Screen"].tap()
+        waitUntil { server.receivedScreenRequests.contains { $0.action == .stop && $0.sessionID == sessionID } }
+    }
+
+    @MainActor
+    func testFullScreenViewerForwardsKeyboardAndPointerInput() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let (app, server) = try openScreenViewer()
+        let actions = app.buttons["agent-actions-menu"]
+        let sessionID = UUID()
+        let displays = [
+            ScreenShareDisplay(id: 1, name: "Built-in", width: 1512, height: 982),
+            ScreenShareDisplay(id: 2, name: "Studio Display", width: 2560, height: 1440)
+        ]
+        let frame = makeFrame(sessionID: sessionID, seq: 1, displayID: 1)
         server.sendScreenState(.init(sessionID: sessionID, status: .active, displays: displays, activeDisplayID: 1,
                                      captureMaxDimension: 1280, targetFramesPerSecond: 4), frame: frame, refreshStaticFrame: true)
         let viewer = app.descendants(matching: .any)["remote-mac-viewer"].firstMatch

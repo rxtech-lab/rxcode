@@ -41,8 +41,13 @@ private nonisolated final class BrowserFixture: @unchecked Sendable {
     }
 
     func address() async throws -> String {
-        for _ in 0..<100 where listener.port == nil { try await Task.sleep(for: .milliseconds(20)) }
-        return "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)/"
+        for _ in 0..<100 {
+            if let port = listener.port, port != .any {
+                return "http://127.0.0.1:\(port.rawValue)/"
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw URLError(.timedOut)
     }
 
     func stop() { listener.cancel() }

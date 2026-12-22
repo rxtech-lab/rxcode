@@ -8,6 +8,11 @@ import Testing
 struct RunRoutingTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
+    // Keep interactive shell startup files out of port allocation and retry timing.
+    private var shellPreset: EnvironmentPreset {
+        EnvironmentPreset(name: "Local", manualVars: [.init(key: "ZDOTDIR", value: root.path)])
+    }
+
     private func withService(_ body: (RunService, RunRouteRegistry, Project) async throws -> Void) async throws {
         _ = NSApplication.shared
         let path = root.appendingPathComponent("shop")
@@ -74,7 +79,9 @@ struct RunRoutingTests {
                 try "CHECKOUT=\(label)".write(to: dir.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
                 try FileManager.default.createDirectory(at: dir.appendingPathComponent("web"), withIntermediateDirectories: true)
             }
-            let preset = EnvironmentPreset(name: "Local", loadFromFile: true, envFilePath: ".env")
+            var preset = shellPreset
+            preset.loadFromFile = true
+            preset.envFilePath = ".env"
             var profile = RunProfile(projectId: project.id, name: "Web",
                 bash: .init(command: "/usr/bin/python3 -m http.server --bind 127.0.0.1",
                             workingDirectory: "web", environments: [preset]),
@@ -103,6 +110,7 @@ struct RunRoutingTests {
             let next = try #require(service.rerun(taskID: linked.id, updatedProfile: profile))
             let replacement = try await endpoint(next)
             #expect(next.context.executionID != linked.context.executionID)
+            #expect(next.endpoints.map(\.id) == ["primary"])
             #expect(replacement.url == bookmark)
             #expect(replacement.listener.port != second.listener.port)
             #expect(!second.listener.stillListening)
@@ -132,7 +140,8 @@ struct RunRoutingTests {
     @Test func boundedRetriesSkipSetupAndCleanup() async throws {
         try await withService { service, _, project in
             var profile = RunProfile(projectId: project.id, name: "Conflict",
-                bash: .init(command: #"echo "EADDRINUSE $RXCODE_PORT"; exit 1"#), routing: .init(mode: .custom))
+                bash: .init(command: #"echo "EADDRINUSE $RXCODE_PORT"; exit 1"#, environments: [shellPreset]),
+                routing: .init(mode: .custom))
             let task = service.start(profile: profile, project: project)
             try await wait(for: task) { task.status.isTerminal }
             #expect(task.attemptedPorts.count == 3)
@@ -150,7 +159,7 @@ struct RunRoutingTests {
     @Test func ignoredPortRapidRerunsAndOrdinaryCommands() async throws {
         try await withService { service, _, project in
             var profile = RunProfile(projectId: project.id, name: "API",
-                bash: .init(command: "/usr/bin/python3 -m http.server 0 --bind 127.0.0.1"),
+                bash: .init(command: "/usr/bin/python3 -m http.server 0 --bind 127.0.0.1", environments: [shellPreset]),
                 routing: .init(mode: .environment, preferredPort: 3000))
             var task = service.start(profile: profile, project: project)
             let old = try await endpoint(task)

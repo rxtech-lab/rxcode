@@ -99,7 +99,7 @@ nonisolated struct RunListener: Hashable, Sendable {
     let executionID: UUID
     let owner: RunProcess
     private let fd: Int32
-    private let generation: UInt64
+    let generation: UInt64
 
     var stillListening: Bool {
         RunListener(owner: owner, fd: fd, executionID: executionID) == self && owner.isAlive

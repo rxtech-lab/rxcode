@@ -12,6 +12,7 @@ actor RunServiceDetector {
     private var main: RunProcess?
     private var tracked = Set<RunProcess>()
     private var verified = Set<RunListener>()
+    private let inheritedSockets: Set<UInt64>
     private var excludedPorts: Set<Int>
     private var retries = [RunListener: Retry]()
     private var stopped = false
@@ -26,6 +27,9 @@ actor RunServiceDetector {
         self.isolatedGroup = wrapper?.leadsGroup == true
         self.markerURL = markerURL
         self.executionID = executionID
+        // The PTY child can inherit RxCode's own listeners, including the route
+        // proxy. A new socket on the same port still belongs to the command.
+        self.inheritedSockets = Set(wrapper?.listeners(executionID: executionID).map(\.generation) ?? [])
         self.excludedPorts = Self.debugPorts(command)
     }
 
@@ -47,7 +51,7 @@ actor RunServiceDetector {
         let hints = Set(output.matches(of: #/https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):([0-9]+)/#)
             .compactMap { Int($0.1) })
         let candidates = Set(processes.flatMap { $0.listeners(executionID: executionID) })
-            .filter { !excludedPorts.contains($0.port) }
+            .filter { !excludedPorts.contains($0.port) && !inheritedSockets.contains($0.generation) }
         verified.formIntersection(candidates)
         retries = retries.filter { candidates.contains($0.key) }
         let pending = candidates.subtracting(verified).filter { listener in

@@ -96,7 +96,8 @@ public enum RunTaskExecutor {
         lines.append("[ -n \"$__rxcode_user_path\" ] && export PATH=\"$__rxcode_user_path\"")
         if let outputLogPath {
             lines.append(": > \(shellEscape(outputLogPath))")
-            lines.append("exec > >(tee -a \(shellEscape(outputLogPath))) 2>&1")
+            // A short-lived PTY session can hang up before tee drains the pipe.
+            lines.append("exec > >(trap '' HUP; exec /usr/bin/tee -a \(shellEscape(outputLogPath))) 2>&1")
         }
         lines.append("")
         // Trap is registered first so it fires for any subsequent failure —

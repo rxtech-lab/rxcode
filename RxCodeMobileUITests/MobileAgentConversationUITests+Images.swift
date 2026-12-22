@@ -207,7 +207,12 @@ extension MobileAgentConversationUITests {
         tab.tap()
         let preview = app.buttons.matching(NSPredicate(format: "label == %@", "Review.png")).firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertEqual(preview.frame.width / preview.frame.height, 16.0 / 9, accuracy: 0.03)
+        // The iPad accessibility frame includes up to five extra horizontal points.
+        // Check the 16:9 card height independently of the button's hit area.
+        let frame = preview.frame
+        let cardWidth: CGFloat = 240
+        XCTAssertEqual(frame.height, cardWidth * 9 / 16, accuracy: 1)
+        XCTAssertTrue((cardWidth...cardWidth + 5).contains(frame.width), "Unexpected preview frame \(frame)")
         let request = try XCTUnwrap(server.requestedImages.first)
         XCTAssertEqual(request.sessionID, session.id)
         XCTAssertEqual(request.messageID, message.id)

@@ -314,7 +314,7 @@ final class WorkspaceSidebarTests: XCTestCase {
         guard case .deleteBranches(let branches, let remotes) = store.sheet else {
             return XCTFail("Expected the branch deletion sheet")
         }
-        let sheet = GitDeleteBranchesSheet(store: store, branches: branches, remotes: remotes)
+        let sheet = GitDeleteBranchesSheet(runService: RunService(), store: store, branches: branches, remotes: remotes)
         let toggle = try sheet.inspect().find(ViewType.Toggle.self)
         XCTAssertTrue(try toggle.isOn())
         XCTAssertEqual(try toggle.labelView().find(ViewType.Text.self).string(), "Also delete “origin/main” from the remote")
@@ -536,7 +536,7 @@ final class WorkspaceSidebarTests: XCTestCase {
         }
         XCTAssertEqual(Set(branches.map(\.name)), ["topic", "scratch"])
         XCTAssertEqual(remotes.map(\.refName), ["origin/published"])
-        let sheet = GitDeleteBranchesSheet(store: store, branches: branches, remotes: remotes)
+        let sheet = GitDeleteBranchesSheet(runService: RunService(), store: store, branches: branches, remotes: remotes)
         ViewHosting.host(view: sheet)
         defer { ViewHosting.expel() }
         let toggle = try sheet.inspect().find(ViewType.Toggle.self)

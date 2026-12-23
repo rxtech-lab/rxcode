@@ -50,6 +50,7 @@ extension AppState {
         effort: String? = nil,
         permissionMode: PermissionMode? = nil,
         waitForResponse: Bool = true,
+        returnIfQueued: Bool = false,
         timeoutSeconds: TimeInterval = 120,
         parentThreadId: String? = nil,
         threadLabel: String? = nil,
@@ -204,7 +205,11 @@ extension AppState {
             setupSessionKeys[setupKind, default: []].insert(postSendKey)
         }
         let resolvedThreadIdForReturn: String
-        if postSendKey.hasPrefix("pending-") {
+        // An IDE tool caller can itself hold the only slot. Return the usable
+        // placeholder immediately instead of blocking it on the queued child.
+        let queued = core.threadScheduler.position(of: streamId) != nil
+        let shouldWait = waitForResponse && !(queued && returnIfQueued)
+        if postSendKey.hasPrefix("pending-"), !queued || shouldWait {
             // Cap the rename wait at the request's timeout so we still honor
             // the caller's deadline; 60s upper bound matches typical first-token
             // latency under healthy conditions.
@@ -255,7 +260,7 @@ extension AppState {
             }
         }
 
-        if !waitForResponse {
+        if !shouldWait {
             // Don't leak the result in the dictionary; the caller is
             // fire-and-forget. Drop it once it lands.
             logger.info("[IDE_SEND_THREAD] returning without waiting stream=\(streamId) thread=\(resolvedThreadIdForReturn, privacy: .public)")

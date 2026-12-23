@@ -133,7 +133,7 @@ struct NewThreadConfigStrip: View {
     }
 
     private var branchMenu: some View {
-        Menu {
+        MobileActionMenu {
             if !branchList.isEmpty {
                 Section("Switch branch") {
                     ForEach(branchList, id: \.self) { name in
@@ -161,6 +161,8 @@ struct NewThreadConfigStrip: View {
                 title: currentBranch ?? "No branch"
             )
         }
+        .stableMenu(for: projectID, currentBranch, branchList)
+        .accessibilityIdentifier("new-thread-branch-picker")
     }
 
     // MARK: Model
@@ -169,12 +171,8 @@ struct NewThreadConfigStrip: View {
         state.desktopSettings?.pickerSections ?? []
     }
 
-    private var allModels: [AgentModel] {
-        modelSections.flatMap(\.models)
-    }
-
     private var selectedModelLabel: String {
-        if let match = allModels.first(where: {
+        if let match = modelSections.lazy.flatMap(\.models).first(where: {
             $0.provider == selectedProvider && $0.id == selectedModelID
         }) {
             return match.displayName
@@ -261,6 +259,7 @@ struct NewThreadConfigStrip: View {
         } label: {
             chipLabel(icon: selectedPermissionMode.systemImage, title: selectedPermissionMode.displayNameText)
         }
+        .stableMenu(for: projectID, selectedPermissionMode)
     }
 
     // MARK: Plan Mode

@@ -201,6 +201,10 @@ public nonisolated struct ChatTranscriptListItem: Identifiable, MessageListItem,
 
         for message in messages {
             defer { previous = message }
+            if message.isBrowserScreenshot {
+                finishStack()
+                continue
+            }
             if let previous, message.timestamp.timeIntervalSince(previous.timestamp) >= AgentBubbleLayout.timestampGap {
                 finishStack()
             }
@@ -619,6 +623,11 @@ struct ChatTranscriptMessageRow: View, Equatable {
                                         agentPhotoPreview: agentPhoto.map { render in { render(message, $0) } })
             } else {
                 VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
+                    if message.isBrowserScreenshot {
+                        Text("Captured \(message.timestamp, format: .dateTime.month().day().hour().minute().second())", bundle: .module)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     ChatMessageBubble(message: message)
                     if let photo = message.agentPhoto, let agentPhoto { agentPhoto(message, photo) }
                     if let mobileImages {

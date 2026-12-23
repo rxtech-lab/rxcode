@@ -6,85 +6,6 @@ import RxCodeSync
 import SwiftUI
 
 extension AppState {
-    // MARK: - Marketplace
-
-    func loadMarketplace(forceRefresh: Bool = false) async {
-        let revision = marketplaceStateRevision
-        let marketplace = marketplace
-        marketplaceLoading = true
-        marketplaceSourceError = nil
-        defer {
-            if revision == marketplaceStateRevision {
-                marketplaceLoading = false
-            }
-        }
-
-        async let catalog = marketplace.fetchCatalog(forceRefresh: forceRefresh)
-        async let installed = marketplace.installedPluginNames()
-
-        let fetchedCatalog = await catalog
-        let installedNames = await installed
-        await marketplace.importInstalledPlugins(catalog: fetchedCatalog, installedNames: installedNames)
-
-        let customSources = await marketplace.customSources()
-        guard revision == marketplaceStateRevision else { return }
-        marketplaceCatalog = fetchedCatalog
-        marketplaceInstalledNames = installedNames
-        marketplaceCustomSources = customSources
-    }
-
-    func installMarketplacePlugin(_ plugin: MarketplacePlugin) async {
-        marketplacePluginStates[plugin.id] = .installing
-        do {
-            try await marketplace.installPlugin(plugin)
-            marketplacePluginStates[plugin.id] = .installed
-            marketplaceInstalledNames.insert(plugin.name)
-        } catch {
-            marketplacePluginStates[plugin.id] = .failed(error.localizedDescription)
-            logger.error("Failed to install plugin \(plugin.name): \(error.localizedDescription)")
-        }
-    }
-
-    func uninstallMarketplacePlugin(_ plugin: MarketplacePlugin) async {
-        do {
-            try await marketplace.uninstallPlugin(plugin)
-            marketplaceInstalledNames.remove(plugin.name)
-            marketplacePluginStates[plugin.id] = .notInstalled
-        } catch {
-            logger.error("Failed to uninstall plugin \(plugin.name): \(error.localizedDescription)")
-        }
-    }
-
-    @discardableResult
-    func addMarketplaceGitSource(url: String, ref: String?) async -> Bool {
-        marketplaceSourceError = nil
-        do {
-            _ = try await marketplace.addCustomGitSource(url: url, ref: ref)
-            marketplaceCustomSources = await marketplace.customSources()
-            await loadMarketplace(forceRefresh: true)
-            return true
-        } catch {
-            marketplaceSourceError = error.localizedDescription
-            logger.error("Failed to add marketplace Git source: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    @discardableResult
-    func removeMarketplaceGitSource(_ source: MarketplaceCustomSource) async -> Bool {
-        marketplaceSourceError = nil
-        do {
-            try await marketplace.removeCustomGitSource(source)
-            marketplaceCustomSources = await marketplace.customSources()
-            await loadMarketplace(forceRefresh: true)
-            return true
-        } catch {
-            marketplaceSourceError = error.localizedDescription
-            logger.error("Failed to remove marketplace Git source: \(error.localizedDescription)")
-            return false
-        }
-    }
-
     // MARK: - Attachment Management
 
     func addAttachment(_ attachment: Attachment, in window: WindowState) {
@@ -114,7 +35,7 @@ extension AppState {
         raw.compactMap { message in
             var msg = message
             msg.isStreaming = false
-            if msg.blocks.isEmpty, msg.agentPhoto == nil, msg.role == .assistant { return nil }
+            if msg.blocks.isEmpty, msg.attachmentPaths.isEmpty, msg.agentPhoto == nil, msg.role == .assistant { return nil }
             return msg
         }
     }
@@ -685,36 +606,35 @@ extension AppState {
             state.isStreaming = true
             state.hasUncheckedCompletion = false
             state.activeStreamId = streamId
-            state.streamingStartDate = Date()
+            state.streamingStartDate = nil
             state.currentTurnOutputTokensByMessage.removeAll(keepingCapacity: true)
             state.currentTurnOutputTokensUnkeyed = 0
         }
         resumeTaskForStreamingSession(sessionKey)
-        await beginTurnRecovery(sessionID: sessionKey, streamID: streamId)
 
         let currentPermissionMode = sessionStates[sessionKey]?.permissionMode ?? permissionMode
         let model = sessionStates[sessionKey]?.model ?? projectSelection.model
         let effort = sessionStates[sessionKey]?.effort ?? (selectedEffort == "auto" ? nil : selectedEffort)
-        var hookSettingsPath: String?
-        if agentProvider == .claudeCode, !currentPermissionMode.skipsHookPipeline {
-            do { hookSettingsPath = try await permission.writeHookSettingsFile() }
-            catch { logger.error("Failed to write hook settings for background queue: \(error.localizedDescription)") }
-        }
+        await scheduleThreadTurn(streamId, sessionKey: sessionKey, tempFilePaths: tempFilePaths) { [self] in
+            var hookSettingsPath: String?
+            if agentProvider == .claudeCode, !currentPermissionMode.skipsHookPipeline {
+                do { hookSettingsPath = try await permission.writeHookSettingsFile() }
+                catch { logger.error("Failed to write hook settings for background queue: \(error.localizedDescription)") }
+            }
 
-        await permission.registerSession(sid: sessionKey, projectKey: cwd, mode: currentPermissionMode)
+            await permission.registerSession(sid: sessionKey, projectKey: cwd, mode: currentPermissionMode)
 
-        let acpSelection = agentProvider == .acp ? acpSelectionParts(for: model) : nil
-        await CodingAnalyticsRecorder.shared.begin(
-            threadID: sessionKey, projectID: projectId, turnID: streamId, prompt: displayText,
-            provider: agentProvider,
-            clientID: agentProvider == .acp
-                ? (acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId ?? selectedACPClientId) : nil,
-            model: acpSelection?.model ?? model,
-            usageLimits: codingAnalyticsLimits(provider: agentProvider, model: model,
-                clientID: acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId, phase: .start)
-        )
-        let task = Task { [weak self, window] in
-            guard let self else { return }
+            let acpSelection = agentProvider == .acp ? acpSelectionParts(for: model) : nil
+            await CodingAnalyticsRecorder.shared.begin(
+                threadID: sessionKey, projectID: projectId, turnID: streamId, prompt: displayText,
+                provider: agentProvider,
+                clientID: agentProvider == .acp
+                    ? (acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId ?? selectedACPClientId) : nil,
+                model: acpSelection?.model ?? model,
+                usageLimits: codingAnalyticsLimits(provider: agentProvider, model: model,
+                    clientID: acpSelection?.clientId ?? sessionStates[sessionKey]?.acpClientId, phase: .start)
+            )
+            guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
             await self.processStream(
                 streamId: streamId,
                 prompt: prompt,
@@ -730,11 +650,7 @@ extension AppState {
                 history: history,
                 window: window
             )
-            for path in tempFilePaths {
-                try? FileManager.default.removeItem(atPath: path)
-            }
         }
-        sessionStates[sessionKey]?.streamTask = task
     }
 
     func handleError(_ error: Error, in window: WindowState) {

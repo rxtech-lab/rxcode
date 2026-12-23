@@ -16,7 +16,7 @@ struct MobileTaskViewPicker: View {
     let onSetDefault: () -> Void
 
     var body: some View {
-        Menu {
+        MobileActionMenu {
             ForEach(views) { view in
                 Button {
                     onSelect(view.id)
@@ -57,6 +57,7 @@ struct MobileTaskViewPicker: View {
         } label: {
             Label(views.isEmpty ? String(localized: "Views") : currentView.name, systemImage: currentView.layout.systemImage)
         }
+        .stableMenu(for: views, currentView, defaultViewID, canReorderColumns)
         .contextMenu {
             Button("Hide View", systemImage: "eye.slash", action: onHide).disabled(views.isEmpty)
             Button("Hidden Views", systemImage: "eye") { MobileHaptics.buttonTap(); onShowHidden() }

@@ -213,8 +213,9 @@ public actor RelayClient: Transport {
         }
     }
 
-    private func pingCurrentSocket() {
-        guard let task else { return }
+    /// Also used on demand when a peer stops responding between periodic pings.
+    func pingCurrentSocket() {
+        guard let task, outstandingPings.isEmpty else { return }
         sendPing(on: task)
     }
 

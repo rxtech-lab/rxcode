@@ -8,6 +8,7 @@ struct FlowcyProjectOverview: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.flowcyRemoteActions) private var remoteActions
     let project: CloudProject
+    let ciStatus: ProjectCIStatus?
     let sections: [FlowcyProjectSection]
     let navigate: (FlowcyProjectSection) -> Void
     let openAction: (FlowcyProjectQuickAction) -> Void
@@ -89,10 +90,12 @@ struct FlowcyProjectOverview: View {
             if project.repositoryFullName != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        MobileGitHubActions(repository: project.repositoryFullName, status: ciStatus)
                         Button("Create Release", systemImage: "shippingbox") { openAction(.release) }
                         Button("Scan CI", systemImage: "arrow.triangle.2.circlepath") { openAction(.ci) }
                         Button("Scan Dependencies", systemImage: "shippingbox") { openAction(.dependencies) }
                     } label: { Label("Quick Actions", systemImage: "bolt") }
+                    .stableMenu(for: project.id, project.repositoryFullName, ciStatus)
                 }
             }
             ToolbarItem(placement: .primaryAction) {

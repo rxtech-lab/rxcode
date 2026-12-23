@@ -32,11 +32,12 @@ struct RunProfileToolbarGroup: View {
         appState.runService.activeTasks
     }
 
+    private var checkout: String? { appState.sourceControlPath(in: windowState) }
+
     private var isSelectedProfileRunning: Bool {
         guard let selectedProfile, let project else { return false }
-        return activeTasks.contains {
-            $0.profile.id == selectedProfile.id && $0.project.id == project.id
-        }
+        let key = RunInstanceKey(project: project, profileID: selectedProfile.id, checkout: checkout)
+        return activeTasks.contains { $0.context.key == key }
     }
 
     /// Stable key for the destination cache lookup. Changes when the user
@@ -47,7 +48,7 @@ struct RunProfileToolbarGroup: View {
               let xcode = profile.xcode,
               !xcode.container.isEmpty,
               !xcode.scheme.isEmpty else { return nil }
-        return "\(xcode.container)::\(xcode.scheme)"
+        return "\(checkout ?? "")::\(xcode.container)::\(xcode.scheme)"
     }
 
     var body: some View {
@@ -149,7 +150,7 @@ struct RunProfileToolbarGroup: View {
     private var runButton: some View {
         Button {
             guard let project, let profile = selectedProfile else { return }
-            let task = appState.runService.start(profile: profile, project: project)
+            let task = appState.runService.start(profile: profile, project: project, checkout: checkout)
             openRunInspector(showing: task.id)
         } label: {
             Image(systemName: "play.fill")
@@ -344,7 +345,7 @@ struct RunProfileToolbarGroup: View {
         defer { isLoadingDestinations = false }
 
         let loaded = await XcodeDestinationService.shared.destinations(
-            projectPath: project.path,
+            projectPath: checkout ?? project.path,
             container: xcode.container,
             isWorkspace: xcode.isWorkspace,
             scheme: xcode.scheme,

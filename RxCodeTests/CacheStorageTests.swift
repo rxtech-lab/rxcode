@@ -62,8 +62,10 @@ final class CacheStorageTests: XCTestCase {
             let link = state.pullRequest(forThread: thread, in: project)
             XCTAssertEqual(link?.number, 42)
             XCTAssertEqual(link?.state, .merged)
+            XCTAssertEqual(state.mobileSessionSummary(from: thread).pullRequestURL, link?.url.absoluteString)
         }
         XCTAssertEqual(state.pullRequest(forThread: inferred, in: project), match)
+        XCTAssertEqual(state.mobileSessionSummary(from: inferred).pullRequestURL, match.url.absoluteString)
         for thread in newThreads { XCTAssertNil(state.pullRequest(forThread: thread, in: project)) }
         XCTAssertNil(state.ciStatus(forProjectId: project.id, branch: "feature"))
         XCTAssertFalse(state.anyCIFailing, "Only a live CI result should drive project failure handling")

@@ -84,6 +84,7 @@ struct FlowcyAgentView: View {
                         Button("New Cloud Agent", systemImage: "cloud") { startCreation(.agent) }
                             .accessibilityIdentifier("new-cloud-agent")
                     }
+                    .stableMenu(for: desktopName)
                 } else {
                     Button("New Cloud Agent", systemImage: "plus") { startCreation(.agent) }
                         .accessibilityIdentifier("new-cloud-agent")

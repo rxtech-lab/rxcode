@@ -1,13 +1,31 @@
 import Foundation
+import IOKit.pwr_mgt
 import RxCodeCore
 import RxCodeSync
 import ScreenCaptureKit
 
+@MainActor
+protocol ScreenShareTransport: AnyObject {
+    func isPairedPeer(_ pubkeyHex: String) -> Bool
+    func send(_ payload: RxCodeSync.Payload, toHex hex: String) async
+}
+
+extension MobileSyncService: ScreenShareTransport {}
+
 /// A viewer is bound to one authenticated pairing and a fresh session ID.
 @MainActor
 final class ScreenShareService {
+    private let customTransport: (any ScreenShareTransport)?
+    private var transport: any ScreenShareTransport { customTransport ?? MobileSyncService.shared }
+
+    init(transport: (any ScreenShareTransport)? = nil) {
+        customTransport = transport
+    }
+
     private var peer: String?
+    private var viewerID: UUID?
     private var session: UUID?
+    private var computerUseStreamID: UUID?
     private var displayID: UInt32?
     private var displays: [ScreenShareDisplay] = []
     private var granted = false
@@ -19,13 +37,18 @@ final class ScreenShareService {
     private var captureTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
     private var policy = AgentRemoteAccessPolicy()
+    private var wakeAssertion = IOPMAssertionID(0)
+    private var canWakeScreen: Bool { computerUseStreamID == nil && policy.allowsControl }
 
     func apply(_ policy: AgentRemoteAccessPolicy) {
+        let controlChanged = self.policy.allowsControl != policy.allowsControl
         self.policy = policy
         if !policy.allowsViewing { stop() }
-        else if !policy.allowsControl && granted {
-            granted = false
-            inputTask?.cancel()
+        else if controlChanged {
+            if !policy.allowsControl {
+                granted = false
+                inputTask?.cancel()
+            }
             publishState()
         }
     }
@@ -34,18 +57,24 @@ final class ScreenShareService {
         captureTask?.cancel()
         inputTask?.cancel()
         if let peer, let session {
-            let state = ScreenShareStatePayload(sessionID: session, status: message == nil ? .stopped : .failed, message: message)
-            Task { await MobileSyncService.shared.send(.screenShareState(state), toHex: peer) }
+            let state = ScreenShareStatePayload(sessionID: session, status: message == nil ? .stopped : .failed,
+                                                message: message, viewerID: viewerID)
+            Task { await transport.send(.screenShareState(state), toHex: peer) }
         }
         session = nil
+        computerUseStreamID = nil
+        viewerID = nil
         peer = nil
         granted = false
     }
 
-    private func publishState() {
+    private func publishState(message: String? = nil) {
         guard let peer, let session else { return }
-        let state = ScreenShareStatePayload(sessionID: session, status: .active, controlGranted: granted, displays: displays, activeDisplayID: displayID, captureMaxDimension: sizing.maxDimension, targetFramesPerSecond: sizing.framesPerSecond)
-        Task { await MobileSyncService.shared.send(.screenShareState(state), toHex: peer) }
+        let state = ScreenShareStatePayload(sessionID: session, status: .active, controlGranted: granted,
+                                            canWakeScreen: canWakeScreen, displays: displays, activeDisplayID: displayID,
+                                            captureMaxDimension: sizing.maxDimension,
+                                            targetFramesPerSecond: sizing.framesPerSecond, message: message, viewerID: viewerID)
+        Task { await transport.send(.screenShareState(state), toHex: peer) }
     }
 
     @discardableResult
@@ -63,41 +92,78 @@ final class ScreenShareService {
         return changed
     }
 
-    func handle(_ request: ScreenShareRequestPayload, from sender: String) async {
-        if request.action == .start {
-            guard policy.allowsViewing, ComputerControl.hasScreenRecordingAccess, peer == nil || peer == sender else {
-                await MobileSyncService.shared.send(.screenShareState(.init(sessionID: nil, status: .denied,
-                    message: "Enable screen sharing and Screen Recording permission on the Mac, and close any other viewer.")), toHex: sender)
+    typealias WindowSource = @MainActor (UUID) -> ComputerUseMonitorWindow?
+
+    func handle(_ request: ScreenShareRequestPayload, from sender: String, window: @escaping WindowSource) async {
+        if request.action == .start || request.action == .startComputerUse {
+            let preview = request.action == .startComputerUse
+            guard policy.allowsViewing, transport.isPairedPeer(sender), peer == nil || peer == sender,
+                  preview || ComputerControl.hasScreenRecordingAccess else {
+                await transport.send(.screenShareState(.init(sessionID: nil, status: .denied,
+                    message: "Enable screen sharing and Screen Recording permission on the Mac, and close any other viewer.",
+                    viewerID: request.viewerID)), toHex: sender)
+                return
+            }
+            guard preview == (request.computerUseStreamID != nil),
+                  !preview || (request.viewerID != nil && request.computerUseStreamID.flatMap(window) != nil) else {
+                await transport.send(.screenShareState(.init(sessionID: nil, status: .denied,
+                    message: "This Codex preview has ended.", viewerID: request.viewerID)), toHex: sender)
+                return
+            }
+            // The start or its reply can be lost during a direct-to-relay handoff.
+            // Re-send the handshake without replacing capture or resetting input ordering.
+            if let viewerID, request.viewerID == viewerID, peer == sender, computerUseStreamID == request.computerUseStreamID {
+                lastContact = .now
+                publishState()
                 return
             }
             stop()
             let id = UUID()
             peer = sender
+            viewerID = request.viewerID
             session = id
             displayID = nil
-            refreshDisplays(preferred: request.displayID)
+            displays = []
+            computerUseStreamID = request.computerUseStreamID
+            if !preview { refreshDisplays(preferred: request.displayID) }
             inputSequence = 0
             acknowledged = 0
             pendingSample = nil
             sizing = ScreenShareFrameSizing(request: request)
             lastContact = .now
-            captureTask = Task { await capture(sessionID: id, peer: sender) }
+            if let streamID = computerUseStreamID {
+                captureTask = Task { await followComputerUse(sessionID: id, peer: sender, streamID: streamID, window: window) }
+            } else {
+                captureTask = Task { await capture(sessionID: id, peer: sender) }
+            }
             publishState()
             return
         }
         guard peer == sender, let session, request.sessionID == session else { return }
         lastContact = .now
+        // A window preview never switches to a display or accepts input.
         switch request.action {
         case .stop: stop()
         case .setResolution:
             sizing = ScreenShareFrameSizing(request: request)
             pendingSample = nil
             publishState()
+        case _ where computerUseStreamID != nil:
+            if request.viewerID != nil { publishState() }
+        case .wakeScreen:
+            guard canWakeScreen, transport.isPairedPeer(sender) else { return }
+            // Light the physical display once and let macOS apply its normal idle timeout.
+            let result = IOPMAssertionDeclareUserActivity(
+                "RxCode Wake Screen" as CFString, kIOPMUserActiveLocal, &wakeAssertion
+            )
+            if result != kIOReturnSuccess {
+                publishState(message: "macOS couldn’t wake the display.")
+            }
         case .selectDisplay:
             refreshDisplays(preferred: request.displayID)
             publishState()
         case .keepAlive:
-            if refreshDisplays() { publishState() }
+            if refreshDisplays() || request.viewerID != nil { publishState() }
         case .requestControl, .releaseControl:
             granted = request.action == .requestControl && policy.allowsControl && ComputerControl.hasAccessibilityAccess()
             if !granted { inputTask?.cancel() }
@@ -121,6 +187,78 @@ final class ScreenShareService {
         if previous != sizing.maxDimension { publishState() }
     }
 
+    private func expireDeliverySample(at tick: ContinuousClock.Instant) {
+        if let sample = pendingSample, sample.sent.duration(to: tick) >= .seconds(2) {
+            pendingSample = nil
+            recordDelivery(sample.sent.duration(to: tick))
+        }
+    }
+
+    /// Smooth can span a relay round trip without building an unbounded backlog.
+    private func canSend(sequence: UInt64, timedOut: Bool) -> Bool {
+        let limit: UInt64 = sizing.framesPerSecond == 30 ? 4 : 1
+        return sequence - min(sequence, acknowledged) < limit || timedOut
+    }
+
+    /// Own the subscription independently of the desktop chat's visibility.
+    /// Follow native frames or Codex's inline browser snapshots, never the desktop.
+    private func followComputerUse(sessionID: UUID, peer: String, streamID: UUID, window: WindowSource) async {
+        var live: ComputerUseLiveWindowStream?
+        var subscription: Task<Void, Never>?
+        defer { subscription?.cancel() }
+        var sequence: UInt64 = 0
+        var lastFrame: CGImage?
+        var lastDimension = 0
+        var lastSent = ContinuousClock.now
+        while !Task.isCancelled && session == sessionID {
+            let tick = ContinuousClock.now
+            guard transport.isPairedPeer(peer), Date.now.timeIntervalSince(lastContact) < 15,
+                  let current = window(streamID) else { stop(); return }
+
+            expireDeliverySample(at: tick)
+            let fps = sizing.framesPerSecond
+            let dimension = sizing.maxDimension
+            if live?.target != current.nativeTarget ||
+                (live != nil && (live?.maxDimension != dimension || live?.framesPerSecond != fps)) {
+                subscription?.cancel()
+                live = current.nativeTarget.map {
+                    ComputerUseLiveWindowStream(target: $0, maxDimension: dimension, framesPerSecond: fps)
+                }
+                if let live { subscription = Task { await live.run() } }
+            }
+            let timedOut = lastSent.duration(to: tick) >= .seconds(2)
+            let nativeFrame = live?.frame
+            if let frame = nativeFrame ?? current.preview,
+               timedOut || lastFrame !== frame || lastDimension != dimension,
+               canSend(sequence: sequence, timedOut: timedOut) {
+                let snapshot = nativeFrame == nil ? current.snapshotData : nil
+                let encoded = await Task.detached(priority: .utility) { () -> ScreenShareCapture.Frame? in
+                    let image = snapshot.flatMap { ComputerUseMonitorWindow.thumbnail(from: $0, maxDimension: dimension) } ?? frame
+                    guard let jpeg = ComputerControl.encodeJPEG(image, quality: 0.75) else { return nil }
+                    return .init(jpeg: jpeg, width: image.width, height: image.height)
+                }.value
+                guard !Task.isCancelled, session == sessionID else { return }
+                guard transport.isPairedPeer(peer), let latest = window(streamID) else { stop(); return }
+                if let encoded, latest.id == current.id, latest.nativeTarget == current.nativeTarget,
+                   sizing.maxDimension == dimension, sizing.framesPerSecond == fps {
+                    sequence += 1
+                    lastFrame = frame
+                    lastDimension = dimension
+                    lastSent = .now
+                    if pendingSample == nil { pendingSample = (sequence, lastSent) }
+                    await transport.send(.screenFrame(.init(
+                        sessionID: sessionID, seq: sequence, displayID: 0, jpeg: encoded.jpeg,
+                        width: encoded.width, height: encoded.height
+                    )), toHex: peer)
+                }
+            } else if live?.status == .needsAccess && current.preview == nil {
+                stop(message: "Allow Screen Recording for RxCode on the Mac to watch Codex work live.")
+                return
+            }
+            try? await Task.sleep(until: tick + .seconds(1.0 / Double(fps)), clock: .continuous)
+        }
+    }
+
     private func capture(sessionID: UUID, peer: String) async {
         var sequence: UInt64 = 0
         var stream: SCStream?
@@ -135,8 +273,20 @@ final class ScreenShareService {
         do {
             while !Task.isCancelled && session == sessionID {
                 let tick = ContinuousClock.now
-                guard MobileSyncService.shared.isPairedPeer(peer), Date.now.timeIntervalSince(lastContact) < 15 else { stop(); return }
-                guard let target = displayID else { throw ComputerControl.ControlError.displayUnavailable }
+                guard transport.isPairedPeer(peer), Date.now.timeIntervalSince(lastContact) < 15 else { stop(); return }
+                guard let target = displayID else {
+                    // Sleeping displays can disappear from the active list. Keep the session
+                    // available for Wake Screen until a keepalive finds a display again.
+                    guard canWakeScreen else { throw ComputerControl.ControlError.displayUnavailable }
+                    if let previous = stream {
+                        stream = nil
+                        source = nil
+                        activeDisplay = nil
+                        try? await previous.stopCapture()
+                    }
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
                 let fps = sizing.framesPerSecond
                 let dimension = sizing.maxDimension
                 let changed = activeDisplay != target || activeDimension != dimension || activeFPS != fps
@@ -152,7 +302,7 @@ final class ScreenShareService {
                     } catch {
                         guard session == sessionID, !Task.isCancelled else { return }
                         if refreshDisplays() { publishState() }
-                        if displayID != nil && target != displayID { continue }
+                        if target != displayID { continue }
                         throw error
                     }
                     source = next
@@ -163,26 +313,21 @@ final class ScreenShareService {
                 }
 
                 let timedOut = lastSent.duration(to: tick) >= .seconds(2)
-                if let sample = pendingSample, sample.sent.duration(to: tick) >= .seconds(2) {
-                    pendingSample = nil
-                    recordDelivery(sample.sent.duration(to: tick))
-                }
-                // A small pipeline lets Smooth span a relay round trip without building a backlog.
-                let window: UInt64 = fps == 30 ? 4 : 1
-                if sequence - min(sequence, acknowledged) < window || timedOut {
+                expireDeliverySample(at: tick)
+                if canSend(sequence: sequence, timedOut: timedOut) {
                     let latest: ScreenShareCapture.Frame?
                     do {
                         latest = try source?.latest(resend: timedOut)
                     } catch {
                         if refreshDisplays() { publishState() }
-                        if displayID != nil && target != displayID { continue }
+                        if target != displayID { continue }
                         throw error
                     }
                     if let frame = latest {
                         sequence += 1
                         lastSent = tick
                         if pendingSample == nil { pendingSample = (sequence, tick) }
-                        await MobileSyncService.shared.send(.screenFrame(.init(sessionID: sessionID, seq: sequence,
+                        await transport.send(.screenFrame(.init(sessionID: sessionID, seq: sequence,
                             displayID: target, jpeg: frame.jpeg, width: frame.width, height: frame.height)), toHex: peer)
                     }
                 }
@@ -200,7 +345,7 @@ final class ScreenShareService {
         let previous = inputTask
         inputTask = Task {
             await previous?.value
-            guard !Task.isCancelled, granted, self.displayID == displayID, session == event.sessionID, MobileSyncService.shared.isPairedPeer(sender) else { return }
+            guard !Task.isCancelled, granted, self.displayID == displayID, session == event.sessionID, transport.isPairedPeer(sender) else { return }
             do {
                 let display = try await ComputerControl.display(id: displayID)
                 guard !Task.isCancelled, granted, self.displayID == displayID, session == event.sessionID else { return }

@@ -9,7 +9,7 @@ extension AppState {
 
     func canSteer(sessionID: String, fallbackProvider: AgentProvider) -> Bool {
         let state = stateForSession(sessionID)
-        if let id = state.activeStreamId, agentFallbackTurns.contains(id) { return false }
+        if let id = state.activeStreamId, agentFallbackTurns.contains(id) || core.threadScheduler.position(of: id) != nil { return false }
         let backend = backend(for: state.agentProvider ?? fallbackProvider, streamID: state.activeStreamId)
         return backend.supportsSteering
     }
@@ -29,6 +29,7 @@ extension AppState {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = stateForSession(sessionID)
         guard state.isStreaming, let streamId = state.activeStreamId, !agentFallbackTurns.contains(streamId),
+              core.threadScheduler.position(of: streamId) == nil,
               !trimmed.isEmpty || !attachments.isEmpty else { return false }
         let resolved = preparedPrompt == nil ? AttachmentFactory.resolvingClipboardImages(attachments).resolved : attachments
         var message = ChatMessage(id: messageID, role: .user, content: text, attachments: resolved)

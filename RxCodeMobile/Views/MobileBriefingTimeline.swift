@@ -471,71 +471,126 @@ struct MobileBriefingTimelineScrubber: View {
     }
 }
 
-// MARK: - Filter menu
+// MARK: - Filters
 
-struct MobileBriefingFilterMenu: View {
+struct MobileBriefingToolbar: ViewModifier {
+    @Binding var filters: MobileBriefingFilters
+    let hasAnyData: Bool
+    let projectsWithData: () -> [Project]
+
+    // The toolbar refreshes on every sync event. Keep the presented list and
+    // its project order stable until dismissal, then read fresh options on open.
+    private struct Options: Identifiable {
+        let id = UUID()
+        let projects: [Project]
+    }
+
+    @State private var options: Options?
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    MobileConnectionPathBadge()
+                }
+                if hasAnyData || filters.isActive {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            MobileHaptics.buttonTap()
+                            options = Options(projects: projectsWithData())
+                        } label: {
+                            Label("Filter", systemImage: filters.isActive
+                                  ? "line.3.horizontal.decrease.circle.fill"
+                                  : "line.3.horizontal.decrease.circle")
+                                .labelStyle(.iconOnly)
+                        }
+                        .accessibilityIdentifier("briefing-filter-menu")
+                    }
+                }
+            }
+            .sheet(item: $options) { options in
+                MobileBriefingFilterSheet(filters: $filters, projects: options.projects)
+            }
+    }
+}
+
+private struct MobileBriefingFilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @Binding var filters: MobileBriefingFilters
     let projects: [Project]
 
     var body: some View {
-        Menu {
-            Picker("Show", selection: $filters.kind) {
-                ForEach(MobileBriefingFilters.Kind.allCases, id: \.self) { kind in
-                    Text(kind.title).tag(kind)
-                }
-            }
-            Picker("Time", selection: $filters.timeRange) {
-                ForEach(MobileBriefingFilters.TimeRange.allCases, id: \.self) { range in
-                    Text(range.title).tag(range)
-                }
-            }
-            Picker("Branches", selection: $filters.currentBranchOnly) {
-                Text("All branches").tag(false)
-                Text("Current branch").tag(true)
-            }
-            if projects.count > 1 {
-                Section("Projects") {
-                    Button {
-                        filters.projectIds.removeAll()
-                    } label: {
-                        selectionLabel("All projects", isSelected: filters.projectIds.isEmpty)
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Show", selection: $filters.kind) {
+                        ForEach(MobileBriefingFilters.Kind.allCases, id: \.self) { kind in
+                            Text(kind.title).tag(kind)
+                        }
                     }
-                    ForEach(projects) { project in
-                        Button {
-                            if filters.projectIds.contains(project.id) {
-                                filters.projectIds.remove(project.id)
-                            } else {
-                                filters.projectIds.insert(project.id)
+                    Picker("Time", selection: $filters.timeRange) {
+                        ForEach(MobileBriefingFilters.TimeRange.allCases, id: \.self) { range in
+                            Text(range.title).tag(range)
+                        }
+                    }
+                    Picker("Branches", selection: $filters.currentBranchOnly) {
+                        Text("All branches").tag(false)
+                        Text("Current branch").tag(true)
+                    }
+                }
+                if projects.count > 1 {
+                    Section("Projects") {
+                        projectRow(String(localized: "All projects"), selected: filters.projectIds.isEmpty) {
+                            filters.projectIds.removeAll()
+                        }
+                        ForEach(projects) { project in
+                            let selected = filters.projectIds.contains(project.id)
+                            projectRow(project.name, selected: selected) {
+                                if selected {
+                                    filters.projectIds.remove(project.id)
+                                } else {
+                                    filters.projectIds.insert(project.id)
+                                }
                             }
-                        } label: {
-                            selectionLabel(project.name, isSelected: filters.projectIds.contains(project.id))
                         }
                     }
                 }
             }
-            if filters.isActive {
-                Section {
+            .accessibilityIdentifier("briefing-filter-list")
+            .navigationTitle("Filters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Reset Filters", systemImage: "arrow.counterclockwise") {
                         filters = MobileBriefingFilters()
                     }
+                    .disabled(!filters.isActive)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        MobileHaptics.buttonTap()
+                        dismiss()
+                    }
                 }
             }
-        } label: {
-            Label("Filter", systemImage: filters.isActive
-                  ? "line.3.horizontal.decrease.circle.fill"
-                  : "line.3.horizontal.decrease.circle")
-                .labelStyle(.iconOnly)
         }
         .onChange(of: filters) { _, _ in MobileHaptics.buttonTap() }
-        .accessibilityIdentifier("briefing-filter-menu")
     }
 
-    @ViewBuilder
-    private func selectionLabel(_ title: String, isSelected: Bool) -> some View {
-        if isSelected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
+    private func projectRow(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(name)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

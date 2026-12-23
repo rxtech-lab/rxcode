@@ -1355,7 +1355,6 @@
 
     },
     "All projects" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2381,6 +2380,9 @@
     "Choose a Model" : {
 
     },
+    "Choose a run to stop" : {
+
+    },
     "Choose a setting from the sidebar." : {
 
     },
@@ -2701,6 +2703,9 @@
         }
       }
     },
+    "Close Workspace" : {
+
+    },
     "Closed" : {
 
     },
@@ -2930,6 +2935,22 @@
     },
     "Configure Planner and Reviewers…" : {
 
+    },
+    "Confirm" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认"
+          }
+        }
+      }
     },
     "Confirmation needed: %@. Tap to review." : {
 
@@ -4945,7 +4966,6 @@
 
     },
     "Disconnected" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6369,6 +6389,9 @@
         }
       }
     },
+    "Following Codex" : {
+
+    },
     "Follows %lld of %lld events" : {
       "localizations" : {
         "en" : {
@@ -7254,6 +7277,12 @@
         }
       }
     },
+    "Live Browser" : {
+
+    },
+    "Live Browser will reconnect when your Mac is available." : {
+
+    },
     "Live Generation" : {
 
     },
@@ -7611,6 +7640,9 @@
           }
         }
       }
+    },
+    "Mac Actions" : {
+
     },
     "Mac Default" : {
 
@@ -9904,7 +9936,13 @@
         }
       }
     },
+    "Open PR #%@" : {
+
+    },
     "Open Project Board" : {
+
+    },
+    "Open Project PR #%@" : {
 
     },
     "Open Pull Request" : {
@@ -13324,6 +13362,9 @@
         }
       }
     },
+    "Stop run" : {
+
+    },
     "Stop watching %@?" : {
 
     },
@@ -14004,6 +14045,9 @@
         }
       }
     },
+    "The page will appear when the agent opens its browser." : {
+
+    },
     "The paired Mac changed before the request finished." : {
       "localizations" : {
         "ko" : {
@@ -14648,6 +14692,9 @@
 
     },
     "Touch and hold a passage to comment on it." : {
+
+    },
+    "Transfer expired. Tap to retry." : {
 
     },
     "Transport" : {
@@ -15439,6 +15486,9 @@
     "View Log" : {
 
     },
+    "View Mac Screen" : {
+
+    },
     "View pull request" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15551,13 +15601,22 @@
     "Waiting for %@" : {
 
     },
+    "Waiting for a Tab" : {
+
+    },
     "Waiting for Host Sync" : {
 
     },
     "Waiting for your answer" : {
 
     },
+    "Watch" : {
+
+    },
     "Watch a repository to keep its GitHub Actions and dependencies up to date." : {
+
+    },
+    "Watch Codex" : {
 
     },
     "Watch Repository" : {
@@ -15638,6 +15697,9 @@
       }
     },
     "What this agent is for and how it should work" : {
+
+    },
+    "Which run should stop?" : {
 
     },
     "Why is this delayed?" : {

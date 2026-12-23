@@ -316,7 +316,8 @@ actor ChromeBrowserService {
     func send(
         method: String,
         params: [String: JSONValue]? = nil,
-        sessionId: String? = nil
+        sessionId: String? = nil,
+        permit: BrowserDispatchPermit? = nil
     ) async throws -> JSONValue {
         try await ensureConnected()
         guard let webSocket else { throw ChromeBrowserError.connectionClosed }
@@ -330,11 +331,18 @@ actor ChromeBrowserService {
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
-            webSocket.send(.string(text)) { [weak self] error in
-                if let error {
-                    Task { await self?.failPending(id: id, error: error) }
+            do {
+                func enqueue() {
+                    pending[id] = continuation
+                    webSocket.send(.string(text)) { [weak self] error in
+                        if let error {
+                            Task { await self?.failPending(id: id, error: error) }
+                        }
+                    }
                 }
+                if let permit { try permit.dispatch(enqueue) } else { enqueue() }
+            } catch {
+                continuation.resume(throwing: error)
             }
         }
     }

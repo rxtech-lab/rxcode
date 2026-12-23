@@ -361,6 +361,11 @@ extension AppState {
         let project = window.selectedProject
         let provider = sessionStates[key]?.agentProvider ?? effectiveModelSelection(in: window).provider
         let streamToCancel = sessionStates[key]?.activeStreamId
+        let wasQueued = streamToCancel.flatMap(core.threadScheduler.position) != nil
+        if wasQueued, let streamToCancel {
+            core.threadScheduler.finish(streamToCancel)
+            recordStreamCompletion(streamId: streamToCancel, sessionId: key, assistantText: "", error: "Cancelled while queued.")
+        }
         let agent = backend(for: provider, streamID: streamToCancel)
         let attemptID = streamToCancel.map { backendStreamID($0) }
 
@@ -433,8 +438,9 @@ extension AppState {
         let cancelled = await permission.cancelPending(sessionIDs: sessionIDs)
         clearResolvedPermissionRequests(displayed + cancelled)
 
-        if let streamToCancel = attemptID {
-            await agent.cancel(streamId: streamToCancel)
+        if !wasQueued, let attemptID {
+            await agent.cancel(streamId: attemptID)
+            if let streamToCancel { core.threadScheduler.finish(streamToCancel) }
         }
 
         await awaitPendingShellDetections(for: key)
@@ -447,7 +453,7 @@ extension AppState {
             // by the same per-stream set so a trailing `.result` won't re-run them.
             // Before-stop runs ahead of the save so its cards persist; after-stop
             // runs post-save and is shown only.
-            let alreadyHandled = streamToCancel.map { stopHooksHandledStreamIds.contains($0) } ?? true
+            let alreadyHandled = wasQueued || (streamToCancel.map { stopHooksHandledStreamIds.contains($0) } ?? true)
             // Mark the stream handled regardless of `fireStopHooks` so a
             // trailing `.result` event can't re-fire the stop hooks later.
             if let streamToCancel, !alreadyHandled {

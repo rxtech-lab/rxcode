@@ -376,12 +376,15 @@ extension AppState {
         let mentionContext = agentProvider == .codex && !shouldIncludeIDEMCP
             ? "" : Self.mcpMentionContext(in: prompt, names: mentionNames)
         let projectMentionContext = Self.projectMentionContext(for: referencedProjectIDs, projects: projects)
+        let browserContext = isGroupTurn ? "" : IDEToolRegistry.browserInstructions(for: agentProvider)
         let codexAndACPContext = [
+            browserContext,
             agentContext, assignmentContext, mentionContext, projectMentionContext, taskProgressContext, extensionContext, skillContext, configuredPromptContext, briefingContext, resolvedMemoryContext, hookStartContext,
         ]
         switch agentProvider {
         case .claudeCode:
             logPreflight("claudeMCP", detail: "hasConfig=\(mcpClaudeConfigPath != nil)")
+            appendExtraSystemPrompt(browserContext)
             appendExtraSystemPrompt(agentContext)
             appendExtraSystemPrompt(assignmentContext)
             appendExtraSystemPrompt(mentionContext)
@@ -417,6 +420,7 @@ extension AppState {
         case .localAgent:
             // The harness renders one system prompt per turn, so background
             // context goes there rather than into the user's message.
+            appendExtraSystemPrompt(browserContext)
             appendExtraSystemPrompt(agentContext)
             appendExtraSystemPrompt(assignmentContext)
             if localModels.model(id: resolvedModel)?.studioKind.isStudio == false {

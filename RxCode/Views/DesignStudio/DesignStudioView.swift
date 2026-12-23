@@ -31,16 +31,16 @@ struct DesignStudioView: View {
     @State private var simulatorMode = false
     @SceneStorage("design-quick-device") private var device: DesignDevice = .iPhone
     @SceneStorage("design-simulator-device") private var rememberedSimulator = ""
-    @State private var simulator = StudioSimulator()
+    @State var simulator = StudioSimulator()
     @State var webPreview = WebDesignPreviewController()
     @State private var reconnect = 0
     @State private var expandedRoot = true
     @State private var rotated = false
     @State private var dark = false
-    @State private var interaction = DesignInteraction.select
-    @State private var webInteraction = DesignInteraction.interact
+    @State var interaction = DesignInteraction.select
+    @State var webInteraction = DesignInteraction.interact
     @State var versionID: UUID?
-    @State private var selectedThreadID: UUID?
+    @State var selectedThreadID: UUID?
 
     var visibleThreadID: UUID? {
         if let selectedThreadID { return selectedThreadID }
@@ -50,17 +50,24 @@ struct DesignStudioView: View {
         return displayedVersion?.id ?? requestedVersion?.id
     }
     @State private var runtime: DesignRuntime?
+    @State private var quickSession: StudioPreviewSession?
+    @State private var serviceRefresh = 0
     @State var selectedNodeID: String?
     @State var comment: CommentTarget?
     @State private var pickingVersion: DesignVersion?
     @State private var pendingPlatformMode: DesignCreationMode?
-    @State private var showingIssues = false
-    @State private var approvalWarning: String?
+    @State var showingIssues = false
+    @State var approvalWarning: String?
     @State var panel = Panel.chat
-    @State private var confirmingReset = false
+    @State var confirmingReset = false
     @State var error: String?
 
-    enum Panel { case chat, element }
+    enum Panel { case chat, element, services }
+    @State var serviceTab = StudioServicesPanel.Tab.database
+
+    var serviceScope: StudioServiceScope {
+        StudioServiceScope(root: app.threadStore.storageRootURL, planID: room.plan.id)
+    }
 
     var cwd: String {
         guard let row = app.threadStore.fetch(id: room.plan.id.uuidString) else { return "" }
@@ -118,16 +125,6 @@ struct DesignStudioView: View {
         return scoped
     }
 
-    private var issueComments: [DesignComment] {
-        displayedVersion.map { notes(for: $0).filter { $0.status == .open || $0.status == .orphaned } } ?? []
-    }
-
-    private var issues: [DesignIssue] {
-        displayedVersion?.mock?.validate() ?? []
-    }
-
-    private var issueCount: Int { issueComments.count + issues.count }
-
     var activeSimulatorMode: Bool { supportsSimulator && simulatorMode }
 
     private var watchKey: String {
@@ -144,7 +141,9 @@ struct DesignStudioView: View {
         HSplitView {
             sidebar.frame(minWidth: 155, idealWidth: 210, maxWidth: 300)
             centerPane.frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
-            sidePanel.frame(minWidth: 250, idealWidth: 310, maxWidth: 440)
+            sidePanel.frame(minWidth: panel == .services ? 380 : 250,
+                            idealWidth: panel == .services ? 440 : 310,
+                            maxWidth: panel == .services ? 690 : 440)
         }
         .frame(minWidth: 860, minHeight: 460)
         .navigationTitle("Design Studio")
@@ -162,6 +161,9 @@ struct DesignStudioView: View {
         }
         .onChange(of: screen?.id) { expandedRoot = true }
         .onChange(of: requestedVersion?.id, initial: true) {
+            runtime?.disconnect()
+            quickSession?.revoke()
+            quickSession = nil
             if let mock = requestedVersion?.mock {
                 runtime = DesignRuntime(mock)
             } else {
@@ -169,6 +171,30 @@ struct DesignStudioView: View {
             }
             selectedNodeID = nil
             comment = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .studioEditorChanged)) { note in
+            guard !isWebDesign, note.object as? StudioServiceScope == serviceScope else { return }
+            serviceRefresh += 1
+            if activeSimulatorMode { reconnect += 1 }
+        }
+        .task(id: "\(requestedVersion?.id.uuidString ?? "")/\(activeSimulatorMode)/\(serviceRefresh)") {
+            guard !isWebDesign, !activeSimulatorMode, let runtime else {
+                quickSession?.revoke()
+                quickSession = nil
+                return
+            }
+            do {
+                if quickSession == nil {
+                    let session = try await StudioServices.shared.launch(scope: serviceScope, verification: false)
+                    guard !Task.isCancelled else { session.revoke(); return }
+                    quickSession = session
+                }
+                if let quickSession { try await runtime.connect { await quickSession.call($0) } }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+        .task(id: serviceScope) {
+            do { try await StudioServices.shared.editor(for: serviceScope).open() }
+            catch { self.error = error.localizedDescription }
         }
         .task(id: webLoadKey) {
             guard isWebDesign, let target = requestedVersion, target.isWeb else { return }
@@ -184,12 +210,18 @@ struct DesignStudioView: View {
         .task(id: watchKey) {
             guard activeSimulatorMode else { return }
             if let id = simulator.deviceID { rememberedSimulator = id }
-            await simulator.watch(requestedVersion, room: room)
+            await simulator.watch(requestedVersion, room: room, serviceScope: serviceScope)
         }
         .onDisappear {
             if supportsSimulator { simulator.stop(room: room) }
+            runtime?.disconnect()
+            quickSession?.revoke()
+            quickSession = nil
             webPreview.shutdown()
             WebDesignPreparedRegistry.shared.unregisterOpenStudio(planID: room.plan.id)
+            if !WebDesignPreparedRegistry.shared.hasOpenStudio(planID: room.plan.id) {
+                Task { [serviceScope] in await StudioServices.shared.stopCache(for: serviceScope) }
+            }
         }
         .sheet(item: $pickingVersion) { picked in
             DesignElementPicker(version: picked) { screen, node in
@@ -340,128 +372,6 @@ struct DesignStudioView: View {
         }
     }
 
-    @ToolbarContentBuilder private var studioToolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            DesignPlanButton(context: room.designContext(for: displayedVersion ?? requestedVersion))
-        }
-        if !room.designVersions.isEmpty {
-            ToolbarItem(placement: .navigation) { versionMenu }
-        }
-        ToolbarItem(placement: .principal) {
-            if isWebDesign {
-                Picker("Browser interaction", selection: $webInteraction) {
-                    Text("Interact").tag(DesignInteraction.interact)
-                    Text("Comment").tag(DesignInteraction.select)
-                }
-                .pickerStyle(.segmented).fixedSize()
-                .help("Interact with the website, or click elements to comment on them")
-                .accessibilityIdentifier("design-interaction")
-            } else {
-                Picker("Canvas interaction", selection: $interaction) {
-                    Text("Select").tag(DesignInteraction.select)
-                    Text("Interact").tag(DesignInteraction.interact)
-                }
-                .pickerStyle(.segmented).fixedSize()
-                .help("Select elements to comment on them, or interact with the mock UI")
-                .accessibilityIdentifier("design-interaction")
-            }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { showingIssues.toggle() } label: {
-                Label("Issues (\(issueCount))", systemImage: issueCount > 0 ? "exclamationmark.bubble" : "text.bubble")
-            }
-            .labelStyle(.titleAndIcon)
-            .help("Review open comments and layout problems")
-            .accessibilityIdentifier("design-issues")
-            .popover(isPresented: $showingIssues) {
-                DesignIssuesPopover(comments: issueComments, issues: issues, canSend: room.canRunDesign) { comments, problems in
-                    showingIssues = false
-                    app.reworkDesign(
-                        room: room,
-                        baseVersionID: displayedVersion?.id ?? requestedVersion?.id,
-                        commentIDs: comments,
-                        issues: problems,
-                        cwd: cwd
-                    )
-                }
-            }
-        }
-        if let approveTarget = displayedVersion {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) { approveButton(approveTarget) }
-        }
-    }
-
-    private var unpublishedThreads: [DesignThread] {
-        let published = Set(room.designVersions.map(\.id))
-        return (room.plan.pastDesignThreads ?? []).filter { !published.contains($0.id) }
-    }
-
-    private var versionMenu: some View {
-        Menu {
-            if let current = room.plan.designThreadID, !room.designVersions.contains(where: { $0.id == current }) {
-                Button("Current iteration", systemImage: "bubble.left.and.bubble.right") {
-                    selectedThreadID = nil
-                    versionID = room.plan.designChat?.first?.settings?.baseID
-                    panel = .chat
-                }
-                Divider()
-            }
-            ForEach(room.designVersions.reversed()) { v in
-                Button("v\(v.number) · \(v.title)") {
-                    versionID = v.id
-                    selectedThreadID = v.id
-                    if v.isWeb {
-                        webPreview.show(version: v, storageBaseURL: app.threadStore.storageRootURL)
-                    }
-                }
-            }
-            if !unpublishedThreads.isEmpty {
-                Menu("Unpublished threads") {
-                    ForEach(unpublishedThreads.reversed()) { thread in
-                        let first = thread.messages.first
-                        let title = first?.text.isEmpty == false ? first?.text : first?.items.first?.title
-                        Button(ChatSession.placeholderTitle(from: title ?? "Design request")) {
-                            selectedThreadID = thread.id
-                            versionID = first?.settings?.baseID
-                            panel = .chat
-                        }
-                    }
-                }
-            }
-            if !room.designVersions.isEmpty {
-                Divider()
-                Button("Start from Scratch…", systemImage: "eraser") { confirmingReset = true }
-                    .disabled(!room.canRunDesign)
-            }
-        } label: {
-            Label("v\(displayedVersion?.number ?? 0)", systemImage: "square.stack.3d.up").labelStyle(.titleAndIcon)
-        }
-        .help("Switch between design versions and their threads")
-        .accessibilityIdentifier("design-versions")
-    }
-
-    private func approveButton(_ version: DesignVersion) -> some View {
-        let approved = room.plan.approvedDesignVersionID == version.id
-        return Button {
-            if activeSimulatorMode, simulator.confirmed?.id != version.id {
-                if let seen = simulator.confirmed ?? simulator.lastConfirmed {
-                    approvalWarning = String(localized: "Simulator is showing v\(seen.number). Approve v\(version.number) anyway?")
-                } else {
-                    approvalWarning = String(localized: "Simulator has not confirmed a version. Approve v\(version.number) anyway?")
-                }
-            } else { approve() }
-        } label: {
-            Label(approved ? String(localized: "Approved") : String(localized: "Approve v\(version.number)"),
-                  systemImage: approved ? "checkmark.seal.fill" : "checkmark.seal")
-                .labelStyle(.titleAndIcon)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(!room.canRunDesign || approved)
-        .help(room.canRunDesign ? "Approve the selected design" : "Wait for the current turn to finish")
-        .accessibilityIdentifier("design-approve")
-    }
-
     /// Preview controls float over the native canvas. Hidden for Web designs; simplified for macOS designs.
     private var nativeCanvasBar: some View {
         HStack(spacing: 10) {
@@ -511,7 +421,7 @@ struct DesignStudioView: View {
         .accessibilityIdentifier("design-canvas-bar")
     }
 
-    private func approve() {
+    func approve() {
         guard let version = displayedVersion else { return }
         do { try app.approveDesign(version.id, room: room) } catch { self.error = error.localizedDescription }
     }
@@ -691,53 +601,8 @@ struct DesignStudioView: View {
         })
     }
 
-
 }
 
 extension DesignMock.Node {
     var outlineChildren: [Self]? { children.isEmpty ? nil : children }
-}
-
-private struct DesignPlanButton: View {
-    let context: DesignPlanContext
-    @State private var showingPlan = false
-
-    private var label: String {
-        context.number.map { String(localized: "Plan v\($0)") } ?? String(localized: "Plan goal")
-    }
-
-    var body: some View {
-        Button { showingPlan = true } label: {
-            Label {
-                Text(verbatim: label + " · " + ChatSession.placeholderTitle(from: context.goal))
-                    .lineLimit(1)
-                    .frame(maxWidth: 210, alignment: .leading)
-            } icon: {
-                Image(systemName: "doc.text")
-            }
-            .labelStyle(.titleAndIcon)
-        }
-        .help([label, context.version?.title, context.goal].compactMap { $0 }.joined(separator: " · "))
-        .accessibilityIdentifier("design-source-plan")
-        .sheet(isPresented: $showingPlan) {
-            NavigationStack {
-                ScrollView {
-                    MarkdownContentView(text: context.version?.portableMarkdown ?? context.promptText)
-                        .frame(maxWidth: 740, alignment: .leading)
-                        .padding(24)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(label)
-                .navigationSubtitle(context.version?.title ?? context.goal)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showingPlan = false }
-                            .accessibilityIdentifier("design-source-plan-done")
-                    }
-                }
-            }
-            .frame(minWidth: 520, idealWidth: 720, minHeight: 400, idealHeight: 600, maxHeight: .infinity)
-        }
-    }
 }

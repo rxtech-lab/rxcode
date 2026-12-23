@@ -51,6 +51,8 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     public let isPinned: Bool
     public let isArchived: Bool
     public let isStreaming: Bool
+    /// Identifies a single active turn. Preview frames never travel in session snapshots.
+    public let computerUseStreamID: UUID?
     public let attention: SessionAttentionKind?
     public let progress: SessionProgressSnapshot?
     /// Latest todo items for this session. Claude sessions can still derive
@@ -85,6 +87,8 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     public let voiceWorkspaceID: String?
     /// Absent for older Macs and chats managed by an agent profile.
     public var chatModel: MobileChatModel?
+    /// A match for this thread's checkout or history, independent of the project's current branch.
+    public let pullRequestURL: String?
 
     public init(
         id: String,
@@ -94,6 +98,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         isPinned: Bool,
         isArchived: Bool,
         isStreaming: Bool = false,
+        computerUseStreamID: UUID? = nil,
         attention: SessionAttentionKind? = nil,
         progress: SessionProgressSnapshot? = nil,
         todos: [TodoItem]? = nil,
@@ -107,19 +112,22 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         voiceProvider: AgentProvider? = nil,
         agentProfileID: UUID? = nil,
         voiceWorkspaceID: String? = nil,
-        chatModel: MobileChatModel? = nil
+        chatModel: MobileChatModel? = nil,
+        pullRequestURL: String? = nil
     ) {
         self.id = id
         self.voiceProvider = voiceProvider
         self.agentProfileID = agentProfileID
         self.voiceWorkspaceID = voiceWorkspaceID
         self.chatModel = chatModel
+        self.pullRequestURL = pullRequestURL
         self.projectId = projectId
         self.title = title
         self.updatedAt = updatedAt
         self.isPinned = isPinned
         self.isArchived = isArchived
         self.isStreaming = isStreaming
+        self.computerUseStreamID = computerUseStreamID
         self.attention = attention
         self.progress = progress
         self.todos = todos
@@ -133,7 +141,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectId, title, updatedAt, isPinned, isArchived, isStreaming, attention, progress, todos, queuedMessages, queuedSendMode, hasUncheckedCompletion, isInterrupted, parentThreadId, threadLabel, changedFileCount, voiceProvider, voiceWorkspaceID, agentProfileID, chatModel
+        case id, projectId, title, updatedAt, isPinned, isArchived, isStreaming, computerUseStreamID, attention, progress, todos, queuedMessages, queuedSendMode, hasUncheckedCompletion, isInterrupted, parentThreadId, threadLabel, changedFileCount, voiceProvider, voiceWorkspaceID, agentProfileID, chatModel, pullRequestURL
     }
 
     public init(from decoder: Decoder) throws {
@@ -145,6 +153,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
         isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
+        computerUseStreamID = try container.decodeIfPresent(UUID.self, forKey: .computerUseStreamID)
         attention = try container.decodeIfPresent(SessionAttentionKind.self, forKey: .attention)
         progress = try container.decodeIfPresent(SessionProgressSnapshot.self, forKey: .progress)
         todos = try container.decodeIfPresent([TodoItem].self, forKey: .todos)
@@ -157,6 +166,7 @@ public struct SessionSummary: Codable, Sendable, Identifiable, Equatable {
         voiceProvider = try? container.decode(AgentProvider.self, forKey: .voiceProvider)
         agentProfileID = try container.decodeIfPresent(UUID.self, forKey: .agentProfileID)
         chatModel = try container.decodeIfPresent(MobileChatModel.self, forKey: .chatModel)
+        pullRequestURL = try container.decodeIfPresent(String.self, forKey: .pullRequestURL)
         voiceWorkspaceID = try container.decodeIfPresent(String.self, forKey: .voiceWorkspaceID)
         changedFileCount = try container.decodeIfPresent(Int.self, forKey: .changedFileCount)
     }

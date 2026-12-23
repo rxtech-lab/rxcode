@@ -14,32 +14,37 @@ struct WebPickedElement: Identifiable, Equatable {
     var anchorRect: CGRect? = nil
 }
 
-/// Verified offscreen render result ready to be promoted into a live Design Studio window.
+/// Inert compiled files only. No verification process, capability or browser state is promoted.
 @MainActor
 final class WebDesignVerifiedPreview {
-    let webView: WKWebView
-    let server: WebDesignPreviewServer
+    let workingDirectory: URL
+    let toolchain: WebDesignToolchain.Resolved
+    let entryRoute: String
+    let scope: StudioServiceScope
     let snapshotPNG: Data?
     let routeElementIDs: [String: [String]]
     let elementLabels: [String: String]
 
     init(
-        webView: WKWebView,
-        server: WebDesignPreviewServer,
+        candidate: WebDesignBuiltCandidate,
+        scope: StudioServiceScope,
         snapshotPNG: Data?,
         routeElementIDs: [String: [String]],
         elementLabels: [String: String]
     ) {
-        self.webView = webView
-        self.server = server
+        workingDirectory = candidate.workingDirectory
+        toolchain = candidate.server.toolchain
+        entryRoute = candidate.entryRoute
+        self.scope = scope
         self.snapshotPNG = snapshotPNG
         self.routeElementIDs = routeElementIDs
         self.elementLabels = elementLabels
     }
 
     func release() {
-        webView.stopLoading()
-        server.stop(removeWorkingDirectory: true)
+        Task.detached(priority: .utility) { [workingDirectory] in
+            try? FileManager.default.removeItem(at: workingDirectory)
+        }
     }
 }
 
@@ -88,8 +93,9 @@ final class WebDesignPreparedRegistry {
         entries[versionID] = Entry(preview: preview, cleanupTask: cleanup)
     }
 
-    func claim(versionID: UUID) -> WebDesignVerifiedPreview? {
-        guard let entry = entries.removeValue(forKey: versionID) else { return nil }
+    func claim(versionID: UUID, scope: StudioServiceScope) -> WebDesignVerifiedPreview? {
+        guard entries[versionID]?.preview.scope == scope,
+              let entry = entries.removeValue(forKey: versionID) else { return nil }
         entry.cleanupTask.cancel()
         return entry.preview
     }
@@ -100,267 +106,6 @@ final class WebDesignPreparedRegistry {
             entry.preview.release()
         }
         entries.removeAll()
-    }
-}
-
-/// Loads a built candidate in a temporary `WKWebView`, validates HTTP & DOM rendering, and captures its snapshot.
-@MainActor
-enum WebDesignRenderVerifier {
-    static func verify(
-        candidate: WebDesignBuiltCandidate,
-        captureSnapshot: Bool = true,
-        verifyAgentDraft: Bool = false
-    ) async throws -> WebDesignVerifiedPreview {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
-
-        // Mount into a temporary offscreen window so WebKit composites backing pixels for DOM layout and snapshots.
-        let hostWindow = NSWindow(
-            contentRect: NSRect(x: -16000, y: -16000, width: 1280, height: 800),
-            styleMask: .borderless,
-            backing: .buffered,
-            defer: false
-        )
-        hostWindow.isReleasedWhenClosed = false
-        hostWindow.alphaValue = 0
-        hostWindow.contentView = webView
-        hostWindow.orderBack(nil)
-        defer {
-            webView.removeFromSuperview()
-            hostWindow.contentView = nil
-            hostWindow.orderOut(nil)
-            hostWindow.close()
-        }
-
-        let delegate = NavigationProbe(entryRoute: candidate.entryRoute)
-        webView.navigationDelegate = delegate
-
-        let url = candidate.server.url(for: candidate.entryRoute)
-        do {
-            try await withTaskCancellationHandler {
-                try await delegate.load(url, in: webView)
-            } onCancel: {
-                Task { @MainActor in
-                    webView.stopLoading()
-                    delegate.cancel()
-                }
-            }
-        } catch {
-            webView.navigationDelegate = nil
-            webView.stopLoading()
-            throw error
-        }
-
-        // Wait briefly for hydration/layout using setTimeout (never throttled offscreen unlike requestAnimationFrame).
-        try Task.checkCancellation()
-        let domCheckScript = """
-        await new Promise(resolve => setTimeout(resolve, 180));
-        const title = document.title || '';
-        const textLen = (document.body?.innerText || '').trim().length;
-        // Next.js can leave a body full of scripts even when the page returns null.
-        const hasVisual = textLen > 0 || Array.from(document.querySelectorAll(
-          'img,svg,canvas,video,iframe,input,textarea,select,button,[role="img"]'
-        )).some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-          && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
-        const hasNextError = Boolean(document.getElementById('__next_error__') && textLen < 400 && /Application error|This page could not be found|Internal Server Error/i.test(document.body?.innerText || ''));
-        const elements = [];
-        for (const el of document.querySelectorAll('[data-rxcode-id]')) {
-          const id = el.getAttribute('data-rxcode-id');
-          if (!id) continue;
-          const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.tagName || id).trim().replace(/\\s+/g, ' ').slice(0, 80);
-          elements.push({ id, label });
-        }
-        return { title, textLen, childCount: document.body?.children?.length || 0, hasVisual, hasNextError, elements };
-        """
-
-        let domResult = try? await webView.callAsyncJavaScript(domCheckScript, arguments: [:], in: nil, contentWorld: .defaultClient) as? [String: Any]
-        if let hasNextError = domResult?["hasNextError"] as? Bool, hasNextError {
-            webView.navigationDelegate = nil
-            webView.stopLoading()
-            throw WebDesignBuildError(stage: .renderVerification, message: "Entry page \(candidate.entryRoute) rendered a Next.js runtime error.")
-        }
-        let empty = (domResult?["childCount"] as? Int ?? 0) == 0 && (domResult?["textLen"] as? Int ?? 0) == 0
-        if empty || (verifyAgentDraft && domResult?["hasVisual"] as? Bool != true) {
-            webView.navigationDelegate = nil
-            webView.stopLoading()
-            throw WebDesignBuildError(stage: .renderVerification, message: "Entry page \(candidate.entryRoute) rendered an empty document.")
-        }
-
-        if verifyAgentDraft {
-            let check = """
-            const images = Array.from(document.images);
-            await Promise.race([
-              Promise.allSettled(images.map(image => { image.loading = 'eager'; return image.decode(); })),
-              new Promise(resolve => setTimeout(resolve, 8000))
-            ]);
-            return images.filter(image => !image.naturalWidth).slice(0, 5)
-              .map(image => image.getAttribute('src') || image.alt || '(empty image)');
-            """
-            let missing = try await webView.callAsyncJavaScript(check, arguments: [:], in: nil, contentWorld: .defaultClient) as? [String] ?? []
-            if !missing.isEmpty {
-                throw WebDesignBuildError(stage: .renderVerification, message: "Preview images failed to load: " + missing.joined(separator: ", "))
-            }
-        }
-
-        // Collect element IDs & labels from entry DOM + SSR HTML across all listed routes + source fallback.
-        var routeElementIDs: [String: [String]] = [:]
-        var elementLabels: [String: String] = [:]
-        var entryIDs: [String] = []
-        if let elements = domResult?["elements"] as? [[String: Any]] {
-            for item in elements {
-                guard let id = item["id"] as? String, !id.isEmpty else { continue }
-                if !entryIDs.contains(id) { entryIDs.append(id) }
-                if let label = item["label"] as? String, !label.isEmpty, elementLabels[id] == nil {
-                    elementLabels[id] = label
-                }
-            }
-        }
-        routeElementIDs[candidate.entryRoute] = entryIDs
-
-        // Also inspect SSR HTML for all other listed routes so element IDs across every page are recorded.
-        let ssrRouteIDs = await collectSSRElementIDs(routes: candidate.routes, server: candidate.server)
-        for (path, ids) in ssrRouteIDs {
-            var existing = routeElementIDs[path] ?? []
-            for id in ids where !existing.contains(id) {
-                existing.append(id)
-            }
-            routeElementIDs[path] = existing
-        }
-
-        // Capture snapshot PNG of the rendered entry page with a bounded timeout.
-        var snapshotPNG: Data?
-        if captureSnapshot {
-            let snapConfig = WKSnapshotConfiguration()
-            snapConfig.rect = CGRect(x: 0, y: 0, width: 1280, height: 800)
-            if let image = await Self.takeSnapshotWithTimeout(webView: webView, configuration: snapConfig, timeout: .seconds(10)) {
-                snapshotPNG = Self.pngData(from: image)
-            }
-        }
-
-        webView.navigationDelegate = nil
-        return WebDesignVerifiedPreview(
-            webView: webView,
-            server: candidate.server,
-            snapshotPNG: snapshotPNG,
-            routeElementIDs: routeElementIDs,
-            elementLabels: elementLabels
-        )
-    }
-
-    private static func collectSSRElementIDs(
-        routes: [WebDesignRoute],
-        server: WebDesignPreviewServer
-    ) async -> [String: [String]] {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 8
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        let regex = #/data-rxcode-id=["']([A-Za-z0-9._:-]+)["']/#
-        var map: [String: [String]] = [:]
-        for route in routes {
-            guard let (data, response) = try? await session.data(from: server.url(for: route.path)),
-                  let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode) else { continue }
-            let html = String(decoding: data, as: UTF8.self)
-            var ids: [String] = []
-            var seen = Set<String>()
-            for match in html.matches(of: regex) {
-                let id = String(match.1)
-                if seen.insert(id).inserted { ids.append(id) }
-            }
-            map[route.path] = ids
-        }
-        return map
-    }
-
-    private static func takeSnapshotWithTimeout(
-        webView: WKWebView,
-        configuration: WKSnapshotConfiguration,
-        timeout: Duration
-    ) async -> NSImage? {
-        await withCheckedContinuation { continuation in
-            var resumed = false
-            let timer = Task { @MainActor in
-                try? await Task.sleep(for: timeout)
-                if !resumed {
-                    resumed = true
-                    continuation.resume(returning: nil)
-                }
-            }
-            webView.takeSnapshot(with: configuration) { image, _ in
-                timer.cancel()
-                if !resumed {
-                    resumed = true
-                    continuation.resume(returning: image)
-                }
-            }
-        }
-    }
-
-    private static func pngData(from image: NSImage) -> Data? {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
-    }
-
-    @MainActor
-    private final class NavigationProbe: NSObject, WKNavigationDelegate {
-        let entryRoute: String
-        private var continuation: CheckedContinuation<Void, Error>?
-        private var timeoutTask: Task<Void, Never>?
-
-        init(entryRoute: String) {
-            self.entryRoute = entryRoute
-        }
-
-        func load(_ url: URL, in webView: WKWebView) async throws {
-            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                self.continuation = cont
-                self.timeoutTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(20))
-                    self?.finish(.failure(WebDesignBuildError(stage: .renderVerification, message: "Timed out loading \(self?.entryRoute ?? "/").")))
-                }
-                webView.load(URLRequest(url: url))
-            }
-        }
-
-        func cancel() {
-            finish(.failure(CancellationError()))
-        }
-
-        private func finish(_ result: Result<Void, Error>) {
-            timeoutTask?.cancel()
-            timeoutTask = nil
-            guard let cont = continuation else { return }
-            continuation = nil
-            cont.resume(with: result)
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-            if navigationResponse.isForMainFrame,
-               let http = navigationResponse.response as? HTTPURLResponse,
-               !(200..<400).contains(http.statusCode) {
-                finish(.failure(WebDesignBuildError(
-                    stage: .renderVerification,
-                    message: "Entry page \(entryRoute) returned HTTP \(http.statusCode)."
-                )))
-                return .cancel
-            }
-            return .allow
-        }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            finish(.success(()))
-        }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            finish(.failure(WebDesignBuildError(stage: .renderVerification, message: error.localizedDescription)))
-        }
-
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            finish(.failure(WebDesignBuildError(stage: .renderVerification, message: error.localizedDescription)))
-        }
     }
 }
 
@@ -386,16 +131,31 @@ final class WebDesignPreviewController: NSObject, WKNavigationDelegate {
     @ObservationIgnored private var forwardObservation: NSKeyValueObservation?
     @ObservationIgnored private var isClosed = false
     @ObservationIgnored private var pendingVersionID: UUID?
+    @ObservationIgnored private var pendingScope: StudioServiceScope?
+    @ObservationIgnored private var editorChange = UUID()
     @ObservationIgnored private var pendingPage: (route: WebDesignRoute, navigation: WKNavigation)?
 
     var activePort: UInt16? { activeServer?.port }
 
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(editorChanged), name: .studioEditorChanged, object: nil)
+    }
+
+    @objc private func editorChanged(_ note: Notification) {
+        guard let scope = note.object as? StudioServiceScope else { return }
+        if pendingScope == scope { editorChange = UUID() }
+        if activeServer?.scope == scope { reload() }
+    }
+
     func show(version: DesignVersion, storageBaseURL: URL) {
         guard !isClosed, let web = version.web else { return }
-        if displayedVersion?.id == version.id, activeServer?.isRunning == true, activeWebView != nil, previewError == nil {
+        let scope = StudioServiceScope(root: storageBaseURL, planID: version.planID)
+        if displayedVersion?.id == version.id, activeServer?.scope == scope,
+           activeServer?.isRunning == true, activeWebView != nil, previewError == nil {
             return
         }
-        if pendingVersionID == version.id, loadTask != nil {
+        if pendingVersionID == version.id, pendingScope == scope, loadTask != nil {
             return
         }
 
@@ -403,16 +163,9 @@ final class WebDesignPreviewController: NSObject, WKNavigationDelegate {
         let generation = UUID()
         loadGeneration = generation
         pendingVersionID = version.id
+        pendingScope = scope
         previewError = nil
         failedVersionID = nil
-
-        // Fast path: promote a freshly verified candidate preview handed off from build/publish.
-        if let prepared = WebDesignPreparedRegistry.shared.claim(versionID: version.id) {
-            promote(prepared, version: version)
-            pendingVersionID = nil
-            loadingStatus = nil
-            return
-        }
 
         loadingStatus = String(localized: "Opening v\(version.number)…")
         loadTask = Task { @MainActor [weak self] in
@@ -421,34 +174,28 @@ final class WebDesignPreviewController: NSObject, WKNavigationDelegate {
                 if self.loadGeneration == generation {
                     self.loadTask = nil
                     self.pendingVersionID = nil
+                    self.pendingScope = nil
                 }
             }
-            var candidateServer: WebDesignPreviewServer?
             do {
-                let candidate = try await WebDesignBuilder.preparePublishedPreview(baseURL: storageBaseURL, metadata: web) { stage in
-                    await MainActor.run {
-                        guard !self.isClosed, self.loadGeneration == generation else { return }
-                        self.loadingStatus = stage
+                let verified: WebDesignVerifiedPreview
+                if let prepared = WebDesignPreparedRegistry.shared.claim(versionID: version.id, scope: scope) {
+                    verified = prepared
+                } else {
+                    let candidate = try await WebDesignBuilder.preparePublishedPreview(
+                        baseURL: storageBaseURL, planID: version.planID, metadata: web
+                    ) { stage in
+                        await MainActor.run {
+                            guard !self.isClosed, self.loadGeneration == generation else { return }
+                            self.loadingStatus = stage
+                        }
                     }
+                    if self.loadGeneration == generation { self.loadingStatus = String(localized: "Verifying v\(version.number)…") }
+                    verified = try await WebDesignRenderVerifier.verify(candidate: candidate, captureSnapshot: false)
                 }
-                candidateServer = candidate.server
-                try Task.checkCancellation()
-                guard !self.isClosed, self.loadGeneration == generation else {
-                    candidate.server.stop(removeWorkingDirectory: true)
-                    return
-                }
-                self.loadingStatus = String(localized: "Verifying v\(version.number)…")
-                let verified = try await WebDesignRenderVerifier.verify(candidate: candidate, captureSnapshot: false)
-                try Task.checkCancellation()
-                guard !self.isClosed, self.loadGeneration == generation else {
-                    verified.release()
-                    return
-                }
-                candidateServer = nil
-                self.promote(verified, version: version)
-                self.loadingStatus = nil
+                try await self.promote(verified, version: version)
+                if self.loadGeneration == generation { self.loadingStatus = nil }
             } catch {
-                candidateServer?.stop(removeWorkingDirectory: true)
                 guard !self.isClosed, self.loadGeneration == generation, !Task.isCancelled else { return }
                 self.loadingStatus = nil
                 self.failedVersionID = version.id
@@ -457,33 +204,54 @@ final class WebDesignPreviewController: NSObject, WKNavigationDelegate {
         }
     }
 
-    func promote(_ verified: WebDesignVerifiedPreview, version: DesignVersion) {
-        guard !isClosed else {
+    func promote(_ verified: WebDesignVerifiedPreview, version: DesignVersion) async throws {
+        let server: WebDesignPreviewServer
+        do {
+            guard !isClosed, version.planID == verified.scope.planID else { throw CancellationError() }
+            try Task.checkCancellation()
+            server = try await WebDesignPreviewServer.start(
+                workingDirectory: verified.workingDirectory, toolchain: verified.toolchain,
+                entryRoute: verified.entryRoute, scope: verified.scope, verification: false
+            )
+        } catch {
             verified.release()
-            return
+            throw error
+        }
+        let atLoad = editorChange
+        let webView = server.makeWebView()
+        do {
+            try await WebDesignRenderVerifier.load(entryRoute: verified.entryRoute, server: server, in: webView)
+            try Task.checkCancellation()
+            guard !isClosed else { throw CancellationError() }
+        } catch {
+            webView.stopLoading()
+            await server.close()
+            throw error
         }
         detachObservers()
         let oldServer = activeServer
         let oldWebView = activeWebView
 
-        activeServer = verified.server
-        activeWebView = verified.webView
+        activeServer = server
+        activeWebView = webView
         displayedVersion = version
-        currentPath = WebDesignRoute.normalizePath(verified.webView.url?.path ?? version.web?.entryRoute ?? "/")
-        canGoBack = verified.webView.canGoBack
-        canGoForward = verified.webView.canGoForward
+        currentPath = WebDesignRoute.normalizePath(webView.url?.path ?? version.web?.entryRoute ?? "/")
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
         previewError = nil
         failedVersionID = nil
         pickedElement = nil
         pageNavigationMessage = nil
         pendingPage = nil
 
-        verified.webView.navigationDelegate = self
-        attachObservers(to: verified.webView)
+        webView.navigationDelegate = self
+        attachObservers(to: webView)
+        // The editor can commit while this fresh page is hydrating behind the old preview.
+        if atLoad != editorChange { reload() }
 
         oldWebView?.navigationDelegate = nil
         oldWebView?.stopLoading()
-        oldServer?.stop(removeWorkingDirectory: true)
+        oldServer?.retire()
     }
 
     func navigate(to route: WebDesignRoute) {
@@ -569,18 +337,19 @@ final class WebDesignPreviewController: NSObject, WKNavigationDelegate {
         loadTask?.cancel()
         loadTask = nil
         pendingVersionID = nil
+        pendingScope = nil
         pendingPage = nil
         detachObservers()
         activeWebView?.navigationDelegate = nil
         activeWebView?.stopLoading()
         activeWebView = nil
-        activeServer?.stop(removeWorkingDirectory: true)
+        activeServer?.retire()
         activeServer = nil
     }
 
     deinit {
         loadTask?.cancel()
-        activeServer?.stop(removeWorkingDirectory: true)
+        activeServer?.retire()
     }
 
     private func attachObservers(to webView: WKWebView) {

@@ -1,0 +1,21 @@
+import ExtensionFoundation
+import Foundation
+import RxCodeCore
+import RxCodeExtensionSDK
+
+typealias ExtensionEnablementHandler = @MainActor @Sendable (_ isEnabled: @MainActor () -> Bool) async throws -> Void
+
+struct ActivatedExtension: Identifiable {
+    var id: String { bundleIdentifier }
+    var bundleIdentifier: String { identity.bundleIdentifier }
+    let identity: AppExtensionIdentity
+    let permissionIdentity: String
+    let manifest: ExtensionManifest
+    let generation: String
+    let codeHash: Data
+    var requiresDeveloperID = false
+    let workspace: URL
+    let broker: ExtensionBroker
+    let project: Project?
+    let revalidate: (@MainActor @Sendable () async throws -> Void)?
+}

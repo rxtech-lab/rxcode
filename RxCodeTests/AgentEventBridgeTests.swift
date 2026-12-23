@@ -28,6 +28,41 @@ final class AgentEventBridgeTests: XCTestCase {
         }
     }
 
+    func testCodexWindowResultsAreMatchedByCallIDAndTurn() throws {
+        let result = #"{"_meta":{"codex/toolSurface":{"kind":"computerUse","app":{"kind":"appId","appId":"com.apple.dt.Xcode"}}},"content":[{"type":"text","text":"Window: \"Build\", App: Xcode."}]}"#
+        let start = AgentEvent.toolCallStarted(id: "a", name: "mcp__cua_repl__js")
+        let finish = AgentEvent.toolCallResult(id: "a", content: result, isError: false)
+        let bridge = AgentEventBridge(monitorsCodex: true)
+        _ = bridge.translate(start)
+        _ = bridge.translate(.toolCallStarted(id: "b", name: "mcp__other__js"))
+        XCTAssertEqual(bridge.translate(.toolCallResult(id: "b", content: result, isError: false)).count, 1)
+        let events = bridge.translate(finish)
+        guard case .computerUseWindows(let windows) = events.first, case .user(let message) = events.last else {
+            return XCTFail("Expected both the preview and the normal tool result")
+        }
+        XCTAssertEqual(windows.first?.nativeTarget, .init(appID: "com.apple.dt.Xcode", windowTitle: "Build"))
+        XCTAssertEqual(message.toolUseId, "a")
+        XCTAssertEqual(bridge.translate(finish).count, 1)
+        XCTAssertEqual(translate([start, finish]).count, 2)
+        _ = bridge.translate(start)
+        XCTAssertEqual(bridge.translate(.toolCallResult(id: "a", content: result, isError: true)).count, 1)
+        _ = bridge.translate(start)
+        let spoof = result.replacingOccurrences(of: #""_meta""#, with: #""pluginId":"wrong","_meta""#)
+        XCTAssertEqual(bridge.translate(.toolCallResult(id: "a", content: spoof, isError: false)).count, 1)
+    }
+
+    func testCodexBrowserScreenshotStaysOutOfTranscript() {
+        let result = #"{"_meta":{"codex/toolSurface":{"kind":"browserUse","browserId":"chrome","screenshot":{"tabId":"t","pageUrl":"https://example.com","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"}}},"content":[]}"#
+        let bridge = AgentEventBridge(monitorsCodex: true)
+        _ = bridge.translate(.toolCallStarted(id: "a", name: "mcp__cua_repl__js"))
+        let events = bridge.translate(.toolCallResult(id: "a", content: result, isError: false))
+        guard case .computerUseWindows(let windows) = events.first, case .user(let message) = events.last else {
+            return XCTFail("Missing browser preview")
+        }
+        XCTAssertEqual(windows.first?.preview?.width, 1)
+        XCTAssertFalse(message.content.contains("base64"))
+    }
+
     // MARK: - Session
 
     func testSessionStartedBecomesInitSystemEvent() {

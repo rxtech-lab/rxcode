@@ -26,6 +26,7 @@ struct RunOutputInspectorView: View {
         VStack(spacing: 0) {
             if let task = selectedTask {
                 taskBar(selected: task)
+                RunServiceURLView(task: task) { rerun(task) }.id(task.id)
                 Group {
                     if showsLiveTerminal {
                         RunTaskTerminalHost(view: task.terminalView)
@@ -110,7 +111,8 @@ struct RunOutputInspectorView: View {
     }
 
     private func rerun(_ task: RunTask) {
-        selectedTaskID = runService.start(profile: task.profile, project: task.project).id
+        let latest = appState.runProfiles(for: task.project.id).first { $0.id == task.profile.id }
+        selectedTaskID = runService.rerun(taskID: task.id, updatedProfile: latest)?.id
     }
 }
 
@@ -128,7 +130,8 @@ private struct RunTaskTab: View {
 
     private var statusColor: SwiftUI.Color {
         switch status {
-        case .running: ClaudeTheme.statusWarning
+        case .starting: ClaudeTheme.statusWarning
+        case .running: ClaudeTheme.statusSuccess
         case .succeeded: ClaudeTheme.statusSuccess
         case .failed, .signaled: ClaudeTheme.statusError
         case .stopped: ClaudeTheme.textTertiary

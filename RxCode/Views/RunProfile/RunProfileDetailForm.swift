@@ -27,6 +27,8 @@ struct RunProfileDetailForm: View {
                 package: $profile.package
             )
 
+            RunRoutingSection(routing: $profile.routing)
+
             environmentsSection
 
             stepsSection(

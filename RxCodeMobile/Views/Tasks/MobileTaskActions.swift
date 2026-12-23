@@ -174,6 +174,7 @@ struct MobileTaskActions: ViewModifier {
                     MobileCardMenu(label: "Task Actions", identifier: "task-actions-\(task.id)") {
                         menuActions
                     }
+                    .stableMenu(for: task, board.effectiveColumns, board.resolvedStatus(of: task), isLocked, canRun, state.taskSessionID(task))
                 }
                 .mobileTaskRunDevicePicker($runRequest)
         }

@@ -166,6 +166,15 @@ public actor SyncClient: PeerManagerHost {
 
     public func peer(forHex hex: String) -> Curve25519.KeyAgreement.PublicKey? { peers[hex] }
 
+    /// A half-open direct socket can accept writes without delivering them.
+    /// Keep the other peers and the warm relay intact when a reply times out.
+    public func fallBackToRelay(forPeer hex: String) async {
+        guard peers[hex] != nil, await relayIsConnected, !Task.isCancelled else { return }
+        // The normal 25-second ping interval can outlast the whole viewer session.
+        await relay.pingCurrentSocket()
+        await managers[hex]?.fallBackToRelay()
+    }
+
     /// Send `payload` to a single paired peer over its best available path.
     public func send(_ payload: Payload, toHex hex: String) async throws {
         guard let key = peers[hex] else { throw SyncError.unknownPeer }

@@ -394,7 +394,18 @@ struct ProjectChatRow: View {
 
         // Keep the change icon in the same column beside elapsed times and progress.
         Group {
-            if case .streaming = status {
+            if let position = appState.queuePosition(for: summary.id) {
+                HStack(spacing: 2) {
+                    Image(systemName: "clock")
+                    Text(position, format: .number)
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(ClaudeTheme.textSecondary)
+                .fixedSize()
+                .help("Queued #\(position)")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Queued #\(position)")
+            } else if case .streaming = status {
                 CompactSessionProgressView(progress: todoProgress)
             } else {
                 Text(Self.compactElapsedTime(since: summary.updatedAt))

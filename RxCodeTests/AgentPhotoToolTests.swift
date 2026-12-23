@@ -20,6 +20,115 @@ final class AgentPhotoToolTests: XCTestCase {
     private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lm1sAAAAASUVORK5CYII=")!
     private let photoToolName = IDEToolRegistry.sendAttachmentTool.name
 
+    func testBrowserScreenshotRestoresAndRetriesTheSameMobileImage() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (state, summary) = makeState(folder: folder)
+        // The app's private store is outside the agent's working directory.
+        let store = try makeTempFolder().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: store) }
+        state.threadStore = .inMemory(baseURL: store)
+        let input = try makeLandscapePNG()
+        let tab = UUID()
+        let capturedAt = Date(timeIntervalSince1970: 1_810_000_000)
+        state.sessionIdRedirect["pending-browser"] = summary.id
+        let id = try await state.postBrowserScreenshot(
+            input, sessionKey: "pending-browser", tabID: tab, caption: "Results", requestID: "progress", capturedAt: capturedAt
+        )
+        // Even if the page changed before a lost response was retried, the request
+        // refers to the original still.
+        let retried = try await state.postBrowserScreenshot(
+            png, sessionKey: summary.id, tabID: tab, caption: "Later", requestID: "progress"
+        )
+        XCTAssertEqual(id, retried)
+        let messages = state.stateForSession(summary.id).messages
+        XCTAssertEqual(messages.count, 1)
+        let message = try XCTUnwrap(messages.first)
+        XCTAssertTrue(message.isBrowserScreenshot)
+        XCTAssertEqual(message.content, "Results")
+        XCTAssertEqual(message.timestamp, capturedAt)
+        let attachment = try XCTUnwrap(message.attachmentPaths.first)
+        XCTAssertTrue(attachment.isImage)
+        XCTAssertEqual(attachment.width, 420)
+        XCTAssertEqual(attachment.height, 264)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: attachment.path)), input)
+        let reader = ThreadStoreReader(container: state.threadStore.container)
+        let persistence = PersistenceService(metaStore: state.core.metaStore, cliStore: state.core.cliStore,
+                                             baseURL: folder, threadReader: reader)
+        let restored = await persistence.loadFullSession(summary: summary, cwd: folder.path)
+        XCTAssertEqual(restored?.messages, messages)
+        let mobile = await state.fullMobileMessages(for: summary.id)
+        XCTAssertEqual(mobile?.first?.attachedChatImagePaths, [attachment.path])
+
+        func fetch(_ path: String) async throws -> AgentResultPayload {
+            try await state.performPhoneAgentRequest(.init(operation: .fetchChatImage, chatImage: .init(
+                sessionID: summary.id, messageID: id, path: path
+            )))
+        }
+        state.agentPhotoUploader = { _ in throw URLError(.notConnectedToInternet) }
+        do {
+            _ = try await fetch(attachment.path)
+            XCTFail("Unexpected mobile upload success")
+        } catch IDEToolError.handlerFailed { }
+        let reference = makeReference()
+        let uploads = PhotoUploadCalls()
+        state.agentPhotoUploader = { data in
+            await uploads.record(data)
+            return reference
+        }
+        do {
+            _ = try await fetch(folder.appendingPathComponent("unrelated.png").path)
+            XCTFail("The phone must request the exact image from the message")
+        } catch AgentAttachmentTransfer.TransferError.invalid { }
+        let result = try await fetch(attachment.path)
+        XCTAssertEqual(result.attachment?.ticket, reference.ticket)
+        let bytes = await uploads.data
+        XCTAssertEqual(bytes, [input])
+        XCTAssertEqual(state.stateForSession(summary.id).messages, messages)
+    }
+
+    func testUncaptionedBrowserScreenshotInParallelCodingThreads() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        state.threadStore = .inMemory(baseURL: folder)
+        let project = Project(name: "Browser", path: folder.path)
+        state.projects = [project]
+        let first = ChatSession(id: "first", projectId: project.id, agentProvider: .codex, origin: .codexAppServer)
+        let second = ChatSession(id: "second", projectId: project.id, agentProvider: .acp, origin: .acpAgent)
+        state.allSessionSummaries = [first.summary, second.summary]
+        for session in [first, second] {
+            state.updateState(session.id) {
+                $0.activeStreamId = UUID()
+                $0.isStreaming = true
+            }
+        }
+        let tab = UUID()
+        func post(_ data: Data) async throws -> UUID {
+            try await state.postBrowserScreenshot(data, sessionKey: first.id, tabID: tab, caption: nil, requestID: nil)
+        }
+        do {
+            _ = try await post(Data())
+            XCTFail("Empty captures must not create a message")
+        } catch IDEToolError.handlerFailed { }
+        let image = try makeLandscapePNG()
+        let id = try await post(image)
+        let duplicate = try await post(image)
+        XCTAssertEqual(id, duplicate)
+        let mobile = await state.fullMobileMessages(for: first.id)
+        XCTAssertEqual(mobile?.map(\.id), [id])
+        XCTAssertEqual(mobile?.first?.content, "")
+        XCTAssertEqual(mobile?.first?.attachedChatImagePaths.count, 1)
+        XCTAssertTrue(state.stateForSession(second.id).messages.isEmpty)
+        let directory = state.threadStore.browserScreenshotsDirectory
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 1)
+        state.updateState(first.id) { $0.activeStreamId = nil }
+        do {
+            _ = try await post(image)
+            XCTFail("A completed turn must not post again")
+        } catch IDEToolError.handlerFailed { }
+    }
+
     func testLinkedPreviewReadsOnlyTheNamedExternalImage() async throws {
         let folder = try makeTempFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

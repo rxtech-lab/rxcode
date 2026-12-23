@@ -438,6 +438,7 @@ struct MobileInAppBrowserView: View {
                 .contentShape(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
+        .stableMenu(for: size, loadedURL)
         .buttonStyle(.plain)
     }
 

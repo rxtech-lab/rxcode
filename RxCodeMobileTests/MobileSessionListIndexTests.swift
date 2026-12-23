@@ -1,5 +1,6 @@
 import XCTest
-import Combine
+import Observation
+import os
 import RxCodeCore
 import RxCodeSync
 @testable import RxCodeMobile
@@ -13,10 +14,11 @@ final class MobileSessionListIndexTests: XCTestCase {
         state.isPaired = true
         state.activeSessionID = "chat"
         let refresh = expectation(description: "Late file edits request a fresh change overview")
-        let observation = state.$isLoadingThreadChanges.dropFirst().sink { loading in
-            if loading { refresh.fulfill() }
+        withObservationTracking {
+            _ = state.isLoadingThreadChanges
+        } onChange: {
+            refresh.fulfill()
         }
-        defer { observation.cancel() }
 
         // No message count or streaming flag changes, including another edit
         // to an already-recorded file after the turn finished.
@@ -24,43 +26,86 @@ final class MobileSessionListIndexTests: XCTestCase {
         await fulfillment(of: [refresh], timeout: 2)
     }
 
+    private func invalidates(_ read: () -> Void, on update: () -> Void) -> Bool {
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking(read) {
+            changed.withLock { $0 = true }
+        }
+        update()
+        return changed.withLock { $0 }
+    }
+
     func testRepeatedThinkingFlagsDoNotInvalidateChat() {
         let state = MobileAppState()
-        var publications = 0
-        let observation = state.$thinkingSessions.dropFirst().sink { _ in publications += 1 }
-        defer { observation.cancel() }
+        func change(_ thinking: Bool) -> Bool {
+            invalidates({ _ = state.thinkingSessions }) {
+                state.setSessionThinking(sessionID: "chat", isThinking: thinking)
+            }
+        }
+        XCTAssertFalse(change(false))
+        XCTAssertTrue(change(true))
+        XCTAssertFalse(change(true))
+        XCTAssertTrue(change(false))
+        XCTAssertFalse(change(false))
+    }
 
-        state.setSessionThinking(sessionID: "chat", isThinking: false)
-        XCTAssertEqual(publications, 0)
-        state.setSessionThinking(sessionID: "chat", isThinking: true)
-        state.setSessionThinking(sessionID: "chat", isThinking: true)
-        XCTAssertEqual(publications, 1)
-        state.setSessionThinking(sessionID: "chat", isThinking: false)
-        state.setSessionThinking(sessionID: "chat", isThinking: false)
-        XCTAssertEqual(publications, 2)
+    func testRepeatedStreamFlagsLeaveSessionRowsAloneAndFollowRedirects() {
+        let state = MobileAppState()
+        state.sessions = [session("chat")]
+        state.sessionIDRedirects["draft"] = "chat"
+        func update(_ streaming: Bool) -> Bool {
+            invalidates({ _ = state.sessions }) {
+                state.applySessionUpdate(.init(sessionID: "chat", kind: .statusChanged, isStreaming: streaming))
+            }
+        }
+        XCTAssertFalse(update(false))
+        XCTAssertTrue(update(true))
+        XCTAssertTrue(state.isSessionStreaming("draft"))
+        XCTAssertFalse(update(true))
+        XCTAssertEqual(state.sessionListIndex.streamingSessionIDs.count, 1)
+        XCTAssertTrue(update(false))
+        XCTAssertFalse(state.isSessionStreaming("draft"))
+        XCTAssertTrue(state.sessionListIndex.streamingSessionIDs.isEmpty)
     }
 
     func testUnchangedStreamMessageDoesNotRepublishHistory() {
         let state = MobileAppState()
         let message = ChatMessage(role: .assistant, content: "First token", isStreaming: true)
         state.messagesBySession["chat"] = [message]
-        var publications = 0
-        let observation = state.$messagesBySession.dropFirst().sink { _ in publications += 1 }
-        defer { observation.cancel() }
-
-        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: message))
-        XCTAssertEqual(publications, 0)
-
+        func change(_ message: ChatMessage) -> Bool {
+            invalidates({ _ = state.messages(sessionID: "chat") }) {
+                state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: message))
+            }
+        }
+        XCTAssertFalse(change(message))
         var updated = message
         updated.blocks[0].text = "First token and more"
-        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: updated))
-        XCTAssertEqual(publications, 1)
+        XCTAssertTrue(change(updated))
         XCTAssertEqual(state.messages(sessionID: "chat"), [updated])
 
         updated.isStreaming = false
-        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: updated))
-        XCTAssertEqual(publications, 2)
+        XCTAssertTrue(change(updated))
         XCTAssertFalse(state.messages(sessionID: "chat")[0].isStreaming)
+    }
+
+    func testStreamUpdatesPreserveLocalDeletionsAndOtherMessages() {
+        let state = MobileAppState()
+        var first = ChatMessage(role: .assistant, content: "Earlier")
+        first.deletedAgentBubbles = ["removed"]
+        var tail = ChatMessage(role: .assistant, content: "Live", isStreaming: true)
+        state.messagesBySession["chat"] = [first, tail]
+        var remote = first
+        remote.deletedAgentBubbles = nil
+        XCTAssertFalse(invalidates({ _ = state.messages(sessionID: "chat") }) {
+            state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: remote))
+        })
+        remote.blocks[0].text = "Edited"
+        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: remote))
+        tail.blocks[0].text = "Live reply"
+        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageUpdated, message: tail))
+        state.applySessionUpdate(.init(sessionID: "chat", kind: .messageAppended, message: tail))
+        first.blocks[0].text = "Edited"
+        XCTAssertEqual(state.messages(sessionID: "chat"), [first, tail])
     }
 
     private func session(_ id: String, time: Double = 1, pinned: Bool = false,
@@ -130,5 +175,28 @@ final class MobileSessionListIndexTests: XCTestCase {
         let index = MobileSessionListIndex(sessions: sessions)
         XCTAssertEqual(index.projects[projectID]?.roots.count, 5_000)
         XCTAssertEqual(index.projects[projectID]?.roots.first?.id, "thread-4999")
+    }
+
+    func testBackgroundStreamWithLargeSessionList() {
+        let state = MobileAppState()
+        let id = "thread-4999"
+        state.pairedDesktopPubkey = state.identity.publicKeyHex
+        state.sessions = (0..<5_000).map { session("thread-\($0)", time: Double($0)) }
+        state.updateSessionStreamingFlag(sessionID: id, isStreaming: true)
+        var tail = ChatMessage(role: .assistant, content: "Start", isStreaming: true)
+        state.messagesBySession[id] = (0..<500).map { ChatMessage(role: .user, content: "Message \($0)") } + [tail]
+        let updates = (1...100).map { step in
+            tail.blocks[0].text = "Update \(step)"
+            return RelayClient.Inbound(from: state.identity.publicKey, fromHex: state.pairedDesktopPubkey,
+                payload: .sessionUpdate(.init(sessionID: id, kind: .messageUpdated, message: tail, isStreaming: true)))
+        }
+
+        // Measure delivery on the main actor separately from fixture setup and decoding.
+        measure {
+            for update in updates { state.handleInbound(update) }
+        }
+        XCTAssertEqual(state.messages(sessionID: id).last, tail)
+        XCTAssertEqual(state.messages(sessionID: id).count, 501)
+        XCTAssertTrue(state.isSessionStreaming(id))
     }
 }

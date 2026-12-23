@@ -17,6 +17,8 @@ public struct ComputerUseMonitorWindow: Identifiable, Equatable, Sendable {
     /// matching window for live capture. `nil` when the tool did not report one.
     public let windowTitle: String?
     public let preview: CGImage?
+    /// Compressed tool snapshot for viewers that request more detail than the local thumbnail.
+    public let snapshotData: Data?
     /// When a tool last reported this window; the preview follows the most recent one.
     public let observedAt: Date
 
@@ -26,6 +28,7 @@ public struct ComputerUseMonitorWindow: Identifiable, Equatable, Sendable {
         appName: String? = nil,
         windowTitle: String? = nil,
         preview: CGImage? = nil,
+        snapshotData: Data? = nil,
         observedAt: Date = Date()
     ) {
         self.id = id
@@ -33,13 +36,14 @@ public struct ComputerUseMonitorWindow: Identifiable, Equatable, Sendable {
         self.appName = appName
         self.windowTitle = windowTitle
         self.preview = preview
+        self.snapshotData = snapshotData
         self.observedAt = observedAt
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.appName == rhs.appName
             && lhs.windowTitle == rhs.windowTitle && lhs.observedAt == rhs.observedAt
-            && lhs.preview === rhs.preview
+            && lhs.preview === rhs.preview && lhs.snapshotData == rhs.snapshotData
     }
 
     /// Combines a newer observation of the same window with what is already
@@ -51,6 +55,7 @@ public struct ComputerUseMonitorWindow: Identifiable, Equatable, Sendable {
             appName: newer.appName ?? appName,
             windowTitle: newer.windowTitle ?? windowTitle,
             preview: newer.preview ?? preview,
+            snapshotData: newer.preview == nil ? snapshotData : newer.snapshotData,
             observedAt: max(observedAt, newer.observedAt)
         )
     }

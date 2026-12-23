@@ -149,7 +149,7 @@ struct MobileAgentGraphMemoryView: View {
     private var controlBar: some View {
         HStack(spacing: 8) {
             if scopeOptions.count > 1 {
-                Menu {
+                MobileActionMenu {
                     ForEach(scopeOptions) { option in
                         Button {
                             MobileHaptics.buttonTap()
@@ -172,6 +172,7 @@ struct MobileAgentGraphMemoryView: View {
                     }
                     .font(.subheadline.weight(.medium))
                 }
+                .stableMenu(for: agentID, projectID, scopeOptions)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             } else {
@@ -210,6 +211,7 @@ struct MobileAgentGraphMemoryView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .stableMenu(for: projectID, selectedEntityID, entities.isEmpty)
             .accessibilityLabel("Add")
             .accessibilityIdentifier("mobile-graph-add")
 
@@ -527,6 +529,7 @@ struct MobileAgentGraphMemoryView: View {
             } label: {
                 Label("Actions", systemImage: "ellipsis.circle")
             }
+            .stableMenu(for: projectID, element)
         }
     }
 

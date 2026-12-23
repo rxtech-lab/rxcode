@@ -15,7 +15,11 @@ enum MobileBrowserURLDetector {
             guard let range = Range(match.range, in: text) else { return nil }
             let raw = String(text[range])
                 .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?"))
-            return URL(string: raw)
+            // Run bookmarks resolve on the Mac. Only plain localhost and
+            // loopback URLs can go through the paired browser proxy.
+            guard let url = URL(string: raw), let host = url.host?.lowercased(),
+                  !host.hasSuffix(".localhost") else { return nil }
+            return url
         }
     }
 

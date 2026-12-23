@@ -3,7 +3,9 @@ extension AppState {
     /// Reads `sessionActivity` (not `sessionStates`) so the menu bar label doesn't
     /// re-render its image on every stream event.
     var inProgressSessionCount: Int {
-        sessionActivity.values.reduce(0) { $0 + ($1.isStreaming ? 1 : 0) }
+        sessionActivity.values.count { activity in
+            activity.isStreaming && activity.activeStreamId.flatMap(core.threadScheduler.position) == nil
+        }
     }
 
     /// Sessions whose stream finished but the user hasn't selected since. Cleared

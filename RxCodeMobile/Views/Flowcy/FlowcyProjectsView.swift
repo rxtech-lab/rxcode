@@ -45,7 +45,7 @@ struct FlowcyProjectsView: View {
         .fullScreenCover(item: $selected) { project in
             // Give the split workspace its own navigation hierarchy while keeping
             // the directory mounted, including its search and scroll position.
-            FlowcyProjectWorkspace(project: project) {
+            FlowcyProjectWorkspace(project: project, ciStatus: ciByRepository[project.repositoryFullName?.lowercased() ?? ""]) {
                 MobileHaptics.buttonTap()
                 selected = nil
             }
@@ -351,6 +351,7 @@ private struct FlowcyProjectWorkspace: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.flowcyRemoteActions) private var remoteActions
     let project: CloudProject
+    let ciStatus: ProjectCIStatus?
     let onClose: () -> Void
     @State private var selection: FlowcyProjectSection? = .overview
     @State private var quickAction: FlowcyProjectQuickAction?
@@ -430,7 +431,7 @@ private struct FlowcyProjectWorkspace: View {
     @ViewBuilder private func destination(_ section: FlowcyProjectSection) -> some View {
         switch section {
         case .overview:
-            FlowcyProjectOverview(project: project, sections: sections, navigate: { section in
+            FlowcyProjectOverview(project: project, ciStatus: ciStatus, sections: sections, navigate: { section in
                 selection = section
             }, openAction: openAction)
         case .tasks:

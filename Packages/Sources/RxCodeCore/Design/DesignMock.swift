@@ -128,8 +128,10 @@ public struct DesignMock: Codable, Equatable, Sendable {
     public enum Action: Codable, Equatable, Sendable {
         case navigate(String), back, presentSheet(String, detent: Detent), dismiss, setState(String, JSONValue), toggleState(String)
 
-        private enum Key: String, CodingKey { case type, screenID, detent, key, value }
-        private enum Operation: String, Codable { case navigate, back, presentSheet, dismiss, setState, toggleState }
+        case service(op: String, args: JSONValue, key: String)
+
+        private enum Key: String, CodingKey { case type, screenID, detent, key, value, op, args }
+        private enum Operation: String, Codable { case navigate, back, presentSheet, dismiss, setState, toggleState, service }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
@@ -139,6 +141,10 @@ public struct DesignMock: Codable, Equatable, Sendable {
             case .presentSheet: self = .presentSheet(try c.decode(String.self, forKey: .screenID), detent: try c.decode(Detent.self, forKey: .detent))
             case .dismiss: self = .dismiss
             case .setState: self = .setState(try c.decode(String.self, forKey: .key), try c.decode(JSONValue.self, forKey: .value))
+            case .service:
+                self = .service(op: try c.decode(String.self, forKey: .op),
+                                args: try c.decodeIfPresent(JSONValue.self, forKey: .args) ?? .object([:]),
+                                key: try c.decode(String.self, forKey: .key))
             case .toggleState: self = .toggleState(try c.decode(String.self, forKey: .key))
             }
         }
@@ -158,10 +164,25 @@ public struct DesignMock: Codable, Equatable, Sendable {
                 operation = .setState
                 try c.encode(key, forKey: .key)
                 try c.encode(value, forKey: .value)
+            case .service(let op, let args, let key):
+                operation = .service
+                try c.encode(op, forKey: .op)
+                try c.encode(args, forKey: .args)
+                try c.encode(key, forKey: .key)
             case .toggleState(let key): operation = .toggleState; try c.encode(key, forKey: .key)
             }
             try c.encode(operation, forKey: .type)
         }
+    }
+
+    public var usesServices: Bool {
+        func containsService(_ node: Node) -> Bool {
+            let buttons = node.toolbar("leadingToolbar") + node.toolbar("trailingToolbar")
+            let actions = node.actions + buttons.flatMap { (try? Self.toolbarActions($0)) ?? [] }
+            return actions.contains { if case .service = $0 { return true }; return false }
+                || node.children.contains(where: containsService)
+        }
+        return screens.contains { containsService($0.root) }
     }
 
     public func screen(_ id: String) -> Screen? { screens.first { $0.id == id } }

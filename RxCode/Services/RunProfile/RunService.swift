@@ -8,6 +8,7 @@ import os
 /// Status of a `RunTask`. Drives the status badge in the inspector dropdown
 /// and the toolbar stop-button visibility.
 enum RunTaskStatus: Sendable, Equatable {
+    case starting
     case running
     case succeeded
     case failed(Int32)
@@ -16,13 +17,14 @@ enum RunTaskStatus: Sendable, Equatable {
 
     var isTerminal: Bool {
         switch self {
-        case .running: return false
+        case .starting, .running: return false
         case .succeeded, .failed, .signaled, .stopped: return true
         }
     }
 
     var label: String {
         switch self {
+        case .starting: return "starting"
         case .running: return "running"
         case .succeeded: return "done"
         case .failed(let code): return "exit \(code)"
@@ -59,109 +61,77 @@ enum WaitStatus: Equatable {
 @MainActor
 @Observable
 final class RunTask: Identifiable {
-    let id: UUID
+    let id = UUID()
     let profile: RunProfile
     let project: Project
     let startedAt = Date()
-    var status: RunTaskStatus = .running
+    private(set) var context: RunContext
+    var status: RunTaskStatus = .starting
     var exitCode: Int32?
+    var endpoints: [RunEndpoint] = []
+    var routingIssue: String? { endpoints.lazy.compactMap(\.issue).first }
+    var detecting = false
+    var retryRouting = false
+    var hostRejected = false
+    var problem: String?
+    var resolvedCwd: String
+    var terminalOutputTail = ""
+    private(set) var terminalView = LocalProcessTerminalView(frame: .zero)
 
-    /// Re-parentable SwiftTerm view. Created once at start; the inspector
-    /// view picks it up via `RunTaskTerminalView` representable.
-    let terminalView: LocalProcessTerminalView
+    @ObservationIgnored private var delegate: RunTaskTerminalDelegate?
+    @ObservationIgnored var worker: Task<Void, Never>?
+    @ObservationIgnored var detector: RunServiceDetector?
+    @ObservationIgnored var lifetime: RunLifetime
+    @ObservationIgnored var attemptedPorts = Set<Int>()
+    @ObservationIgnored var attemptStarted = ContinuousClock.now
+    @ObservationIgnored var assignedPort: Int?
+    @ObservationIgnored var plan: RunLaunchPlan?
 
-    let wrapperScript: String
-    let resolvedCwd: String
-    let resolvedEnvironment: [String: String]
-    let outputLogURL: URL
-    var terminalOutputTail: String = ""
+    var logURL: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("rxcode-run-\(context.executionID).log")
+    }
 
-    private let delegate: RunTaskTerminalDelegate
-    @ObservationIgnored private var outputCaptureTask: Task<Void, Never>?
-    private let onOutputChanged: @MainActor (UUID) -> Void
-
-    init(
-        id: UUID = UUID(),
-        profile: RunProfile,
-        project: Project,
-        wrapperScript: String,
-        resolvedCwd: String,
-        resolvedEnvironment: [String: String],
-        outputLogURL: URL,
-        onOutputChanged: @escaping @MainActor (UUID) -> Void,
-        onTerminated: @escaping @MainActor (UUID, Int32) -> Void
-    ) {
-        self.id = id
+    init(profile: RunProfile, project: Project, context: RunContext) {
         self.profile = profile
         self.project = project
-        self.wrapperScript = wrapperScript
-        self.resolvedCwd = resolvedCwd
-        self.resolvedEnvironment = resolvedEnvironment
-        self.outputLogURL = outputLogURL
-        self.onOutputChanged = onOutputChanged
-
-        let tv = LocalProcessTerminalView(frame: .zero)
-        Self.applyTheme(to: tv)
-        self.terminalView = tv
-
-        let capturedId = id
-        self.delegate = RunTaskTerminalDelegate { code in
-            onTerminated(capturedId, code)
-        }
-        tv.processDelegate = delegate
+        self.context = context
+        self.lifetime = RunLifetime(context.executionID)
+        resolvedCwd = RunTaskExecutor.resolveWorkingDirectory(profile.bash.workingDirectory, projectPath: context.checkoutRoot)
+        Self.applyTheme(to: terminalView)
     }
 
-    func start() {
-        let envPairs = resolvedEnvironment.map { "\($0.key)=\($0.value)" }
-        // Login but *not* interactive: `-i` makes `set -e` + builtins (e.g.
-        // `cd`) exit with code 1 and skip the EXIT trap in zsh — a quirk that
-        // left users staring at a silent "exit 1" with no diagnostics.
-        // `-l` still sources /etc/zprofile and ~/.zprofile, which is where
-        // macOS and Homebrew configure PATH. The wrapper script also
-        // tolerantly sources ~/.zshrc for users who stash PATH there.
+    func prepareRetry() {
+        context = context.relaunched()
+        lifetime = RunLifetime(context.executionID)
+        status = .starting
+        terminalOutputTail = ""
+        terminalView = LocalProcessTerminalView(frame: .zero)
+        Self.applyTheme(to: terminalView)
+    }
+
+    func launch(script: String, environment: [String: String], onExit: @escaping @Sendable (Int32) -> Void) -> pid_t {
+        let delegate = RunTaskTerminalDelegate(onTerminated: onExit)
+        self.delegate = delegate
+        terminalView.processDelegate = delegate
+        attemptStarted = .now
         terminalView.startProcess(
-            executable: "/bin/zsh",
-            args: ["-lc", wrapperScript],
-            environment: envPairs,
+            executable: "/bin/zsh", args: ["-lc", script],
+            environment: environment.map { "\($0.key)=\($0.value)" },
             currentDirectory: resolvedCwd
         )
-        startOutputCapture()
+        return terminalView.process?.shellPid ?? 0
     }
 
-    func terminate() {
-        guard !status.isTerminal else { return }
-        terminalView.terminate()
-        // Pre-empt the status so the UI updates immediately. The delegate
-        // will fire shortly after with the real exit code; we keep the
-        // `.stopped` label rather than overwriting it.
-        status = .stopped
-    }
-
-    private func startOutputCapture() {
-        outputCaptureTask?.cancel()
-        outputCaptureTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                guard let self else { return }
-                self.refreshOutputTail()
-                self.onOutputChanged(self.id)
-                if self.status.isTerminal { break }
-            }
-            self?.refreshOutputTail()
-            if let self { self.onOutputChanged(self.id) }
-        }
-    }
-
-    private func refreshOutputTail() {
-        guard let data = try? Data(contentsOf: outputLogURL),
-              let text = String(data: data, encoding: .utf8)
-        else { return }
-        terminalOutputTail = String(text.suffix(20_000))
-    }
-
-    isolated deinit {
-        outputCaptureTask?.cancel()
-        try? FileManager.default.removeItem(at: outputLogURL)
+    /// Read only the end of the file, even for a long-running compiler or dev server.
+    nonisolated static func readOutput(_ url: URL) async -> String {
+        await Task.detached(priority: .utility) {
+            guard let file = try? FileHandle(forReadingFrom: url) else { return "" }
+            defer { try? file.close() }
+            guard let size = try? file.seekToEnd() else { return "" }
+            try? file.seek(toOffset: size > 80_000 ? size - 80_000 : 0)
+            let data = (try? file.read(upToCount: 80_000)) ?? Data()
+            return String(String(decoding: data, as: UTF8.self).suffix(20_000))
+        }.value
     }
 
     private static func applyTheme(to tv: LocalProcessTerminalView) {
@@ -231,74 +201,299 @@ final class RunService {
         return hasDuplicate ? "\(profile.name) (\(project.name))" : profile.name
     }
 
+    private let routes: RunRouteRegistry
+    @ObservationIgnored private var cleanups: [RunInstanceKey: (UUID, Task<Void, Never>)] = [:]
+    @ObservationIgnored private var retirement: Task<Void, Never>?
+
+    init(routes: RunRouteRegistry = .shared) { self.routes = routes }
+
     func displayName(for task: RunTask) -> String {
-        displayName(for: task.profile, project: task.project)
+        let base = displayName(for: task.profile, project: task.project)
+        let key = task.context.key
+        let siblings = tasks.filter { $0.profile.id == task.profile.id && $0.project.id == task.project.id && $0.id != task.id }
+        guard key.linkedRoot != nil || !siblings.isEmpty else { return base }
+        let duplicate = siblings.contains { $0.context.key.checkoutLabel == key.checkoutLabel }
+        return "\(base) · \(duplicate ? task.context.checkoutRoot : key.checkoutLabel)"
     }
 
     @discardableResult
-    func start(profile: RunProfile, project: Project) -> RunTask {
-        // Replace any previous task for the same profile+project so a re-run
-        // doesn't accumulate stale terminal sessions in the dropdown. Active
-        // tasks (the run button is normally disabled in that case, but be
-        // defensive) are terminated first so their subprocess isn't orphaned.
-        for existing in tasks where existing.profile.id == profile.id && existing.project.id == project.id {
-            if !existing.status.isTerminal {
-                existing.terminate()
-            }
-        }
-        // A re-run keeps its tab position in the inspector.
-        let previousIndex = tasks.firstIndex { $0.profile.id == profile.id && $0.project.id == project.id }
-        tasks.removeAll { $0.profile.id == profile.id && $0.project.id == project.id }
+    func start(profile: RunProfile, project: Project, checkout: String? = nil) -> RunTask {
+        start(profile: profile, project: project, context: RunContext(project: project, profileID: profile.id, checkout: checkout))
+    }
 
-        let cwd = RunTaskExecutor.resolveWorkingDirectory(
-            profile.bash.workingDirectory,
-            projectPath: project.path
-        )
-        let preset = profile.bash.environments.first { $0.id == profile.bash.activePresetId }
-            ?? profile.bash.environments.first
-        let env = RunTaskExecutor.resolveEnvironment(
-            preset: preset,
-            projectPath: project.path,
-            baseEnvironment: ProcessInfo.processInfo.environment
-        )
-        let outputLogURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("rxcode-run-\(UUID().uuidString).log")
-        let script = RunTaskExecutor.buildWrapperScript(
-            profile: profile,
-            projectPath: project.path,
-            outputLogPath: outputLogURL.path
-        )
+    @discardableResult
+    func rerun(taskID: UUID, updatedProfile: RunProfile? = nil) -> RunTask? {
+        guard let previous = task(id: taskID) else { return nil }
+        return start(profile: updatedProfile ?? previous.profile, project: previous.project, context: previous.context.relaunched())
+    }
 
-        let task = RunTask(
-            profile: profile,
-            project: project,
-            wrapperScript: script,
-            resolvedCwd: cwd,
-            resolvedEnvironment: env,
-            outputLogURL: outputLogURL,
-            onOutputChanged: { [weak self] _ in
-                self?.onTasksChanged?()
-            },
-            onTerminated: { [weak self] id, rawStatus in
-                Task { @MainActor in
-                    self?.taskTerminated(id: id, rawStatus: rawStatus)
-                }
-            }
-        )
-        tasks.insert(task, at: min(previousIndex ?? 0, tasks.count))
-        task.start()
+    private func start(profile: RunProfile, project: Project, context: RunContext) -> RunTask {
+        let index = tasks.firstIndex { $0.context.key == context.key }
+        if let index { stop(tasks.remove(at: index)) }
+        let task = RunTask(profile: profile, project: project, context: context)
+        tasks.insert(task, at: index ?? 0)
+        schedule(task)
         onTasksChanged?()
         return task
     }
 
+    private func schedule(_ task: RunTask) {
+        let prior = cleanups[task.context.key]?.1
+        let pending = retirement
+        task.worker = Task { [weak self, weak task] in
+            await prior?.value
+            await pending?.value
+            guard let self, let task, task.lifetime.isActive else { return }
+            await self.launch(task)
+        }
+    }
+
+    private func launch(_ task: RunTask) async {
+        let context = task.context
+        let lifetime = task.lifetime
+        let profile = task.profile
+        let project = task.project
+        let root = context.checkoutRoot
+        let file = task.logURL
+        let marker = file.appendingPathExtension("pid")
+        do {
+            let (plan, environment) = try await Task.detached(priority: .userInitiated) {
+                var directory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: root, isDirectory: &directory), directory.boolValue else {
+                    throw RunLaunchError("Checkout is missing at \(root). Restore it before rerunning.")
+                }
+                if context.key.linkedRoot != nil {
+                    let trees = try await GitWorktreeService.shared.listWorktrees(baseRepo: URL(fileURLWithPath: project.path))
+                    guard trees.contains(where: { $0.canOpen && RunInstanceKey.canonical($0.path.path) == root }) else {
+                        throw RunLaunchError("This checkout no longer belongs to \(project.name). Select a registered worktree.")
+                    }
+                }
+                let preset = profile.bash.environments.first { $0.id == profile.bash.activePresetId }
+                    ?? profile.bash.environments.first
+                let env = RunTaskExecutor.resolveEnvironment(
+                    preset: preset, projectPath: root, baseEnvironment: ProcessInfo.processInfo.environment
+                )
+                return (RunLaunchPlan(profile: profile, projectPath: root), env)
+            }.value
+            guard lifetime.isActive else { return }
+            task.plan = plan
+            let enabled = profile.routing.mode != .disabled
+            task.detecting = plan.recognized
+            var port: Int?
+            if enabled {
+                let router = await routes.routerPort
+                port = try await routes.allocator.reserve(preferred: plan.preferredPort,
+                                                          excluding: task.attemptedPorts.union([router]),
+                                                          executionID: lifetime.id)
+            }
+            guard lifetime.isActive else {
+                await routes.allocator.release(executionID: lifetime.id)
+                return
+            }
+            task.assignedPort = port
+            if let port { task.attemptedPorts.insert(port) }
+            let script = RunTaskExecutor.buildWrapperScript(
+                profile: profile, projectPath: root, outputLogPath: file.path,
+                launchPlan: plan, port: port, executionID: enabled ? lifetime.id : nil, markerURL: enabled ? marker : nil
+            )
+            let pid = task.launch(script: script, environment: environment) { [weak self, weak task] status in
+                Task { @MainActor in
+                    guard let self, let task, lifetime.isActive else { return }
+                    self.finished(task, rawStatus: status)
+                }
+            }
+            guard pid > 1 else { throw RunLaunchError("Couldn’t start the command. Check the working directory.") }
+            let detector = RunServiceDetector(wrapperPID: pid, executionID: lifetime.id, command: plan.command, markerURL: marker)
+            task.detector = detector
+            task.status = .running
+            onTasksChanged?()
+            task.worker = Task { [weak self, weak task] in
+                var identifiers: [Int: String] = [:]
+                var lastDiscovery: ContinuousClock.Instant?
+                while lifetime.isActive && !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard let self, let task, lifetime.isActive else { return }
+                    let output = await RunTask.readOutput(file)
+                    guard lifetime.isActive else { return }
+                    if task.terminalOutputTail != output {
+                        task.terminalOutputTail = output
+                        self.onTasksChanged?()
+                    }
+                    guard enabled else { continue }
+                    let delay: Duration = lastDiscovery == nil || (task.detecting && task.attemptStarted.duration(to: .now) < .seconds(8))
+                        ? .milliseconds(250) : .seconds(1)
+                    if let lastDiscovery, lastDiscovery.duration(to: .now) < delay { continue }
+                    lastDiscovery = .now
+                    let listeners = await detector.discover(output: output)
+                    guard lifetime.isActive else { return }
+                    let services = Self.serviceMap(listeners, known: &identifiers, configured: profile.routing.serviceIDs)
+                    if !listeners.isEmpty {
+                        await self.routes.allocator.reconcile(ports: Set(listeners.map(\.port)), executionID: lifetime.id)
+                    }
+                    guard lifetime.isActive else { return }
+                    if task.routingIssue != nil, !task.retryRouting,
+                       Set(task.endpoints.map(\.listener)) == Set(services.values) { continue }
+                    task.retryRouting = false
+                    let endpoints = await self.routes.publish(
+                        services: services, context: context, project: project.name, profile: profile,
+                        detector: detector, lifetime: lifetime
+                    )
+                    let rejected = await self.routes.hostRejected(lifetime.id)
+                    guard lifetime.isActive else { return }
+                    if !endpoints.isEmpty {
+                        task.detecting = false
+                        if task.endpoints != endpoints { task.endpoints = endpoints }
+                    } else if !task.endpoints.isEmpty {
+                        task.detecting = true
+                    }
+                    if rejected { task.hostRejected = true }
+                }
+            }
+        } catch {
+            guard lifetime.isActive else { return }
+            task.problem = error.localizedDescription
+            task.terminalOutputTail = "[rxcode] \(error.localizedDescription)"
+            task.terminalView.feed(text: task.terminalOutputTail + "\r\n")
+            task.status = .failed(1)
+            task.exitCode = 1
+            cleanup(task)
+            onTasksChanged?()
+        }
+    }
+
+    private static func serviceMap(_ listeners: [RunListener], known: inout [Int: String],
+                                   configured: [Int: String]) -> [String: RunListener] {
+        var result: [String: RunListener] = [:]
+        var ports = Set<Int>()
+        if let single = listeners.first, Set(listeners.map(\.port)).count == 1,
+           configured[single.port] == nil, known.values.allSatisfy({ $0 == "primary" }) {
+            known = [single.port: "primary"]
+        }
+        for listener in listeners where ports.insert(listener.port).inserted {
+            let port = listener.port
+            let named = configured[port]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var id = named.isEmpty ? known[port] ?? (known.values.contains("primary") ? "port-\(port)" : "primary") : "service-\(named)"
+            if result[id] != nil { id = "port-\(port)" }
+            known[port] = id
+            result[id] = listener
+        }
+        return result
+    }
+
+    func stopMobileRequest(taskID: UUID?, projectID: UUID?, profileID: UUID?) -> (RunTask?, String?) {
+        let matches = activeTasks.filter { task in
+            if let taskID { return task.id == taskID }
+            return task.project.id == projectID && task.profile.id == profileID
+        }
+        guard let match = matches.first else { return (nil, "No matching running task was found.") }
+        guard matches.count == 1 else {
+            return (nil, "This profile is running in multiple checkouts. Select the specific running task to stop.")
+        }
+        stop(taskId: match.id)
+        return (match, nil)
+    }
+
     func stop(taskId: UUID) {
-        tasks.first { $0.id == taskId }?.terminate()
+        if let task = task(id: taskId) { stop(task) }
         onTasksChanged?()
     }
 
+    private func stop(_ task: RunTask) {
+        guard !task.status.isTerminal else { return }
+        task.status = .stopped
+        cleanup(task)
+    }
+
     func stopAll() {
-        for task in activeTasks { task.terminate() }
+        for task in activeTasks { stop(task) }
         onTasksChanged?()
+    }
+
+    func shutdown() async {
+        stopAll()
+        for (_, job) in cleanups.values { await job.value }
+        await retirement?.value
+    }
+
+    func retire(_ removal: RunRemoval) {
+        for task in tasks where removal.matches(task.context.key) { stop(task) }
+        tasks.removeAll { removal.matches($0.context.key) }
+        let previous = retirement
+        retirement = Task { [routes, logger] in
+            await previous?.value
+            do { try await routes.retire(removal) }
+            catch { logger.error("Couldn’t retire run addresses: \(error.localizedDescription)") }
+        }
+        onTasksChanged?()
+    }
+
+    /// Serialize cleanup even when Stop, Clear and several new starts arrive in one run-loop turn.
+    private func cleanup(_ task: RunTask) {
+        let lifetime = task.lifetime
+        let key = task.context.key
+        let file = task.logURL
+        lifetime.cancel()
+        task.worker?.cancel()
+        task.worker = nil
+        task.detecting = false
+        task.endpoints.removeAll { $0.url == nil }
+        let prior = cleanups[key]?.1
+        let job = Task { [weak self, routes, detector = task.detector, task] in
+            await prior?.value
+            await routes.deactivate(lifetime.id)
+            await detector?.terminate()
+            await routes.allocator.release(executionID: lifetime.id)
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file.appendingPathExtension("pid"))
+            // Retain SwiftTerm through process teardown so it can reap its child.
+            withExtendedLifetime(task) {}
+            if self?.cleanups[key]?.0 == lifetime.id { self?.cleanups.removeValue(forKey: key) }
+        }
+        cleanups[key] = (lifetime.id, job)
+        task.detector = nil
+    }
+
+    private func finished(_ task: RunTask, rawStatus: Int32) {
+        let lifetime = task.lifetime
+        let file = task.logURL
+        let quick = task.attemptStarted.duration(to: .now) < .seconds(10)
+        task.worker?.cancel()
+        task.worker = Task { [weak self, weak task] in
+            let output = await RunTask.readOutput(file)
+            guard let self, let task, lifetime.isActive else { return }
+            task.terminalOutputTail = output
+            let status = Self.statusFromRawWaitpid(rawStatus)
+            self.cleanup(task)
+            if status != .succeeded, task.profile.routing.mode != .disabled, task.endpoints.isEmpty,
+               let plan = task.plan, let port = task.assignedPort,
+               let conflict = Self.portConflict(output, expected: plan.fixedPort ?? port) {
+                if quick && plan.injectsPort && conflict == port && task.attemptedPorts.count < 3
+                    && task.profile.beforeSteps.isEmpty && task.profile.afterSteps.isEmpty {
+                    task.prepareRetry()
+                    self.schedule(task)
+                    return
+                }
+                let label = conflict.map { "Port \($0)" } ?? "The server port"
+                task.problem = "\(label) is in use. Set a port variable or use $RXCODE_PORT in Run Configuration, then rerun."
+            }
+            switch WaitStatus(rawStatus: rawStatus) {
+            case .exited(let code): task.exitCode = code
+            case .signaled(let signal): task.exitCode = 128 + signal
+            }
+            task.status = status
+            self.onTasksChanged?()
+        }
+    }
+
+    /// Distinguish an unnumbered conflict (guidance only) from evidence for a safe retry.
+    private static func portConflict(_ output: String, expected: Int) -> Int?? {
+        for line in output.lowercased().components(separatedBy: .newlines) {
+            guard line.contains("eaddrinuse") || line.contains("address already in use")
+                || (line.contains("port ") && line.contains("in use")) else { continue }
+            let numbers = line.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init)
+            return .some(numbers.contains(expected) ? expected : nil)
+        }
+        return nil
     }
 
     func task(id: UUID) -> RunTask? {
@@ -325,23 +520,9 @@ final class RunService {
         onTasksChanged?()
     }
 
-    private func taskTerminated(id: UUID, rawStatus: Int32) {
-        guard let task = tasks.first(where: { $0.id == id }) else {
-            logger.warning("processTerminated for unknown task id=\(id, privacy: .public) raw=\(rawStatus, privacy: .public)")
-            return
-        }
-        let decoded = WaitStatus(rawStatus: rawStatus)
-        switch decoded {
-        case .exited(let code):
-            task.exitCode = code
-        case .signaled(let sig):
-            task.exitCode = 128 + sig
-        }
-        // If the user explicitly stopped, preserve `.stopped`. Otherwise pick
-        // based on the decoded waitpid status.
-        if task.status != .stopped {
-            task.status = Self.statusFromRawWaitpid(rawStatus)
-        }
-        onTasksChanged?()
-    }
+}
+
+private nonisolated struct RunLaunchError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
 }

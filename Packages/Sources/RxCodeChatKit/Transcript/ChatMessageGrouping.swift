@@ -20,6 +20,12 @@ func chatPartitionByStreaming(_ messages: [ChatMessage]) -> (settled: [ChatMessa
     return (settled, streaming)
 }
 
+/// A browser tool can append completed captures while the provider is still
+/// updating its preceding assistant message. Keep both in the live transcript.
+func chatHasStreamingTail(_ messages: [ChatMessage]) -> Bool {
+    messages.last(where: { !$0.isBrowserScreenshot })?.isStreaming == true
+}
+
 func chatStreamingBoundaryIndex(in messages: [ChatMessage]) -> Int {
     var index = messages.count - 1
     while index >= 0 && messages[index].role == .assistant && !messages[index].isError {

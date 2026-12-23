@@ -34,14 +34,17 @@ struct MobileDebateSideChatSheet: View {
                     ToolbarItem(placement: .cancellationAction) { closeButton }
                     if let chats = state.sessionListIndex.planSideChats[sessionID], !chats.isEmpty {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Menu("Previous Side Chats", systemImage: "clock") {
+                            MobileActionMenu {
                                 ForEach(chats) { chat in
                                     Button(chat.title) {
                                         MobileHaptics.buttonTap()
                                         chatID = chat.id
                                     }
                                 }
+                            } label: {
+                                Label("Previous Side Chats", systemImage: "clock")
                             }
+                            .stableMenu(for: sessionID, chats.map(\.id), chats.map(\.title))
                             .accessibilityIdentifier("debate-side-chat-history")
                         }
                     }

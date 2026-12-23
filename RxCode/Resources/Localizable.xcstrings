@@ -1731,6 +1731,9 @@
     "%lld pt" : {
 
     },
+    "%lld queued" : {
+
+    },
     "%lld records" : {
 
     },
@@ -1916,6 +1919,9 @@
 
     },
     "%lld↓" : {
+
+    },
+    "%llds left" : {
 
     },
     "•" : {
@@ -2526,6 +2532,9 @@
     "80" : {
 
     },
+    "8000" : {
+
+    },
     "8080" : {
 
     },
@@ -2580,6 +2589,9 @@
 
     },
     "A response completes" : {
+
+    },
+    "A single INTEGER primary key is filled in automatically. Multiple key columns form a composite key." : {
 
     },
     "A task board card enters review or its work is rejected." : {
@@ -2656,6 +2668,9 @@
       }
     },
     "Access the current tab when you use the extension" : {
+
+    },
+    "Access to the Chrome profile was denied. Choose the Chrome folder and allow access, then try again." : {
 
     },
     "Access token" : {
@@ -3129,6 +3144,9 @@
     "Add Account…" : {
 
     },
+    "Add an account to try signing in." : {
+
+    },
     "Add an Agent Client Protocol client" : {
       "localizations" : {
         "ko" : {
@@ -3320,6 +3338,9 @@
       }
     },
     "Add items to context menus" : {
+
+    },
+    "Add Key" : {
 
     },
     "Add Local Tag…" : {
@@ -3592,6 +3613,9 @@
     "Add Reviewer…" : {
 
     },
+    "Add Row" : {
+
+    },
     "Add Rule" : {
 
     },
@@ -3659,6 +3683,12 @@
         }
       }
     },
+    "Add Service" : {
+
+    },
+    "Add Service…" : {
+
+    },
     "Add Source" : {
       "localizations" : {
         "ko" : {
@@ -3687,6 +3717,9 @@
           }
         }
       }
+    },
+    "Add Test User" : {
+
     },
     "Add this cached rule to the policy" : {
 
@@ -3759,6 +3792,9 @@
       }
     },
     "Add usage integration" : {
+
+    },
+    "Add User" : {
 
     },
     "Add Variable" : {
@@ -3882,6 +3918,12 @@
     "Adjust replicas" : {
 
     },
+    "Advanced Routing" : {
+
+    },
+    "Advanced…" : {
+
+    },
     "Affects %lld agents following the default: %@" : {
       "localizations" : {
         "en" : {
@@ -3988,6 +4030,9 @@
           }
         }
       }
+    },
+    "Agent Browser" : {
+
     },
     "Agent CLI Setup" : {
       "localizations" : {
@@ -4284,6 +4329,9 @@
 
     },
     "All files in this volume will be permanently deleted." : {
+
+    },
+    "All keys for this plan will be removed. Its cache will be empty." : {
 
     },
     "All metrics" : {
@@ -4765,6 +4813,9 @@
         }
       }
     },
+    "API" : {
+
+    },
     "API Key" : {
       "localizations" : {
         "ko" : {
@@ -4807,7 +4858,13 @@
     "Appearance" : {
 
     },
+    "Apple container" : {
+
+    },
     "Apple Container" : {
+
+    },
+    "Apple container · Online" : {
 
     },
     "Apple container saves this login for pulls and pushes. Registry browsing remains public." : {
@@ -4885,6 +4942,9 @@
           }
         }
       }
+    },
+    "Applies across all workspaces on this Mac. Extra threads start in order as others finish. Lowering the limit lets running threads finish." : {
+
     },
     "Apply" : {
       "localizations" : {
@@ -6546,6 +6606,9 @@
     "Browser options" : {
 
     },
+    "Browser screenshot" : {
+
+    },
     "Bucket name (include jurisdiction prefix if applicable)" : {
 
     },
@@ -6655,6 +6718,12 @@
         }
       }
     },
+    "Cache Key" : {
+
+    },
+    "Cache Options" : {
+
+    },
     "Cache read" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6664,6 +6733,9 @@
           }
         }
       }
+    },
+    "Cache unavailable" : {
+
     },
     "Cache write" : {
       "localizations" : {
@@ -6904,6 +6976,9 @@
 
     },
     "Changes stay in the draft until you save." : {
+
+    },
+    "Changing the name assigns a new URL." : {
 
     },
     "Channel" : {
@@ -7192,6 +7267,9 @@
     "Choose a collection to inspect." : {
 
     },
+    "Choose a free port for supported servers and give each web service a stable local URL." : {
+
+    },
     "Choose a frequency to replace this custom expression." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7260,6 +7338,9 @@
     "Choose a target" : {
 
     },
+    "Choose a valid variable name such as PORT. RXCODE_EXECUTION_ID is reserved." : {
+
+    },
     "Choose a voice" : {
 
     },
@@ -7325,6 +7406,9 @@
     "Choose Apple Voice" : {
 
     },
+    "Choose Avatar…" : {
+
+    },
     "Choose Chrome Folder…" : {
 
     },
@@ -7382,7 +7466,13 @@
         }
       }
     },
+    "Choose Image" : {
+
+    },
     "Choose iOS, macOS, or Web to draft from the plan with the agent or open a blank starter." : {
+
+    },
+    "Choose Local Executable…" : {
 
     },
     "Choose one" : {
@@ -7559,6 +7649,9 @@
 
     },
     "Chrome browser runtime is not installed. Download Chrome in Settings to use the Chrome engine." : {
+
+    },
+    "Chrome could not store the cookies. Try again or sign in on the site." : {
 
     },
     "Chrome for Testing" : {
@@ -7755,6 +7848,15 @@
       }
     },
     "Clear All Messages…" : {
+
+    },
+    "Clear Cache" : {
+
+    },
+    "Clear Cache?" : {
+
+    },
+    "Clear Cache…" : {
 
     },
     "Clear Cached Data" : {
@@ -8166,6 +8268,9 @@
         }
       }
     },
+    "Close Test Services" : {
+
+    },
     "Close the preview in the other RxCode window before choosing a new window." : {
 
     },
@@ -8513,6 +8618,9 @@
           }
         }
       }
+    },
+    "Column name" : {
+
     },
     "Column options" : {
       "localizations" : {
@@ -8930,6 +9038,9 @@
     "Configure %@ Options" : {
 
     },
+    "Configure a local image, port and persistent volume for this plan." : {
+
+    },
     "Configure a summarization provider in Settings to generate a commit message." : {
 
     },
@@ -8986,6 +9097,12 @@
 
     },
     "Configure Planner and Reviewers…" : {
+
+    },
+    "Configure Service" : {
+
+    },
+    "Configure Service…" : {
 
     },
     "Configure the planner and reviewers before running this task." : {
@@ -9260,6 +9377,9 @@
     "Connecting" : {
 
     },
+    "Connecting to Agent Browser…" : {
+
+    },
     "Connecting…" : {
       "localizations" : {
         "ko" : {
@@ -9317,6 +9437,9 @@
     "Container Action Failed" : {
 
     },
+    "Container Logs" : {
+
+    },
     "Container mounts" : {
 
     },
@@ -9324,6 +9447,9 @@
 
     },
     "Container Stopped" : {
+
+    },
+    "Container TCP port" : {
 
     },
     "Container Unavailable" : {
@@ -9613,6 +9739,9 @@
       }
     },
     "Copy Logs" : {
+
+    },
+    "Copy service URL" : {
 
     },
     "Copy the selected text" : {
@@ -9997,6 +10126,9 @@
 
     },
     "Create a stopped container using the new image defaults. The original stays intact for rollback." : {
+
+    },
+    "Create a table or import a copy of a SQLite database." : {
 
     },
     "Create a token on Hugging Face…" : {
@@ -10627,6 +10759,9 @@
     "Current iteration" : {
 
     },
+    "Current key expires in %lld seconds." : {
+
+    },
     "Current name" : {
 
     },
@@ -10693,6 +10828,9 @@
           }
         }
       }
+    },
+    "Custom Command" : {
+
     },
     "Custom context menus" : {
       "localizations" : {
@@ -10866,6 +11004,9 @@
     "Daily Workspace Report…" : {
 
     },
+    "Damaged cache files for this plan will be deleted. The server will start with an empty cache." : {
+
+    },
     "Dark appearance" : {
       "localizations" : {
         "ko" : {
@@ -10881,6 +11022,9 @@
           }
         }
       }
+    },
+    "Database Error" : {
+
     },
     "Database for %@" : {
 
@@ -11579,6 +11723,12 @@
         }
       }
     },
+    "Delete Key" : {
+
+    },
+    "Delete Key…" : {
+
+    },
     "Delete Local Voice Model?" : {
 
     },
@@ -11695,6 +11845,12 @@
     "Delete Relationship…" : {
 
     },
+    "Delete Row" : {
+
+    },
+    "Delete Row…" : {
+
+    },
     "Delete Schedule" : {
 
     },
@@ -11764,6 +11920,9 @@
     "Delete temporary files?" : {
 
     },
+    "Delete test user?" : {
+
+    },
     "Delete the generated briefing for %@ on %@ from %@? Thread summaries will remain available." : {
       "localizations" : {
         "en" : {
@@ -11817,6 +11976,9 @@
 
     },
     "Delete this memory?" : {
+
+    },
+    "Delete this row from %@?" : {
 
     },
     "Delete this schedule?" : {
@@ -12355,6 +12517,9 @@
     "Disable" : {
 
     },
+    "Disable Cache" : {
+
+    },
     "Disable globally" : {
       "localizations" : {
         "ko" : {
@@ -12810,6 +12975,9 @@
     "Download Chrome below to activate the Chrome engine. WebKit is used until Chrome is ready." : {
 
     },
+    "Download failed" : {
+
+    },
     "Download Flowcy Lint" : {
 
     },
@@ -12939,6 +13107,9 @@
           }
         }
       }
+    },
+    "Downloading Valkey…" : {
+
     },
     "Downloading…" : {
 
@@ -13394,6 +13565,9 @@
     "Edit integration…" : {
 
     },
+    "Edit Key" : {
+
+    },
     "Edit Members…" : {
 
     },
@@ -13476,6 +13650,9 @@
     "Edit Reviewer" : {
 
     },
+    "Edit Row" : {
+
+    },
     "Edit Schedule" : {
       "localizations" : {
         "zh-Hans" : {
@@ -13528,6 +13705,9 @@
         }
       }
     },
+    "Edit Service" : {
+
+    },
     "Edit Source…" : {
 
     },
@@ -13566,6 +13746,9 @@
           }
         }
       }
+    },
+    "Edit Test User" : {
+
     },
     "Edit this card view" : {
 
@@ -13894,6 +14077,9 @@
     "Enable RxCode in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen RxCode." : {
 
     },
+    "Enable this if your server rejects requests to its assigned hostname." : {
+
+    },
     "Enable this server in Settings → MCP." : {
 
     },
@@ -13950,6 +14136,9 @@
           }
         }
       }
+    },
+    "End browser session" : {
+
     },
     "End Call" : {
 
@@ -14040,11 +14229,24 @@
         }
       }
     },
+    "Enter a port from 1 to 65535 or leave it empty." : {
+
+    },
     "Enter a provider voice ID" : {
 
     },
     "Enter a repository with an optional tag or SHA-256 digest, without a URL scheme." : {
 
+    },
+    "Enter a valid %@ for %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enter a valid %1$@ for %2$@."
+          }
+        }
+      }
     },
     "Enter a valid web address" : {
 
@@ -14143,6 +14345,9 @@
       }
     },
     "Environment credentials" : {
+
+    },
+    "Environment Variable" : {
 
     },
     "Environments" : {
@@ -14535,6 +14740,19 @@
           }
         }
       }
+    },
+    "Expired %lld · Unreadable %lld · Unsupported %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Expired %1$lld · Unreadable %2$lld · Unsupported %3$lld"
+          }
+        }
+      }
+    },
+    "Expires after (ms)" : {
+
     },
     "Expires in %d:%02d" : {
       "localizations" : {
@@ -15530,6 +15748,9 @@
           }
         }
       }
+    },
+    "For commands that start several servers, map each listening port to a unique name. Keep that name when changing the port to preserve the bookmark." : {
+
     },
     "For example, every weekday at 9 AM" : {
       "localizations" : {
@@ -17046,7 +17267,7 @@
     "Import the extensions you use in Chrome, or add an unpacked folder, .crx, or .zip file." : {
 
     },
-    "Imported %lld cookies" : {
+    "Import…" : {
 
     },
     "Imported extensions keep the permissions they have in Chrome. RxCode runs them with WebKit, so some Chrome-only features may not work." : {
@@ -17151,6 +17372,9 @@
 
     },
     "In-App Browser Engine" : {
+
+    },
+    "Inactive" : {
 
     },
     "Inactive chats are moved to the archive automatically. Pinned chats are never auto-archived." : {
@@ -17475,6 +17699,9 @@
           }
         }
       }
+    },
+    "Install and start Apple container in the IDE’s Containers window, then refresh. Your other test services remain available." : {
+
     },
     "Install Client" : {
 
@@ -18517,6 +18744,9 @@
     "Leave the database blank for organization usage in the current billing period, or enter a database for its usage over the last 30 days." : {
 
     },
+    "Leave the password blank to keep it. Changing it signs out this user." : {
+
+    },
     "Left in 5h" : {
       "localizations" : {
         "zh-Hans" : {
@@ -18825,6 +19055,9 @@
 
     },
     "Listening" : {
+
+    },
+    "Listening Port" : {
 
     },
     "Live" : {
@@ -19326,6 +19559,9 @@
         }
       }
     },
+    "Local Services" : {
+
+    },
     "Local Speech Recognition" : {
 
     },
@@ -19333,6 +19569,9 @@
 
     },
     "Local tags for this digest" : {
+
+    },
+    "Local TCP port" : {
 
     },
     "Local voice" : {
@@ -19380,6 +19619,9 @@
       }
     },
     "Looked up on the next run" : {
+
+    },
+    "Looking for a local HTTP service…" : {
 
     },
     "Looking for the window…" : {
@@ -20014,6 +20256,16 @@
     "Marketplace" : {
 
     },
+    "Matched %lld · Readable %lld · Converted %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Matched %1$lld · Readable %2$lld · Converted %3$lld"
+          }
+        }
+      }
+    },
     "Matched on title" : {
       "localizations" : {
         "ko" : {
@@ -20052,6 +20304,12 @@
           }
         }
       }
+    },
+    "Maximum concurrent threads" : {
+
+    },
+    "Maximum Concurrent Threads" : {
+
     },
     "Maximum exchange turns: %lld" : {
 
@@ -20887,6 +21145,9 @@
         }
       }
     },
+    "Named Services" : {
+
+    },
     "Namespace" : {
 
     },
@@ -21159,6 +21420,9 @@
     "New name" : {
 
     },
+    "New password" : {
+
+    },
     "New Project" : {
       "localizations" : {
         "ko" : {
@@ -21260,6 +21524,9 @@
 
     },
     "New tab (⌘T)" : {
+
+    },
+    "New Table" : {
 
     },
     "New tag" : {
@@ -21674,6 +21941,9 @@
     "No branches yet" : {
 
     },
+    "No cache keys" : {
+
+    },
     "No card views" : {
 
     },
@@ -21807,6 +22077,9 @@
 
     },
     "No containers use this volume." : {
+
+    },
+    "No cookies matched this profile and site selection." : {
 
     },
     "No custom Git sources" : {
@@ -22086,6 +22359,9 @@
     "No Events Available" : {
 
     },
+    "No expiry" : {
+
+    },
     "No Extension Panels" : {
 
     },
@@ -22230,6 +22506,9 @@
 
     },
     "No Matching Findings" : {
+
+    },
+    "No matching keys" : {
 
     },
     "No Matching Lines" : {
@@ -22819,6 +23098,9 @@
         }
       }
     },
+    "No rows" : {
+
+    },
     "No Rules" : {
 
     },
@@ -23062,6 +23344,9 @@
     "No Tab Selected" : {
 
     },
+    "No tables" : {
+
+    },
     "No tags in this view." : {
       "localizations" : {
         "zh-Hans" : {
@@ -23159,6 +23444,9 @@
       }
     },
     "No Temporary Files" : {
+
+    },
+    "No Test Users" : {
 
     },
     "No textual changes" : {
@@ -23692,6 +23980,12 @@
         }
       }
     },
+    "NULL" : {
+
+    },
+    "Nullable" : {
+
+    },
     "OAuth" : {
 
     },
@@ -23998,6 +24292,9 @@
       }
     },
     "Open details in a sheet" : {
+
+    },
+    "Open direct" : {
 
     },
     "Open Document…" : {
@@ -24962,6 +25259,9 @@
     "Participants" : {
 
     },
+    "Pass the selected port to the main command through %@. Change the variable in Advanced." : {
+
+    },
     "Passed" : {
 
     },
@@ -24974,6 +25274,9 @@
           }
         }
       }
+    },
+    "Password" : {
+
     },
     "Pause" : {
       "localizations" : {
@@ -25228,6 +25531,9 @@
 
     },
     "Permissions: %lld" : {
+
+    },
+    "Persistent data path" : {
 
     },
     "Personal access token" : {
@@ -25590,6 +25896,9 @@
         }
       }
     },
+    "PORT" : {
+
+    },
     "Port Forwarding Stopped" : {
 
     },
@@ -25646,6 +25955,9 @@
           }
         }
       }
+    },
+    "Preferred Port" : {
+
     },
     "Preparing export…" : {
 
@@ -25811,6 +26123,9 @@
     "Previews and speech use your Flowcy account allowance." : {
 
     },
+    "Previous" : {
+
+    },
     "Previous Page" : {
 
     },
@@ -25860,6 +26175,9 @@
 
     },
     "Process" : {
+
+    },
+    "Products" : {
 
     },
     "Profile" : {
@@ -26314,6 +26632,9 @@
     "Pull an image from Discover or open a registry reference." : {
 
     },
+    "Pull an image in the IDE’s Containers window, then refresh." : {
+
+    },
     "Pull and Push" : {
 
     },
@@ -26463,6 +26784,9 @@
           }
         }
       }
+    },
+    "Queued · #%lld in line" : {
+
     },
     "Queued (%lld)" : {
       "localizations" : {
@@ -26732,6 +27056,9 @@
     "Read your browsing activity" : {
 
     },
+    "Read-only" : {
+
+    },
     "Read-only command." : {
 
     },
@@ -26882,6 +27209,9 @@
           }
         }
       }
+    },
+    "Recent server log" : {
+
     },
     "Recheck Accessibility Access" : {
 
@@ -27614,6 +27944,9 @@
     "Remove all queued comments?" : {
 
     },
+    "Remove and Delete Files" : {
+
+    },
     "Remove attachment" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -27624,6 +27957,9 @@
           }
         }
       }
+    },
+    "Remove Column" : {
+
     },
     "Remove Delay" : {
       "localizations" : {
@@ -27682,6 +28018,9 @@
 
     },
     "Remove Local Image…" : {
+
+    },
+    "Remove Mapping…" : {
 
     },
     "Remove MCP server?" : {
@@ -27760,6 +28099,9 @@
     "Remove saved credentials for this server?" : {
 
     },
+    "Remove service and delete its files?" : {
+
+    },
     "Remove Source…" : {
 
     },
@@ -27801,6 +28143,9 @@
           }
         }
       }
+    },
+    "Remove the mapping for %@?" : {
+
     },
     "Remove the runner and Swift helper from this Mac. Your rules will be kept." : {
 
@@ -28266,6 +28611,9 @@
     "Requires accepting the model's terms on Hugging Face" : {
 
     },
+    "Rerun" : {
+
+    },
     "Researcher, Planner, Inbox Helper…" : {
 
     },
@@ -28314,6 +28662,18 @@
     "Reset %@ to Here" : {
 
     },
+    "Reset Cache Data" : {
+
+    },
+    "Reset Cache Data?" : {
+
+    },
+    "Reset Cache Data…" : {
+
+    },
+    "Reset Database" : {
+
+    },
     "Reset Defaults" : {
 
     },
@@ -28344,6 +28704,15 @@
           }
         }
       }
+    },
+    "Reset Test Users" : {
+
+    },
+    "Reset Test Users?" : {
+
+    },
+    "Reset Test Users…" : {
+
     },
     "Reset thinking level" : {
 
@@ -28499,6 +28868,9 @@
         }
       }
     },
+    "Restart" : {
+
+    },
     "Restart Apple container?" : {
 
     },
@@ -28512,6 +28884,9 @@
 
     },
     "Restarts" : {
+
+    },
+    "Restore an empty account list for this plan. All test users will be signed out." : {
 
     },
     "Restore Avatar" : {
@@ -28611,6 +28986,9 @@
     "Retry Account Check" : {
 
     },
+    "Retry Download" : {
+
+    },
     "Retry Loading Categories" : {
 
     },
@@ -28621,6 +28999,9 @@
 
     },
     "Retry portrait generation" : {
+
+    },
+    "Retry Start" : {
 
     },
     "Retry Sync" : {
@@ -28898,6 +29279,9 @@
     "Rewording commit…" : {
 
     },
+    "Rewrite Host to localhost" : {
+
+    },
     "Right-click a scene to comment on it, or describe a change here." : {
 
     },
@@ -28945,12 +29329,25 @@
         }
       }
     },
+    "Routing" : {
+
+    },
     "Row" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "行"
+          }
+        }
+      }
+    },
+    "Rows %lld–%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rows %1$lld–%2$lld"
           }
         }
       }
@@ -29163,6 +29560,9 @@
       }
     },
     "Running on %@" : {
+
+    },
+    "Running on port %@" : {
 
     },
     "Running swift build" : {
@@ -29423,6 +29823,9 @@
     "RxCode Auto Review" : {
 
     },
+    "RxCode can choose another port if this one is busy. Ports set explicitly in the command take precedence." : {
+
+    },
     "RxCode couldn’t open its data folder" : {
 
     },
@@ -29640,6 +30043,9 @@
       }
     },
     "Save & Use" : {
+
+    },
+    "Save Baseline" : {
 
     },
     "Save Comment" : {
@@ -30301,6 +30707,9 @@
           }
         }
       }
+    },
+    "Search keys" : {
+
     },
     "Search MCP servers" : {
 
@@ -31209,6 +31618,16 @@
         }
       }
     },
+    "Sent %lld to Chrome · Skipped %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sent %1$lld to Chrome · Skipped %2$lld"
+          }
+        }
+      }
+    },
     "Sent by you" : {
       "localizations" : {
         "zh-Hans" : {
@@ -31237,6 +31656,9 @@
           }
         }
       }
+    },
+    "Server" : {
+
     },
     "Server details" : {
 
@@ -31277,6 +31699,9 @@
       }
     },
     "Service" : {
+
+    },
+    "Service name" : {
 
     },
     "Session expired" : {
@@ -31348,6 +31773,9 @@
           }
         }
       }
+    },
+    "Set to Unlimited" : {
+
     },
     "Set up" : {
       "localizations" : {
@@ -31616,6 +32044,18 @@
 
     },
     "Share screen with paired phones" : {
+
+    },
+    "Share Tab" : {
+
+    },
+    "Share Tab with Agent?" : {
+
+    },
+    "Share tab with the agent in this thread" : {
+
+    },
+    "Share with Agent" : {
 
     },
     "Shared" : {
@@ -33134,6 +33574,9 @@
     "Some migrated ACP clients need attention" : {
 
     },
+    "Some sites require a new sign-in even after import." : {
+
+    },
     "Something Went Wrong" : {
 
     },
@@ -33360,6 +33803,9 @@
 
     },
     "Starting agent…" : {
+
+    },
+    "Starting cache…" : {
 
     },
     "Starting download…" : {
@@ -34126,6 +34572,12 @@
     "System Google Chrome" : {
 
     },
+    "Table name" : {
+
+    },
+    "Tables" : {
+
+    },
     "Tabs" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -34167,6 +34619,9 @@
       }
     },
     "Tags (comma separated)" : {
+
+    },
+    "Take Over" : {
 
     },
     "Taking a photo" : {
@@ -34536,6 +34991,9 @@
         }
       }
     },
+    "Temporary direct address" : {
+
+    },
     "Temporary Files" : {
 
     },
@@ -34587,6 +35045,9 @@
 
     },
     "Test Microphone…" : {
+
+    },
+    "Test Services" : {
 
     },
     "Test Speaker" : {
@@ -34642,6 +35103,9 @@
           }
         }
       }
+    },
+    "The agent in this thread can read, control and capture “%@” until you take over. This replaces its current browser session." : {
+
     },
     "The agent is working on this task" : {
       "localizations" : {
@@ -34842,6 +35306,9 @@
         }
       }
     },
+    "The browser engine changed during import. No tab was reloaded." : {
+
+    },
     "The chat has no readable messages, or the AI could not generate a task description. Try again later." : {
       "localizations" : {
         "zh-Hans" : {
@@ -34933,6 +35400,12 @@
       }
     },
     "The destination opens with its existing records. Records and retry receipts stay in the previous database." : {
+
+    },
+    "The destination page changed. Reload it to use the imported cookies." : {
+
+    },
+    "The destination tab closed during import. No other tab was reloaded." : {
 
     },
     "The downloaded Chrome archive did not contain the Chrome executable." : {
@@ -35410,6 +35883,12 @@
     "The setup agent is reading this model's README…" : {
 
     },
+    "The site could not reload. Try refreshing the page." : {
+
+    },
+    "The site denied access (HTTP %lld). Sign in again." : {
+
+    },
     "The story will be removed. Its tasks will remain on the board." : {
       "localizations" : {
         "zh-Hans" : {
@@ -35529,6 +36008,9 @@
     "The writable layer, custom commands, environment, resource settings, networks, and routes are not copied." : {
 
     },
+    "Their active preview sessions will end." : {
+
+    },
     "Theme" : {
       "localizations" : {
         "en" : {
@@ -35643,9 +36125,6 @@
           }
         }
       }
-    },
-    "Thinking level" : {
-
     },
     "Thinking Level" : {
       "localizations" : {
@@ -35859,6 +36338,9 @@
     "This job no longer exists." : {
 
     },
+    "This key expired. Create a new key to continue." : {
+
+    },
     "This Mac" : {
       "localizations" : {
         "ko" : {
@@ -35941,6 +36423,9 @@
 
     },
     "This passage was added." : {
+
+    },
+    "This permanently deletes %@ and its saved volume. Stop it instead to keep the files." : {
 
     },
     "This permanently deletes the group and its message history." : {
@@ -36028,6 +36513,9 @@
         }
       }
     },
+    "This removes the key and its value from this plan’s cache." : {
+
+    },
     "This removes the saved login from Apple container for all apps on this Mac using your account." : {
 
     },
@@ -36085,6 +36573,9 @@
 
     },
     "This server has not advertised any tools." : {
+
+    },
+    "This service may receive a different URL the next time it runs." : {
 
     },
     "This session will be deleted. This action cannot be undone." : {
@@ -36152,6 +36643,9 @@
 
     },
     "This Thread’s Changes" : {
+
+    },
+    "This type is read-only." : {
 
     },
     "This unregisters %@ from the docs service and removes its indexed documents. The repo's files are not affected." : {
@@ -36873,6 +37367,9 @@
         }
       }
     },
+    "Unlimited" : {
+
+    },
     "Unlink" : {
 
     },
@@ -37295,13 +37792,16 @@
     "Use" : {
 
     },
-    "Use %@" : {
-
-    },
     "Use %@ Defaults" : {
 
     },
+    "Use %@ if your browser can’t resolve .localhost" : {
+
+    },
     "Use + in the toolbar to add a project." : {
+
+    },
+    "Use $RXCODE_PORT in the command to pass the selected port to your server." : {
 
     },
     "Use 2–63 letters, digits, dots, underscores or hyphens. Start with a letter or digit." : {
@@ -37334,6 +37834,9 @@
           }
         }
       }
+    },
+    "Use a test password only." : {
+
     },
     "Use a token with read access instead of signing in in the browser. It is stored in your Keychain." : {
 
@@ -37452,6 +37955,9 @@
       }
     },
     "Use Tags or open an exact image reference." : {
+
+    },
+    "Use the command’s own port settings and skip service discovery." : {
 
     },
     "Use the filter button to hide providers or limits. Your choice is remembered." : {
@@ -37894,6 +38400,16 @@
         }
       }
     },
+    "Verified %lld in WebKit · Skipped %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Verified %1$lld in WebKit · Skipped %2$lld"
+          }
+        }
+      }
+    },
     "Verified by RxCode" : {
 
     },
@@ -37915,6 +38431,9 @@
           }
         }
       }
+    },
+    "Verifying and installing Valkey…" : {
+
     },
     "Verifying and publishing the model…" : {
 
@@ -38213,6 +38732,9 @@
     "Views an agent opens in a dialog in this thread appear here." : {
 
     },
+    "Views and tables without a reliable primary key are read-only." : {
+
+    },
     "Voice" : {
 
     },
@@ -38345,6 +38867,9 @@
     "Waiting for sound" : {
 
     },
+    "Waiting for the service to reconnect…" : {
+
+    },
     "Waiting for usage data" : {
 
     },
@@ -38365,6 +38890,9 @@
 
     },
     "Warnings (%lld)" : {
+
+    },
+    "Watch Agent Browser" : {
 
     },
     "Watch repositories, set scan schedules, and review scan history and pull requests." : {
@@ -38416,6 +38944,9 @@
 
     },
     "WebKit (Built-in)" : {
+
+    },
+    "WebKit could not verify %lld cookies with their original attributes." : {
 
     },
     "Website" : {

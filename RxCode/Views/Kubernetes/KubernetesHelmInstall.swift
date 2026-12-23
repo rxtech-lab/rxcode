@@ -42,12 +42,6 @@ struct HelmInstallView: View {
     private let initialNamespace: String
     private let initialVersion: String
 
-    private enum Tab: String, CaseIterable, Identifiable {
-        case yaml = "Values YAML"
-        case form = "Form"
-        var id: Self { self }
-    }
-
     @State private var versions: [Helm.Chart] = []
     @State private var version: String
     @State private var namespace: String
@@ -57,8 +51,8 @@ struct HelmInstallView: View {
     @State private var repository: Helm.Repository?
     @State private var repositoryError: String?
 
-    @State private var yaml: String
-    @State private var hasYAML: Bool
+    @State var yaml: String
+    @State var hasYAML: Bool
     @State private var defaults: String?
     @State private var replaceYAMLOnLoad = false
     @State private var loadingValues = false
@@ -66,10 +60,10 @@ struct HelmInstallView: View {
     @State private var pendingVersion: String?
     @State private var readmes: [String: String] = [:]
 
-    @State private var tab = Tab.yaml
-    @State private var form: HelmValuesForm?
+    @State var tab = Tab.yaml
+    @State var form: HelmValuesForm?
     @State private var schema: JSONSchema?
-    @State private var formData: FormData
+    @State var formData: FormData
     @State private var aiModel: GeneralAIModel = .taskAgent
     @State private var showsGenerate = false
     @State private var showsAutoFill = false
@@ -506,62 +500,6 @@ struct HelmInstallView: View {
     private func suggestCreateNamespace() {
         guard !namespaces.isEmpty, Helm.validNamespace(namespace) else { return }
         createNamespace = !namespaces.contains(namespace)
-    }
-
-    // MARK: - Form ↔ YAML
-
-    private func formLeaves() -> [[String]: JSONValue] {
-        guard let data = try? JSONEncoder().encode(formData),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return [:] }
-        return HelmValuesYAML.flatten(value)
-    }
-
-    /// Form values coerced to their field types, limited to the form's fields.
-    private func typedFormValues() -> [[String]: JSONValue] {
-        guard let form else { return [:] }
-        let leaves = formLeaves()
-        var result: [[String]: JSONValue] = [:]
-        for field in form.fields {
-            if let value = leaves[field.path], let typed = HelmValuesForm.coerce(value, to: field.type) {
-                result[field.path] = typed
-            }
-        }
-        return result
-    }
-
-    private func setForm(_ leaves: [[String]: JSONValue]) {
-        let json = HelmValuesYAML.format(HelmValuesYAML.nest(leaves))
-        if let value = try? FormData.fromJSONString(json), value != formData { formData = value }
-    }
-
-    /// Loads the YAML's current values into the form.
-    private func seedForm() {
-        guard let form else { return }
-        var leaves = formLeaves()
-        let fromYAML = HelmValuesYAML.values(at: form.fields.map(\.path), in: yaml)
-        for field in form.fields {
-            if let value = fromYAML[field.path], let typed = HelmValuesForm.coerce(value, to: field.type) {
-                leaves[field.path] = typed
-            }
-        }
-        setForm(leaves)
-    }
-
-    private func syncFormToYAML() {
-        guard tab == .form, form != nil, hasYAML else { return }
-        let updated = HelmValuesYAML.apply(typedFormValues(), to: yaml).yaml
-        if updated != yaml { yaml = updated }
-    }
-
-    /// Form values the YAML has no line for, minus unchanged defaults.
-    private func overrides() -> [[String]: JSONValue] {
-        guard let form else { return [:] }
-        let missing = HelmValuesYAML.apply(typedFormValues(), to: yaml).missing
-        return missing.filter { path, value in
-            if value == .string("") { return false }
-            guard let field = form.fields.first(where: { $0.path == path }) else { return false }
-            return field.defaultValue.flatMap { HelmValuesForm.coerce($0, to: field.type) } != value
-        }
     }
 
     // MARK: - Agent

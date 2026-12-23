@@ -1,6 +1,45 @@
+import Foundation
 import RxCodeCore
 
 extension AppState {
+    func selectedThemeDidChange() {
+        workspaceDefaults.set(selectedTheme.rawValue, for: "selectedTheme")
+        ThemeStore.shared.current = selectedTheme
+        themeRevision += 1
+    }
+
+    func fontSizeAdjustmentDidChange() {
+        workspaceDefaults.set(fontSizeAdjustment, for: "fontSizeAdjustment")
+        ThemeStore.shared.fontSizeAdjustment = fontSizeAdjustment
+        themeRevision += 1
+    }
+
+    func messageFontSizeAdjustmentDidChange() {
+        workspaceDefaults.set(messageFontSizeAdjustment, for: "messageFontSizeAdjustment")
+        ThemeStore.shared.messageFontSizeAdjustment = messageFontSizeAdjustment
+        themeRevision += 1
+    }
+
+    func notificationsEnabledDidChange() {
+        workspaceDefaults.set(notificationsEnabled, for: "notificationsEnabled")
+        if notificationsEnabled != notificationRouting.isEnabled(.responseComplete) {
+            notificationRouting[.responseComplete] = notificationsEnabled ? .all : []
+        }
+    }
+
+    func notificationRoutingDidChange() {
+        workspaceDefaults.set(notificationRouting.storageValue, for: NotificationRouting.defaultsKey)
+        NotificationService.shared.routing = notificationRouting
+        let responseEnabled = notificationRouting.isEnabled(.responseComplete)
+        if notificationsEnabled != responseEnabled { notificationsEnabled = responseEnabled }
+    }
+
+    func autoPreviewSettingsDidChange() {
+        if let data = try? JSONEncoder().encode(autoPreviewSettings) {
+            workspaceDefaults.set(data, for: AppState.autoPreviewSettingsKey)
+        }
+    }
+
     func increaseFontSize() {
         guard fontSizeAdjustment < ThemeStore.maxFontSizeAdjustment else { return }
         fontSizeAdjustment += 1

@@ -102,12 +102,9 @@ struct OnboardingView: View {
                     handleScan(result)
                 }
                 .ignoresSafeArea()
-                .background(Color.black)
                 .navigationTitle("Scan QR")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(.black, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(.dark, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -117,11 +114,9 @@ struct OnboardingView: View {
                             Image(systemName: "xmark")
                                 .font(.body.weight(.semibold))
                         }
-                        .tint(.white)
                     }
                 }
             }
-            .preferredColorScheme(.dark)
             .mobileSheetPresentation()
         }
         .photosPicker(

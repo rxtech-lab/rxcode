@@ -12,7 +12,8 @@ extension MobileChatView {
                 navigationTitleView
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MobileActionMenu {
+                    MobileGitHubActions(links: threadGitHubLinks)
                     Button {
                         showingBrowser = true
                     } label: {
@@ -63,6 +64,8 @@ extension MobileChatView {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
+                .stableMenu(for: sessionID, currentProjectID, isCodeReviewThread, threadHasFileChanges,
+                                threadGitHubLinks)
                 .accessibilityLabel("Thread actions")
             }
         }
@@ -111,6 +114,13 @@ extension MobileChatView {
         }
         let done = todos.filter { $0.status == .completed }.count
         return "\(title). Todos, \(done) of \(todos.count) complete. Tap to view todos and thread summary."
+    }
+
+    private var threadGitHubLinks: MobileGitHubLinks? {
+        guard let session = state.sessionSummary(sessionID: sessionID),
+              let project = state.projects.first(where: { $0.id == session.projectId }) else { return nil }
+        return MobileGitHubLinks(repository: project.gitHubRepo, status: state.ciStatusByProject[project.id],
+                                 branch: state.projectBranches[project.id], session: session)
     }
 
     /// A real, persisted thread the desktop can act on — excludes drafts.

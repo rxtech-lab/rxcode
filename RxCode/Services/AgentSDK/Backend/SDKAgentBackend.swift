@@ -184,7 +184,10 @@ actor SDKAgentBackend: AgentBackend {
             return
         }
 
-        let bridge = AgentEventBridge(acpClientID: resolved.acpClientID, countAssistantRounds: provider == .flowcy)
+        let bridge = AgentEventBridge(
+            acpClientID: resolved.acpClientID, countAssistantRounds: provider == .flowcy,
+            monitorsCodex: provider == .codex && !request.isEphemeral && !request.planMode && request.toolPolicy.role == .direct
+        )
         let tracksLivePermissions = !request.isEphemeral && provider != .localAgent
         turns[request.streamId] = Turn(bridge: bridge, client: resolved.client, tracksLivePermissions: tracksLivePermissions)
         let mode = tracksLivePermissions
@@ -207,6 +210,14 @@ actor SDKAgentBackend: AgentBackend {
                 }
             }
             for translated in bridge.translate(event) {
+                // The SDK omits the MCP item's pluginId. Isolated turns verify
+                // the bundled plugin at startup. In additive chats an identically
+                // named MCP server must not trigger capture without user consent.
+                if case .computerUseWindows(let windows) = translated,
+                   windows.contains(where: { $0.nativeTarget != nil }), !request.isolatesClientMCP,
+                   !(await permissionServer.hasComputerUseGrant(sessionID: request.clientSessionKey)) {
+                    continue
+                }
                 // Codex releases its native thread writer at SDK stream completion.
                 // Publishing the result earlier lets an immediate retry race process exit.
                 if provider == .codex, case .result(let result) = translated, !result.isTaskNotification {
@@ -252,6 +263,13 @@ actor SDKAgentBackend: AgentBackend {
                         return result["isError"]?.boolValue == true ? .error(result.prettyJSONString) : .text(result.prettyJSONString)
                     }
                     let blocks = result["content"]?.arrayValue ?? []
+                    // The local SDK accepts text results only. Keep browser DOM and tab IDs intact
+                    // without putting image bytes into the text context.
+                    if tool.name.hasPrefix("ide__browser_") {
+                        if blocks.isEmpty { return .text(result.prettyJSONString) }
+                        let status = blocks.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+                        return .text(status.isEmpty ? "Screenshot captured. Use browser_inspect for page content." : status)
+                    }
                     let text = blocks.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
                     return result["isError"]?.boolValue == true ? .error(text) : .text(text)
                 }

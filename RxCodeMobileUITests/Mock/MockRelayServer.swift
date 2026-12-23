@@ -32,8 +32,8 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     let desktopIdentity: DeviceIdentity
     var desktopPublicKeyHex: String { desktopIdentity.publicKeyHex }
 
-    private let settings: MobileSettingsSnapshot?
-    private var baseFixtures: MockFixtures
+    let settings: MobileSettingsSnapshot?
+    private(set) var baseFixtures: MockFixtures
     private let queue = DispatchQueue(label: "com.idealapp.RxCodeMobile.MockRelayServer")
 
     private var listener: NWListener?
@@ -48,11 +48,11 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     // fixture rows — they ride along in every snapshot from then on so the
     // mobile app sees a stable thread on subsequent refreshes/subscribes,
     // letting tests assert the chat view stays populated after creation.
-    private var dynamicSessions: [SessionSummary] = []
-    private var dynamicThreadSummaries: [MobileThreadSummary] = []
-    private var dynamicMessagesBySession: [String: [ChatMessage]] = [:]
+    var dynamicSessions: [SessionSummary] = []
+    var dynamicThreadSummaries: [MobileThreadSummary] = []
+    var dynamicMessagesBySession: [String: [ChatMessage]] = [:]
     private var editsBySession: [String: [SyncFileEdit]] = [:]
-    private var chatSelections: [String: MobileChatModel] = [:]
+    private(set) var chatSelections: [String: MobileChatModel] = [:]
     func chatSelection(in sessionID: String) -> MobileChatModel? { queue.sync { chatSelections[sessionID] } }
     private var newSessionRequest: NewSessionRequestPayload?
     var latestNewSessionRequest: NewSessionRequestPayload? { queue.sync { newSessionRequest } }
@@ -76,21 +76,46 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     private var debateMessages: [DebateMessage] = []
     private var debateVersions: [DebatePlanVersion] = []
     private var debateImplementations: [String] = []
-    private var newSessionCounter = 0
+    var newSessionCounter = 0
     private var confirmationDecisions: [String: ConfirmationDecisionPayload] = [:]
+    private var browserRequests: [BrowserFeedRequest] = []
+    var receivedBrowserRequests: [BrowserFeedRequest] { queue.sync { browserRequests } }
+
+    func sendBrowserUpdate(_ update: BrowserFeedUpdate) {
+        queue.sync {
+            guard let connection else { return }
+            send(.browserFeedUpdate(update), on: connection)
+        }
+    }
+
     private var screenRequests: [ScreenShareRequestPayload] = []
     private var screenInputs: [RemoteInputPayload] = []
     private var screenFrameAcks: [ScreenFrameAckPayload] = []
+    private var staticScreenFrame: ScreenFramePayload?
 
     var receivedScreenRequests: [ScreenShareRequestPayload] { queue.sync { screenRequests } }
     var receivedScreenInputs: [RemoteInputPayload] { queue.sync { screenInputs } }
     var receivedScreenFrameAcks: [ScreenFrameAckPayload] { queue.sync { screenFrameAcks } }
 
-    func sendScreenState(_ state: ScreenShareStatePayload, frame: ScreenFramePayload? = nil) {
+    func sendScreenState(_ state: ScreenShareStatePayload, frame: ScreenFramePayload? = nil, refreshStaticFrame: Bool = false) {
         queue.sync {
             guard let connection else { return }
             send(.screenShareState(state), on: connection)
-            if let frame { send(.screenFrame(frame), on: connection) }
+            if let frame {
+                staticScreenFrame = refreshStaticFrame ? frame : nil
+                send(.screenFrame(frame), on: connection)
+            }
+        }
+    }
+
+    func sendComputerUseStatus(_ streamID: UUID?, in sessionID: String) {
+        queue.sync {
+            guard let connection, let original = baseFixtures.sessions.first(where: { $0.id == sessionID }) else { return }
+            let summary = SessionSummary(id: sessionID, projectId: original.projectId, title: original.title,
+                                         updatedAt: .now, isPinned: false, isArchived: false,
+                                         isStreaming: streamID != nil, computerUseStreamID: streamID)
+            send(.sessionUpdate(.init(sessionID: sessionID, kind: .statusChanged,
+                                      isStreaming: summary.isStreaming, summary: summary)), on: connection)
         }
     }
 
@@ -98,6 +123,16 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         queue.sync {
             guard let connection else { return }
             send(.confirmationQueue(.init(confirmations: prompts)), on: connection)
+        }
+    }
+
+    private(set) var projectBranches: [ProjectBranchInfo]?
+
+    func updateWorkspace(_ fixtures: MockFixtures, branches: [ProjectBranchInfo]? = nil) {
+        queue.sync {
+            baseFixtures = fixtures
+            projectBranches = branches
+            if let connection { send(.snapshot(currentSnapshot(activeSessionID: nil)), on: connection) }
         }
     }
 
@@ -120,10 +155,12 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         queue.sync { confirmationDecisions[id]?.always == true }
     }
 
-    func sendMessageUpdate(_ message: ChatMessage, in sessionID: String, kind: SessionUpdatePayload.Kind = .messageUpdated) {
+    func sendMessageUpdate(_ message: ChatMessage, in sessionID: String,
+                           kind: SessionUpdatePayload.Kind = .messageUpdated, isStreaming: Bool? = nil) {
         queue.sync {
             guard let connection else { return }
-            send(.sessionUpdate(.init(sessionID: sessionID, kind: kind, message: message)), on: connection)
+            send(.sessionUpdate(.init(sessionID: sessionID, kind: kind, message: message,
+                                      isStreaming: isStreaming)), on: connection)
         }
     }
 
@@ -343,6 +380,12 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         else { return }
 
         switch payload {
+        case .autopilotRequest(let request) where request.operation == AutopilotOp.menuForProject.rawValue:
+            guard let data = request.body,
+                  let query = try? decoder.decode(AutopilotProjectMenuBody.self, from: data) else { return }
+            let menu = AutopilotMenuResult(items: baseFixtures.projectMenus[query.projectId] ?? [])
+            send(.autopilotResult(.init(clientRequestID: request.clientRequestID, domain: request.domain,
+                                        operation: request.operation, ok: true, body: try? JSONEncoder().encode(menu))), on: connection)
         case .autopilotRequest(let request) where request.operation == AutopilotOp.updateChatModel.rawValue:
             guard let data = request.body,
                   let change = try? decoder.decode(MobileChatModelRequest.self, from: data),
@@ -368,8 +411,18 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
                     send(.voiceCall(.state(ended)), on: connection)
                 }
             }
+        case .browserFeedRequest(let request):
+            browserRequests.append(request)
         case .screenShareRequest(let request):
             screenRequests.append(request)
+            // The Mac periodically resends even an unchanged screen with a fresh sequence.
+            if request.action == .keepAlive, let frame = staticScreenFrame, request.sessionID == frame.sessionID {
+                let refresh = ScreenFramePayload(sessionID: frame.sessionID, seq: frame.seq + 1,
+                                                 displayID: frame.displayID, jpeg: frame.jpeg,
+                                                 width: frame.width, height: frame.height)
+                staticScreenFrame = refresh
+                send(.screenFrame(refresh), on: connection)
+            }
         case .screenFrameAck(let ack):
             screenFrameAcks.append(ack)
         case .remoteInput(let event):
@@ -548,166 +601,8 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         }
     }
 
-    // MARK: - Snapshot assembly
-
-    private func sendAgentHub(on connection: NWConnection) {
-        if let hub = baseFixtures.agentHub {
-            send(.agentHubUpdate(.init(snapshot: hub)), on: connection)
-        }
-    }
-
-    /// Builds a `snapshot` payload reflecting the current base fixtures plus
-    /// any sessions that were created at runtime via `newSessionRequest`.
-    private func currentSnapshot(activeSessionID: String?) -> SnapshotPayload {
-        var sessions = baseFixtures.sessions + dynamicSessions
-        var usage: MobileUsageSnapshot?
-        var dashboard: UsageDashboard?
-        if let settings {
-            for index in sessions.indices {
-                sessions[index].chatModel = chatSelections[sessions[index].id] ?? MobileChatModel(
-                    provider: settings.selectedAgentProvider, model: settings.selectedModel, effort: settings.selectedEffort
-                )
-            }
-            let soon = Date.now.addingTimeInterval(7200)
-            let later = Date.now.addingTimeInterval(345600)
-            usage = MobileUsageSnapshot(
-                claudeCode: .init(fiveHourPercent: 34, sevenDayPercent: 62, fiveHourResetsAt: soon, sevenDayResetsAt: later),
-                codex: .init(fiveHourPercent: 18, sevenDayPercent: 43, fiveHourResetsAt: soon, sevenDayResetsAt: later)
-            )
-            dashboard = UsageDashboard(snapshots: [
-                .init(id: UUID(), pluginID: ACPUsageProvider.antigravity.pluginID, title: "Antigravity", scope: "", period: "",
-                      metrics: [.init("0:5h", "Gemini · 5-hour", value: 27, unit: "%", resetsAt: soon),
-                                .init("1:weekly", "Claude · Weekly", value: 56, unit: "%", resetsAt: later)])
-            ])
-        }
-        let threadSummaries = baseFixtures.threadSummaries + dynamicThreadSummaries
-        let messages = activeSessionID.flatMap { id in
-            dynamicMessagesBySession[id] ?? baseFixtures.messagesBySession[id]
-        }
-        return SnapshotPayload(
-            projects: baseFixtures.projects,
-            sessions: sessions,
-            branchBriefings: baseFixtures.branchBriefings,
-            briefingPlans: baseFixtures.briefingPlans,
-            briefingDocuments: baseFixtures.briefingDocuments,
-            usageDashboard: dashboard,
-            threadSummaries: threadSummaries,
-            settings: settings,
-            activeSessionID: activeSessionID,
-            activeSessionMessages: messages,
-            activeSessionHasMore: false,
-            projectBranches: nil,
-            usage: usage,
-            hostMetrics: nil,
-            runProfiles: nil,
-            runTasks: nil,
-            webProxy: nil,
-            voiceCalls: baseFixtures.voiceCalls
-        )
-    }
-
-    /// Materializes a fresh pending session + thread summary + canned transcript
-    /// for a `newSessionRequest`. The real desktop first exposes a temporary
-    /// pending-mobile id, then later redirects it to the agent's real session id
-    /// after the stream result arrives; the mock mirrors that so navigation
-    /// regressions around stale ids are covered.
-    private func registerNewSession(for request: NewSessionRequestPayload) -> (pendingID: String, sessionID: String) {
-        newSessionCounter += 1
-        let sessionID = "sess-new-\(newSessionCounter)"
-        let pendingID = "pending-mobile-ui-\(newSessionCounter)"
-        let now = Date(timeIntervalSince1970: 1_716_000_000)
-        let title = request.initialText?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .prefix(60)
-            .description ?? "New Thread"
-        // The briefing detail's branch is plumbed through `preferredBranch`, but
-        // the mock doesn't actually receive it on the wire — fall back to the
-        // first briefing's branch for that project so the new thread lands in
-        // the same briefing group the test is asserting against.
-        let branch = baseFixtures.branchBriefings
-            .first(where: { $0.projectId == request.projectID })?.branch ?? "main"
-
-        let session = SessionSummary(
-            id: pendingID,
-            projectId: request.projectID,
-            title: title,
-            updatedAt: now,
-            isPinned: false,
-            isArchived: false
-        )
-        let summary = MobileThreadSummary(
-            sessionId: pendingID,
-            projectId: request.projectID,
-            branch: branch,
-            title: title,
-            summary: "",
-            updatedAt: now
-        )
-        var transcript: [ChatMessage] = []
-        if let text = request.initialText, !text.isEmpty {
-            transcript.append(ChatMessage(role: .user, content: text, timestamp: now))
-        }
-        transcript.append(ChatMessage(
-            role: .assistant,
-            content: "Assistant reply inside \(title).",
-            isResponseComplete: true,
-            timestamp: now
-        ))
-
-        dynamicSessions.append(session)
-        dynamicThreadSummaries.append(summary)
-        dynamicMessagesBySession[pendingID] = transcript
-        return (pendingID, sessionID)
-    }
-
-    /// Completes the pending-mobile -> real-session transition that desktop
-    /// sends after the agent returns its authoritative id.
-    private func completeNewSessionRedirect(from pendingID: String, to sessionID: String, on connection: NWConnection) {
-        guard let pendingSession = dynamicSessions.first(where: { $0.id == pendingID }) else { return }
-        let finalSession = SessionSummary(
-            id: sessionID,
-            projectId: pendingSession.projectId,
-            title: pendingSession.title,
-            updatedAt: pendingSession.updatedAt,
-            isPinned: pendingSession.isPinned,
-            isArchived: pendingSession.isArchived,
-            isStreaming: false,
-            attention: pendingSession.attention,
-            progress: pendingSession.progress,
-            todos: pendingSession.todos,
-            queuedMessages: pendingSession.queuedMessages,
-            hasUncheckedCompletion: pendingSession.hasUncheckedCompletion
-        )
-
-        let pendingSummary = dynamicThreadSummaries.first { $0.sessionId == pendingID }
-        let finalThreadSummary = MobileThreadSummary(
-            sessionId: sessionID,
-            projectId: pendingSummary?.projectId ?? pendingSession.projectId,
-            branch: pendingSummary?.branch ?? "main",
-            title: pendingSummary?.title ?? pendingSession.title,
-            summary: pendingSummary?.summary ?? "",
-            updatedAt: pendingSummary?.updatedAt ?? pendingSession.updatedAt
-        )
-
-        dynamicSessions.removeAll { $0.id == pendingID || $0.id == sessionID }
-        dynamicSessions.append(finalSession)
-        dynamicThreadSummaries.removeAll { $0.sessionId == pendingID || $0.sessionId == sessionID }
-        dynamicThreadSummaries.append(finalThreadSummary)
-        dynamicMessagesBySession[sessionID] = dynamicMessagesBySession.removeValue(forKey: pendingID)
-
-        send(.sessionUpdate(SessionUpdatePayload(
-            sessionID: sessionID,
-            kind: .statusChanged,
-            message: nil,
-            isStreaming: false,
-            summary: finalSession,
-            previousSessionID: pendingID
-        )), on: connection)
-        send(.snapshot(currentSnapshot(activeSessionID: sessionID)), on: connection)
-    }
-
     /// Seal `payload` for the mobile peer and send it as a binary WS message.
-    private func send(_ payload: Payload, on connection: NWConnection) {
+    func send(_ payload: Payload, on connection: NWConnection) {
         guard let mobileKey = mobilePublicKey,
               let plaintext = try? JSONEncoder().encode(payload),
               let sealed = try? SessionCrypto.seal(

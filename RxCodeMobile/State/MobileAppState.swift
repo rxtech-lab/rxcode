@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Observation
 import CryptoKit
 import RxCodeCore
 import RxCodeChatKit
@@ -72,7 +73,11 @@ struct PairedDesktop: Codable, Identifiable, Equatable, Hashable {
 /// Single source of truth for the mobile app. Owns the `SyncClient`, the
 /// decoded projects/sessions/messages mirrored from the paired desktop, and
 /// the pairing flow.
+// Keep ObservableObject for existing environment injection. SwiftUI tracks
+// individual reads through Observation, so chat, telemetry and relay updates
+// do not invalidate every open menu in the workspace.
 @MainActor
+@Observable
 final class MobileAppState: ObservableObject {
     enum PairingStatus: Equatable {
         case idle
@@ -80,20 +85,26 @@ final class MobileAppState: ObservableObject {
         case failed(String)
     }
 
-    @Published var isPaired: Bool = false
-    @Published var pairedDesktopName: String = ""
-    @Published var pairedDesktopPubkey: String = ""
-    @Published var pairedDesktops: [PairedDesktop] = []
-    @Published var connectionState: RelayClient.ConnectionState = .disconnected
+    var isPaired: Bool = false
+    var pairedDesktopName: String = ""
+    var pairedDesktopPubkey: String = ""
+    var pairedDesktops: [PairedDesktop] = []
+    // Non-view subscribers still need the current value and subsequent events.
+    let connectionUpdates = CurrentValueSubject<RelayClient.ConnectionState, Never>(.disconnected)
+    let sessionUpdates = CurrentValueSubject<[SessionSummary], Never>([])
+
+    var connectionState: RelayClient.ConnectionState = .disconnected {
+        didSet { connectionUpdates.send(connectionState) }
+    }
     /// Active transport path per paired desktop (pubkey-hex → path). Runtime-only,
     /// drives the "Direct · LAN" / "Relay" badge. Absent ⇒ relay.
-    @Published var activePathByDesktop: [String: ConnectionPathKind] = [:]
+    var activePathByDesktop: [String: ConnectionPathKind] = [:]
     /// Measured direct-path handshake RTT (ms) per paired desktop. Runtime-only.
-    @Published var directRTTByDesktop: [String: Int?] = [:]
-    @Published var relayURL: URL
+    var directRTTByDesktop: [String: Int?] = [:]
+    var relayURL: URL
     private let pairingTone = MobileAgentConnectionTone()
     private var backgroundedDuringPairing = false
-    @Published var pairingStatus: PairingStatus = .idle {
+    var pairingStatus: PairingStatus = .idle {
         didSet {
             guard pairingStatus != oldValue else { return }
             if pairingStatus == .inProgress, pairedDesktops.isEmpty {
@@ -108,11 +119,12 @@ final class MobileAppState: ObservableObject {
         }
     }
 
-    @Published var projects: [Project] = [] {
+    var projects: [Project] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
-    @Published var sessions: [SessionSummary] = [] {
+    var sessions: [SessionSummary] = [] {
         didSet {
+            sessionUpdates.send(sessions)
             guard sessions != oldValue else { return }
             let start = ContinuousClock.now
             sessionListIndex = MobileSessionListIndex(sessions: sessions)
@@ -120,20 +132,31 @@ final class MobileAppState: ObservableObject {
         }
     }
     private(set) var sessionListIndex = MobileSessionListIndex()
-    @Published var branchBriefings: [MobileBranchBriefing] = [] {
+    var branchBriefings: [MobileBranchBriefing] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
-    @Published var briefingPlans: [CodingPlanActivity] = [] {
+    var briefingPlans: [CodingPlanActivity] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
-    private var cachedBriefingGroups: [GroupedBriefing]?
-    private var cachedBriefingTimeline: (filters: MobileBriefingFilters, calendar: Calendar, start: Date, end: Date, sections: [MobileBriefingDaySection])?
+    @ObservationIgnored private var cachedBriefingGroups: [GroupedBriefing]?
+    @ObservationIgnored private var cachedBriefingTimeline: (filters: MobileBriefingFilters, calendar: Calendar, start: Date, end: Date, sections: [MobileBriefingDaySection])?
+
+    // Cache hits must register the same source dependencies as a fresh grouping.
+    private func trackBriefingSources() {
+        _ = projects
+        _ = branchBriefings
+        _ = threadSummaries
+        _ = briefingPlans
+    }
 
     /// Transport and chat updates publish frequently. Sort the timeline only
     /// when its inputs change or an entry crosses a date-filter boundary.
     func briefingSections(filters: MobileBriefingFilters, now: Date = .now, calendar: Calendar = .current) -> [MobileBriefingDaySection] {
         if let cached = cachedBriefingTimeline, cached.filters == filters,
            cached.calendar == calendar, now >= cached.start, now < cached.end {
+            trackBriefingSources()
+            _ = briefingDocuments
+            _ = projectBranches
             return cached.sections
         }
         let entries = filters.entries(groups: briefingGroups, documents: briefingDocuments,
@@ -159,35 +182,38 @@ final class MobileAppState: ObservableObject {
     /// Shared by the grid, filter menu, iPad list and detail view. Unrelated
     /// state publications must not rebuild and sort the entire thread history.
     var briefingGroups: [GroupedBriefing] {
-        if let cachedBriefingGroups { return cachedBriefingGroups }
+        if let cachedBriefingGroups {
+            trackBriefingSources()
+            return cachedBriefingGroups
+        }
         let groups = groupBriefings(briefings: branchBriefings, threads: threadSummaries, plans: briefingPlans)
             .sortedByProjectOrder(projects)
         cachedBriefingGroups = groups
         return groups
     }
-    @Published var usageDashboard = UsageDashboard()
-    @Published var briefingDocuments: [MobileBriefingDocument] = [] {
+    var usageDashboard = UsageDashboard()
+    var briefingDocuments: [MobileBriefingDocument] = [] {
         didSet { cachedBriefingTimeline = nil }
     }
-    @Published var briefingContentResult: BriefingContentResultPayload?
-    @Published var isLoadingBriefingContent = false
+    var briefingContentResult: BriefingContentResultPayload?
+    var isLoadingBriefingContent = false
     var pendingBriefingContentID: UUID?
-    @Published var briefingAssetFileURL: URL?
+    var briefingAssetFileURL: URL?
     var briefingAssetPendingURL: URL?
     var briefingAssetWriteHandle: FileHandle?
     var briefingAssetBytesReceived: Int64 = 0
-    @Published var threadSummaries: [MobileThreadSummary] = [] {
+    var threadSummaries: [MobileThreadSummary] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
-    @Published var ciStatusByProject: [UUID: ProjectCIStatus] = [:]
-    @Published var agentHub = AgentHubSnapshot()
+    var ciStatusByProject: [UUID: ProjectCIStatus] = [:]
+    var agentHub = AgentHubSnapshot()
     var petReactions = PetReactions()
-    @Published var petModels: [String: MobilePetModel] = [:]
+    var petModels: [String: MobilePetModel] = [:]
     var petTransfers: [String: Task<Void, Never>] = [:]
     var agentHubSequence: UInt64?
     var receivedLiveAgentHub = false
     let agentHistoryCache: MobileAgentHistoryCache
-    private(set) lazy var agentOutbox = makeAgentOutbox()
+    @ObservationIgnored private(set) lazy var agentOutbox = makeAgentOutbox()
     var restoredThreadHistories: Set<String> = []
     var agentRelayHistory: [String: MobileAgentRelayHistory] = [:]
     var agentRelaySubscription: MobileAgentRelaySubscription?
@@ -195,73 +221,78 @@ final class MobileAppState: ObservableObject {
     var threadHistoryAnchors: [String: UUID] = [:]
     var dirtyThreadHistories: Set<String> = []
     var threadHistorySaveTask: Task<Void, Never>?
-    @Published var latestAgentResult: AgentResultPayload?
+    let agentResults = CurrentValueSubject<AgentResultPayload?, Never>(nil)
+    var latestAgentResult: AgentResultPayload? {
+        get { agentResults.value }
+        set { agentResults.send(newValue) }
+    }
     let agentScreen = MobileAgentScreen()
-    @Published var showingAgentScreen = false
-    @Published var desktopSettings: MobileSettingsSnapshot?
+    @ObservationIgnored weak var browserViewer: MobileLiveBrowser?
+    var showingAgentScreen = false
+    var desktopSettings: MobileSettingsSnapshot?
     /// Agent rate-limit usage mirrored from the paired desktop. `nil` until the
     /// first snapshot arrives, or when paired with a desktop that predates
     /// usage sync.
-    @Published var desktopUsage: MobileUsageSnapshot?
+    var desktopUsage: MobileUsageSnapshot?
     /// Desktop CPU/memory/thermal load mirrored from the paired desktop. `nil`
     /// until the first snapshot arrives, or when paired with a desktop that
     /// predates computer-status sync.
-    @Published var desktopHostMetrics: HostMetricsSnapshot?
+    var desktopHostMetrics: HostMetricsSnapshot?
     /// Desktop HTTP proxy used by the in-app browser to load localhost URLs
     /// from the paired Mac instead of from the iPad.
-    @Published var desktopWebProxy: MobileWebProxyInfo?
+    var desktopWebProxy: MobileWebProxyInfo?
     /// Current git branch per project, mirrored from the desktop's snapshot.
-    @Published var projectBranches: [UUID: String] = [:] {
+    var projectBranches: [UUID: String] = [:] {
         didSet { cachedBriefingTimeline = nil }
     }
     /// Local branch list per project, mirrored from the desktop's snapshot.
-    @Published var availableBranchesByProject: [UUID: [String]] = [:]
+    var availableBranchesByProject: [UUID: [String]] = [:]
     /// Per-project working-tree dirty flag, mirrored from the desktop's snapshot.
     /// Gates the project-level "Commit All Changes" action — hidden when a
     /// project is positively known to be clean. A missing entry (older desktop or
     /// not-yet-synced) is treated as "unknown" and keeps the action visible.
-    @Published var projectDirtyByProject: [UUID: Bool] = [:]
+    var projectDirtyByProject: [UUID: Bool] = [:]
     /// Desktop-owned run profiles per project, mirrored into the mobile app.
-    @Published var runProfilesByProject: [UUID: [RunProfile]] = [:]
+    var runProfilesByProject: [UUID: [RunProfile]] = [:]
     /// Recent and active run tasks mirrored from the desktop.
-    @Published var runTasks: [MobileRunTaskSnapshot] = []
-    @Published var inFlightRunProfileRequests: Set<UUID> = []
-    @Published var lastRunProfileError: String?
+    var runTasks: [MobileRunTaskSnapshot] = []
+    var inFlightRunProfileRequests: Set<UUID> = []
+    var lastRunProfileError: String?
     /// Auto-detected runnables (Xcode schemes, npm scripts, Make targets) per
     /// project. Produced by the desktop's `RunProfileDetector` and requested on
     /// demand when the run profile screen opens — never computed on mobile.
-    @Published var detectedRunnablesByProject: [UUID: DetectedRunnables] = [:]
+    var detectedRunnablesByProject: [UUID: DetectedRunnables] = [:]
     /// Projects with an in-flight detection request, keyed by project id.
-    @Published var runnableDetectInFlight: Set<UUID> = []
-    @Published var runnableDetectError: String?
+    var runnableDetectInFlight: Set<UUID> = []
+    var runnableDetectError: String?
     var pendingRunnableDetectRequestID: UUID?
 
     // MARK: - Remote desktop config: Skills
 
     /// Marketplace catalog mirrored from the desktop, with per-plugin install
     /// state. Populated lazily when the skill screen opens.
-    @Published var skillCatalog: [MobileSkillPlugin] = []
-    @Published var skillCatalogLoading = false
-    @Published var skillCatalogError: String?
-    @Published var skillSources: [MobileSkillSource] = []
+    var skillCatalog: [MobileSkillPlugin] = []
+    var skillCatalogLoading = false
+    var skillCatalogError: String?
+    var skillSources: [MobileSkillSource] = []
     /// Plugin ids with an in-flight install/uninstall request — drives per-row
     /// spinners.
-    @Published var inFlightSkillMutations: Set<String> = []
-    @Published var inFlightSkillSourceMutations: Set<String> = []
-    @Published var lastSkillError: String?
+    var inFlightSkillMutations: Set<String> = []
+    var inFlightSkillSourceMutations: Set<String> = []
+    var lastSkillError: String?
     /// The latest catalog request id, so a stale reply is discarded.
     var pendingSkillCatalogRequestID: UUID?
     var skillSourceMutationKeys: [UUID: String] = [:]
 
     // MARK: - Remote desktop config: ACP agent clients
 
-    @Published var acpRegistryAgents: [MobileACPRegistryAgent] = []
-    @Published var acpInstalledClients: [MobileACPClient] = []
-    @Published var acpRegistryLoading = false
-    @Published var acpRegistryError: String?
+    var acpRegistryAgents: [MobileACPRegistryAgent] = []
+    var acpInstalledClients: [MobileACPClient] = []
+    var acpRegistryLoading = false
+    var acpRegistryError: String?
     /// Registry-agent ids or installed-client ids with an in-flight mutation.
-    @Published var inFlightACPMutations: Set<String> = []
-    @Published var lastACPError: String?
+    var inFlightACPMutations: Set<String> = []
+    var lastACPError: String?
     var pendingACPRegistryRequestID: UUID?
     /// Maps an ACP mutation request id to the identity key tracked in
     /// `inFlightACPMutations`, so the result clears the right row.
@@ -269,12 +300,12 @@ final class MobileAppState: ObservableObject {
 
     // MARK: - Remote desktop config: MCP servers
 
-    @Published var mcpServers: [MobileMCPServer] = []
-    @Published var mcpConfigLoading = false
-    @Published var mcpConfigError: String?
+    var mcpServers: [MobileMCPServer] = []
+    var mcpConfigLoading = false
+    var mcpConfigError: String?
     /// Server names with an in-flight add/remove/toggle request.
-    @Published var inFlightMCPMutations: Set<String> = []
-    @Published var lastMCPError: String?
+    var inFlightMCPMutations: Set<String> = []
+    var lastMCPError: String?
     var pendingMCPConfigRequestID: UUID?
 
     // MARK: - Remote desktop config: Autopilot
@@ -285,12 +316,12 @@ final class MobileAppState: ObservableObject {
     var pendingAutopilotRequests: [UUID: CheckedContinuation<AutopilotResultPayload, Error>] = [:]
     /// Cached rxlab account status from the active desktop, shown on the
     /// Autopilot screen header. `nil` until first loaded.
-    @Published var autopilotAccount: AutopilotAccountStatus?
+    var autopilotAccount: AutopilotAccountStatus?
 
     // MARK: - Remote desktop: Task boards
 
     /// Per-project task boards mirrored from the active desktop.
-    @Published var desktopTaskUnavailable = false
+    var desktopTaskUnavailable = false
     /// Set while the relay is stopped because the app went to the background,
     /// so that deliberate disconnect isn't mistaken for the Mac being
     /// unreachable (which would flash the connection error on resume).
@@ -301,27 +332,27 @@ final class MobileAppState: ObservableObject {
     /// connected on resume while the session, subscription or direct link
     /// behind it is dead, so the UI shows the reconnecting page instead of
     /// letting the user act on outdated state.
-    @Published var isResumingFromBackground = false
-    @Published var usesCloudTasks = false
-    @Published var cloudTaskProjects: [Project] = []
+    var isResumingFromBackground = false
+    var usesCloudTasks = false
+    var cloudTaskProjects: [Project] = []
     var cloudActivityReads: [UUID: (id: UUID, account: String?, recipient: String, project: String, task: Task<Void, Error>)] = [:]
-    @Published var cloudTaskActivityByProject: [UUID: [String: CloudTaskActivity]] = [:]
-    @Published var cloudTaskBoards: [UUID: MobileTaskBoardSnapshot] = [:]
+    var cloudTaskActivityByProject: [UUID: [String: CloudTaskActivity]] = [:]
+    var cloudTaskBoards: [UUID: MobileTaskBoardSnapshot] = [:]
     // Serialize each cloud board's reads and writes so a late fetch cannot undo a view edit.
     var cloudTaskBoardCalls: [UUID: (id: UUID, fetch: Bool, account: String?, task: Task<TaskBoardResultPayload, Error>)] = [:]
     var taskCloud: MobileCloudState?
     /// Which paired Mac each task was last run on, and its session there;
     /// keyed by `taskRunLinkKey(for:)`. Persisted across launches.
-    @Published var taskRunLinks: [String: MobileTaskRunLink] = MobileTaskRunLink.loadAll()
+    var taskRunLinks: [String: MobileTaskRunLink] = MobileTaskRunLink.loadAll()
 
-    @Published var taskBoardsByProject: [UUID: MobileTaskBoardSnapshot] = [:]
+    var taskBoardsByProject: [UUID: MobileTaskBoardSnapshot] = [:]
     /// The active Mac's projects from the on-device task cache, listed on the
     /// Tasks tab until its first snapshot delivers the real project list.
-    @Published var cachedDesktopTaskProjects: [Project] = []
+    var cachedDesktopTaskProjects: [Project] = []
     /// Pending debounced write of the on-device task cache.
     var taskCacheSaveTask: Task<Void, Never>?
     /// Projects whose board fetch is in flight.
-    @Published var loadingTaskBoardProjects: Set<UUID> = []
+    var loadingTaskBoardProjects: Set<UUID> = []
     /// Outstanding task-board requests keyed by `clientRequestID`; resolved by
     /// the matching `.taskBoardResult`, a timeout, or a desktop switch.
     var pendingTaskBoardRequests: [UUID: CheckedContinuation<TaskBoardResultPayload, Error>] = [:]
@@ -338,52 +369,52 @@ final class MobileAppState: ObservableObject {
     let secretsKeyVault = MobileSecretsKeyVault()
     /// IDs of branch operations awaiting a `BranchOpResultPayload`. Used so the
     /// UI can render a spinner on the chip while the desktop runs git.
-    @Published var inFlightBranchOps: Set<UUID> = []
+    var inFlightBranchOps: Set<UUID> = []
     /// Last branch op error message, surfaced once and cleared by the UI.
-    @Published var lastBranchOpError: String?
-    @Published var messagesBySession: [String: [ChatMessage]] = [:]
+    var lastBranchOpError: String?
+    var messagesBySession: [String: [ChatMessage]] = [:]
     /// Maps stale mobile-visible session ids, such as a temporary
     /// pending-mobile id, to the authoritative desktop session id.
-    @Published var sessionIDRedirects: [String: String] = [:]
+    var sessionIDRedirects: [String: String] = [:]
     /// Sessions the desktop currently reports as producing reasoning/thinking
     /// tokens. Drives the "Thinking…" label in the streaming indicator.
-    @Published var thinkingSessions: Set<String> = []
+    var thinkingSessions: Set<String> = []
     /// Sessions known to have messages older than the window currently held in
     /// `messagesBySession`. Drives the scroll-up "load more" affordance.
-    @Published var sessionsWithMoreMessages: Set<String> = []
+    var sessionsWithMoreMessages: Set<String> = []
     /// Sessions with an in-flight `load_more_messages` request.
-    @Published var loadingMoreSessions: Set<String> = []
+    var loadingMoreSessions: Set<String> = []
     /// Only the selected thread is subscribed. Each attempt has its own timeout.
-    @Published var pendingThreadMessageRequest: (id: UUID, sessionID: String)?
+    var pendingThreadMessageRequest: (id: UUID, sessionID: String)?
     /// Maps an outstanding load-more request ID to its session, so a late
     /// `more_messages` reply lands on the right thread.
     var pendingLoadMoreRequests: [UUID: LoadMoreMessagesRequestPayload] = [:]
     /// Messages per history page — must match the desktop's expectation.
     static let messagePageSize = 30
-    @Published var activeSessionID: String?
+    var activeSessionID: String?
     /// Consumed by the root navigation when it opens the linked thread.
-    @Published var pendingDeepLink: MobileDeepLink?
+    var pendingDeepLink: MobileDeepLink?
     /// Retained across cold launch until the signed-in dashboard can navigate.
-    @Published var pendingPush: MobilePushDestination?
-    @Published var pendingPermission: PermissionRequestPayload?
+    var pendingPush: MobilePushDestination?
+    var pendingPermission: PermissionRequestPayload?
     /// Every `AskUserQuestion` call the desktop currently has awaiting an
     /// answer, across all sessions. Mirrored from the desktop's queue; the chat
     /// view filters it by session to drive the question banner and sheet.
-    @Published var pendingQuestions: [PendingQuestionPayload] = []
+    var pendingQuestions: [PendingQuestionPayload] = []
     /// IDE and computer-use prompts awaiting a decision, across all sessions.
-    @Published var pendingConfirmations: [PendingConfirmationPayload] = []
+    var pendingConfirmations: [PendingConfirmationPayload] = []
 
-    @Published var searchQuery: String = ""
-    @Published var searchProjectIDs: [UUID] = []
-    @Published var searchThreadHits: [SearchHit] = []
+    var searchQuery: String = ""
+    var searchProjectIDs: [UUID] = []
+    var searchThreadHits: [SearchHit] = []
     /// Published-docs matches for the current query, mirrored from the desktop.
     /// Empty when the query is cleared or the desktop returned no docs.
-    @Published var searchDocHits: [DocsSearchHit] = []
-    @Published var isSearching: Bool = false
+    var searchDocHits: [DocsSearchHit] = []
+    var isSearching: Bool = false
     /// Whether the mobile app has received its first snapshot from the desktop
     /// since launch or pairing. Used to show a loading state instead of
     /// "No Projects" when waiting for the initial sync.
-    @Published var hasReceivedInitialSnapshot: Bool = false
+    var hasReceivedInitialSnapshot: Bool = false
 
     /// Sequence number of the most recently applied snapshot from the desktop.
     /// `nil` until the first stamped snapshot lands. Inbound snapshots whose
@@ -408,26 +439,26 @@ final class MobileAppState: ObservableObject {
     /// Backing data for the thread "View Changes" sheet — thread file edits and
     /// uncommitted git changes for one thread. Nil until first loaded; carries
     /// its own `sessionID` so a stale result for another thread is ignored.
-    @Published var threadChanges: ThreadChangesResultPayload?
-    @Published var isLoadingThreadChanges: Bool = false
+    var threadChanges: ThreadChangesResultPayload?
+    var isLoadingThreadChanges: Bool = false
     var pendingThreadChangesID: UUID?
-    @Published var remoteFileResult: RemoteFileResultPayload?
-    @Published var isLoadingRemoteFile: Bool = false
+    var remoteFileResult: RemoteFileResultPayload?
+    var isLoadingRemoteFile: Bool = false
     var pendingRemoteFileID: UUID?
 
-    @Published var remoteFolderRoot: RemoteFolderNode?
-    @Published var remoteFolderIsLoading = false
-    @Published var remoteFolderError: String?
-    @Published var remoteProjectCreateInFlight = false
-    @Published var remoteProjectCreateError: String?
-    @Published var lastCreatedProjectID: UUID?
-    @Published var remoteProjectDeleteError: String?
+    var remoteFolderRoot: RemoteFolderNode?
+    var remoteFolderIsLoading = false
+    var remoteFolderError: String?
+    var remoteProjectCreateInFlight = false
+    var remoteProjectCreateError: String?
+    var lastCreatedProjectID: UUID?
+    var remoteProjectDeleteError: String?
     var pendingFolderTreeRequestID: UUID?
     var pendingCreateProjectRequestID: UUID?
     var pendingDeleteProjectRequestID: UUID?
 
-    var identity: DeviceIdentity
-    var client: SyncClient
+    @ObservationIgnored var identity: DeviceIdentity
+    @ObservationIgnored var client: SyncClient
     let logger = Logger(subsystem: "com.idealapp.RxCodeMobile", category: "MobileAppState")
     var eventTask: Task<Void, Never>?
     /// Serializes background/foreground relay transitions so a delayed

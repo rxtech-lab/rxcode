@@ -56,7 +56,9 @@ struct MessageBubble: View {
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 14) {
                 // Show attachments
-                if !message.attachmentPaths.isEmpty {
+                if message.isBrowserScreenshot, let capture = message.attachmentPaths.first, capture.isImage {
+                    AgentSinglePhoto(message: message, attachment: capture, imagePreview: nil)
+                } else if !message.attachmentPaths.isEmpty {
                     attachmentPreview
                 }
 

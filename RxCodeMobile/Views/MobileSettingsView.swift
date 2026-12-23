@@ -236,6 +236,8 @@ struct MobileSettingsView: View {
                 }
             }
             .pickerStyle(.menu)
+            .stableMenu(for: settings.summarizationProvider, settings.summarizationProviderDisplayName,
+                        settings.availableSummarizationProviders)
             .popoverTip(MobileTips.SummarizationTip(), arrowEdge: .top)
 
             if settings.summarizationProvider == "openAI" {
@@ -279,6 +281,7 @@ struct MobileSettingsView: View {
                 }
             }
             .pickerStyle(.menu)
+            .stableMenu(for: settings.openAISummarizationModel, models)
         }
     }
 

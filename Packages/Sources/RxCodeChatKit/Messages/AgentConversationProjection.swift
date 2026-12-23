@@ -32,7 +32,9 @@ public nonisolated enum AgentConversationProjection {
                 if messages[end - 1].isResponseComplete { break }
             }
             let turn = messages[start..<end]
-            if turn.contains(where: { $0.usesAgentMessagingTools || containsMiniApp($0) }) { usedTools = true }
+            if turn.contains(where: { $0.usesAgentMessagingTools || $0.isBrowserScreenshot || containsMiniApp($0) }) {
+                usedTools = true
+            }
             if usedTools || turn.contains(where: \.isStreaming) {
                 result += turn.map(visibleMessage)
             } else {
@@ -54,7 +56,7 @@ public nonisolated enum AgentConversationProjection {
     /// and the first tapback leads the message as tapback markup.
     public static func visibleMessage(_ message: ChatMessage) -> ChatMessage {
         guard message.role == .assistant, !message.isError, !message.isCompactBoundary,
-              message.agentPhoto == nil else { return message }
+              message.agentPhoto == nil, !message.isBrowserScreenshot else { return message }
         var visible = message
         var blocks: [MessageBlock] = []
         var tapback: MessageBlock?

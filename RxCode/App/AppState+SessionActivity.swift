@@ -13,6 +13,7 @@ import RxCodeCore
 /// scan per visible row. The cost grew with the number and length of loaded
 /// threads, which is why the app got slower the longer it ran.
 struct SessionActivity: Equatable {
+    var activeStreamId: UUID?
     var isStreaming = false
     var hasUncheckedCompletion = false
     var isLoadingFromDisk = false
@@ -94,13 +95,15 @@ extension AppState {
             let hasBackgroundTasks = !state.liveBackgroundTaskIds.isEmpty
             let lastMessageId = state.messages.last?.id
             let hasMessages = !state.messages.isEmpty
-            if previous?.isStreaming != state.isStreaming
+            if previous?.activeStreamId != state.activeStreamId
+                || previous?.isStreaming != state.isStreaming
                 || previous?.hasUncheckedCompletion != state.hasUncheckedCompletion
                 || previous?.isLoadingFromDisk != state.isLoadingFromDisk
                 || previous?.hasBackgroundTasks != hasBackgroundTasks
                 || previous?.lastMessageId != lastMessageId
                 || previous?.hasMessages != hasMessages {
                 var activity = previous ?? SessionActivity()
+                activity.activeStreamId = state.activeStreamId
                 activity.isStreaming = state.isStreaming
                 activity.hasUncheckedCompletion = state.hasUncheckedCompletion
                 activity.isLoadingFromDisk = state.isLoadingFromDisk
@@ -117,6 +120,11 @@ extension AppState {
         }
         if next.count != sessionStates.count {
             for (id, activity) in next where sessionStates[id] == nil {
+                // Deleted waiting threads must leave the queue immediately.
+                if let stream = activity.activeStreamId, core.threadScheduler.position(of: stream) != nil {
+                    core.threadScheduler.finish(stream)
+                    recordStreamCompletion(streamId: stream, sessionId: id, assistantText: "", error: "Thread deleted while queued.")
+                }
                 next.removeValue(forKey: id)
                 sessionActivityTodoFingerprints.removeValue(forKey: id)
                 if activity.isStreaming { streamingChanged = true }
@@ -223,6 +231,13 @@ extension AppState {
     private func publishTodoSnapshot(_ snapshot: TodoListSnapshot?, forSessionId id: String) {
         todoProgressBySession[id] = snapshot.map(ChatTodoProgress.init(snapshot:))
         sessionActivity[id]?.recordedTodos = snapshot
+    }
+
+    func computerUseWindow(for streamID: UUID) -> ComputerUseMonitorWindow? {
+        for (id, windows) in computerUseWindowsBySession where sessionStates[id]?.activeStreamId == streamID {
+            return windows.max { $0.observedAt < $1.observedAt }
+        }
+        return nil
     }
 
     func computerUseMonitors(forSession id: String) -> [ComputerUseMonitorWindow] {

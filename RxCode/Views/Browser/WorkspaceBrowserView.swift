@@ -11,6 +11,14 @@ struct WorkspaceBrowserView: View {
     }
 
     @Environment(WorkspaceBrowser.self) private var browser
+    @Environment(AppState.self) private var app
+    @Environment(WorkspaceDesignSession.self) private var design
+    @State private var selectedAgentID: UUID?
+    private var agent: AgentBrowserSession? {
+        guard let window = design.window else { return nil }
+        return app.agentBrowsers[app.resolveCurrentSessionId(window.currentSessionId ?? window.newSessionKey)]
+    }
+    private var watching: Bool { selectedAgentID != nil && selectedAgentID == agent?.id }
     @State private var sheet: BrowserSheet?
     @State private var addingExtensionFile = false
     @State private var draggingTabID: UUID?
@@ -23,9 +31,14 @@ struct WorkspaceBrowserView: View {
                 ScrollViewReader { reader in
                     ScrollView(.horizontal) {
                         HStack(spacing: 2) {
+                            if let agent, !agent.shared || agent.owner !== browser {
+                                AgentBrowserTab(tab: agent.tab, selected: watching, select: { selectedAgentID = agent.id },
+                                                close: agent.end)
+                                    .id(agent.id)
+                            }
                             ForEach(browser.tabs) { tab in
-                                BrowserTabLabel(tab: tab, selected: browser.selectedID == tab.id, isFocused: isFocused,
-                                                select: { browser.selectedID = tab.id }, close: { browser.close(tab.id) },
+                                BrowserTabLabel(tab: tab, selected: !watching && browser.selectedID == tab.id, isFocused: isFocused,
+                                                select: { selectedAgentID = nil; browser.selectedID = tab.id }, close: { browser.close(tab.id) },
                                                 duplicate: { browser.duplicate(tab.id) },
                                                 closeOthers: browser.tabs.count > 1 ? { browser.closeOthers(than: tab.id) } : nil)
                                     .workspaceReorderableTab(id: tab.id, draggingID: $draggingTabID,
@@ -49,6 +62,23 @@ struct WorkspaceBrowserView: View {
                     .onChange(of: browser.selectedID, initial: true) { _, id in
                         if let id { withAnimation(.smooth(duration: 0.2)) { reader.scrollTo(id) } }
                     }
+                    .onChange(of: selectedAgentID) { _, id in
+                        if let id { reader.scrollTo(id) }
+                    }
+                    .onChange(of: design.requestedAgentTab, initial: true) { _, id in
+                        guard let agent, id == agent.id else { return }
+                        design.requestedAgentTab = nil
+                        if agent.shared && agent.owner === browser {
+                            browser.selectedID = agent.tab.id
+                        } else {
+                            selectedAgentID = agent.id
+                        }
+                    }
+                    .onChange(of: browser.selectedID) { previous, _ in
+                        // Creating or restoring the first personal tab can coincide
+                        // with an explicit request to watch the agent.
+                        if previous != nil { selectedAgentID = nil }
+                    }
                     .onChange(of: browser.tabs.map(\.id)) { _, ids in
                         if let draggingTabID, !ids.contains(draggingTabID) { self.draggingTabID = nil }
                     }
@@ -70,7 +100,7 @@ struct WorkspaceBrowserView: View {
                 .accessibilityIdentifier("browser-engine")
                 Menu {
                     Button("Import Cookies from Chrome…", systemImage: "square.and.arrow.down") { sheet = .importCookies }
-                        .disabled(browser.cookieImportStatus == .importing)
+                        .disabled(watching || browser.cookieImportStatus == .importing)
                     Divider()
                     Button("Import Extensions from Chrome…", systemImage: "puzzlepiece.extension") { sheet = .importExtensions }
                     Button("Add Extension from File…", systemImage: "doc.badge.plus") { addingExtensionFile = true }
@@ -91,7 +121,9 @@ struct WorkspaceBrowserView: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(ClaudeTheme.surfaceSecondary.opacity(0.5))
             ClaudeThemeDivider()
-            if let tab = browser.selectedTab {
+            if watching, let agent {
+                AgentBrowserView(session: agent).id(agent.id)
+            } else if let tab = browser.selectedTab {
                 BrowserPageView(tab: tab, isFocused: isFocused)
                     .id(tab.id)
             }
@@ -236,6 +268,7 @@ private struct BrowserPageView: View {
                 .padding(.vertical, 6)
                 .padding(.horizontal, 10)
                 .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
+                BrowserSharingButton(tab: tab)
                 Toggle(isOn: $designing) { Label("Design", systemImage: "scope") }
                     .toggleStyle(.button)
                     .controlSize(.small)
@@ -264,6 +297,10 @@ private struct BrowserPageView: View {
                 }
                 .previewSelectionComments(for: designing || tab.isLoading || tab.failure != nil ? nil : tab.address,
                                           browserTabID: tab.id)
+                if let frame = tab.agentSession?.feed.markedFrame {
+                    AgentBrowserImage(frame: frame)
+                        .allowsHitTesting(false)
+                }
                 if designing, tab.failure == nil, !tab.isLoading, let address = tab.address {
                     DesignSelectionOverlay(boundsAtPoint: tab.designHoverBounds) { point, size in
                         try await tab.designSelection(at: point, size: size)

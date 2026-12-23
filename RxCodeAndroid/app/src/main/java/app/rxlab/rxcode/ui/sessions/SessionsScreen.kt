@@ -162,7 +162,7 @@ fun SessionsScreen(
                             branch = branchInfo?.currentBranch,
                             branchInfo = branchInfo,
                             viewModel = viewModel,
-                            prNumber = state.ciStatusByProject[projectId]?.prNumber,
+                            status = state.ciStatusByProject[projectId],
                             includeDeleteProject = true,
                             onOpenSession = onNewThread,
                             onProjectDeleted = onBack,

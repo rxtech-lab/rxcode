@@ -5,7 +5,7 @@ import Testing
 @testable import RxCodeSync
 
 struct AgentDirectConnectionTests {
-    @Test("Phone message and screen frame cross a direct encrypted connection", .timeLimit(.minutes(1)))
+    @Test("Phone message, screen and browser frames cross a direct encrypted connection", .timeLimit(.minutes(1)))
     func exchangeAgentPayloads() async throws {
         let phone = DeviceIdentity(privateKey: .init())
         let desktop = DeviceIdentity(privateKey: .init())
@@ -44,6 +44,8 @@ struct AgentDirectConnectionTests {
         let agentID = UUID()
         let session = UUID()
         let bytes = Data(repeating: 0x21, count: 65_536)
+        let subscription = BrowserSubscription(generation: 1, workspaceID: "workspace", agentID: agentID, threadID: "agent")
+        let marker = BrowserMarker(x: 0.25, y: 0.5, kind: .scrollDown)
         let phoneTask = Task {
             for await event in phoneEvents {
                 switch event {
@@ -51,10 +53,16 @@ struct AgentDirectConnectionTests {
                     try await outbound.send(.agentRequest(.init(operation: .sendMessage, agentID: agentID, text: "Hello")), to: desktop.publicKey)
                 case .inbound(let message):
                     #expect(message.fromHex == desktop.publicKeyHex)
+                    if case .browserFeedUpdate(let update) = message.payload {
+                        #expect(update.subscriptionID == subscription.id)
+                        #expect(update.frame?.marker == marker)
+                        #expect(update.frame?.image == bytes)
+                        return
+                    }
                     guard case .screenFrame(let frame) = message.payload else { throw URLError(.badServerResponse) }
                     #expect(frame.jpeg == bytes)
                     #expect(frame.sessionID == session)
-                    return
+                    try await outbound.send(.browserFeedRequest(.init(subscription, .start)), to: desktop.publicKey)
                 default: break
                 }
             }
@@ -64,11 +72,18 @@ struct AgentDirectConnectionTests {
         for await event in desktopEvents {
             guard case .inbound(let message) = event else { continue }
             #expect(message.fromHex == phone.publicKeyHex)
+            if case .browserFeedRequest(let control) = message.payload {
+                #expect(control == .init(subscription, .start))
+                let browser = BrowserFrame(sessionID: session, tabID: UUID(), pageRevision: 1, frameNumber: 1,
+                                           title: "Browser", image: bytes, marker: marker)
+                try await inbound.send(.browserFeedUpdate(.init(subscriptionID: subscription.id, frame: browser)),
+                                       to: phone.publicKey)
+                break
+            }
             guard case .agentRequest(let request) = message.payload else { throw URLError(.badServerResponse) }
             #expect(request.agentID == agentID)
             #expect(request.text == "Hello")
             try await inbound.send(.screenFrame(.init(sessionID: session, seq: 1, displayID: 1, jpeg: bytes, width: 320, height: 240)), to: phone.publicKey)
-            break
         }
         try await phoneTask.value
         await inbound.disconnect()

@@ -135,10 +135,9 @@ extension MobileAppState {
             let profileProjectCount = snap.runProfiles?.count ?? 0
             let profileTotal = snap.runProfiles?.reduce(0) { $0 + $1.profiles.count } ?? 0
             logger.info("[MobileSync] applying snapshot seq=\(snap.seq ?? 0, privacy: .public) projects=\(snap.projects.count, privacy: .public) sessions=\(snap.sessions.count, privacy: .public) runProfileProjects=\(profileProjectCount, privacy: .public) runProfileTotal=\(profileTotal, privacy: .public) runTasks=\(snap.runTasks?.count ?? 0, privacy: .public) from desktopKey=\(String(inbound.fromHex.prefix(12)), privacy: .public)")
-            // Every @Published write re-renders all views observing this
-            // object, so only write values the snapshot actually changed.
+            // Avoid rebuilding derived indexes or scheduling work for unchanged fields.
             let applyStart = Date()
-            let previousWidgetJobCount = sessions.count(where: \.isStreaming)
+            let previousWidgetJobCount = sessionListIndex.streamingSessionIDs.count
             var changedFields: [String] = []
             func apply<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<MobileAppState, T>, _ value: T, _ name: String) {
                 guard self[keyPath: keyPath] != value else { return }
@@ -238,14 +237,16 @@ extension MobileAppState {
             if !cachedDesktopTaskProjects.isEmpty { cachedDesktopTaskProjects = [] }
             let applyMillis = Int(Date().timeIntervalSince(applyStart) * 1000)
             logger.info("PERFORMANCE: [MobileSync] applied snapshot seq=\(snap.seq ?? 0, privacy: .public) in \(applyMillis, privacy: .public)ms changed=[\(changedFields.joined(separator: ","), privacy: .public)]")
-            if !changedFields.isEmpty {
+            // Task boards schedule their own saves. Other snapshot fields
+            // (including timestamped host metrics) are absent from this cache.
+            if changedFields.contains("projects") {
                 scheduleTaskCacheSave()
             }
             // Host metrics and transcript snapshots arrive during scrolling.
             // Only widget inputs justify synchronous App Group writes/reloads.
             if changedFields.contains("usageDashboard")
                 || changedFields.contains("usage")
-                || sessions.count(where: \.isStreaming) != previousWidgetJobCount {
+                || sessionListIndex.streamingSessionIDs.count != previousWidgetJobCount {
                 refreshWidgetData()
             }
         case .moreMessages(let page):
@@ -261,12 +262,12 @@ extension MobileAppState {
                     messages: messagesBySession[update.sessionID]?.count ?? 0)
             }
             #endif
-            let previousJobCount = sessions.count(where: \.isStreaming)
+            let previousJobCount = sessionListIndex.streamingSessionIDs.count
             applySessionUpdate(update)
             // Chat tokens do not affect widget content. Saving every token
             // writes App Group defaults and requests WidgetKit timeline reloads
             // on the main actor while the user is scrolling the transcript.
-            if sessions.count(where: \.isStreaming) != previousJobCount {
+            if sessionListIndex.streamingSessionIDs.count != previousJobCount {
                 refreshWidgetData()
             }
         case .permissionRequest(let req):
@@ -470,6 +471,9 @@ extension MobileAppState {
         case .agentResult(let result):
             guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
             latestAgentResult = result
+        case .browserFeedUpdate(let update):
+            guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
+            browserViewer?.receive(update, state: self)
         case .screenShareState(let status):
             guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
             agentScreen.receive(status, state: self)

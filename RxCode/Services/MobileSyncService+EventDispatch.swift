@@ -220,7 +220,7 @@ extension MobileSyncService {
         case .voiceCall(let control):
             guard acceptPairedOnlyPayload(from: inbound.fromHex, type: inbound.payload.logName) else { return }
             voiceCalls.receive(control, from: inbound.fromHex)
-        case .agentRequest, .screenShareRequest, .screenFrameAck, .remoteInput:
+        case .agentRequest, .browserFeedRequest, .screenShareRequest, .screenFrameAck, .remoteInput:
             guard acceptPairedOnlyPayload(from: inbound.fromHex, type: inbound.payload.logName) else { return }
             Task { await agentPayloadHandler?(inbound.payload, inbound.fromHex) }
         case .requestSnapshot(let req):
@@ -529,6 +529,7 @@ extension MobileSyncService {
         }
 
         voiceCalls.removeEndpoint(pubkeyHex)
+        stopBrowserFeed(for: pubkeyHex)
         pairedDevices.removeAll { $0.pubkeyHex == pubkeyHex }
         savePairedDevices()
         subscribedSessions.removeValue(forKey: pubkeyHex)

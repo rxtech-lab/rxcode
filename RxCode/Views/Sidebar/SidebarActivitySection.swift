@@ -2,12 +2,18 @@ import RxCodeCore
 import SwiftUI
 
 struct SidebarRun: Identifiable {
-    enum Status {
-        case running, verifying, needsApproval, completedUnread
+    enum Status: Equatable {
+        case running, verifying, needsApproval, completedUnread, queued(Int)
+
+        var queuePosition: Int? {
+            if case .queued(let position) = self { return position }
+            return nil
+        }
 
         var title: LocalizedStringResource {
             switch self {
             case .running: "Running"
+            case .queued(let position): "Queued #\(position)"
             case .verifying: "Verifying"
             case .needsApproval: "Needs approval"
             case .completedUnread: "Completed (unread)"
@@ -28,10 +34,13 @@ extension AppState {
         for (key, activity) in sessionActivity where activity.isStreaming || activity.hasUncheckedCompletion {
             let id = resolveCurrentSessionId(key)
             if activity.isStreaming {
-                statuses[id] = .running
+                statuses[id] = queuePosition(for: key).map(SidebarRun.Status.queued) ?? .running
             } else if statuses[id] == nil {
                 statuses[id] = .completedUnread
             }
+        }
+        for id in debatingCodingPlanIDs {
+            statuses[id] = queuePosition(for: id).map(SidebarRun.Status.queued) ?? .running
         }
         let approvals = window.pendingPermissions.compactMap(\.sessionId) + agentPrompts.confirmations.map(\.sessionKey)
         for key in approvals {
@@ -70,6 +79,9 @@ extension AppState {
             )
         }.sorted { lhs, rhs in
             if (lhs.status == .needsApproval) != (rhs.status == .needsApproval) { return lhs.status == .needsApproval }
+            if lhs.status.queuePosition != rhs.status.queuePosition {
+                return (lhs.status.queuePosition ?? .max) < (rhs.status.queuePosition ?? .max)
+            }
             let projectOrder = lhs.project.name.localizedStandardCompare(rhs.project.name)
             if projectOrder != .orderedSame { return projectOrder == .orderedAscending }
             let titleOrder = lhs.title.localizedStandardCompare(rhs.title)
@@ -176,6 +188,7 @@ private struct SidebarRunButton: View {
 
     private var symbol: String {
         switch run.status {
+        case .queued: "clock"
         case .running: "waveform"
         case .verifying: "checkmark.seal"
         case .needsApproval: "hand.raised.fill"
@@ -185,6 +198,7 @@ private struct SidebarRunButton: View {
 
     var body: some View {
         let tint = switch run.status {
+        case .queued: ClaudeTheme.textSecondary
         case .needsApproval: ClaudeTheme.statusWarning
         case .running, .verifying: ClaudeTheme.statusRunning
         case .completedUnread: ClaudeTheme.statusSuccess
@@ -212,7 +226,7 @@ private struct SidebarRunButton: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                if let progress = run.progress {
+                if run.status.queuePosition == nil, let progress = run.progress {
                     Text("\(progress.done)/\(progress.total)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(ClaudeTheme.textSecondary)

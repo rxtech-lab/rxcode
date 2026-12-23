@@ -242,6 +242,7 @@ struct MobileReleaseRepoDetailView: View {
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
+                .stableMenu(for: repo.id)
                 .disabled(busyTitle != nil)
             }
         }

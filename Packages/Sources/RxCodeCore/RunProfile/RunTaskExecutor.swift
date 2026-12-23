@@ -71,7 +71,11 @@ public enum RunTaskExecutor {
     public static func buildWrapperScript(
         profile: RunProfile,
         projectPath: String,
-        outputLogPath: String? = nil
+        outputLogPath: String? = nil,
+        launchPlan: RunLaunchPlan? = nil,
+        port: Int? = nil,
+        executionID: UUID? = nil,
+        markerURL: URL? = nil
     ) -> String {
         let cwd = resolveWorkingDirectory(profile.bash.workingDirectory, projectPath: projectPath)
 
@@ -92,7 +96,7 @@ public enum RunTaskExecutor {
         lines.append("[ -n \"$__rxcode_user_path\" ] && export PATH=\"$__rxcode_user_path\"")
         if let outputLogPath {
             lines.append(": > \(shellEscape(outputLogPath))")
-            lines.append("exec > >(tee -a \(shellEscape(outputLogPath))) 2>&1")
+            lines.append("exec > >(/usr/bin/tee -a \(shellEscape(outputLogPath))) 2>&1")
         }
         lines.append("")
         // Trap is registered first so it fires for any subsequent failure —
@@ -104,6 +108,16 @@ public enum RunTaskExecutor {
             lines.append("  \(step.command)")
         }
         lines.append("  printf '\\n[rxcode] exited with code %d\\n' \"$__rxcode_rc\"")
+        if let outputLogPath {
+            // Keep the PTY alive until tee has written the footer. Waiting after
+            // waitpid is too late if the terminal hangup killed the writer.
+            // Bound the wait in case the log becomes unwritable.
+            lines.append("  local __rxcode_attempt")
+            lines.append("  for __rxcode_attempt in {1..20}; do")
+            lines.append("    [[ $(/usr/bin/tail -c 64 \(shellEscape(outputLogPath)) 2>/dev/null) == *\"[rxcode] exited with code $__rxcode_rc\" ]] && break")
+            lines.append("    /bin/sleep 0.01")
+            lines.append("  done")
+        }
         lines.append("  return $__rxcode_rc")
         lines.append("}")
         lines.append("trap __rxcode_after EXIT")
@@ -122,10 +136,25 @@ public enum RunTaskExecutor {
             lines.append("")
         }
 
-        let mainLines = mainCommandLines(for: profile, projectPath: projectPath)
+        var mainLines = mainCommandLines(for: profile, projectPath: projectPath)
         if !mainLines.isEmpty {
             lines.append("# --- main ---")
+            // Keep the wrapper's environment for the EXIT trap. zsh's $$ is
+            // the parent shell's PID even in a subshell, so use sysparams.
+            let isolated = markerURL != nil || executionID != nil || (launchPlan != nil && port != nil)
+            if isolated { lines.append("(") }
+            if let executionID {
+                lines.append("export RXCODE_EXECUTION_ID=\(executionID.uuidString)")
+            }
+            if let markerURL {
+                lines.append("zmodload zsh/system")
+                lines.append("printf '%s\\n' \"${sysparams[pid]}\" > \(shellEscape(markerURL.path))")
+            }
+            if let launchPlan, let port {
+                mainLines = launchPlan.applying(port: port, to: mainLines)
+            }
             lines.append(contentsOf: mainLines)
+            if isolated { lines.append(")") }
         }
 
         return lines.joined(separator: "\n") + "\n"

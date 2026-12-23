@@ -80,16 +80,18 @@ final class MobileAgentPairedMacUITests: XCTestCase {
         let studioMac = app.buttons["select-paired-mac-Studio Mac"]
         XCTAssertTrue(studioMac.exists)
         XCTAssertFalse(studioMac.isSelected)
+        XCTAssertFalse(app.buttons["view-paired-mac-screen-Studio Mac"].exists)
         capture("rxcode-agent-paired-mac-picker", app: app)
         studioMac.tap()
 
         XCTAssertTrue(chooseMac.waitForNonExistence(timeout: 15))
-        let closeRemote = app.buttons["close-remote-workspace"].firstMatch
-        XCTAssertTrue(closeRemote.waitForExistence(timeout: 20))
+        let workspaceActions = app.buttons["workspace-mac-actions"].firstMatch
+        XCTAssertTrue(workspaceActions.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Studio Project"].firstMatch.waitForExistence(timeout: 15))
         capture("rxcode-agent-paired-workspace-after-switch", app: app)
 
-        closeRemote.tap()
+        workspaceActions.tap()
+        app.buttons["Close Workspace"].firstMatch.tap()
         let studioAgent = app.buttons[second.name]
         XCTAssertTrue(studioAgent.waitForExistence(timeout: 15))
         studioAgent.tap()
@@ -104,7 +106,7 @@ final class MobileAgentPairedMacUITests: XCTestCase {
         studioMac.tap()
 
         XCTAssertTrue(chooseMac.waitForNonExistence(timeout: 15))
-        XCTAssertTrue(closeRemote.waitForExistence(timeout: 20))
+        XCTAssertTrue(workspaceActions.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Studio Project"].firstMatch.waitForExistence(timeout: 15))
     }
 

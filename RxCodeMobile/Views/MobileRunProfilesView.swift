@@ -7,6 +7,7 @@ struct MobileRunProfilesView: View {
     @Environment(\.dismiss) private var dismiss
     let projectID: UUID
     @State private var editingProfile: RunProfile?
+    @State private var stopChoices: [MobileRunTaskSnapshot] = []
 
     private var project: Project? {
         state.projects.first { $0.id == projectID }
@@ -73,6 +74,18 @@ struct MobileRunProfilesView: View {
             }
             .mobileSheetPresentation()
         }
+        .confirmationDialog("Which run should stop?", isPresented: Binding(
+            get: { !stopChoices.isEmpty },
+            set: { if !$0 { stopChoices = [] } }
+        ), titleVisibility: .visible) {
+            ForEach(stopChoices) { task in
+                Button(task.profileName, role: .destructive) {
+                    MobileHaptics.buttonTap()
+                    Task { await state.stopRunTask(task) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .alert("Run Profile Error", isPresented: Binding(
             get: { state.lastRunProfileError != nil },
             set: { if !$0 { state.lastRunProfileError = nil } }
@@ -84,7 +97,7 @@ struct MobileRunProfilesView: View {
     }
 
     private func profileRow(_ profile: RunProfile) -> some View {
-        let task = state.runningTask(projectID: projectID, profileID: profile.id)
+        let runs = state.runningTasks(projectID: projectID, profileID: profile.id)
         return HStack(spacing: 12) {
             Image(systemName: iconName(for: profile.type))
                 .foregroundStyle(.secondary)
@@ -101,17 +114,24 @@ struct MobileRunProfilesView: View {
 
             Spacer()
 
-            if let task {
+            if let task = runs.first {
                 Button {
-                    Task { await state.stopRunTask(task) }
+                    MobileHaptics.buttonTap()
+                    if runs.count > 1 {
+                        stopChoices = runs
+                    } else {
+                        Task { await state.stopRunTask(task) }
+                    }
                 } label: {
                     Image(systemName: "stop.fill")
                 }
+                .accessibilityLabel(runs.count > 1 ? "Choose a run to stop" : "Stop run")
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .tint(.red)
             } else {
                 Button {
+                    MobileHaptics.buttonTap()
                     Task { await state.runProfile(projectID: projectID, profileID: profile.id) }
                 } label: {
                     Image(systemName: "play.fill")
@@ -177,6 +197,7 @@ struct MobileRunProfilesView: View {
 
             if task.isRunning {
                 Button(role: .destructive) {
+                    MobileHaptics.buttonTap()
                     Task { await state.stopRunTask(task) }
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
@@ -216,7 +237,7 @@ struct MobileRunProfilesView: View {
     /// "+" menu: blank profiles plus everything the desktop auto-detected for
     /// this project. Picking a detected entry materializes a pre-filled profile.
     private var addMenu: some View {
-        Menu {
+        MobileActionMenu {
             Section("New") {
                 Button {
                     editingProfile = Self.newProfile(projectID: projectID, type: .bash)
@@ -276,6 +297,7 @@ struct MobileRunProfilesView: View {
         } label: {
             Image(systemName: "plus")
         }
+        .stableMenu(for: projectID, detected)
     }
 
     private static func newProfile(projectID: UUID, type: RunProfileType) -> RunProfile {

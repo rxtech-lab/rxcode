@@ -195,7 +195,13 @@ struct CodingPlanWorkspace: View {
                 if accessory.id == "debate-goal" {
                     contribution(role: "You", model: nil) { CodingPlanUserMessage(text: plan.goal) }
                 } else if accessory.id == activeSpeaker, let step = plan.nextStep {
-                    liveContribution(step, visibleExplanations: visibleExplanations)
+                    if let position = room.runID.flatMap(appState.core.threadScheduler.position) {
+                        Label("Queued · #\(position) in line", systemImage: "clock")
+                            .font(.callout.weight(.medium).monospacedDigit())
+                            .foregroundStyle(ClaudeTheme.textSecondary)
+                    } else {
+                        liveContribution(step, visibleExplanations: visibleExplanations)
+                    }
                 } else if let message = records[accessory.id] {
                     recordedContribution(message, visibleExplanations: visibleExplanations)
                 }

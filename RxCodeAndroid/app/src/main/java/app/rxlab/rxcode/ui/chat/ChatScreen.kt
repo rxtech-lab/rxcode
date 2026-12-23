@@ -104,7 +104,9 @@ import app.rxlab.rxcode.state.isDraftSessionId
 import app.rxlab.rxcode.state.resolveSessionId
 import app.rxlab.rxcode.state.runProfilesFor
 import app.rxlab.rxcode.state.runTasksFor
+import app.rxlab.rxcode.ui.autopilot.GitHubMenuItems
 import app.rxlab.rxcode.ui.autopilot.SerializedMenuItems
+import app.rxlab.rxcode.ui.util.gitHubLinks
 import app.rxlab.rxcode.ui.browser.BrowserUrlDetector
 import app.rxlab.rxcode.ui.browser.InAppBrowserScreen
 import app.rxlab.rxcode.proto.RunProfile
@@ -372,6 +374,16 @@ fun ChatScreen(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
+                        session?.let { thread ->
+                            val id = thread.projectId
+                            val links = gitHubLinks(
+                                state.projects.firstOrNull { it.id == id }?.gitHubRepo,
+                                state.ciStatusByProject[id],
+                                state.projectBranches[id]?.currentBranch,
+                                thread,
+                            )
+                            GitHubMenuItems(links) { menuExpanded = false }
+                        }
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text("View Changes") },
                             onClick = {

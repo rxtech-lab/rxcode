@@ -78,7 +78,7 @@ extension MobileAppState {
 
     /// True iff the desktop reports the given session as actively streaming.
     func isSessionStreaming(_ sessionID: String) -> Bool {
-        sessions.first(where: { $0.id == resolveSessionID(sessionID) })?.isStreaming ?? false
+        sessionListIndex.streamingSessionIDs.contains(resolveSessionID(sessionID))
     }
 
     /// True iff the desktop reports the given session as currently producing
@@ -303,12 +303,13 @@ extension MobileAppState {
                 isPinned: current.isPinned,
                 isArchived: current.isArchived,
                 isStreaming: current.isStreaming,
+                computerUseStreamID: current.computerUseStreamID,
                 attention: current.attention,
                 progress: current.progress,
                 queuedMessages: current.queuedMessages,
                 queuedSendMode: current.queuedSendMode,
                 voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
-                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
+                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel, pullRequestURL: current.pullRequestURL
             )
         }
         await sendThreadAction(sessionID: sessionID, action: .rename, newTitle: trimmed)
@@ -328,12 +329,13 @@ extension MobileAppState {
                 isPinned: current.isPinned,
                 isArchived: true,
                 isStreaming: current.isStreaming,
+                computerUseStreamID: current.computerUseStreamID,
                 attention: current.attention,
                 progress: current.progress,
                 queuedMessages: current.queuedMessages,
                 queuedSendMode: current.queuedSendMode,
                 voiceProvider: current.voiceProvider, agentProfileID: current.agentProfileID,
-                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel
+                voiceWorkspaceID: current.voiceWorkspaceID, chatModel: current.chatModel, pullRequestURL: current.pullRequestURL
             )
         }
         await sendThreadAction(sessionID: sessionID, action: .archive)

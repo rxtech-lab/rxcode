@@ -37,6 +37,9 @@ extension DesignNodeView {
             let field = TextField(node.props["placeholder"]?.stringValue ?? node.label,
                                   text: binding({ $0?.stringValue ?? "" }, JSONValue.string))
             switch style {
+            case "secure":
+                SecureField(node.props["placeholder"]?.stringValue ?? node.label,
+                            text: binding({ $0?.stringValue ?? "" }, JSONValue.string)).textFieldStyle(.roundedBorder)
             case "rounded": field.textFieldStyle(.roundedBorder)
             case "search":
                 HStack {

@@ -167,6 +167,7 @@ struct MobilePairedComputersView: View {
                 Label("Manage Computer", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
+            .stableMenu(for: desktop.id, desktop.displayName, state.activePairedDesktop?.id)
         }
         .disabled(busy)
     }

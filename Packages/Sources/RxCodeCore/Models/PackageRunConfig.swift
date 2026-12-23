@@ -25,6 +25,12 @@ public enum PackageManager: String, Codable, Sendable, CaseIterable, Hashable {
     public var executable: String { rawValue }
 
     public var displayName: String { rawValue }
+
+    /// npm consumes flags before its separator. Other managers forward flags
+    /// following the script name directly to the task.
+    func forwardedArgument(_ argument: String, existing: [String]) -> String {
+        self == .npm && !existing.contains("--") ? "-- " + argument : argument
+    }
 }
 
 /// Configuration for a `.packageScript` run profile: run a named script through

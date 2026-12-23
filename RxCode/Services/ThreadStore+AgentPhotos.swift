@@ -5,6 +5,28 @@ import SwiftData
 extension ThreadStore {
     typealias AgentMessageDeletions = [UUID: Set<String>]
 
+    var browserScreenshotsDirectory: URL {
+        storageRootURL.appendingPathComponent("browser-screenshots", isDirectory: true)
+    }
+
+    /// Only remove originals created for deleted threads, never user attachments.
+    func discardBrowserScreenshots(in transcripts: [Data]) {
+        guard !transcripts.isEmpty, !context.hasChanges else { return }
+        let folder = browserScreenshotsDirectory
+        Task.detached(priority: .utility) {
+            for transcript in transcripts {
+                for message in Self.decodeAgentPhotos(transcript) where message.isBrowserScreenshot {
+                    guard let path = message.attachmentPaths.first?.path else { continue }
+                    let name = (path as NSString).lastPathComponent
+                    guard name.hasPrefix("Screenshot-"), name.hasSuffix(".png"),
+                          UUID(uuidString: String(name.dropFirst("Screenshot-".count).dropLast(4))) != nil else { continue }
+                    let file = folder.appendingPathComponent(name)
+                    if file.path == path { try? FileManager.default.removeItem(at: file) }
+                }
+            }
+        }
+    }
+
     func deleteAgentBubble(_ deletion: AgentMessageDeletion, sessionID: String) throws {
         guard let row = fetch(id: sessionID) else {
             throw AgentHubError.sendFailed(String(localized: "This Agent conversation is unavailable."))

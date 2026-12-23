@@ -15,8 +15,13 @@
   "testTargets" : [
     {
       "selectedTests" : [
+        "MobileBriefingFilterUITests/testProjectListStaysScrolledDuringMacUpdates()",
         "MobileAgentComposerUITests/testPhotosAndMultilineCaptionStayAboveSoftwareKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
+        "MobileAgentConversationUITests/testBrowserScreenshotOpensFromEncryptedChatAttachment()",
+        "MobileAgentScreenUITests/testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription()",
+        "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",
+        "MobileAgentScreenUITests/testWakeScreenBeforeFirstFrame()",
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
         "TaskDetailSheetUITests/testTaskAndStoryCardsOpenDismissibleDetailSheets()",
         "FlowcyProductionUITests/testDashboardWithoutPairingAndRootNavigation()",

@@ -240,8 +240,8 @@ extension MobileAppState {
         runTasks.filter { $0.projectId == projectID }
     }
 
-    func runningTask(projectID: UUID, profileID: UUID) -> MobileRunTaskSnapshot? {
-        runTasks.first {
+    func runningTasks(projectID: UUID, profileID: UUID) -> [MobileRunTaskSnapshot] {
+        runTasks.filter {
             $0.projectId == projectID && $0.profileId == profileID && $0.isRunning
         }
     }
@@ -437,7 +437,7 @@ extension MobileAppState {
     /// state and persist it into the shared App Group container. Cheap to call
     /// often — `RxCodeWidgetStore` reloads WidgetKit timelines on a real change.
     func refreshWidgetData() {
-        let jobCount = sessions.filter { $0.isStreaming }.count
+        let jobCount = sessionListIndex.streamingSessionIDs.count
         let snapshot = RxCodeWidgetData(
             usageCards: usageDashboard.cards.filter(\.showInWidget).compactMap { card in
                 guard let snapshot = usageDashboard.snapshot(for: card) else { return nil }
@@ -565,6 +565,7 @@ extension MobileAppState {
         agentHubSequence = nil
         latestAgentResult = nil
         agentScreen.reset()
+        browserViewer?.stop(state: self, status: .disconnected)
         desktopSettings = nil
         desktopUsage = nil
         desktopHostMetrics = nil

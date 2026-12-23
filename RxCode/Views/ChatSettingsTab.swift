@@ -29,6 +29,8 @@ struct ChatSettingsTab: View {
                 ClaudeThemeDivider()
                 effortSection.id(SettingsSection.effort)
                 ClaudeThemeDivider()
+                ThreadLimitSection(scheduler: appState.core.threadScheduler).id(SettingsSection.concurrentThreads)
+                ClaudeThemeDivider()
                 messageDeliverySection.id(SettingsSection.messageDelivery)
                 ClaudeThemeDivider()
                 focusModeSection.id(SettingsSection.focusMode)
@@ -482,6 +484,46 @@ struct ChatSettingsTab: View {
         case "xhigh": return "Extra High"
         case "max": return "Max"
         default: return effort.capitalized
+        }
+    }
+}
+
+struct ThreadLimitSection: View {
+    let scheduler: ThreadScheduler
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Maximum Concurrent Threads")
+                    .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                Spacer()
+                Stepper(value: Binding(get: { scheduler.limit }, set: scheduler.setLimit), in: 0...Int.max) {
+                    if scheduler.limit == 0 {
+                        Text("Unlimited")
+                    } else {
+                        Text(scheduler.limit, format: .number).monospacedDigit()
+                    }
+                }
+                .fixedSize()
+                .accessibilityLabel("Maximum concurrent threads")
+                .accessibilityIdentifier("settings-max-concurrent-threads")
+            }
+            Text("Applies across all workspaces on this Mac. Extra threads start in order as others finish. Lowering the limit lets running threads finish.")
+                .font(.system(size: ClaudeTheme.size(11)))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 16) {
+                Label("\(scheduler.running.count) running", systemImage: "waveform")
+                    .foregroundStyle(ClaudeTheme.statusRunning)
+                Label("\(scheduler.queuedCount) queued", systemImage: "clock")
+                    .foregroundStyle(ClaudeTheme.textSecondary)
+                Spacer()
+                if scheduler.limit > 0 {
+                    Button("Set to Unlimited") { scheduler.setLimit(0) }
+                        .buttonStyle(.link)
+                }
+            }
+            .font(.callout.monospacedDigit())
         }
     }
 }

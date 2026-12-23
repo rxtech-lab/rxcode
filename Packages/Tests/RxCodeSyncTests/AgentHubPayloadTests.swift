@@ -16,6 +16,29 @@ struct AgentHubPayloadTests {
         return (String(decoding: data, as: UTF8.self), try decoder.decode(Payload.self, from: data))
     }
 
+    @Test func computerUseViewerIsScopedToOneTurn() throws {
+        let streamID = UUID()
+        let viewerID = UUID()
+        let request = ScreenShareRequestPayload(action: .startComputerUse, computerUseStreamID: streamID, viewerID: viewerID)
+        guard case .screenShareRequest(let decoded) = try roundTrip(.screenShareRequest(request)).decoded else {
+            Issue.record("Missing preview request")
+            return
+        }
+        #expect(decoded.action == .startComputerUse)
+        #expect(decoded.viewerID == viewerID)
+        #expect(decoded.computerUseStreamID == streamID)
+        let legacy = try JSONDecoder().decode(ScreenShareRequestPayload.self, from: Data(#"{"action":"start"}"#.utf8))
+        #expect(legacy.computerUseStreamID == nil)
+        let summary = SessionSummary(id: "session", projectId: UUID(), title: "Working", updatedAt: .now,
+                                     isPinned: false, isArchived: false, isStreaming: true, computerUseStreamID: streamID)
+        let status = SessionUpdatePayload(sessionID: summary.id, kind: .statusChanged, summary: summary)
+        guard case .sessionUpdate(let update) = try roundTrip(.sessionUpdate(status)).decoded else {
+            Issue.record("Missing preview status")
+            return
+        }
+        #expect(update.summary?.computerUseStreamID == streamID)
+    }
+
     @Test func avatarDesignAndApprovalAreSeparatePairedCommands() throws {
         var request = AgentRequestPayload(operation: .avatarStudio, agentID: UUID())
         request.avatarSessionID = UUID()
@@ -423,14 +446,33 @@ struct AgentHubPayloadTests {
 
     @Test("screen share state and control requests round trip")
     func shareStateRoundTrip() throws {
-        let state = ScreenShareStatePayload(sessionID: UUID(), status: .active, controlGranted: true,
+        let viewer = UUID()
+        let start = ScreenShareRequestPayload(action: .start, viewerID: viewer)
+        guard case .screenShareRequest(let retry) = try roundTrip(.screenShareRequest(start)).decoded else {
+            Issue.record("Expected screen_share_request")
+            return
+        }
+        #expect(retry.viewerID == viewer)
+        let state = ScreenShareStatePayload(sessionID: UUID(), status: .active, controlGranted: true, canWakeScreen: true,
                                             displays: [ScreenShareDisplay(id: 1, name: "Built-in", width: 1512, height: 982)],
-                                            activeDisplayID: 1)
+                                            activeDisplayID: 1, viewerID: viewer)
         guard case .screenShareState(let value) = try roundTrip(.screenShareState(state)).decoded else {
             Issue.record("Expected screen_share_state")
             return
         }
         #expect(value == state)
+        let legacy = try JSONDecoder().decode(ScreenShareStatePayload.self, from: Data(
+            #"{"status":"active","controlGranted":false,"displays":[]}"#.utf8
+        ))
+        #expect(legacy.canWakeScreen == nil)
+
+        let wake = ScreenShareRequestPayload(action: .wakeScreen, sessionID: state.sessionID)
+        guard case .screenShareRequest(let decodedWake) = try roundTrip(.screenShareRequest(wake)).decoded else {
+            Issue.record("Expected wake screen request")
+            return
+        }
+        #expect(decodedWake.action == .wakeScreen)
+        #expect(decodedWake.sessionID == state.sessionID)
 
         let request = ScreenShareRequestPayload(action: .requestControl, sessionID: state.sessionID)
         guard case .screenShareRequest(let decodedRequest) = try roundTrip(.screenShareRequest(request)).decoded else {

@@ -19,6 +19,8 @@ struct ChromeCookieImportSheet: View {
         return profiles.first { $0.id == profileID }
     }
 
+    private var siteFilter: [String] { ChromeCookieImporter.sites(from: sites) }
+
     var body: some View {
         VStack(spacing: 0) {
             switch profileScan {
@@ -34,6 +36,11 @@ struct ChromeCookieImportSheet: View {
             case .success(let profiles)?:
                 Form {
                     Section {
+                        if let tab = browser.selectedTab {
+                            LabeledContent("Destination") {
+                                Text("\(tab.engine.shortTitle) · \(tab.address?.host ?? tab.title)").lineLimit(1)
+                            }
+                        }
                         Picker("Profile", selection: $profileID) {
                             ForEach(profiles) { Text($0.name).tag(Optional($0.id)) }
                         }
@@ -55,12 +62,17 @@ struct ChromeCookieImportSheet: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Import") {
-                    guard let profile = selectedProfile else { return }
-                    let sites = ChromeCookieImporter.sites(from: sites)
+                    guard let profile = selectedProfile, let tab = browser.selectedTab else { return }
+                    let sites = siteFilter
                     dismiss()
-                    Task { await browser.importChromeCookies(from: profile, sites: sites) }
+                    Task {
+                        await browser.importChromeCookies(into: tab) {
+                            try ChromeCookieImporter.cookies(from: profile, sites: sites)
+                        }
+                    }
                 }
-                .disabled(selectedProfile == nil)
+                .disabled(selectedProfile == nil || browser.selectedTab == nil
+                          || (!sites.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && siteFilter.isEmpty))
                 .accessibilityIdentifier("chrome-cookie-import")
             }
         }
@@ -104,36 +116,73 @@ struct CookieImportStatusOverlay: View {
 
     var body: some View {
         if let status = browser.cookieImportStatus {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 switch status {
                 case .importing:
                     ProgressView().controlSize(.small)
                     Text("Importing Chrome cookies…")
-                case .imported(let count):
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
-                    Text("Imported \(count) cookies")
+                case .imported(let report):
+                    let warning = report.matched == 0 || report.skipped > 0 || report.outcome != .complete
+                    Image(systemName: warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(warning ? ClaudeTheme.statusWarning : ClaudeTheme.statusSuccess)
+                    summary(report)
                 case .failed(let message):
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(ClaudeTheme.statusWarning)
-                    Text(message).lineLimit(3)
-                    Button("Dismiss") { browser.cookieImportStatus = nil }
-                        .buttonStyle(.borderless)
+                    Text(message)
+                }
+                if status != .importing {
+                    Button { browser.cookieImportStatus = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
                 }
             }
             .font(.callout)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.regularMaterial, in: .capsule)
+            .background(.regularMaterial, in: .rect(cornerRadius: 14))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-            .padding(.top, 12)
+            .padding(12)
             .transition(.move(edge: .top).combined(with: .opacity))
-            .accessibilityElement(children: .combine)
-            .task(id: status) {
-                guard case .imported = status else { return }
-                try? await Task.sleep(for: .seconds(3))
-                if browser.cookieImportStatus == status {
-                    withAnimation { browser.cookieImportStatus = nil }
+            .accessibilityIdentifier("chrome-cookie-status")
+        }
+    }
+
+    @ViewBuilder
+    private func summary(_ report: ChromeCookieImportReport) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if report.matched == 0 {
+                Text("No cookies matched this profile and site selection.").fontWeight(.medium)
+            } else {
+                Group {
+                    if report.isWebKit {
+                        Text("Verified \(report.verified) in WebKit · Skipped \(report.skipped)")
+                    } else {
+                        Text("Sent \(report.converted) to Chrome · Skipped \(report.skipped)")
+                    }
+                }
+                .fontWeight(.medium)
+                Text("Matched \(report.matched) · Readable \(report.readable) · Converted \(report.converted)")
+                    .foregroundStyle(.secondary)
+                if report.expired > 0 || report.unreadable > 0 || report.unsupported > 0 {
+                    Text("Expired \(report.expired) · Unreadable \(report.unreadable) · Unsupported \(report.unsupported)")
+                }
+                if report.isWebKit && report.converted > report.verified {
+                    Text("WebKit could not verify \(report.converted - report.verified) cookies with their original attributes.")
+                }
+                switch report.outcome {
+                case .siteDenied(let code):
+                    Text("The site denied access (HTTP \(code)). Sign in again.")
+                case .reloadFailed:
+                    Text("The site could not reload. Try refreshing the page.")
+                case .pageChanged:
+                    Text("The destination page changed. Reload it to use the imported cookies.")
+                case .complete:
+                    Text("Some sites require a new sign-in even after import.")
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

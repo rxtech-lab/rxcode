@@ -445,6 +445,7 @@ private struct MobileProjectCardMenu: View {
             Divider()
             Button("Hide Project Card", systemImage: "eye.slash", action: onHide)
         }
+        .stableMenu(for: projectID, state.taskSnapshots[projectID] != nil, state.isTaskSyncReady)
     }
 }
 

@@ -84,7 +84,9 @@ extension ChatTranscriptListItem {
         for index in messageIndices {
             guard case .message(let message) = items[index].kind else { continue }
             var layout = items[index].agentLayout ?? AgentBubbleLayout()
-            let showsTime = previous.map { message.timestamp.timeIntervalSince($0.timestamp) >= AgentBubbleLayout.timestampGap } ?? true
+            let showsTime = message.isBrowserScreenshot || (previous.map {
+                message.timestamp.timeIntervalSince($0.timestamp) >= AgentBubbleLayout.timestampGap
+            } ?? true)
             let senderChanged = previous?.role != message.role || layouts.last?.senderID != layout.senderID
                 || layouts.last?.senderName != layout.senderName
             let startsRun = showsTime || senderChanged

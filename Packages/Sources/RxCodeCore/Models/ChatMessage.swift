@@ -43,6 +43,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public let timestamp: Date
     public var attachmentPaths: [AttachmentInfo]
     public var agentPhoto: AgentPhotoReference?
+    /// A user-visible browser capture. The message timestamp is the capture time.
+    public var isBrowserScreenshot = false
     public var duration: TimeInterval?
     public var isError: Bool
 
@@ -112,7 +114,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, isStreaming, isResponseComplete, timestamp, attachmentPaths, duration, isError, isCompactBoundary
-        case agentHasRead, agentReadAt, referencedProjectIDs, agentPhoto, deletedAgentBubbles
+        case agentHasRead, agentReadAt, referencedProjectIDs, agentPhoto, deletedAgentBubbles, isBrowserScreenshot
         case content, toolCalls
     }
 
@@ -129,6 +131,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         timestamp = try container.decode(Date.self, forKey: .timestamp)
         attachmentPaths = try container.decodeIfPresent([AttachmentInfo].self, forKey: .attachmentPaths) ?? []
         agentPhoto = try container.decodeIfPresent(AgentPhotoReference.self, forKey: .agentPhoto)
+        isBrowserScreenshot = try container.decodeIfPresent(Bool.self, forKey: .isBrowserScreenshot) ?? false
         duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration)
         isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
         isCompactBoundary = try container.decodeIfPresent(Bool.self, forKey: .isCompactBoundary) ?? false
@@ -164,6 +167,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         try container.encode(timestamp, forKey: .timestamp)
         try container.encode(attachmentPaths, forKey: .attachmentPaths)
         try container.encodeIfPresent(agentPhoto, forKey: .agentPhoto)
+        if isBrowserScreenshot { try container.encode(true, forKey: .isBrowserScreenshot) }
         try container.encodeIfPresent(duration, forKey: .duration)
         if isError { try container.encode(isError, forKey: .isError) }
         if isCompactBoundary { try container.encode(isCompactBoundary, forKey: .isCompactBoundary) }

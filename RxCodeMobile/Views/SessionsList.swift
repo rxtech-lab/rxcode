@@ -31,6 +31,8 @@ struct SessionsList: View {
     /// Opens a thread when `usesSelection` is false (stack-based iPhone navigation).
     var onOpenThread: ((String) -> Void)?
     @State private var searchText = ""
+    @State private var showingProjectActions = false
+    @State private var pendingProjectAction: (() -> Void)?
     @State private var showGroups = false
     @State private var createGroup = false
     @State private var showingNewThread = false
@@ -50,10 +52,9 @@ struct SessionsList: View {
     @State private var autopilotSetupChat: AutopilotSetupChat?
     @State private var autopilotInfo: AutopilotMenuInfo?
 
-    // Serializable menus fetched from the desktop (the same hook-built items the
-    // Mac renders). `.contextMenu` builds synchronously, so they're prefetched
-    // into these caches when the project / each thread appears.
-    @State private var projectMenuItems: [MenuItem] = []
+    // Prefetch Mac actions when the project or thread appears. A nil project
+    // menu is loading, while an empty menu has no additional actions.
+    @State private var projectMenuItems: [MenuItem]?
     @State private var threadMenus: [String: [MenuItem]] = [:]
     @State private var threadMenuKeys: [String: String] = [:]
     @State private var threadMenuGeneration = 0
@@ -117,6 +118,18 @@ struct SessionsList: View {
                 }
                 .environmentObject(state)
                 .mobileSheetPresentation()
+            }
+            .sheet(isPresented: $showingProjectActions, onDismiss: {
+                // Let the sheet finish dismissing before presenting the selected action.
+                let action = pendingProjectAction
+                pendingProjectAction = nil
+                action?()
+            }) {
+                if let project {
+                    projectActionsSheet(for: project)
+                        .environment(\.closeRemoteWorkspace, nil)
+                        .mobileSheetPresentation([.medium, .large])
+                }
             }
             .sheet(isPresented: $showGroups) {
                 MobileProjectGroups(projectID: projectID, creating: createGroup)
@@ -193,6 +206,9 @@ struct SessionsList: View {
                 message: "The Mac is performing the requested action."
             )
             .onChange(of: projectID) { _, _ in
+                pendingProjectAction = nil
+                showingProjectActions = false
+                projectMenuItems = nil
                 displayLimit = Self.pageSize
                 expandedReviewParentIds = []
                 threadMenus = [:]
@@ -202,7 +218,9 @@ struct SessionsList: View {
                 // Prefetch the project's serializable context menu from the Mac,
                 // re-keyed on the git-dirty + PR state it's gated by so it
                 // refreshes after commits / PR creation / status polls.
-                projectMenuItems = (try? await state.fetchProjectMenu(projectId: projectID)) ?? []
+                let items = try? await state.fetchProjectMenu(projectId: projectID)
+                guard !Task.isCancelled else { return }
+                projectMenuItems = items ?? []
             }
     }
 
@@ -356,31 +374,92 @@ struct SessionsList: View {
         }
     }
 
+    // MARK: - Project actions
+
+    private func selectProjectAction(_ action: @escaping () -> Void) {
+        MobileHaptics.buttonTap()
+        pendingProjectAction = action
+        showingProjectActions = false
+    }
+
+    private func projectActionsSheet(for project: Project) -> some View {
+        NavigationStack {
+            List {
+                MobileGitHubActions(repository: project.gitHubRepo, status: ciStatus, branch: currentBranch)
+                    .environment(\.openURL, OpenURLAction { url in
+                        pendingProjectAction = { openURL(url) }
+                        showingProjectActions = false
+                        return .handled
+                    })
+                Section {
+                    Button("New Group", systemImage: "person.2.badge.plus") {
+                        selectProjectAction { createGroup = true; showGroups = true }
+                    }
+                    Button("Project Groups", systemImage: "person.2") {
+                        selectProjectAction { createGroup = false; showGroups = true }
+                    }
+                }
+                if let projectMenuItems {
+                    Section { projectActionRows(projectMenuItems) }
+                } else {
+                    ProgressView("Loading…")
+                }
+                Section {
+                    Button("Delete Project", systemImage: "trash", role: .destructive) {
+                        selectProjectAction { showingDeleteProjectConfirm = true }
+                    }
+                }
+            }
+            .listSectionSpacing(12)
+            .contentMargins(.top, 12, for: .scrollContent)
+            .navigationTitle("Project actions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        MobileHaptics.buttonTap()
+                        showingProjectActions = false
+                    }
+                    .accessibilityIdentifier("project-actions-done")
+                }
+            }
+            .navigationDestination(for: MenuItem.self) { item in
+                List { projectActionRows(item.children ?? []) }
+                    .navigationTitle(item.title)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .menuActionHandler { action in
+            selectProjectAction { mobileMenuHandler(project: project).perform(action) }
+        }
+    }
+
+    private func projectActionRows(_ items: [MenuItem]) -> some View {
+        ForEach(items) { item in
+            if let children = item.children, !children.isEmpty {
+                NavigationLink(value: item) {
+                    if let image = item.systemImage {
+                        Label(item.title, systemImage: image)
+                    } else {
+                        Text(item.title)
+                    }
+                }
+                .disabled(item.isDisabled)
+            } else if item.kind != .separator {
+                item
+            }
+        }
+    }
+
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if let project {
+        if project != nil {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("New Group", systemImage: "person.2.badge.plus") { createGroup = true; showGroups = true }
-                    Button("Project Groups", systemImage: "person.2") { createGroup = false; showGroups = true }
-                    // The project's action items are now fetched from the Mac as
-                    // serializable MenuItems (the same hook-built menu the desktop
-                    // renders) and dispatched through the shared handler.
-                    if projectMenuItems.isEmpty {
-                        Button {} label: { Label("Loading…", systemImage: "hourglass") }
-                            .disabled(true)
-                    } else {
-                        MenuItemsView(projectMenuItems)
-                            .menuActionHandler(mobileMenuHandler(project: project))
-                    }
-                    Divider()
-                    Button(role: .destructive) {
-                        showingDeleteProjectConfirm = true
-                    } label: {
-                        Label("Delete Project", systemImage: "trash")
-                    }
+                Button {
+                    MobileHaptics.buttonTap()
+                    showingProjectActions = true
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 16, weight: .medium))

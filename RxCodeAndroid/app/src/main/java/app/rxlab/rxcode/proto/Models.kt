@@ -45,6 +45,7 @@ data class SessionSummary(
      * (action still shown).
      */
     val changedFileCount: Int? = null,
+    val pullRequestURL: String? = null,
 ) {
     companion object {
         /** Canonical chip label stamped on `[Code Review]` threads. */

@@ -1,3 +1,5 @@
+import SwiftUI
+import ScreenCaptureKit
 import Observation
 import os
 import XCTest
@@ -40,6 +42,149 @@ final class AppStateSnapshotTests: XCTestCase {
         window = nil
         XCTAssertEqual(appState.registeredWindows().count, 1)
         XCTAssertTrue(appState.registeredWindows().first === other)
+    }
+
+    func testComputerUseCaptureLimitsTheLongestEdgeWithoutUpscaling() {
+        let configuration = SCStreamConfiguration()
+        let rect = CGRect(x: 0, y: 0, width: 600, height: 1200)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, to: configuration)
+        XCTAssertEqual(configuration.width, 320)
+        XCTAssertEqual(configuration.height, 640)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, maxDimension: 1920, to: configuration)
+        XCTAssertEqual(configuration.width, 960)
+        XCTAssertEqual(configuration.height, 1920)
+        ComputerUseWindowCapture.apply(contentRect: rect, pixelScale: 2, maxDimension: 3840, to: configuration)
+        XCTAssertEqual(configuration.width, 1200)
+        XCTAssertEqual(configuration.height, 2400)
+    }
+
+    func testComputerUseStreamSendsOnlyTheSelectedPreviewAndEndsWithTurn() async throws {
+        @MainActor final class Transport: ScreenShareTransport {
+            var states: [ScreenShareStatePayload] = []
+            var frames: [ScreenFramePayload] = []
+            var window: ComputerUseMonitorWindow?
+            func isPairedPeer(_ pubkeyHex: String) -> Bool { pubkeyHex == "phone" }
+            func send(_ payload: RxCodeSync.Payload, toHex hex: String) async {
+                XCTAssertEqual(hex, "phone")
+                switch payload {
+                case .screenShareState(let value): states.append(value)
+                case .screenFrame(let frame): frames.append(frame)
+                default: XCTFail("Unexpected payload")
+                }
+            }
+        }
+        let phone = Transport()
+        let service = ScreenShareService(transport: phone)
+        defer { service.stop() }
+        let turn = UUID()
+        let start = ScreenShareRequestPayload(action: .startComputerUse, computerUseStreamID: turn,
+                                              maxDimension: 1280, framesPerSecond: 4, viewerID: UUID())
+        let source: ScreenShareService.WindowSource = { $0 == turn ? phone.window : nil }
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 2000, height: 1000)).cgImage)
+        let data = try XCTUnwrap(ComputerControl.encodeJPEG(image, quality: 0.8))
+        phone.window = ComputerUseMonitorWindow.observed(inResult: .object([
+            "_meta": .object(["codex/toolSurface": .object([
+                "kind": .string("browserUse"), "browserId": .string("test"),
+                "screenshot": .object([
+                    "tabId": .string("1"), "url": .string("data:image/jpeg;base64,\(data.base64EncodedString())")
+                ])
+            ])])
+        ])).first
+        XCTAssertEqual(phone.window?.preview?.width, 640)
+        await service.handle(start, from: "phone", window: source)
+        XCTAssertEqual(phone.states.last?.status, .denied)
+        service.apply(.init(allowsViewing: true, allowsControl: true))
+        await service.handle(start, from: "phone", window: source)
+        for _ in 0..<50 where phone.frames.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+        let frame = try XCTUnwrap(phone.frames.first)
+        XCTAssertEqual(frame.width, 1280)
+        XCTAssertEqual(frame.height, 640)
+        XCTAssertEqual(NSBitmapImageRep(data: frame.jpeg)?.pixelsWide, 1280)
+        XCTAssertEqual(phone.states.last?.captureMaxDimension, 1280)
+        XCTAssertEqual(phone.states.last?.targetFramesPerSecond, 4)
+        service.acknowledge(.init(sessionID: frame.sessionID, seq: frame.seq), from: "phone")
+        await service.handle(.init(action: .setResolution, sessionID: frame.sessionID,
+                                   maxDimension: 2560, framesPerSecond: 30), from: "phone", window: source)
+        for _ in 0..<50 where phone.frames.count < 2 { try await Task.sleep(for: .milliseconds(30)) }
+        let updated = try XCTUnwrap(phone.frames.last)
+        XCTAssertEqual(updated.sessionID, frame.sessionID)
+        XCTAssertEqual(updated.width, 2000)
+        XCTAssertEqual(updated.height, 1000)
+        XCTAssertEqual(NSBitmapImageRep(data: updated.jpeg)?.pixelsWide, 2000)
+        XCTAssertEqual(phone.states.last?.captureMaxDimension, 2560)
+        XCTAssertEqual(phone.states.last?.targetFramesPerSecond, 30)
+        await service.handle(.init(action: .selectDisplay, sessionID: frame.sessionID, displayID: 1), from: "phone", window: source)
+        await service.handle(.init(action: .requestControl, sessionID: frame.sessionID), from: "phone", window: source)
+        await service.handle(.init(action: .wakeScreen, sessionID: frame.sessionID), from: "phone", window: source)
+        await service.handle(start, from: "phone", window: source)
+        await Task.yield()
+        XCTAssertEqual(phone.states.last?.sessionID, frame.sessionID)
+        XCTAssertTrue(phone.states.allSatisfy { !$0.controlGranted && $0.displays.isEmpty && $0.activeDisplayID == nil })
+        XCTAssertTrue(phone.states.allSatisfy { $0.canWakeScreen != true })
+        phone.window = nil
+        for _ in 0..<50 where phone.states.last?.status != .stopped { try await Task.sleep(for: .milliseconds(30)) }
+        XCTAssertEqual(phone.states.last?.status, .stopped)
+    }
+
+    func testFloatingMonitorAppearsAndMinimizes() async throws {
+        let key = "codex-preview"
+        var state = streamState(isStreaming: true)
+        let fixture = ImageRenderer(content: Label("Build succeeded", systemImage: "checkmark.circle.fill")
+            .font(.title).foregroundStyle(.green).frame(width: 640, height: 400).background(.black))
+        state.computerUseWindows = [ComputerUseMonitorWindow(
+            id: .browser(browserID: "test", tabID: "build"), title: "build.example.com",
+            preview: try XCTUnwrap(fixture.cgImage)
+        )]
+        appState.sessionStates[key] = state
+        let view = NSHostingView(rootView: ComputerUseMonitorOverlay(sessionKey: key)
+            .environment(appState).environment(window).frame(width: 380, height: 300)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 300),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        host.contentView = view
+        host.orderBack(nil)
+        defer { host.orderOut(nil) }
+        func capture() async throws -> Data {
+            try await Task.sleep(for: .milliseconds(350))
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
+        let expanded = try await capture()
+        let attachment = XCTAttachment(data: expanded, uniformTypeIdentifier: "public.png")
+        attachment.name = "Floating Codex monitor"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        window.isComputerUsePreviewMinimized = true
+        let collapsed = try await capture()
+        XCTAssertGreaterThan(expanded.count, collapsed.count)
+        appState.sessionStates[key]?.isStreaming = false
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(window.isComputerUsePreviewMinimized)
+    }
+
+    func testMobileComputerUseFollowsTheActiveTurnOnly() throws {
+        let project = makeProject("Preview")
+        let session = ChatSession(id: UUID().uuidString, projectId: project.id)
+        appState.projects = [project]
+        appState.allSessionSummaries = [session.summary]
+        let stream = UUID()
+        var state = streamState(isStreaming: true)
+        state.activeStreamId = stream
+        appState.sessionStates[session.id] = state
+        XCTAssertNil(appState.mobileSessionSummary(for: session.id)?.computerUseStreamID)
+        let old = ComputerUseMonitorWindow(id: .native(appID: "a"), title: "Old", observedAt: .distantPast)
+        let new = ComputerUseMonitorWindow(id: .native(appID: "b"), title: "New")
+        state.computerUseWindows = [old, new]
+        appState.sessionStates[session.id] = state
+        let summary = try XCTUnwrap(appState.mobileSessionSummary(for: session.id))
+        XCTAssertEqual(summary.computerUseStreamID, stream)
+        XCTAssertEqual(appState.computerUseWindow(for: stream), new)
+        XCTAssertNil(appState.computerUseWindow(for: UUID()))
+        appState.sessionStates[session.id]?.isStreaming = false
+        XCTAssertNil(appState.computerUseWindow(for: stream))
+        XCTAssertNil(appState.mobileSessionSummary(for: session.id)?.computerUseStreamID)
     }
 
     func testPreviewObservesWindowChangesIndependentlyOfStreamTraffic() {

@@ -1,10 +1,35 @@
 import RxCodeCore
+import RxCodeSync
 import WebKit
 import XCTest
 @testable import RxCode
 
 @MainActor
 final class WorkspaceBrowserTests: XCTestCase {
+    func testPhoneFetchesBrowserScreenshotFromAliasedStore() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = root.appendingPathComponent("storage"), alias = root.appendingPathComponent("alias")
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: store)
+        let app = AppState(startBackgroundServices: false)
+        app.threadStore = .inMemory(baseURL: alias)
+        let agent = AgentProfile(name: "Browser")
+        app.agentProfiles = [agent]
+        let session = ChatSession(id: UUID().uuidString, projectId: agent.id, agentProvider: .codex, origin: .codexAppServer)
+        app.allSessionSummaries = [session.summary]
+        app.updateState(session.id) { $0.activeStreamId = UUID() }
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lm1sAAAAASUVORK5CYII="))
+        let id = try await app.postBrowserScreenshot(png, sessionKey: session.id, tabID: UUID(), caption: nil, requestID: nil)
+        let path = try XCTUnwrap(app.stateForSession(session.id).messages.last?.attachmentPaths.first?.path)
+        app.agentPhotoUploader = { bytes in
+            XCTAssertEqual(bytes, png)
+            return .init(ticket: "fixture", key: Data(count: 32), filename: "fixture.png", size: bytes.count, expiresAt: .distantFuture)
+        }
+        let result = try await app.performPhoneAgentRequest(.init(operation: .fetchChatImage, chatImage: .init(sessionID: session.id, messageID: id, path: path)))
+        XCTAssertEqual(result.attachment?.ticket, "fixture")
+    }
+
     func testDesignSelectionAndAgentControlsUseTheSameDOMAndWindow() async throws {
         let app = AppState(startBackgroundServices: false)
         let window = WindowState()
@@ -40,6 +65,7 @@ final class WorkspaceBrowserTests: XCTestCase {
             fields["tab_id"] = .string(tab.id.uuidString)
             return try await app.ideHandleToolCall(name: name, arguments: .object(fields), sessionKey: "design-thread")
         }
+        XCTAssertNotNil(app.agentBrowsers.share(tab, with: "design-thread"))
         let elements = try await call("ide__browser_inspect")
         guard case .array(let entries) = elements else { return XCTFail("Missing DOM elements") }
         XCTAssertEqual(entries.count, 2)
@@ -47,10 +73,8 @@ final class WorkspaceBrowserTests: XCTestCase {
         _ = try await call("ide__browser_click", ["selector": .string("#apply")])
         let value = try await tab.webView.evaluateJavaScript("document.querySelector('#draft').value + ' ' + document.querySelector('#apply').textContent")
         XCTAssertEqual(value as? String, "A refined title Applied")
-        do {
-            _ = try await app.ideHandleToolCall(name: "ide__browser_tabs", arguments: .object([:]), sessionKey: "other-thread")
-            XCTFail("An unrelated thread accessed the window.")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("workspace window")) }
+        let other = try await app.ideHandleToolCall(name: "ide__browser_tabs", arguments: .object([:]), sessionKey: "other-thread")
+        XCTAssertEqual(other, .array([]))
         let names = Set(IDEToolRegistry.designTools.map(\.name))
         XCTAssertEqual(names.count, IDEToolRegistry.designTools.count)
         for name in ["ide__browser_click", "ide__simulator_tap", "ide__app_screenshot", "ide__swiftui_preview", "ide__document_preview"] {

@@ -226,6 +226,7 @@ extension MobileTaskBoardView {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
+                        .stableMenu(for: story)
                     }
                 }
             }

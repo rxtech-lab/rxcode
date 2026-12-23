@@ -153,6 +153,7 @@ struct MobileVoiceCallView: View {
                 } label: {
                     CallControl(title: "Audio", systemImage: calls.onSpeaker ? "speaker.wave.3.fill" : "speaker.wave.2.fill", isOn: calls.onSpeaker)
                 }
+                .stableMenu(for: calls.onSpeaker, AVAudioSession.sharedInstance().availableInputs?.map(\.uid))
                 .accessibilityLabel("Audio route")
                 .accessibilityIdentifier("mobile-call-audio-route")
             }

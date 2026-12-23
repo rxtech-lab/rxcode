@@ -131,6 +131,8 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
     public var recognizesRepeatedMessages: Bool?
     /// Whether this desktop can publish its personal Agent transcripts to the relay.
     public var supportsAgentRelay: Bool?
+    /// Only advertised by Macs that accept read-only browser subscriptions.
+    public var supportsLiveBrowser: Bool?
     /// A tag for comparing signed-in accounts inside the encrypted hub.
     public var agentRelayAccountTag: String?
 
@@ -165,7 +167,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case projectGroups, groupContacts
         case workspaceID, agents, memory, jobs, apps, schedules, remoteAccess, canCaptureScreen, canControlInput, hooks
-        case recognizesRepeatedMessages, supportsAgentRelay, agentRelayAccountTag
+        case recognizesRepeatedMessages, supportsAgentRelay, agentRelayAccountTag, supportsLiveBrowser
     }
 
     public init(from decoder: Decoder) throws {
@@ -183,6 +185,7 @@ public struct AgentHubSnapshot: Codable, Sendable, Equatable {
         canControlInput = (try? c.decodeIfPresent(Bool.self, forKey: .canControlInput)) ?? false
         hooks = try? c.decodeIfPresent([AgentHookInfo].self, forKey: .hooks)
         recognizesRepeatedMessages = try? c.decodeIfPresent(Bool.self, forKey: .recognizesRepeatedMessages)
+        supportsLiveBrowser = try? c.decodeIfPresent(Bool.self, forKey: .supportsLiveBrowser)
         supportsAgentRelay = try? c.decodeIfPresent(Bool.self, forKey: .supportsAgentRelay)
         agentRelayAccountTag = try? c.decodeIfPresent(String.self, forKey: .agentRelayAccountTag)
     }
@@ -469,11 +472,14 @@ public struct ScreenShareDisplay: Codable, Sendable, Hashable, Identifiable {
 public struct ScreenShareRequestPayload: Codable, Sendable {
     public enum Action: String, Codable, Sendable {
         case start
+        /// Separate action so older Macs never start sharing an entire display.
+        case startComputerUse
         case stop
         /// Sent while the viewer is open so the Mac ends abandoned sessions.
         case keepAlive
         case selectDisplay
         case setResolution
+        case wakeScreen
         case requestControl
         case releaseControl
         case unsupported
@@ -485,6 +491,9 @@ public struct ScreenShareRequestPayload: Codable, Sendable {
     }
 
     public let action: Action
+    /// Stable across retries of one viewer's start request. Older viewers omit it.
+    public let viewerID: UUID?
+    public let computerUseStreamID: UUID?
     /// The session the action applies to. `nil` on `start`.
     public let sessionID: UUID?
     public let displayID: UInt32?
@@ -497,14 +506,18 @@ public struct ScreenShareRequestPayload: Codable, Sendable {
 
     public init(
         action: Action,
+        computerUseStreamID: UUID? = nil,
         sessionID: UUID? = nil,
         displayID: UInt32? = nil,
         maxDimension: Int? = nil,
         adaptiveResolution: Bool? = nil,
         framesPerSecond: Double? = nil,
-        agentID: UUID? = nil
+        agentID: UUID? = nil,
+        viewerID: UUID? = nil
     ) {
         self.action = action
+        self.computerUseStreamID = computerUseStreamID
+        self.viewerID = viewerID
         self.sessionID = sessionID
         self.displayID = displayID
         self.maxDimension = maxDimension
@@ -530,9 +543,13 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         }
     }
 
+    /// Echoed even when a start is denied, so late replies cannot replace a new viewer.
+    public let viewerID: UUID?
     public let sessionID: UUID?
     public let status: Status
     public let controlGranted: Bool
+    /// Older hosts omit this capability. Waking does not grant pointer or keyboard access.
+    public let canWakeScreen: Bool?
     public let displays: [ScreenShareDisplay]
     public let activeDisplayID: UInt32?
     /// Current longest-edge limit. Older hosts omit this field.
@@ -544,15 +561,19 @@ public struct ScreenShareStatePayload: Codable, Sendable, Equatable {
         sessionID: UUID?,
         status: Status,
         controlGranted: Bool = false,
+        canWakeScreen: Bool? = nil,
         displays: [ScreenShareDisplay] = [],
         activeDisplayID: UInt32? = nil,
         captureMaxDimension: Int? = nil,
         targetFramesPerSecond: Int? = nil,
-        message: String? = nil
+        message: String? = nil,
+        viewerID: UUID? = nil
     ) {
+        self.viewerID = viewerID
         self.sessionID = sessionID
         self.status = status
         self.controlGranted = controlGranted
+        self.canWakeScreen = canWakeScreen
         self.displays = displays
         self.activeDisplayID = activeDisplayID
         self.captureMaxDimension = captureMaxDimension

@@ -16,7 +16,7 @@ struct MobileChatView: View {
     @EnvironmentObject var state: MobileAppState
     @Environment(\.isAgentConversation) var isAgentConversation
     @Environment(\.mobileAgentTabActivity) private var agentTabActivity
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) var scenePhase
     let sessionID: String
     /// Invoked after the thread is archived or deleted so the parent can pop
     /// this view — the thread is no longer reachable from the active list.
@@ -40,6 +40,8 @@ struct MobileChatView: View {
     @State var showingTodoSheet = false
     @State var showingRunProfiles = false
     @State var showingBrowser = false
+    struct WatchedTurn: Identifiable { let id: UUID }
+    @State var watchedTurn: WatchedTurn?
     @State var showingChanges = false
     /// The question request whose sheet is currently presented, if any.
     @State var presentedQuestion: PendingQuestionPayload?
@@ -153,6 +155,9 @@ struct MobileChatView: View {
                 .id("\(state.pairedDesktopPubkey)/\(resolvedSessionID)")
         } else {
             regularChat
+                .fullScreenCover(item: $watchedTurn, onDismiss: { state.agentScreen.stop(state: state) }) { turn in
+                    MobileAgentScreenView(computerUseStreamID: turn.id).environmentObject(state)
+                }
         }
     }
 
@@ -391,38 +396,6 @@ struct MobileChatView: View {
             } message: {
                 Text("This permanently deletes the thread and all of its messages. This cannot be undone.")
             }
-    }
-
-    private var visibleAssistantReply: VisibleAssistantReply? {
-        let peer = state.pairedDesktopPubkey
-        let path = state.activePathByDesktop[peer] ?? .relay
-        guard scenePhase == .active, isNearBottom, !shouldShowThreadLoading,
-              isAgentConversation || !isInitialMessageListHidden,
-              state.isPaired, state.connectionState == .connected || path != .relay,
-              !MobileDraftSessionID.isDraft(resolvedSessionID) else { return nil }
-        let turn = messages.reversed().prefix { $0.role != .user }.reversed()
-        guard let message = AssistantReplyReceipt.latestTextMessage(in: turn) else { return nil }
-        var receipts = [AssistantReplyReceipt(messageID: message.id, text: message.content)]
-        if isAgentConversation || attachmentAgent != nil {
-            receipts += ChatTranscriptListItem.agentReplyReceipts(in: [message])
-        }
-        return VisibleAssistantReply(peer: peer, receipts: receipts)
-    }
-
-    private struct VisibleAssistantReply: Equatable {
-        let peer: String
-        let receipts: [AssistantReplyReceipt]
-    }
-
-    // MARK: - Active Thread Layout
-
-    @ViewBuilder
-    private var modelControls: some View {
-        if !isAgentConversation, let summary = state.sessionSummary(sessionID: sessionID) {
-            MobileChatModelButton(summary: summary)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-        }
     }
 
     private var activeThreadLayout: some View {

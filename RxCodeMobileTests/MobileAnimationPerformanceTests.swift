@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import os
 import RxCodeCore
 import RxCodeSync
 import XCTest
@@ -33,6 +35,38 @@ final class MobileAnimationPerformanceTests: XCTestCase {
     private func thread(_ id: String, project: UUID, branch: String = "main", time: Double) -> MobileThreadSummary {
         MobileThreadSummary(sessionId: id, projectId: project, branch: branch, title: id,
                             summary: "Summary", updatedAt: Date(timeIntervalSince1970: time))
+    }
+
+    func testMenuObservationIgnoresUnrelatedSyncAndTracksBranchUpdates() {
+        let state = MobileAppState()
+        let project = UUID()
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = state.availableBranchesByProject[project]
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        state.directRTTByDesktop["mac"] = 42
+        state.messagesBySession["chat"] = [ChatMessage(role: .assistant, content: "Streaming")]
+        state.thinkingSessions.insert("chat")
+        XCTAssertFalse(changed.withLock { $0 })
+        state.availableBranchesByProject[project] = ["main", "feature"]
+        XCTAssertTrue(changed.withLock { $0 })
+    }
+
+    func testCachedBriefingSectionsObserveSourceChanges() {
+        let state = MobileAppState()
+        let filters = MobileBriefingFilters()
+        _ = state.briefingSections(filters: filters)
+        let changed = expectation(description: "Cached timeline invalidated")
+        withObservationTracking {
+            _ = state.briefingSections(filters: filters)
+        } onChange: {
+            changed.fulfill()
+        }
+        state.threadSummaries = [thread("added", project: UUID(), time: 100)]
+        wait(for: [changed], timeout: 1)
+        XCTAssertEqual(state.briefingSections(filters: filters).count, 1)
     }
 
     func testPlanOnlyDayGroupsByLastActivityAndUpdatesCachedTimeline() throws {
@@ -243,6 +277,36 @@ final class MobileAnimationPerformanceTests: XCTestCase {
 
     func testMobileFlowcyUsesCloudInEveryBuildConfiguration() {
         XCTAssertEqual(FlowcyAPI.defaultBaseURL.absoluteString, "https://www.flowcy.dev")
+    }
+
+    func testOnlyProjectChangesScheduleTaskCacheWritesFromWorkspaceSnapshots() {
+        let state = MobileAppState()
+        let project = Project(name: "Workspace", path: "/workspace")
+        state.pairedDesktopPubkey = state.identity.publicKeyHex
+        defer { state.taskCacheSaveTask?.cancel() }
+
+        func receive(_ snapshot: SnapshotPayload) {
+            state.handleInbound(.init(from: state.identity.publicKey, fromHex: state.pairedDesktopPubkey,
+                                      payload: .snapshot(snapshot)))
+        }
+        receive(.init(projects: [project], sessions: []))
+        XCTAssertNotNil(state.taskCacheSaveTask)
+        state.taskCacheSaveTask?.cancel()
+        state.taskCacheSaveTask = nil
+
+        let chat = SessionSummary(id: "test", projectId: project.id, title: "New thread",
+                                  updatedAt: .now, isPinned: false, isArchived: false)
+        for sample in 1...10 {
+            let metrics = HostMetricsSnapshot(cpuUsagePercent: Double(sample), memoryUsedBytes: 5,
+                                              memoryTotalBytes: 10, thermalState: .nominal, sampledAt: .now)
+            receive(.init(projects: [project], sessions: [chat], hostMetrics: metrics))
+            XCTAssertEqual(state.desktopHostMetrics, metrics)
+            XCTAssertNil(state.taskCacheSaveTask)
+        }
+        var renamed = project
+        renamed.name = "Renamed"
+        receive(.init(projects: [renamed], sessions: [chat]))
+        XCTAssertNotNil(state.taskCacheSaveTask)
     }
 
     func testTaskCacheRoundTripsOnBackgroundExecutor() async throws {

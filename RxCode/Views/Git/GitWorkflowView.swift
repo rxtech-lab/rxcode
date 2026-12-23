@@ -507,7 +507,7 @@ private struct GitWorkflowView: View {
         case .renameBranch(let name):
             GitRenameBranchSheet(store: store, branch: name)
         case .deleteBranches(let branches, let remotes):
-            GitDeleteBranchesSheet(store: store, branches: branches, remotes: remotes)
+            GitDeleteBranchesSheet(runService: appState.runService, store: store, branches: branches, remotes: remotes)
         case .addWorktree(let branch):
             GitAddWorktreeSheet(store: store, initialBranch: branch)
         case .deleteWorktree(let worktree, let branch):

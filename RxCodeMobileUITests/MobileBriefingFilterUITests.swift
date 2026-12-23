@@ -82,11 +82,25 @@ final class MobileBriefingFilterUITests: XCTestCase {
         let list = app.scrollViews["mobile-action-list"].firstMatch
         robot.assertExists(list, "branch list")
         let last = list.buttons["feature-36"]
+        // XCTest can report an empty swipe target for a popover scroll view.
+        // Drive the gesture from the app, keeping both points inside the menu.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0..<12 {
             if last.exists && last.isHittable { break }
-            list.swipeUp()
+            let bounds = list.frame.intersection(app.frame)
+            guard !bounds.isEmpty else {
+                try await Task.sleep(for: .milliseconds(200))
+                continue
+            }
+            let x = bounds.midX - app.frame.minX
+            let y = bounds.minY - app.frame.minY
+            let start = origin.withOffset(CGVector(dx: x, dy: y + bounds.height * 0.8))
+            let end = origin.withOffset(CGVector(dx: x, dy: y + bounds.height * 0.2))
+            start.press(forDuration: 0.05, thenDragTo: end)
         }
-        XCTAssertTrue(last.isHittable)
+        guard last.exists && last.isHittable else {
+            return XCTFail("Could not scroll to feature-36 in the branch menu")
+        }
         let y = last.frame.midY
         session.server.sendComputerUseStatus(UUID(), in: "sess-alpha-1")
         session.server.sendComputerUseStatus(UUID(), in: "sess-beta-1")

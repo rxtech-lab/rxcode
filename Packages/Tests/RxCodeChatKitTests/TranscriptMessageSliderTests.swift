@@ -160,16 +160,20 @@ struct TranscriptMessageSliderTests {
         let table = try #require(findView(NSTableView.self, in: host))
         let clip = try #require(table.enclosingScrollView?.contentView)
 
+        // Initial placement deliberately snaps to the bottom. Wait for the
+        // transcript to switch to live following before inserting messages.
+        try #require(await waitForLayout(in: host) {
+            findView(TranscriptScrollReader.Reader.self, in: table)?.surface?.liveFollow.isEnabled == true
+        })
+
         for role: Role in [.user, .assistant] {
-            let startingOffset = clip.bounds.minY
+            let movement = TranscriptScrollObservation(clip: clip)
             let message = String(repeating: "A new line in the transcript.\n", count: 5)
             model.items.append(.message(ChatMessage(role: role, content: message)))
 
             try #require(await waitForLayout(in: host) {
-                table.numberOfRows == model.items.count + 1 && clip.bounds.minY > startingOffset + 2
-            })
-            #expect(clip.documentVisibleRect.maxY < table.bounds.maxY - 2,
-                    "The scroll should pass through an intermediate offset after inserting a \(role) message.")
+                table.numberOfRows == model.items.count + 1 && movement.sawIntermediateOffset
+            }, "The scroll should pass through an intermediate offset after inserting a \(role) message.")
             try #require(await waitForLayout(in: host) {
                 clip.documentVisibleRect.maxY >= table.bounds.maxY - 2
             })
@@ -180,12 +184,11 @@ struct TranscriptMessageSliderTests {
             Issue.record("Expected the assistant reply to be the last row.")
             return
         }
-        let replyOffset = clip.bounds.minY
+        let growth = TranscriptScrollObservation(clip: clip)
         reply.appendText(String(repeating: "\nMore streamed text.", count: 5))
         model.items[model.items.count - 1] = .message(reply)
-        try #require(await waitForLayout(in: host) { clip.bounds.minY > replyOffset + 2 })
-        #expect(clip.documentVisibleRect.maxY < table.bounds.maxY - 2,
-                "Growth in the existing reply should animate as well.")
+        try #require(await waitForLayout(in: host) { growth.sawIntermediateOffset },
+                     "Growth in the existing reply should animate as well.")
         try #require(await waitForLayout(in: host) {
             clip.documentVisibleRect.maxY >= table.bounds.maxY - 2
         })
@@ -270,11 +273,11 @@ struct TranscriptMessageSliderTests {
         func gap() -> CGFloat { table.bounds.maxY - clip.documentVisibleRect.maxY }
         try #require(await waitForLayout(in: host) { abs(gap()) < 2 })
 
-        let start = clip.bounds.minY
+        let growth = TranscriptScrollObservation(clip: clip)
         let burst = String(repeating: "Another target passed.\n\n", count: 5)
         bridge.messages[1].appendText(burst)
-        try #require(await waitForLayout(in: host) { clip.bounds.minY > start + 2 })
-        #expect(gap() > 2, "The viewport should move through intermediate offsets.")
+        try #require(await waitForLayout(in: host) { growth.sawIntermediateOffset },
+                     "The viewport should move through intermediate offsets.")
         let firstHeight = table.bounds.height
         bridge.messages[1].appendText(burst)
         try #require(await waitForLayout(in: host) { table.bounds.height > firstHeight && abs(gap()) < 2 },

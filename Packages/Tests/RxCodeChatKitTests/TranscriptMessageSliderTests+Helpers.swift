@@ -3,6 +3,29 @@ import AppKit
 import Testing
 @testable import RxCodeChatKit
 
+// A busy main actor can resume the layout poll after the animation has ended.
+// Capture intermediate positions synchronously as AppKit changes the bounds.
+@MainActor
+final class TranscriptScrollObservation: NSObject {
+    private let startingOffset: CGFloat
+    private(set) var sawIntermediateOffset = false
+
+    init(clip: NSClipView) {
+        startingOffset = clip.bounds.minY
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(boundsChanged(_:)), name: NSView.boundsDidChangeNotification, object: clip
+        )
+    }
+
+    @objc private func boundsChanged(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView, let document = clip.documentView,
+              clip.bounds.minY > startingOffset + 2,
+              clip.documentVisibleRect.maxY < document.bounds.maxY - 2 else { return }
+        sawIntermediateOffset = true
+    }
+}
+
 extension TranscriptMessageSliderTests {
     func sliderPoint(in host: NSView) -> CGPoint {
         CGPoint(x: host.bounds.maxX - 10, y: host.bounds.midY)

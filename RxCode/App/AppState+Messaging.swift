@@ -444,20 +444,6 @@ extension AppState {
         let turnEffort = sessionEffort ?? (selectedEffort == "auto" ? nil : selectedEffort)
         let isPending = existingSessionId.map { window.pendingPlaceholderIds.contains($0) } ?? false
         let shouldStartFresh = forceFreshSession || (existingState?.acpForceFreshSessionOnNextSend == true)
-        // Resolve the resume id per provider: a thread that ran under Claude and
-        // is now switched to Codex must NOT hand Codex the Claude session id.
-        // The switched provider resumes its own recorded native id, or starts a
-        // fresh native session when it has never run on this thread.
-        let cliSessionId: String?
-        if let existingSessionId, !isPending, !shouldStartFresh {
-            cliSessionId = resumeSessionId(for: effectiveProvider, threadId: existingSessionId)
-        } else {
-            cliSessionId = nil
-        }
-        if let debugLogPrefix {
-            logger.info("\(debugLogPrefix, privacy: .public) phase=sendPrompt stream=\(streamId) isNewSession=\(isNewSession, privacy: .public) isPending=\(isPending, privacy: .public) cliSession=\(cliSessionId ?? "<new>", privacy: .public)")
-        }
-
         if isNewSession {
             let draftSpeeds = streamState(in: window).fastModeByModel
             let tempId = "pending-\(streamId.uuidString)"
@@ -655,6 +641,21 @@ extension AppState {
                 } catch {
                     logger.error("Failed to write hook settings: \(error.localizedDescription)")
                 }
+            }
+
+            // Resolve the resume id per provider: a thread that ran under Claude and
+            // is now switched to Codex must NOT hand Codex the Claude session id.
+            // The switched provider resumes its own recorded native id, or starts a
+            // fresh native session when it has never run on this thread.
+            let cliSessionId: String?
+            if let existingSessionId, !isPending, !shouldStartFresh {
+                cliSessionId = await nativeSessionForSend(provider: effectiveProvider, threadID: existingSessionId)
+                guard sessionStates[sessionKey]?.activeStreamId == streamId else { return }
+            } else {
+                cliSessionId = nil
+            }
+            if let debugLogPrefix {
+                logger.info("\(debugLogPrefix, privacy: .public) phase=sendPrompt stream=\(streamId) isNewSession=\(isNewSession, privacy: .public) isPending=\(isPending, privacy: .public) cliSession=\(cliSessionId ?? "<new>", privacy: .public)")
             }
 
             // Resume already has the sid; new sessions register on first system event.

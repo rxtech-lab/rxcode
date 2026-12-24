@@ -237,6 +237,85 @@ final class InterruptedTurnTests: XCTestCase {
         XCTAssertEqual(window.currentSessionId, replacement)
     }
 
+    func testStoppedCodexThreadResumesAfterDefaultAccountLookupAndRejectsReplacement() async throws {
+        let app = await openWorkspace()
+        let id = UUID().uuidString
+        let nativeID = UUID().uuidString
+        let session = ChatSession(id: id, projectId: project.id, messages: [
+            ChatMessage(role: .user, content: "Inspect the build")
+        ], agentProvider: .codex, model: "test", origin: .codexAppServer)
+        seed(session, in: app)
+        let window = window(for: session, app: app)
+        app.codexInstalled = true
+        app.codexSignedIn = true
+        let revision = app.agentClientManager.revision
+        let stream = UUID()
+        app.updateState(id) { state in
+            state.isStreaming = true
+            state.activeStreamId = stream
+        }
+        // Older default sessions only recorded the successful CLI login.
+        app.recordProviderSessionId(.codex, nativeId: nativeID, threadId: id)
+        await app.cancelStreaming(in: window, fireStopHooks: false)
+        XCTAssertNil(app.resumeSessionId(for: .codex, threadId: id))
+
+        let executable = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: executable) }
+        let script = #"""
+        #!/usr/bin/python3
+        import json, sys
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if msg["method"] == "initialize":
+                print(json.dumps({"id": msg["id"], "result": {}}), flush=True)
+            elif msg["method"] == "account/read" and msg["params"] == {"refreshToken": False}:
+                print(json.dumps({"id": 99, "result": {"account": {"email": "wrong@example.com"}}}), flush=True)
+                print(json.dumps({"id": msg["id"], "result": {"account": {"email": "Alice@Example.com"}}}), flush=True)
+                break
+        """#
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        app.codexBinaryPath = executable.path
+        // Replace only the transport so the production continuity checks still run.
+        let backend = MockAgentBackend(provider: .codex)
+        app.sdkBackends[.codex] = backend
+        await backend.enqueueScript([.systemInit(sessionId: nativeID), .assistantText("Done"), .result(sessionId: nativeID)],
+                                    forCwd: project.path)
+        _ = await app.sendPrompt("Continue", includeIDEMCP: false, in: window)
+        await app.sessionStates[id]?.streamTask?.value
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.map(\.sessionId), [nativeID])
+        XCTAssertEqual(window.currentSessionId, id)
+        XCTAssertEqual(app.resumeSessionId(for: .codex, threadId: id), nativeID)
+        XCTAssertEqual(app.threadStore.scopedSessions(forLocalId: id).last?.accountIdentity, "alice@example.com")
+        app.codexDefaultIdentity = (revision, "bob@example.com")
+        XCTAssertNil(app.resumeSessionId(for: .codex, threadId: id))
+        app.codexDefaultIdentity = (revision - 1, "alice@example.com")
+        XCTAssertNil(app.resumeSessionId(for: .codex, threadId: id))
+    }
+
+    func testBackgroundQueueUsesTheProvidersNativeSession() async throws {
+        let app = await openWorkspace()
+        let id = UUID().uuidString
+        let nativeID = UUID().uuidString
+        let session = ChatSession(id: id, projectId: project.id, messages: [
+            ChatMessage(role: .user, content: "Inspect the build")
+        ], agentProvider: .codex, model: "test", origin: .codexAppServer)
+        seed(session, in: app)
+        let window = window(for: session, app: app)
+        let backend = MockAgentBackend(provider: .codex)
+        app.agentBackendOverrides[.codex] = backend
+        app.recordProviderSessionId(.codex, nativeId: nativeID, threadId: id)
+        window.draftQueues[id] = [QueuedMessage(text: "Continue", attachments: [])]
+        await backend.enqueueScript([.systemInit(sessionId: nativeID), .assistantText("Done"), .result(sessionId: nativeID)],
+                                    forCwd: project.path)
+        await app.processBackgroundQueue(for: id, projectId: project.id, cwd: project.path, in: window)
+        await app.sessionStates[id]?.streamTask?.value
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.map(\.sessionId), [nativeID])
+        XCTAssertEqual(window.currentSessionId, id)
+    }
+
     func testCodexResumePreservesNativeSessionUnlessRolloutIsMissing() async throws {
         for missing in [false, true] {
             let app = await openWorkspace()

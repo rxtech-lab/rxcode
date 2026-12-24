@@ -308,7 +308,7 @@ final class AppStateSteeringTests: XCTestCase {
     /// before it answers the steer, and the task board then judges (and moves)
     /// a task on a turn that never saw the follow-up.
     func testResultBeforeASteerIsTakenKeepsTheTurnRunning() async throws {
-        appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test")]
+        appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test", agent: .init(provider: .claudeCode, model: "sonnet"))]
         await mockBackend.setAcceptsSteering(true)
         let firstResult = AsyncStream<Void>.makeStream()
         let followUp = AsyncStream<Void>.makeStream()
@@ -368,7 +368,7 @@ final class AppStateSteeringTests: XCTestCase {
     /// A steer the CLI folded into the running turn is echoed before that
     /// turn's `result`, which then ends the stream as usual.
     func testResultAfterTheSteerIsTakenEndsTheTurn() async throws {
-        appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test")]
+        appState.agentProfiles = [AgentProfile(id: project.id, name: "Receipt test", agent: .init(provider: .claudeCode, model: "sonnet"))]
         await mockBackend.setAcceptsSteering(true)
         let followUp = AsyncStream<Void>.makeStream()
         defer { followUp.continuation.finish() }

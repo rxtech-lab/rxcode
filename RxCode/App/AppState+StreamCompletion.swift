@@ -267,7 +267,8 @@ extension AppState {
 
     func promoteStreamingThread(from oldID: String, to newID: String, cwd: String, in window: WindowState) {
         guard oldID != newID else { return }
-        if let state = sessionStates.removeValue(forKey: oldID) {
+        if var state = sessionStates.removeValue(forKey: oldID) {
+            state.supersededTranscriptIDs.insert(oldID)
             sessionStates[newID] = state
         }
         if var summary = allSessionSummaries.first(where: { $0.id == oldID }) {

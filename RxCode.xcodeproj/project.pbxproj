@@ -138,6 +138,7 @@
 		BB1100000000000000000003 /* RxCode/Services/PairedVoicePeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1100000000000000000004 /* RxCode/Services/PairedVoicePeer.swift */; };
 		BB1100000000000000000005 /* PairedVoiceAudioDeviceTests.m in Sources */ = {isa = PBXBuildFile; fileRef = BB1100000000000000000006 /* PairedVoiceAudioDeviceTests.m */; };
 		BBD2456729416901FAFBD00D /* GlobalSessionPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 308E9D66FBEB0549929D9E3A /* GlobalSessionPersistenceTests.swift */; };
+		C21EBA31A7E74258A661358A /* ThreadCompressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBEE6EA593A74DFB90CC1F67 /* ThreadCompressionTests.swift */; };
 		BBD9C2F3402A4135AE702C39 /* CodexTokenUsageTests+ToolOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F46680ECEC64184BDCA0471 /* CodexTokenUsageTests+ToolOutput.swift */; };
 		BE7709000000000000000001 /* StudioServicesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7709000000000000000000 /* StudioServicesTests.swift */; };
 		BE7709000000000000000011 /* StudioDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7709000000000000000010 /* StudioDatabaseTests.swift */; };
@@ -376,6 +377,7 @@
 		29A0A94D17084476A9208254 /* AgentHookTests+ChatPriority.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AgentHookTests+ChatPriority.swift"; sourceTree = "<group>"; };
 		2D4FA5D7CC684E278F47961A /* CodingPlanTests+Broadcast.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "CodingPlanTests+Broadcast.swift"; sourceTree = "<group>"; };
 		308E9D66FBEB0549929D9E3A /* GlobalSessionPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSessionPersistenceTests.swift; sourceTree = "<group>"; };
+		BBEE6EA593A74DFB90CC1F67 /* ThreadCompressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadCompressionTests.swift; sourceTree = "<group>"; };
 		308F126F79C712472865BC80 /* TaskBoardHookTests+TaskTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TaskBoardHookTests+TaskTools.swift"; sourceTree = "<group>"; };
 		30AB53C48FE613EB5F9184DE /* PetVoiceUpdateTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetVoiceUpdateTestSupport.swift; sourceTree = "<group>"; };
 		4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateProjectSwitchTests.swift; sourceTree = "<group>"; };
@@ -803,6 +805,7 @@
 			children = (
 				F10C10000000000000000001 /* FlowcyMCPTests.swift */,
 				308E9D66FBEB0549929D9E3A /* GlobalSessionPersistenceTests.swift */,
+				BBEE6EA593A74DFB90CC1F67 /* ThreadCompressionTests.swift */,
 				85641A3F2099521070F2BAB6 /* MockAppStatePersistence.swift */,
 				C9B0483FE5385C1F0E1CFE15 /* ClaudeLoginTests.swift */,
 				FBE6CEA01FE935F6710EB5B0 /* ScheduledTaskStateTests.swift */,
@@ -1617,6 +1620,7 @@
 			files = (
 				F10C10000000000000000002 /* FlowcyMCPTests.swift in Sources */,
 				BBD2456729416901FAFBD00D /* GlobalSessionPersistenceTests.swift in Sources */,
+				C21EBA31A7E74258A661358A /* ThreadCompressionTests.swift in Sources */,
 				7DEB38D712E3FE9EEDC3B3CD /* MockAppStatePersistence.swift in Sources */,
 				A180BD3C246793C79C3C49BB /* ClaudeLoginTests.swift in Sources */,
 				8528C388E27CB1FCEE1DEB96 /* ScheduledTaskStateTests.swift in Sources */,

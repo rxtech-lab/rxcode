@@ -17,6 +17,9 @@ struct ACPRestoreFailureState {
 /// Stored in the `AppState.sessionStates` dictionary keyed by session ID.
 struct SessionStreamState {
 
+    /// Older files remain recoverable until the new ID has a durable transcript.
+    var supersededTranscriptIDs = Set<String>()
+
     // Messages
     var messages: [ChatMessage] = []
 

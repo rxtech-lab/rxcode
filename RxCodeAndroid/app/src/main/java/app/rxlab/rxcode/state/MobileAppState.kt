@@ -3,6 +3,7 @@ package app.rxlab.rxcode.state
 import android.content.Context
 import android.util.Base64
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -93,6 +94,8 @@ class MobileAppState @Inject constructor(
 
     private var started = false
     private var pairingTimeout: Job? = null
+    private var backgroundDisconnect: Job? = null
+    private var backgroundedAtMs: Long? = null
     private var pendingFolderTreeRequestId: UUID? = null
     private var pendingCreateProjectId: UUID? = null
     private var pendingThreadChangesId: UUID? = null
@@ -150,12 +153,31 @@ class MobileAppState @Inject constructor(
 
     fun handleAppForeground() {
         if (!started) return
-        viewModelScope.launch { client.start() }
+        backgroundDisconnect?.cancel()
+        backgroundDisconnect = null
+        val heldSince = backgroundedAtMs
+        backgroundedAtMs = null
+        viewModelScope.launch {
+            if (heldSince != null) {
+                val state = client.connectionState.value
+                if (BackgroundGrace.needsReconnect(heldSince, SystemClock.elapsedRealtime(), state)) {
+                    client.stop()
+                } else if (state == RelayClient.ConnectionState.CONNECTED && _state.value.isPaired) {
+                    requestSnapshot("foreground_within_grace")
+                }
+            }
+            client.start()
+        }
     }
 
     fun handleAppBackground() {
         if (!started) return
-        viewModelScope.launch { client.stop() }
+        backgroundedAtMs = SystemClock.elapsedRealtime()
+        backgroundDisconnect?.cancel()
+        backgroundDisconnect = viewModelScope.launch {
+            delay(BackgroundGrace.DURATION_MS)
+            client.stop()
+        }
     }
 
     // MARK: - Store

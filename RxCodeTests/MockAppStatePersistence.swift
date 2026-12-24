@@ -49,8 +49,12 @@ actor MockAppStatePersistence: AppStatePersistenceService {
         projectSnapshots.last ?? []
     }
 
-    func saveSession(_ session: ChatSession, persistTitle: Bool) async throws {
+    func saveSession(_ session: ChatSession, persistTitle: Bool, replacing: Set<String>) async throws {
         sessionSaves.append((session, persistTitle))
+    }
+
+    func compressThreads(progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> ThreadCompressionResult {
+        ThreadCompressionResult()
     }
 
     func migrateSessionsToGlobalStorage() {}

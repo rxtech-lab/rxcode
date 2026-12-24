@@ -37,8 +37,6 @@ extension AppState {
     /// Whenever an active account changes, invalidates stale pooled connections and bumps
     /// `accountGenerationByClient` so delayed discovery results from the old account are discarded.
     func syncFromAgentClientManager() async {
-        let previousAccounts = lastObservedAccountKeyByClient
-
         // 1. Native runtimes (Claude Code & Codex)
         if let claudeInstall = agentClientManager.nativeInstallation(for: .claude) {
             claudeInstalled = true
@@ -63,6 +61,10 @@ extension AppState {
             codexVersion = nil
             codexSignedIn = false
         }
+
+        let revision = agentClientManager.revision
+        await refreshCodexDefaultIdentity()
+        guard revision == agentClientManager.revision, !Task.isCancelled else { return }
 
         // 2. Google Antigravity
         if let agy = agentClientManager.antigravity {
@@ -99,6 +101,7 @@ extension AppState {
         }
 
         // 5. Detect account switches per client and invalidate stale connections/caches.
+        let previousAccounts = lastObservedAccountKeyByClient
         let trackedClients: [(key: String, id: AgentClientID, provider: RxCodeCore.AgentProvider)] = [
             ("claude-code", .claudeCode, .claudeCode),
             ("codex", .codex, .codex),
@@ -292,9 +295,42 @@ extension AppState {
         }
     }
 
+    // Codex login status often reports only "Logged in using ChatGPT".
+    // Keep the default CLI lookup separate from named SDK accounts.
+    private func refreshCodexDefaultIdentity() async {
+        guard codexSignedIn, let binary = codexBinaryPath,
+              agentClientManager.activeAccountIdentity(for: .codex) == nil,
+              agentClientManager.activeAccountDirectory(for: .codex) == nil else {
+            codexDefaultIdentity = nil
+            return
+        }
+        let revision = agentClientManager.revision
+        let email = await codex.defaultAccountIdentity(binary: binary)
+        guard !Task.isCancelled, revision == agentClientManager.revision, codexSignedIn,
+              binary == codexBinaryPath, agentClientManager.activeAccountDirectory(for: .codex) == nil else { return }
+        codexDefaultIdentity = email.map { (revision, $0) }
+    }
+
+    /// A queued turn may be admitted while account discovery is still running.
+    func nativeSessionForSend(provider: RxCodeCore.AgentProvider, threadID: String) async -> String? {
+        if provider == .codex, agentBackendOverrides[.codex] == nil,
+           sessionAccountIdentity(for: .codex) == nil {
+            await refreshCodexDefaultIdentity()
+        }
+        return resumeSessionId(for: provider, threadId: threadID)
+    }
+
+    private func sessionAccountIdentity(for clientID: AgentClientID) -> String? {
+        if let identity = agentClientManager.activeAccountIdentity(for: clientID) { return identity }
+        guard clientID == .codex, codexSignedIn,
+              agentClientManager.activeAccountDirectory(for: .codex) == nil,
+              let cached = codexDefaultIdentity, cached.revision == agentClientManager.revision else { return nil }
+        return cached.email
+    }
+
     func activeAccountSignature(for clientID: AgentClientID) -> String {
         let accountID = agentClientManager.activeAccount(for: clientID)?.id.uuidString ?? "default"
-        let identity = agentClientManager.activeAccountIdentity(for: clientID) ?? ""
+        let identity = sessionAccountIdentity(for: clientID) ?? ""
         let signedIn = agentClientManager.isSignedIn(for: clientID) ? "1" : "0"
         return "\(accountID)|\(identity)|\(signedIn)"
     }
@@ -352,7 +388,7 @@ extension AppState {
         case .flowcy:
             rxUser?.email ?? rxUser?.id
         default:
-            agentClientManager.activeAccountIdentity(for: sdkID)
+            sessionAccountIdentity(for: sdkID)
         }
 
         return SessionExecutionContext(

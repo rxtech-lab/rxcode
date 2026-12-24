@@ -702,6 +702,7 @@ final class AppState: IDEToolHandling {
     var codexInstalled = false
     var claudeSignedIn = false
     var codexSignedIn = false
+    @ObservationIgnored var codexDefaultIdentity: (revision: Int, email: String)?
     var antigravityInstallation: AntigravityInstallation?
     var antigravityOfficialInstallation: AntigravityInstallation?
     var antigravityAccountStatus = AntigravityAccountStatus(state: .signedOut)

@@ -233,6 +233,7 @@ final class MobileCallCoordinatorTests: XCTestCase {
         let app = MobileAppState()
         app.pairedDesktops = []
         app.clientStarted = true
+        app.backgroundGrace = MobileBackgroundGrace(system: .init(begin: { _ in nil }, end: { _ in }, remaining: { 0 }))
         let sound = try XCTUnwrap(AgentConnectionSound.url)
         XCTAssertGreaterThan(try AVAudioPlayer(contentsOf: sound).duration, 0)
         app.pairingStatus = .inProgress

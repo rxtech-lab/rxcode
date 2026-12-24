@@ -38,6 +38,24 @@ final class WorkspaceManager {
     /// Known workspaces — source of truth is the shared registry.
     var workspaces: [AppWorkspace] { core.workspaceRegistry.load().all }
 
+    func compressThreads(
+        progress: @escaping @MainActor @Sendable (String, Int, Int) -> Void
+    ) async throws -> ThreadCompressionResult {
+        var total = ThreadCompressionResult()
+        for workspace in workspaces {
+            try Task.checkCancellation()
+            let persistence = appState(for: workspace.id).persistence
+            let result = try await persistence.compressThreads { done, count in
+                progress(workspace.name, done, count)
+            }
+            total.compressed += result.compressed
+            total.removed += result.removed
+            total.skipped += result.skipped
+            total.bytesSaved += result.bytesSaved
+        }
+        return total
+    }
+
     /// Clears cached rows in every workspace, including unopened workspaces.
     func clearCachedData() async throws {
         let allWorkspaces = workspaces

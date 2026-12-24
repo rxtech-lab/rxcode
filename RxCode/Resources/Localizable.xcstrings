@@ -6493,6 +6493,7 @@
       }
     },
     "Briefings and other cached data will be removed from every workspace." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -6501,6 +6502,9 @@
           }
         }
       }
+    },
+    "Briefings and other cached data will be removed from every workspace. The database may keep allocated space." : {
+
     },
     "Bring App to Front" : {
 
@@ -7870,6 +7874,7 @@
       }
     },
     "Clear Cached Data removes briefings, summaries, search embeddings, icons, and compiled caches. Attachments and chats remain. The thread database may keep allocated space after its cached records are deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -7999,6 +8004,9 @@
 
     },
     "Clear Terminal" : {
+
+    },
+    "Clearing cached data…" : {
 
     },
     "CLI version" : {
@@ -8964,6 +8972,18 @@
       }
     },
     "Compose Email" : {
+
+    },
+    "Compress Threads" : {
+
+    },
+    "Compress threads in all workspaces?" : {
+
+    },
+    "Compress Threads…" : {
+
+    },
+    "Compressing threads…" : {
 
     },
     "Compressing ZIP…" : {
@@ -17416,6 +17436,7 @@
 
     },
     "Includes RxCode's Application Support and Caches data across all workspaces." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -20617,6 +20638,9 @@
       }
     },
     "Messages are being cleared. Try again in a moment." : {
+
+    },
+    "Messages, tool inputs, results, and attachments are kept. An old copy is permanently removed only when its messages are preserved in another saved thread. This may take several minutes." : {
 
     },
     "Method" : {

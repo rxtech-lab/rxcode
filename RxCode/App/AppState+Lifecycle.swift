@@ -462,6 +462,7 @@ extension AppState {
         async let codexSignedIn = checkCodex ? codex.isSignedIn() : false
         self.claudeSignedIn = await claudeSignedIn
         self.codexSignedIn = await codexSignedIn
+        if !self.codexSignedIn { codexDefaultIdentity = nil }
         await refreshAntigravityAccountStatus()
     }
 

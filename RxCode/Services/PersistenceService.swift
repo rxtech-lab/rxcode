@@ -6,7 +6,8 @@ protocol AppStatePersistenceService: Actor {
     func saveProjects(_ projects: [Project]) throws
     func loadProjects() -> [Project]
 
-    func saveSession(_ session: ChatSession, persistTitle: Bool) async throws
+    func saveSession(_ session: ChatSession, persistTitle: Bool, replacing: Set<String>) async throws
+    func compressThreads(progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> ThreadCompressionResult
     func migrateSessionsToGlobalStorage()
     func loadLegacySessions(for projectId: UUID) -> [ChatSession.Summary]
     func loadAllLegacySessionSummaries() -> [ChatSession.Summary]
@@ -36,17 +37,17 @@ protocol AppStatePersistenceService: Actor {
 }
 
 extension AppStatePersistenceService {
-    func saveSession(_ session: ChatSession) async throws {
-        try await saveSession(session, persistTitle: false)
+    func saveSession(_ session: ChatSession, persistTitle: Bool = false) async throws {
+        try await saveSession(session, persistTitle: persistTitle, replacing: [])
     }
 }
 
 actor PersistenceService: AppStatePersistenceService {
 
-    private let baseURL: URL
+    let baseURL: URL
     private let metaStore: SessionMetaStore
     private let cliStore: CLISessionStore
-    private let threadReader: ThreadStoreReader?
+    let threadReader: ThreadStoreReader?
     private let logger = Logger(subsystem: "com.claudework", category: "PersistenceService")
 
     init(metaStore: SessionMetaStore, cliStore: CLISessionStore, baseURL: URL = AppSupport.bundleScopedURL,
@@ -71,7 +72,7 @@ actor PersistenceService: AppStatePersistenceService {
 
     // MARK: - Sessions
 
-    func saveSession(_ session: ChatSession, persistTitle: Bool = false) async throws {
+    func saveSession(_ session: ChatSession, persistTitle: Bool = false, replacing: Set<String> = []) async throws {
         switch session.origin {
         case .cliBacked:
             // CLI owns the message log (jsonl). We only persist the RxCode-only
@@ -102,7 +103,13 @@ actor PersistenceService: AppStatePersistenceService {
             )
 
         case .legacyRxCode, .codexAppServer, .acpAgent:
-            try encode(session, to: sessionURL(sessionId: session.id))
+            let destination = sessionURL(sessionId: session.id)
+            try ensureDirectory(destination.deletingLastPathComponent())
+            let data = try SessionDocument.encode(session)
+            try data.write(to: destination, options: .atomic)
+            if !replacing.isEmpty {
+                removeSupersededTranscripts(replacing, afterSaving: destination)
+            }
             // Only discard the old copy after the atomic global write succeeds.
             for url in legacySessionFiles() where url.deletingPathExtension().lastPathComponent == session.id {
                 try FileManager.default.removeItem(at: url)
@@ -121,7 +128,7 @@ actor PersistenceService: AppStatePersistenceService {
     /// Safe to repeat after an interrupted migration.
     func migrateSessionsToGlobalStorage() {
         for source in legacySessionFiles() {
-            guard let session = decodeSessionFile(ChatSession.self, from: source),
+            guard let session = decodeSessionFile(SessionDocument.self, from: source)?.session,
                   source.deletingPathExtension().lastPathComponent == session.id else { continue }
             let destination = sessionURL(sessionId: session.id)
             guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
@@ -161,6 +168,7 @@ actor PersistenceService: AppStatePersistenceService {
         // Failed migrations remain readable. A canonical global copy takes priority.
         return (globalFiles + legacySessionFiles()).compactMap { url in
             guard var summary = decodeSessionFile(ChatSession.Summary.self, from: url),
+                  summary.id == url.deletingPathExtension().lastPathComponent,
                   seen.insert(summary.id).inserted else { return nil }
             if summary.origin == .cliBacked { summary.origin = .legacyRxCode }
             return summary
@@ -267,7 +275,7 @@ actor PersistenceService: AppStatePersistenceService {
 
     nonisolated func loadSessionSync(sessionId: String) -> ChatSession? {
         func read(_ url: URL) -> ChatSession? {
-            guard let session = decodeSessionFile(ChatSession.self, from: url),
+            guard let session = decodeSessionFile(SessionDocument.self, from: url)?.session,
                   session.id == sessionId else { return nil }
             return session
         }
@@ -282,9 +290,7 @@ actor PersistenceService: AppStatePersistenceService {
     /// unreadable transcript; a newer app version may be able to recover it.
     private nonisolated func decodeSessionFile<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(type, from: data)
+        return try? SessionDocument.decoder().decode(type, from: data)
     }
 
     // MARK: - Run Profiles

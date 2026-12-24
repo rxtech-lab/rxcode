@@ -24,19 +24,48 @@ extension CodexAppServer {
     }
 
     func readRateLimits(stdin: FileHandle, stdout: FileHandle, timeout: Duration = .seconds(15)) async throws -> RateLimitUsage {
-        try await withThrowingTaskGroup(of: RateLimitUsage.self) { group in
-            group.addTask { try await self.requestRateLimits(stdin: stdin, stdout: stdout) }
+        let result = try await readAccountResult(
+            method: "account/rateLimits/read", params: .null, stdin: stdin, stdout: stdout, timeout: timeout
+        )
+        guard let usage = Self.parseCodexRateLimits(from: result) else {
+            throw CodexError.rateLimitsFailed("The account returned no usage windows.")
+        }
+        return usage
+    }
+
+    /// The CLI can report a successful ChatGPT login without including the email.
+    /// Ask the default account directly, without refreshing credentials.
+    func defaultAccountIdentity(binary: String) async -> String? {
+        let streamID = UUID()
+        guard let handles = try? await spawnAppServer(binary: binary, streamId: streamID, cwd: nil) else { return nil }
+        defer { finalize(streamId: streamID) }
+        let result = try? await readAccountResult(
+            method: "account/read", params: ["refreshToken": false],
+            stdin: handles.stdin, stdout: handles.stdout.fileHandleForReading, timeout: .seconds(3)
+        )
+        guard let email = result?["account"]?["email"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !email.isEmpty else { return nil }
+        return email.lowercased()
+    }
+
+    private func readAccountResult(
+        method: String, params: JSONValue, stdin: FileHandle, stdout: FileHandle, timeout: Duration
+    ) async throws -> JSONValue {
+        try await withThrowingTaskGroup(of: JSONValue.self) { group in
+            group.addTask { try await self.requestAccountResult(method: method, params: params, stdin: stdin, stdout: stdout) }
             group.addTask {
                 try await Task.sleep(for: timeout)
                 throw CodexError.rateLimitsFailed("The app server timed out.")
             }
             defer { group.cancelAll() }
-            guard let usage = try await group.next() else { throw CancellationError() }
-            return usage
+            guard let result = try await group.next() else { throw CancellationError() }
+            return result
         }
     }
 
-    private func requestRateLimits(stdin: FileHandle, stdout: FileHandle) async throws -> RateLimitUsage {
+    private func requestAccountResult(
+        method: String, params: JSONValue, stdin: FileHandle, stdout: FileHandle
+    ) async throws -> JSONValue {
         try Task.checkCancellation()
         try Self.writeJSONLine(Self.request(id: 1, method: "initialize", params: initializeParams()), to: stdin)
         var pendingID = "1"
@@ -57,13 +86,10 @@ extension CodexAppServer {
             }
             if id == "1" {
                 try Self.writeJSONLine(Self.notification(method: "initialized", params: [:]), to: stdin)
-                try Self.writeJSONLine(Self.request(id: 2, method: "account/rateLimits/read", params: .null), to: stdin)
+                try Self.writeJSONLine(Self.request(id: 2, method: method, params: params), to: stdin)
                 pendingID = "2"
             } else {
-                guard let usage = Self.parseCodexRateLimits(from: result) else {
-                    throw CodexError.rateLimitsFailed("The account returned no usage windows.")
-                }
-                return usage
+                return result
             }
         }
         try Task.checkCancellation()

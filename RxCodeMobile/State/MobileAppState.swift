@@ -465,6 +465,8 @@ final class MobileAppState: ObservableObject {
     /// `stop()` can never land after a later `start()` and leave the relay
     /// permanently disconnected.
     var lifecycleTask: Task<Void, Never>?
+    /// Keeps the desktop connection open for a short while after backgrounding.
+    @ObservationIgnored var backgroundGrace = MobileBackgroundGrace()
     var pairingTimeoutTask: Task<Void, Never>?
     var apnsTokenHex: String?
     var apnsEnvironment: String?
@@ -601,11 +603,12 @@ final class MobileAppState: ObservableObject {
         if MobileCallCoordinator.shared.current?.id == id { MobileCallCoordinator.shared.reconcile() }
     }
 
-    /// Drive the relay connection from the app lifecycle. iOS suspends the
-    /// process shortly after backgrounding, which kills the WebSocket on an
-    /// unpredictable schedule; disconnecting deterministically keeps the
-    /// relay's registration table in sync with reality and gives a clean,
-    /// single re-register on the next foreground.
+    /// Drive the relay connection from the app lifecycle. The connection stays
+    /// open for the background time iOS grants, so a quick app switch returns
+    /// to a live workspace. iOS then suspends the process, which would kill the
+    /// WebSocket on an unpredictable schedule; disconnecting just before that
+    /// keeps the relay's registration table in sync with reality and gives a
+    /// clean, single re-register on the next foreground.
     func handleScenePhase(_ phase: ScenePhase) {
         guard clientStarted else {
             logger.info("[Lifecycle] handleScenePhase \(String(describing: phase), privacy: .public) ignored — clientStarted=false")
@@ -618,17 +621,22 @@ final class MobileAppState: ObservableObject {
                 backgroundedDuringPairing = true
                 return
             }
-            guard MobileCallCoordinator.shared.current == nil else { return }
-            logger.info("[Lifecycle] entering background — disconnecting relay")
-            relaySuspendedForBackground = true
-            if isPaired, !isResumingFromBackground { isResumingFromBackground = true }
-            // `stop()` tears direct links down without reporting a path change.
-            resetConnectionPaths()
-            enqueueLifecycle(label: "background/stop") { [client] in await client.stop() }
+            guard MobileCallCoordinator.shared.current == nil, !relaySuspendedForBackground else { return }
+            let isHeld = backgroundGrace.begin(
+                suspend: { [weak self] in self?.suspendRelayForBackground() },
+                drain: { [weak self] in await self?.lifecycleTask?.value }
+            )
+            if isHeld {
+                logger.info("[Lifecycle] entering background — keeping relay connected while background time lasts")
+            } else {
+                suspendRelayForBackground()
+            }
         case .active:
             backgroundedDuringPairing = false
+            let wasHeld = backgroundGrace.cancel()
             guard relaySuspendedForBackground else {
                 logger.debug("PERFORMANCE: foreground relay start skipped; client already active")
+                if wasHeld { refreshAfterBackgroundGrace() }
                 return
             }
             logger.info("[Lifecycle] entering foreground — reconnecting relay")
@@ -643,6 +651,32 @@ final class MobileAppState: ObservableObject {
             break
         @unknown default:
             break
+        }
+    }
+
+    private func suspendRelayForBackground() {
+        // A call that started in the background still needs the connection.
+        guard MobileCallCoordinator.shared.current == nil else { return }
+        logger.info("[Lifecycle] background time ending — disconnecting relay")
+        relaySuspendedForBackground = true
+        if isPaired, !isResumingFromBackground { isResumingFromBackground = true }
+        // `stop()` tears direct links down without reporting a path change.
+        resetConnectionPaths()
+        enqueueLifecycle(label: "background/stop") { [client] in await client.stop() }
+    }
+
+    /// The connection outlived a short trip to the background, so the
+    /// workspace stays usable. Refresh it quietly, and skip the retry backoff
+    /// if the connection dropped in the meantime.
+    private func refreshAfterBackgroundGrace() {
+        guard isPaired else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            switch self.connectionState {
+            case .connected: await self.requestSnapshot(reason: "foreground_within_grace")
+            case .connecting: break // Connecting already requests a snapshot.
+            case .disconnected, .reconnecting: await self.reconnectToDesktop()
+            }
         }
     }
 

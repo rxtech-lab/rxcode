@@ -50,11 +50,16 @@ jobs:
         env:
           # extensions.yml exercises signing-key rotation with all nine providers.
           RXCODE_QUICK_ROTATION_TEST: "1"
+          # These tests observe live AppKit frames. Other UI suites can occupy
+          # the main thread for the entire scroll animation.
+          TRANSCRIPT_SUITE: TranscriptMessageSliderTests
         # No xcpretty: it doesn't understand swift-testing's output and
         # the non-ASCII record marker (􁁛) crashes xcpretty 0.4.1 on Ruby 4
         # with "invalid byte sequence in US-ASCII", which pipefail turns
         # into an exit-1 even when every test passed.
-        run: swift test
+        run: |
+          swift test --skip "$TRANSCRIPT_SUITE"
+          swift test --skip-build --filter "$TRANSCRIPT_SUITE"
 
   test-xcode:
     name: xcodebuild test (RxCode)

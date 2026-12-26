@@ -42,7 +42,15 @@ enum WaitStatus: Equatable {
     case exited(Int32)
     case signaled(Int32)
 
-    init(rawStatus: Int32) {
+    init(rawStatus: Int32, output: String) {
+        // SwiftTerm's nonblocking waitpid can report zero even when the wrapper
+        // failed. Only recover a failure from its complete, final EXIT footer.
+        if rawStatus == 0,
+           let footer = output.suffix(64).firstMatch(of: #/\n\[rxcode\] exited with code ([1-9][0-9]{0,2})\n\z/#),
+           let code = UInt8(footer.1) {
+            self = .exited(Int32(code))
+            return
+        }
         let signal = rawStatus & 0x7F
         if signal == 0 {
             self = .exited((rawStatus >> 8) & 0xFF)
@@ -158,19 +166,6 @@ private final class RunTaskTerminalDelegate: NSObject, LocalProcessTerminalViewD
 
     nonisolated func processTerminated(source: TerminalView, exitCode: Int32?) {
         onTerminated(exitCode ?? -1)
-    }
-}
-
-extension RunService {
-    /// Test seam so unit tests can exercise status decoding without spawning
-    /// a real subprocess.
-    static func statusFromRawWaitpid(_ raw: Int32) -> RunTaskStatus {
-        switch WaitStatus(rawStatus: raw) {
-        case .exited(let code):
-            return code == 0 ? .succeeded : .failed(code)
-        case .signaled(let sig):
-            return .signaled(sig)
-        }
     }
 }
 
@@ -462,9 +457,9 @@ final class RunService {
             let output = await RunTask.readOutput(file)
             guard let self, let task, lifetime.isActive else { return }
             task.terminalOutputTail = output
-            let status = Self.statusFromRawWaitpid(rawStatus)
+            let status = WaitStatus(rawStatus: rawStatus, output: output)
             self.cleanup(task)
-            if status != .succeeded, task.profile.routing.mode != .disabled, task.endpoints.isEmpty,
+            if status != .exited(0), task.profile.routing.mode != .disabled, task.endpoints.isEmpty,
                let plan = task.plan, let port = task.assignedPort,
                let conflict = Self.portConflict(output, expected: plan.fixedPort ?? port) {
                 if quick && plan.injectsPort && conflict == port && task.attemptedPorts.count < 3
@@ -476,11 +471,14 @@ final class RunService {
                 let label = conflict.map { "Port \($0)" } ?? "The server port"
                 task.problem = "\(label) is in use. Set a port variable or use $RXCODE_PORT in Run Configuration, then rerun."
             }
-            switch WaitStatus(rawStatus: rawStatus) {
-            case .exited(let code): task.exitCode = code
-            case .signaled(let signal): task.exitCode = 128 + signal
+            switch status {
+            case .exited(let code):
+                task.exitCode = code
+                task.status = code == 0 ? .succeeded : .failed(code)
+            case .signaled(let signal):
+                task.exitCode = 128 + signal
+                task.status = .signaled(signal)
             }
-            task.status = status
             self.onTasksChanged?()
         }
     }

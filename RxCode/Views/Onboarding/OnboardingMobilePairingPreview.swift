@@ -1,18 +1,11 @@
-import CoreImage.CIFilterBuiltins
 import RxCodeCore
-import RxCodeSync
 import SwiftUI
 
 struct MobilePairingPreview: View {
-    let token: PairingToken?
-    let qrImage: NSImage?
     let downloadLinks: DownloadLinks?
     let isLoadingDownloads: Bool
-    let errorMessage: String?
-    let savedRelayServers: [SavedRelayServer]
-    @Binding var selectedRelayServerID: UUID?
-    let onRegenerate: () -> Void
-    let onAddRelayServer: () -> Void
+    let pairedDeviceName: String?
+    let onPair: () -> Void
 
     private var hasDownloadOptions: Bool {
         guard let links = downloadLinks else { return false }
@@ -39,127 +32,21 @@ struct MobilePairingPreview: View {
     }
 
     private var pairingPanel: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "qrcode")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ClaudeTheme.accent)
-                Text("Pair via QR")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ClaudeTheme.textPrimary)
-                Spacer()
+        VStack(spacing: 16) {
+            Image(systemName: pairedDeviceName == nil ? "laptopcomputer.and.iphone" : "checkmark.circle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(ClaudeTheme.accent)
+            if let pairedDeviceName {
+                Text("\(pairedDeviceName) is paired")
+                    .font(.headline)
             }
-
-            relaySelector
-
-            if let qrImage {
-                Image(nsImage: qrImage)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 180, height: 180)
-                    .background(Color.white.opacity(0.96))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else if let errorMessage {
-                VStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(ClaudeTheme.statusWarning)
-                    Text(verbatim: errorMessage)
-                        .font(.system(size: 11))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(ClaudeTheme.textSecondary)
-                }
-                .frame(width: 180, height: 180)
-                .background(ClaudeTheme.codeBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                ProgressView()
-                    .frame(width: 180, height: 180)
-            }
-
-            if let token {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let remaining = Int(token.expiresAt.timeIntervalSince(context.date).rounded(.down))
-                    Text(remaining > 0
-                         ? String(format: NSLocalizedString("Expires in %d:%02d", comment: ""), remaining / 60, remaining % 60)
-                         : String(localized: "Expired"))
-                        .font(.system(size: 10))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                }
-            }
-
-            Button {
-                onRegenerate()
-            } label: {
-                Label(LocalizedStringKey("Regenerate"), systemImage: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ClaudeTheme.textPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ClaudeTheme.surfaceSecondary, in: Capsule())
-            }
-            .buttonStyle(.plain)
+            Button("Pair new device", action: onPair)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         }
         .padding(18)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(ClaudeTheme.codeBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(ClaudeTheme.border, lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private var relaySelector: some View {
-        if savedRelayServers.isEmpty {
-            VStack(spacing: 8) {
-                Text("No relay server configured")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ClaudeTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                Button {
-                    onAddRelayServer()
-                } label: {
-                    Label(LocalizedStringKey("Add Relay Server"), systemImage: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(ClaudeTheme.textOnAccent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(ClaudeTheme.accent, in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-        } else {
-            HStack(spacing: 6) {
-                Text("Relay")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ClaudeTheme.textSecondary)
-                Picker("", selection: $selectedRelayServerID) {
-                    ForEach(savedRelayServers) { server in
-                        Text(verbatim: server.name).tag(Optional(server.id))
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .frame(maxWidth: .infinity)
-
-                Button {
-                    onAddRelayServer()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                        .foregroundStyle(ClaudeTheme.textPrimary)
-                        .background(ClaudeTheme.surfaceSecondary, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(LocalizedStringKey("Add Relay Server"))
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ClaudeTheme.codeBackground, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var downloadPanel: some View {
@@ -173,10 +60,6 @@ struct MobilePairingPreview: View {
                     .foregroundStyle(ClaudeTheme.textPrimary)
                 Spacer()
             }
-
-            Text("Open RxCode on your phone, then tap Pair Device and scan the QR code.")
-                .font(.system(size: 12))
-                .foregroundStyle(ClaudeTheme.textSecondary)
 
             if isLoadingDownloads {
                 ProgressView()
@@ -294,17 +177,4 @@ struct DownloadLinks: Decodable, Sendable {
             return nil
         }
     }
-}
-
-// MARK: - QR code helper
-
-func makeOnboardingQRCode(from string: String) -> NSImage? {
-    let context = CIContext()
-    let filter = CIFilter.qrCodeGenerator()
-    filter.setValue(Data(string.utf8), forKey: "inputMessage")
-    filter.correctionLevel = "M"
-    guard let outputImage = filter.outputImage else { return nil }
-    let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-    guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-    return NSImage(cgImage: cgImage, size: NSSize(width: 180, height: 180))
 }

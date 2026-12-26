@@ -1,7 +1,6 @@
 import AgentManagementUI
 import RxAgentClients
 import RxCodeCore
-import RxCodeSync
 import SwiftUI
 
 struct OnboardingView: View {
@@ -37,14 +36,9 @@ struct OnboardingView: View {
     @State private var hasLoadedSummarizationModels = false
 
     // Mobile pairing
-    @State private var pairingToken: PairingToken?
-    @State private var pairingQRImage: NSImage?
-    @State private var pairingError: String?
+    @State private var showPairingSheet = false
     @State private var downloadLinks: DownloadLinks?
     @State private var isLoadingDownloads = false
-    @State private var pairingReloadTask: Task<Void, Never>?
-    @State private var selectedRelayServerID: UUID?
-    @State private var showAddRelayServerSheet = false
     @State private var relayPresetCatalog = RelayPresetCatalog.shared
     @StateObject private var mobileSync = MobileSyncService.shared
 
@@ -90,9 +84,6 @@ struct OnboardingView: View {
             await relayPresetCatalog.refresh()
             summarizationEndpointDraft = appState.openAISummarizationEndpoint
             summarizationAPIKeyDraft = appState.openAISummarizationAPIKey
-            if selectedRelayServerID == nil {
-                selectedRelayServerID = mobileSync.savedRelayServers.first?.id
-            }
         }
         .sheet(item: $sdkAccountSheetClient, onDismiss: {
             Task {
@@ -121,22 +112,8 @@ struct OnboardingView: View {
                 cliSignInMessage = message
             }
         }
-        .sheet(isPresented: $showAddRelayServerSheet, onDismiss: {
-            if selectedRelayServerID == nil || !mobileSync.savedRelayServers.contains(where: { $0.id == selectedRelayServerID }) {
-                selectedRelayServerID = mobileSync.savedRelayServers.last?.id
-            }
-            startPairing()
-        }) {
-            RelayServerEditorSheet(sync: mobileSync, catalog: relayPresetCatalog, existingServer: nil)
-        }
-        .onDisappear {
-            pairingReloadTask?.cancel()
-            pairingReloadTask = nil
-            // Don't leave a partial pairing token alive once the user leaves
-            // onboarding without finishing.
-            if MobileSyncService.shared.pendingPairing == nil {
-                MobileSyncService.shared.cancelPairing()
-            }
+        .sheet(isPresented: $showPairingSheet) {
+            PairingSheet(sync: mobileSync, catalog: relayPresetCatalog)
         }
     }
 
@@ -316,24 +293,11 @@ struct OnboardingView: View {
             AutopilotSignInPreview(appState: appState)
         case .mobilePairing:
             MobilePairingPreview(
-                token: pairingToken,
-                qrImage: pairingQRImage,
                 downloadLinks: downloadLinks,
                 isLoadingDownloads: isLoadingDownloads,
-                errorMessage: pairingError,
-                savedRelayServers: mobileSync.savedRelayServers,
-                selectedRelayServerID: $selectedRelayServerID,
-                onRegenerate: { startPairing() },
-                onAddRelayServer: { showAddRelayServerSheet = true }
+                pairedDeviceName: mobileSync.pairedDevices.last?.displayName,
+                onPair: { showPairingSheet = true }
             )
-            .onAppear { startPairing() }
-            .onChange(of: selectedRelayServerID) { _, _ in
-                startPairing()
-            }
-            .onDisappear {
-                pairingReloadTask?.cancel()
-                pairingReloadTask = nil
-            }
         case .mcpSetup:
             MCPSetupPreview(
                 spec: $mcpSpec,
@@ -472,43 +436,6 @@ struct OnboardingView: View {
 
     // MARK: - Mobile pairing
 
-    private func startPairing() {
-        pairingReloadTask?.cancel()
-        let sync = MobileSyncService.shared
-        guard !sync.savedRelayServers.isEmpty else {
-            pairingToken = nil
-            pairingQRImage = nil
-            pairingError = String(localized: "Add a relay server to pair your phone.")
-            return
-        }
-        let server = selectedRelayServerID.flatMap { id in
-            sync.savedRelayServers.first { $0.id == id }
-        }
-        guard let fresh = sync.beginPairing(viaServer: server) else {
-            pairingToken = nil
-            pairingQRImage = nil
-            pairingError = String(localized: "Could not start pairing. Pick a different relay server or add a new one.")
-            return
-        }
-        pairingToken = fresh
-        pairingQRImage = nil
-        pairingError = nil
-        if let qrString = try? fresh.qrString() {
-            pairingQRImage = makeOnboardingQRCode(from: qrString)
-        }
-        scheduleAutoReload(for: fresh)
-    }
-
-    private func scheduleAutoReload(for token: PairingToken) {
-        pairingReloadTask = Task { @MainActor in
-            let delay = max(0, token.expiresAt.timeIntervalSinceNow)
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            guard MobileSyncService.shared.pendingPairing == nil else { return }
-            startPairing()
-        }
-    }
-
     private func loadDownloadLinks() async {
         isLoadingDownloads = true
         defer { isLoadingDownloads = false }
@@ -596,7 +523,7 @@ struct OnboardingSlide: Identifiable {
         OnboardingSlide(
             id: "mobile",
             title: "Pair your phone",
-            subtitle: "Follow active threads, approve permissions, and pick up work from your iPhone, iPad, or Android device.",
+            subtitle: "Read chats and approve requests from your phone or tablet.",
             visual: .mobilePairing,
             canSkip: true
         ),

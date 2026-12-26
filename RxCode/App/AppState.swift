@@ -262,8 +262,12 @@ final class AppState: IDEToolHandling {
 
     /// Personal agents of this workspace (Agents tab). Loaded from disk on init.
     var agentProfiles: [AgentProfile] = []
-    /// Unread assistant message bubble counts per local agent conversation.
-    var unreadAgentMessageCounts: [UUID: Int] = [:]
+    /// Keep the badge and its latest delivered bubble together until the conversation is read.
+    struct UnreadAgentReplies {
+        let count: Int
+        let preview: String
+    }
+    var unreadAgentReplies: [UUID: UnreadAgentReplies] = [:]
     /// Memory notes of every agent, newest first.
     var agentMemoryNotes: [AgentMemoryNote] = []
     /// Subagents, background tasks and scheduled runs of every agent, newest first.

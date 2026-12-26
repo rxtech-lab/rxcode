@@ -8,6 +8,18 @@ import RxCodeCore
 @Suite("JSON UI local interactions")
 struct JSONUIInteractionTests {
     #if os(macOS)
+    @Test func tabButtonsAndOverflowMenuShareSelection() throws {
+        var selected = 0
+        let tabs = ChatTabPicker("Tabs", labels: ["Setup", "Checks"],
+                                 selection: Binding(get: { selected }, set: { selected = $0 }))
+        try tabs.inspect().find(button: "Checks").tap()
+        #expect(selected == 1)
+        let menu = try tabs.inspect().find(ViewType.Picker.self)
+        #expect(try menu.selectedValue(Int.self) == 1)
+        try menu.select(value: 0)
+        #expect(selected == 0)
+    }
+
     @Test func wideTabsRespectTheAvailableTranscriptWidth() {
         let tabs = JSONUISpec(root: "tabs", elements: [
             "tabs": .init(type: "Tabs", props: [

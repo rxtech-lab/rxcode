@@ -111,7 +111,7 @@ struct RootView: View {
                     pairingCompleted = true
                     showingPairing = false
                 })
-                .navigationTitle("Connect New Remote")
+                .navigationBarTitleDisplayMode(.inline)
             }
             .mobileSheetPresentation()
         }
@@ -239,7 +239,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
         if let actions, !compactOnly || actions.showInSidebar {
             ToolbarItem(placement: .topBarTrailing) {
                 MobileActionMenu {
-                    Button("Connect New Remote", systemImage: "plus") {
+                    Button("Pair a Mac", systemImage: "plus") {
                         MobileHaptics.buttonTap()
                         actions.connect()
                     }

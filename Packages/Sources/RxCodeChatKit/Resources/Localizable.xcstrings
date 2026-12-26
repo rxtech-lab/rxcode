@@ -1493,18 +1493,6 @@
     "Clear" : {
 
     },
-    "Clear All Messages" : {
-
-    },
-    "Clear all messages with %@?" : {
-
-    },
-    "Clear all messages with %@." : {
-
-    },
-    "Clearing messages…" : {
-
-    },
     "Click to preview" : {
 
     },
@@ -2235,9 +2223,6 @@
     "Could Not Load Sandboxes" : {
 
     },
-    "Couldn’t Clear Messages" : {
-
-    },
     "Couldn't Continue from Video" : {
 
     },
@@ -2768,9 +2753,6 @@
         }
       }
     },
-    "Discard Recording" : {
-
-    },
     "Dislike" : {
 
     },
@@ -3129,9 +3111,6 @@
           }
         }
       }
-    },
-    "Edit the transcribed text" : {
-
     },
     "Edit Value" : {
 
@@ -3513,9 +3492,6 @@
       }
     },
     "Finished computer use" : {
-
-    },
-    "Finishing…" : {
 
     },
     "First Page" : {
@@ -4711,12 +4687,6 @@
     "Messages sent to this agent’s inbox." : {
 
     },
-    "Microphone sound level" : {
-
-    },
-    "Microphone stopped" : {
-
-    },
     "Mini App" : {
 
     },
@@ -5037,9 +5007,6 @@
         }
       }
     },
-    "No speech detected" : {
-
-    },
     "No subject" : {
 
     },
@@ -5122,9 +5089,6 @@
         }
       }
     },
-    "On-device language availability depends on your device and installed dictation languages. Audio is never sent to a speech recognition server." : {
-
-    },
     "Only approve code you trust. It can run while the app window is closed." : {
 
     },
@@ -5158,9 +5122,6 @@
 
     },
     "Open preview" : {
-
-    },
-    "Open System Settings" : {
 
     },
     "Open the plan to accept or reject" : {
@@ -5671,18 +5632,6 @@
     "Reassign" : {
 
     },
-    "Recognition Language" : {
-
-    },
-    "Recognition Language…" : {
-
-    },
-    "Recorded audio waveform" : {
-
-    },
-    "Recording duration" : {
-
-    },
     "Reduce permission prompts by scanning transcripts" : {
       "localizations" : {
         "en" : {
@@ -5969,9 +5918,6 @@
 
     },
     "Replying to" : {
-
-    },
-    "Requesting permission…" : {
 
     },
     "Reset" : {
@@ -6653,9 +6599,6 @@
     "Send this queued message now" : {
 
     },
-    "Send Voice Message" : {
-
-    },
     "Senders will need the new token for future deliveries." : {
 
     },
@@ -7246,9 +7189,6 @@
     "Stop Logic" : {
 
     },
-    "Stop Recording" : {
-
-    },
     "Stop Review" : {
       "localizations" : {
         "ko" : {
@@ -7556,9 +7496,6 @@
 
     },
     "This model speaks your message, or transcribes an attached audio file" : {
-
-    },
-    "This permanently deletes your conversations with this agent and its messages to your phone." : {
 
     },
     "This removes the prompt and its response from this thread. Generated files will remain on disk. This cannot be undone." : {
@@ -8040,9 +7977,6 @@
     "Use planner as host" : {
 
     },
-    "Use Text" : {
-
-    },
     "Use the Add menu or Shift-Tab to ask the agent for a read-only plan before edits begin." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8224,15 +8158,6 @@
       }
     },
     "Voice (model default when empty)" : {
-
-    },
-    "Voice Input" : {
-
-    },
-    "Voice Input · Right-click to choose a language" : {
-
-    },
-    "Voice Input Unavailable" : {
 
     },
     "Waiting for answer" : {

@@ -32,6 +32,7 @@
 		36D4EF81B2544E838A9A825B /* CodingPlanTests+WebDesignHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21058ADAF43E404585C57B72 /* CodingPlanTests+WebDesignHandoff.swift */; };
 		3D13567112404FDA8DBE2DD7 /* InspectorSplitTests+Git.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF64B64E5CEA45339B364D03 /* InspectorSplitTests+Git.swift */; };
 		46CD8FE2101F42CB9DA5A761 /* DesktopThreadCallTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8E93A7B8A64A08BB7C3D1A /* DesktopThreadCallTests.swift */; };
+		8E2366354E4F4A50A79FFDC2 /* AgentMenuBarPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1D76AB1BDA4107803A6C07 /* AgentMenuBarPresentationTests.swift */; };
 		480BC606D8F64D3DB03301C1 /* ACPServiceSuggestionTests+Authentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B05697C9BB24B9489FA0B97 /* ACPServiceSuggestionTests+Authentication.swift */; };
 		4DB3FD78155F4469BBFB353C /* MCPAppConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535C9B55985741FE9A80AF27 /* MCPAppConnectionTests.swift */; };
 		4F5117912F2C443F97ED1691 /* PetCIFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7337E1B4B7264A38B4BA5236 /* PetCIFailureTests.swift */; };
@@ -215,6 +216,7 @@
 		DFA0CCD12FB4CC01005991E1 /* PlanDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA0CCC02FB4CC01005991E1 /* PlanDecisionTests.swift */; };
 		DFA0CCD22FB4CC01005991E1 /* PlanCardViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA0CCC12FB4CC01005991E1 /* PlanCardViewTests.swift */; };
 		DFA0CCD42FB4CC01005991E1 /* RxCodeChatKit in Frameworks */ = {isa = PBXBuildFile; productRef = DFA0CCC32FB4CC01005991E1 /* RxCodeChatKit */; };
+		2569DD8C95F343B79459BCCB /* RxMobileVoice in Frameworks */ = {isa = PBXBuildFile; productRef = C13F8E18BF0345438209F355 /* RxMobileVoice */; };
 		DFA0CCE12FB4CC02005991E1 /* HistoryListArchiveFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA0CCD52FB4CC02005991E1 /* HistoryListArchiveFilterTests.swift */; };
 		DFA8E3B42FD1A27F00F33E7F /* SDWebImageSVGCoder in Frameworks */ = {isa = PBXBuildFile; productRef = DFA8E3B32FD1A27F00F33E7F /* SDWebImageSVGCoder */; };
 		DFA9E5050000000000000001 /* AgentEventBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA9E5040000000000000001 /* AgentEventBridgeTests.swift */; };
@@ -409,6 +411,7 @@
 		7A5C0002000000000000A001 /* CrossProjectSendConcurrencyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CrossProjectSendConcurrencyTests.swift; sourceTree = "<group>"; };
 		7A8957E81F3342DF889E3681 /* HooksSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HooksSettingsTests.swift; sourceTree = "<group>"; };
 		7A8E93A7B8A64A08BB7C3D1A /* DesktopThreadCallTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopThreadCallTests.swift; sourceTree = "<group>"; };
+		FE1D76AB1BDA4107803A6C07 /* AgentMenuBarPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentMenuBarPresentationTests.swift; sourceTree = "<group>"; };
 		7C9BD5B8A69E483B91DA8101 /* InterruptedTurnTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterruptedTurnTests.swift; sourceTree = "<group>"; };
 		7E3B27C5D110480289CA2101 /* ThreadCleanupTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadCleanupTests.swift; sourceTree = "<group>"; };
 		7FD1AC0733224BD3BF9B2171 /* AgentExtensionDevelopmentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentExtensionDevelopmentTests.swift; sourceTree = "<group>"; };
@@ -675,6 +678,7 @@
 				92E180F9B311F3C72D5DE6B7 /* Cocoa.framework in Frameworks */,
 				DCA8CF4A05C959C4A6EB391F /* RxCodeCore in Frameworks */,
 				DFA0CCD42FB4CC01005991E1 /* RxCodeChatKit in Frameworks */,
+				2569DD8C95F343B79459BCCB /* RxMobileVoice in Frameworks */,
 				DF06CCD12FB4CAB5005991E1 /* ViewInspector in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -876,6 +880,7 @@
 				30AB53C48FE613EB5F9184DE /* PetVoiceUpdateTestSupport.swift */,
 				156FC5ED42A7E52FDE23F140 /* PetRealtimeTransportTests.swift */,
 				7A8E93A7B8A64A08BB7C3D1A /* DesktopThreadCallTests.swift */,
+				FE1D76AB1BDA4107803A6C07 /* AgentMenuBarPresentationTests.swift */,
 				DB91763C547F41E4B440F53E /* DesktopThreadCallTests+WebRTC.swift */,
 				991C59AE4D2046CBBA94877F /* MobileSyncPowerTests.swift */,
 				12713D8C937B4215BE3CBBCE /* DesktopThreadCallTests+LiveAudio.swift */,
@@ -1115,6 +1120,7 @@
 			packageProductDependencies = (
 				CCDF9594876099576D4FD46E /* RxCodeCore */,
 				DFA0CCC32FB4CC01005991E1 /* RxCodeChatKit */,
+				C13F8E18BF0345438209F355 /* RxMobileVoice */,
 				DF06CCD02FB4CAB5005991E1 /* ViewInspector */,
 				DFADD4133068F4A400A1E94D /* RxAgentSDK */,
 			);
@@ -1691,6 +1697,7 @@
 				EE1186F52D25516A84F59E54 /* PetVoiceUpdateTestSupport.swift in Sources */,
 				650C53BD226EB204E2931A1D /* PetRealtimeTransportTests.swift in Sources */,
 				46CD8FE2101F42CB9DA5A761 /* DesktopThreadCallTests.swift in Sources */,
+				8E2366354E4F4A50A79FFDC2 /* AgentMenuBarPresentationTests.swift in Sources */,
 				101FB970813D4D0FAAC8E9B4 /* DesktopThreadCallTests+WebRTC.swift in Sources */,
 				6B377980DEF74760849285B2 /* MobileSyncPowerTests.swift in Sources */,
 				C88BD0706B2A4A68A4E1C75D /* DesktopThreadCallTests+LiveAudio.swift in Sources */,
@@ -2867,6 +2874,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BB2200000000000000000000 /* XCRemoteSwiftPackageReference "RxMobileBridge" */;
 			productName = RxMobileBridge;
+		};
+		C13F8E18BF0345438209F355 /* RxMobileVoice */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB2200000000000000000000 /* XCRemoteSwiftPackageReference "RxMobileBridge" */;
+			productName = RxMobileVoice;
 		};
 		CCDF9594876099576D4FD46E /* RxCodeCore */ = {
 			isa = XCSwiftPackageProductDependency;

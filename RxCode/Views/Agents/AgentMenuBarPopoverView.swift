@@ -12,8 +12,7 @@ struct AgentMenuBarPopoverView: View {
     @State private var draftText = ""
     @State private var attachments: [Attachment] = []
     @State private var voice = ComposerVoiceSession()
-    @State private var followingLatest = true
-    @State private var scrollToLatest = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isDragOver = false
     @State private var isSending = false
     @State private var errorMessage: String?
@@ -25,21 +24,6 @@ struct AgentMenuBarPopoverView: View {
         preferences.resolvedAgent(in: appState.agentProfiles)
     }
 
-    private var activeSessionID: String? {
-        guard let agent = selectedAgent else { return nil }
-        return appState.agentConversationSummary(agent).map { appState.resolveCurrentSessionId($0.id) }
-    }
-
-    private var messages: [ChatMessage] {
-        guard let id = activeSessionID else { return [] }
-        return appState.sessionStates[id]?.messages ?? []
-    }
-
-    private var isStreaming: Bool {
-        guard let id = activeSessionID else { return false }
-        return appState.sessionActivity[id]?.isStreaming ?? false
-    }
-
     private var canSend: Bool {
         selectedAgent != nil && !isSending && (
             !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
@@ -48,14 +32,18 @@ struct AgentMenuBarPopoverView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        let height = controller.isExpanded ? controller.expandedHeight : AgentMenuBarController.minimizedHeight
         ZStack(alignment: .top) {
-            if let agent = selectedAgent {
+            if !controller.isPresented {
+                Color.clear
+            } else if let agent = selectedAgent {
                 agentContent(agent)
             } else {
                 emptyAgentsView
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .frame(height: height, alignment: .bottom)
         .background {
             shape
                 .fill(.ultraThinMaterial)
@@ -73,31 +61,20 @@ struct AgentMenuBarPopoverView: View {
                     lineWidth: 0.9
                 )
         )
+        .frame(maxHeight: .infinity, alignment: .top)
         .environment(appState)
         .appThemeForeground()
         .task(id: hydrationKey) {
             await hydrateSelectedAgent()
         }
-        .onChange(of: controller.isPresented) { _, presented in
-            if presented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    inputFocused = true
-                }
-            } else {
+        .task(id: controller.isPresented) {
+            guard controller.isPresented else {
                 voice.reset()
                 inputFocused = false
+                return
             }
-        }
-        .onChange(of: controller.isExpanded) { _, expanded in
-            if expanded {
-                followingLatest = true
-                triggerScrollToBottom()
-            }
-        }
-        .onChange(of: messages.count) { _, _ in
-            if controller.isExpanded && followingLatest {
-                triggerScrollToBottom()
-            }
+            await Task.yield()
+            if !Task.isCancelled { inputFocused = true }
         }
         .alert("Couldn’t Send Message", isPresented: Binding(
             get: { errorMessage != nil },
@@ -110,37 +87,62 @@ struct AgentMenuBarPopoverView: View {
     }
 
     private var hydrationKey: String {
-        "\(workspaceManager.frontmostWorkspaceID)-\(selectedAgent?.id.uuidString ?? "none")-\(controller.isPresented)"
+        guard controller.isPresented else { return "" }
+        return "\(workspaceManager.frontmostWorkspaceID)-\(selectedAgent?.id.uuidString ?? "none")"
     }
 
     private func hydrateSelectedAgent() async {
         guard controller.isPresented, let agent = selectedAgent else { return }
-        if let summary = appState.agentConversationSummary(agent) {
+        if let summary = appState.agentConversationSummary(agent),
+           appState.sessionStates[summary.id]?.messages.isEmpty != false {
             await appState.hydrateSessionIfNeeded(summary: summary, project: appState.agentConversationProject(agent))
         }
-        controller.syncViewedChatState()
+        if !Task.isCancelled { controller.syncViewedChatState() }
     }
 
     // MARK: - Main Content
 
     private func agentContent(_ agent: AgentProfile) -> some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: 0) {
+        let sessionID = appState.agentConversationSummary(agent).map { appState.resolveCurrentSessionId($0.id) }
+        let messages = sessionID.flatMap { appState.sessionStates[$0]?.messages } ?? []
+        return VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Color.clear
                 if controller.isExpanded {
-                    expandedTranscript(agent)
+                    AgentMenuBarTranscript(
+                        agentName: agent.displayName,
+                        messages: messages,
+                        isStreaming: sessionID.flatMap { appState.sessionActivity[$0]?.isStreaming } ?? false,
+                        isSending: isSending
+                    )
+                    .equatable()
+                    .id(sessionID)
+                    .transition(.opacity)
                 } else {
-                    minimizedPreview(agent)
+                    AgentMenuBarPreview(messages: messages.suffix(20))
+                        .equatable()
+                        .frame(maxHeight: AgentMenuBarController.minimizedHeight - 60)
+                        .contentShape(Rectangle())
+                        .onTapGesture { controller.setExpanded(true) }
+                        .help("Scroll down or click to expand conversation")
+                        .transition(.opacity)
                 }
-                composerPill(for: agent)
             }
-            floatingHeader(agent)
+            .clipped()
+            composerPill(for: agent)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Keep the native message list at its final size. Only the bottom-aligned
+        // viewport moves, carrying the composer with the lower edge.
+        .frame(height: controller.expandedHeight, alignment: .bottom)
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+        .overlay(alignment: .top) {
+            floatingHeader(agent, sessionID: sessionID)
+        }
     }
 
     // MARK: - Floating Header
 
-    private func floatingHeader(_ agent: AgentProfile) -> some View {
+    private func floatingHeader(_ agent: AgentProfile, sessionID: String?) -> some View {
         let activity = appState.agentActivity(agent.id)
         let unreadForCurrent = appState.unreadAgentMessageCount(for: agent.id)
         let otherAgentsHaveUnread = appState.agentProfiles.contains {
@@ -158,9 +160,11 @@ struct AgentMenuBarPopoverView: View {
                     agent: agent,
                     activity: activity,
                     size: 44,
-                    animated: true,
+                    animated: !reduceMotion,
                     showsStatus: false
                 )
+                .id(agent.id)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
                 .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
                 .zIndex(1)
 
@@ -169,11 +173,12 @@ struct AgentMenuBarPopoverView: View {
 
             Spacer(minLength: 4)
 
-            callButton(for: agent)
+            callButton(for: agent, sessionID: sessionID)
                 .frame(width: 48, alignment: .trailing)
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: agent.id)
     }
 
     @ViewBuilder
@@ -264,8 +269,8 @@ struct AgentMenuBarPopoverView: View {
         .accessibilityLabel("Agent: \(agent.displayName)")
     }
 
-    private func callButton(for agent: AgentProfile) -> some View {
-        let target = activeSessionID.flatMap { DesktopThreadCall.shared.target(for: $0, app: appState) }
+    private func callButton(for agent: AgentProfile, sessionID: String?) -> some View {
+        let target = sessionID.flatMap { DesktopThreadCall.shared.target(for: $0, app: appState) }
         let hasCall = DesktopThreadCall.shared.target != nil
             || PetController.shared.hasVoiceSession
             || MobileSyncService.shared.voiceCalls.active != nil
@@ -284,129 +289,6 @@ struct AgentMenuBarPopoverView: View {
         .disabled(target == nil)
         .help(target == nil ? "Send a message first to call" : (hasCall ? "Show the current call" : "Call \(agent.displayName)"))
         .accessibilityLabel(hasCall ? "Current Call" : "Call \(agent.displayName)")
-    }
-
-    // MARK: - Minimized Preview
-
-    private func minimizedPreview(_ agent: AgentProfile) -> some View {
-        let previewText = latestPreviewText
-        return ZStack(alignment: .leading) {
-            if let previewText {
-                Text(previewText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: 260, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(Color.primary.opacity(0.08))
-                    )
-                    .padding(.horizontal, 14)
-                    .padding(.top, 14)
-                    .blur(radius: 4.5)
-                    .opacity(0.8)
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.0),
-                    .init(color: .black.opacity(0.6), location: 0.35),
-                    .init(color: .black, location: 0.85),
-                    .init(color: .clear, location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            controller.setExpanded(true)
-        }
-        .help("Scroll down or click to expand conversation")
-    }
-
-    private var latestPreviewText: String? {
-        let visible = AgentConversationProjection.visibleMessages(Array(messages.suffix(20)))
-        for message in visible.reversed() {
-            let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
-        }
-        return nil
-    }
-
-    // MARK: - Expanded Transcript
-
-    private func expandedTranscript(_ agent: AgentProfile) -> some View {
-        let transcriptItems = buildTranscriptItems()
-        return Group {
-            if transcriptItems.count <= 1 && !isStreaming {
-                ContentUnavailableView {
-                    Label("Say hi to \(agent.displayName)", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("Messages stay synced with your agent conversation in RxCode.")
-                }
-                .padding(.top, 70)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ChatTranscriptList(
-                    items: transcriptItems,
-                    isStreaming: isStreaming,
-                    shouldScrollToBottom: scrollToLatest,
-                    isAtBottom: $followingLatest,
-                    rowPadding: EdgeInsets(top: 6, leading: 12, bottom: 16, trailing: 12),
-                    accessibilityIdentifier: "agent-menubar-transcript"
-                ) { accessory in
-                    switch accessory.kind {
-                    case .topPadding:
-                        Color.clear.frame(height: 78)
-                    case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
-                        AgentTypingBubble()
-                    default:
-                        EmptyView()
-                    }
-                }
-                .environment(\.isAgentConversation, true)
-                .environment(\.showsTranscriptMessageSlider, false)
-                .modifier(DesktopAgentPhotoRendering())
-                .mask(
-                    VStack(spacing: 0) {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black.opacity(0.35), location: 0.45),
-                                .init(color: .black, location: 1.0),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 82)
-                        Rectangle().fill(.black)
-                    }
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func buildTranscriptItems() -> [ChatTranscriptListItem] {
-        var items: [ChatTranscriptListItem] = [
-            .accessory(ChatTranscriptAccessory(id: "menubar-top-padding", kind: .topPadding)),
-        ]
-        items += ChatTranscriptListItem.items(for: messages, agentConversation: true)
-        if isStreaming {
-            items.append(.accessory(ChatTranscriptAccessory(
-                id: ChatTranscriptListItem.agentTypingAccessoryID,
-                kind: .streamingIndicator
-            )))
-        }
-        return items
     }
 
     // MARK: - Bottom Pill Composer
@@ -540,7 +422,6 @@ struct AgentMenuBarPopoverView: View {
         if !controller.isExpanded {
             controller.setExpanded(true)
         }
-        followingLatest = true
         Task {
             defer { isSending = false }
             do {
@@ -550,7 +431,6 @@ struct AgentMenuBarPopoverView: View {
                     attachments: outgoingAttachments
                 )
                 controller.syncViewedChatState()
-                triggerScrollToBottom()
             } catch {
                 if draftText.isEmpty { draftText = outgoingText }
                 if attachments.isEmpty { attachments = outgoingAttachments }
@@ -589,12 +469,136 @@ struct AgentMenuBarPopoverView: View {
             }
         }
     }
+}
 
-    private func triggerScrollToBottom() {
-        scrollToLatest = true
-        Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            if !Task.isCancelled { scrollToLatest = false }
+private struct AgentMenuBarPreview: View, Equatable {
+    let messages: ArraySlice<ChatMessage>
+
+    var body: some View {
+        let previewText = latestPreviewText
+        return ZStack(alignment: .leading) {
+            if let previewText {
+                Text(previewText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: 260, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+                    .blur(radius: 4.5)
+                    .opacity(0.8)
+            } else {
+                Color.clear
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.0),
+                    .init(color: .black.opacity(0.6), location: 0.35),
+                    .init(color: .black, location: 0.85),
+                    .init(color: .clear, location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+
+    private var latestPreviewText: String? {
+        let visible = AgentConversationProjection.visibleMessages(Array(messages))
+        for message in visible.reversed() {
+            let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return String(trimmed.prefix(240)) }
+        }
+        return nil
+    }
+}
+
+private struct AgentMenuBarTranscript: View, Equatable {
+    let agentName: String
+    let messages: [ChatMessage]
+    let isStreaming: Bool
+    let isSending: Bool
+
+    @State private var followingLatest = true
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.agentName == rhs.agentName && lhs.isStreaming == rhs.isStreaming
+            && lhs.isSending == rhs.isSending && lhs.messages == rhs.messages
+    }
+
+    var body: some View {
+        let transcriptItems = buildTranscriptItems()
+        return Group {
+            if transcriptItems.count <= 1 && !isStreaming {
+                ContentUnavailableView {
+                    Label("Say hi to \(agentName)", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    Text("Messages stay synced with your agent conversation in RxCode.")
+                }
+                .padding(.top, 70)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ChatTranscriptList(
+                    items: transcriptItems,
+                    isStreaming: isStreaming,
+                    shouldScrollToBottom: isSending,
+                    isAtBottom: $followingLatest,
+                    rowPadding: EdgeInsets(top: 6, leading: 12, bottom: 16, trailing: 12),
+                    accessibilityIdentifier: "agent-menubar-transcript"
+                ) { accessory in
+                    switch accessory.kind {
+                    case .topPadding:
+                        Color.clear.frame(height: 78)
+                    case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
+                        AgentTypingBubble()
+                    default:
+                        EmptyView()
+                    }
+                }
+                .environment(\.isAgentConversation, true)
+                .environment(\.showsTranscriptMessageSlider, false)
+                .modifier(DesktopAgentPhotoRendering())
+                .mask(
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black.opacity(0.35), location: 0.45),
+                                .init(color: .black, location: 1.0),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 82)
+                        Rectangle().fill(.black)
+                    }
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func buildTranscriptItems() -> [ChatTranscriptListItem] {
+        var items: [ChatTranscriptListItem] = [
+            .accessory(ChatTranscriptAccessory(id: "menubar-top-padding", kind: .topPadding)),
+        ]
+        items += ChatTranscriptListItem.items(for: messages, agentConversation: true)
+        if isStreaming {
+            items.append(.accessory(ChatTranscriptAccessory(
+                id: ChatTranscriptListItem.agentTypingAccessoryID,
+                kind: .streamingIndicator
+            )))
+        }
+        return items
     }
 }

@@ -197,6 +197,7 @@ final class AgentMenuBarController: NSObject {
 
     private(set) var isPresented = false
     private(set) var isExpanded = false
+    private(set) var expandedHeight = maxExpandedHeight
     private(set) var isPresentingModal = false
 
     @ObservationIgnored private weak var workspaceManager: WorkspaceManager?
@@ -212,12 +213,12 @@ final class AgentMenuBarController: NSObject {
     @ObservationIgnored private var localMouseMonitor: Any?
     @ObservationIgnored private var localScrollMonitor: Any?
     @ObservationIgnored private var scrollAccumulator = AgentMenuBarScrollAccumulator()
-    @ObservationIgnored private var anchorTopY: CGFloat?
+    @ObservationIgnored private var resizeGeneration = 0
     @ObservationIgnored private let viewedChatID = UUID()
     @ObservationIgnored private lazy var templateIcon = AgentMenuBarIconRenderer.makeTemplateIcon()
 
-    init(preferences: AgentMenuBarPreferences = .shared) {
-        self.preferences = preferences
+    init(preferences: AgentMenuBarPreferences? = nil) {
+        self.preferences = preferences ?? .shared
         super.init()
     }
 
@@ -258,11 +259,15 @@ final class AgentMenuBarController: NSObject {
                     enabled: self.preferences.isEnabled,
                     workspaceID: self.workspaceManager?.frontmostWorkspaceID ?? "",
                     selectedAgentID: resolved?.id,
+                    agentName: resolved?.displayName,
                     unreadCount: app?.totalUnreadAgentMessageCount ?? 0
                 )
             }
-            for await _ in snapshots {
+            var previous: StatusSnapshot?
+            for await snapshot in snapshots {
                 guard !Task.isCancelled, let self else { return }
+                guard snapshot != previous else { continue }
+                previous = snapshot
                 self.syncStatusItem()
                 if self.isPresented {
                     self.syncViewedChatState()
@@ -275,6 +280,7 @@ final class AgentMenuBarController: NSObject {
         var enabled = false
         var workspaceID = ""
         var selectedAgentID: UUID?
+        var agentName: String?
         var unreadCount = 0
     }
 
@@ -413,26 +419,36 @@ final class AgentMenuBarController: NSObject {
     }
 
     func open() {
-        guard let workspaceManager else { return }
+        guard !isPresented, let workspaceManager else { return }
         let panel = ensurePanel(workspaceManager: workspaceManager)
         isExpanded = false
         scrollAccumulator.reset()
-        anchorTopY = nil
-
-        let frame = targetFrame(expanded: false)
-        anchorTopY = frame.maxY
-        panel.setFrame(frame, display: true)
-        panel.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-        }
+        let frame = openingFrame()
+        panel.setFrame(frame, display: false)
         isPresented = true
+        panel.makeKeyAndOrderFront(nil)
+        animateEntrance()
         statusItem?.button?.highlight(true)
         installEventMonitors()
-        syncViewedChatState()
+    }
+
+    private func animateEntrance() {
+        guard let layer = hostingController?.view.layer else { return }
+        layer.removeAnimation(forKey: "agentEntrance")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let entrance = CAAnimationGroup()
+        entrance.duration = 0.18
+        entrance.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.duration = entrance.duration
+        fade.fromValue = 0
+        fade.toValue = 1
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.duration = entrance.duration
+        scale.fromValue = 0.92
+        scale.toValue = 1
+        entrance.animations = [fade, scale]
+        layer.add(entrance, forKey: "agentEntrance")
     }
 
     func close() {
@@ -440,7 +456,7 @@ final class AgentMenuBarController: NSObject {
         isPresented = false
         isExpanded = false
         isPresentingModal = false
-        anchorTopY = nil
+        resizeGeneration &+= 1
         scrollAccumulator.reset()
         removeEventMonitors()
         if let appState {
@@ -456,21 +472,26 @@ final class AgentMenuBarController: NSObject {
             return
         }
         guard isExpanded != expanded else { return }
-        isExpanded = expanded
-        if !expanded {
-            scrollAccumulator.reset(cooldown: 0.35)
-        } else {
-            scrollAccumulator.reset()
+        scrollAccumulator.reset(cooldown: expanded ? 0 : 0.35)
+        resizeGeneration &+= 1
+        let generation = resizeGeneration
+        var target = panel.frame
+        let height = expanded ? expandedHeight : Self.minimizedHeight
+        target.origin.y = target.maxY - height
+        target.size.height = height
+
+        // Give SwiftUI room to reveal the conversation. Resize the window just
+        // once, before expanding or after the visible surface has collapsed.
+        if expanded, panel.frame != target {
+            panel.setFrame(target, display: false)
+            panel.contentView?.layoutSubtreeIfNeeded()
         }
-        let target = targetFrame(expanded: expanded)
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.24
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(target, display: true)
-            }
-        } else {
-            panel.setFrame(target, display: true)
+        let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(animate ? .smooth(duration: expanded ? 0.24 : 0.2) : nil, completionCriteria: .removed) {
+            isExpanded = expanded
+        } completion: { [weak self, weak panel] in
+            guard !expanded, self?.resizeGeneration == generation else { return }
+            panel?.setFrame(target, display: false)
         }
         syncViewedChatState()
     }
@@ -550,6 +571,7 @@ final class AgentMenuBarController: NSObject {
             defer: false
         )
         newPanel.isOpaque = false
+        newPanel.animationBehavior = .none
         newPanel.backgroundColor = .clear
         newPanel.hasShadow = true
         newPanel.isMovable = false
@@ -564,6 +586,7 @@ final class AgentMenuBarController: NSObject {
             preferences: preferences
         )
         let hosting = NSHostingController(rootView: AnyView(rootView))
+        hosting.sizingOptions = []
         hosting.view.wantsLayer = true
         hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
         newPanel.contentViewController = hosting
@@ -572,7 +595,7 @@ final class AgentMenuBarController: NSObject {
         return newPanel
     }
 
-    private func targetFrame(expanded: Bool) -> NSRect {
+    private func openingFrame() -> NSRect {
         let buttonFrame = statusItem?.button?.window?.frame
         let screen = buttonFrame.flatMap { rect in
             NSScreen.screens.first { $0.frame.intersects(rect) }
@@ -580,17 +603,8 @@ final class AgentMenuBarController: NSObject {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
 
         let width = min(Self.panelWidth, max(320, visible.width - 20))
-        let expandedHeight = min(Self.maxExpandedHeight, max(360, visible.height - 36))
-        let height = expanded ? expandedHeight : Self.minimizedHeight
-
-        let topY: CGFloat
-        if let anchorTopY {
-            topY = anchorTopY
-        } else if let buttonFrame {
-            topY = min(visible.maxY - 4, buttonFrame.minY - 6)
-        } else {
-            topY = visible.maxY - 8
-        }
+        let topY = buttonFrame.map { min(visible.maxY - 4, $0.minY - 6) } ?? visible.maxY - 8
+        expandedHeight = min(Self.maxExpandedHeight, max(Self.minimizedHeight, floor(topY - visible.minY - 10)))
 
         let desiredX: CGFloat
         if let buttonFrame {
@@ -599,8 +613,8 @@ final class AgentMenuBarController: NSObject {
             desiredX = visible.maxX - width - 16
         }
         let clampedX = min(max(visible.minX + 10, desiredX), max(visible.minX + 10, visible.maxX - width - 10))
-        let clampedY = max(visible.minY + 10, topY - height)
-        return NSRect(x: round(clampedX), y: round(clampedY), width: round(width), height: round(height))
+        let clampedY = max(visible.minY + 10, topY - Self.minimizedHeight)
+        return NSRect(x: round(clampedX), y: round(clampedY), width: round(width), height: Self.minimizedHeight)
     }
 
     // MARK: - Event Monitors (Outside Click + Scroll-to-Expand)

@@ -256,12 +256,65 @@ struct GeneralSettingsTab: View {
     // MARK: - Menu Bar Section
 
     private var menuBarSection: some View {
-        toggleSection(
-            title: "Menu Bar",
-            label: "Show menu bar icon",
-            detail: "Shows in-progress chat counts and Claude Code usage limits in the macOS menu bar.",
-            isOn: $showMenuBarExtra
-        )
+        let agentMenuBar = AgentMenuBarPreferences.shared
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Menu Bar")
+                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+
+            Toggle(isOn: $showMenuBarExtra) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show menu bar icon")
+                        .font(.system(size: ClaudeTheme.size(13)))
+                    Text("Shows in-progress chat counts and Claude Code usage limits in the macOS menu bar.")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+
+            Toggle(isOn: Binding(
+                get: { agentMenuBar.isEnabled },
+                set: { agentMenuBar.isEnabled = $0 }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show agent menu bar item")
+                        .font(.system(size: ClaudeTheme.size(13)))
+                    Text("Adds a quick-chat local agent icon with an unread message badge to the macOS menu bar. Agents can also enable this for you.")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .accessibilityIdentifier("settings-agent-menubar-toggle")
+
+            if agentMenuBar.isEnabled {
+                if appState.agentProfiles.isEmpty {
+                    Text("Create a local agent in the Agents tab to chat from the menu bar.")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                } else {
+                    let selection = Binding<UUID>(
+                        get: { agentMenuBar.resolvedAgent(in: appState.agentProfiles)?.id ?? appState.agentProfiles[0].id },
+                        set: { agentMenuBar.selectedAgentID = $0 }
+                    )
+                    HStack(spacing: 12) {
+                        Text("Agent")
+                            .font(.system(size: ClaudeTheme.size(12)))
+                            .foregroundStyle(ClaudeTheme.textSecondary)
+                        Picker("Agent", selection: selection) {
+                            ForEach(appState.agentProfiles) { agent in
+                                Text(agent.displayName).tag(agent.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 240, alignment: .leading)
+                        .accessibilityIdentifier("settings-agent-menubar-picker")
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Toggle Section

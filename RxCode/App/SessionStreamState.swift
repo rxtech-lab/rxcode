@@ -74,6 +74,8 @@ struct SessionStreamState {
     var streamingStartDate: Date?
     /// Number of completed bubbles already considered for notification, including those seen on Mac.
     var handledAgentBubbles: [UUID: Int] = [:]
+    /// Number of completed bubbles already counted toward the unread agent menu bar badge.
+    var countedUnreadAgentBubbles: [UUID: Int] = [:]
     var streamTask: Task<Void, Never>?
     var hasUncheckedCompletion = false
     var computerUseWindows: [ComputerUseMonitorWindow] = []

@@ -133,7 +133,7 @@ final class MobileAgentRelayTests: XCTestCase {
     private func target(visible: Bool, supported: Bool, account: String? = "account", producerAccount: String? = nil,
                         peer: String = "paired-mac", session: String = "agent-session") -> MobileAgentRelayTarget? {
         MobileAgentRelayTarget(session: session, peer: peer, account: account,
-            producerAccountTag: (producerAccount ?? account).map(AgentRelayAccount.tag(for:)), relayURL: URL(string: "wss://relaycode.rxlab.app/ws")!, isVisibleAgentChat: visible, supportsRelay: supported)
+            producerAccountTag: (producerAccount ?? account).map { AgentRelayAccount.tag(for: $0) }, relayURL: URL(string: "wss://relaycode.rxlab.app/ws")!, isVisibleAgentChat: visible, supportsRelay: supported)
     }
 
     private func entry(_ message: ChatMessage, revision: UInt64,

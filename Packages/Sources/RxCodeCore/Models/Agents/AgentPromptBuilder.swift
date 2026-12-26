@@ -436,6 +436,7 @@ public enum AgentPromptBuilder {
                 lines.append("- \(tool(IDEToolRegistry.sendAttachmentTool.name)) — send a photo in this conversation so the user can open it on their phone for seven days. Pass the image path and an optional caption. A successful call posts the message for you. Do not include the image path or repeat the photo in your reply.")
             }
             lines.append("- \(tool(IDEToolRegistry.agentRenameTool.name)) — change your own display name. Pass the new name as `name`.")
+            lines.append("- \(tool(IDEToolRegistry.agentMenuBarTool.name)) — show, hide or inspect the RxCode Agent menu bar item in the macOS menu bar, and optionally select which local agent it shows. Use this when the user asks to enable, disable or pin an agent in the menu bar.")
             lines.append("- \(tool("ide__agent_spawn_subagent")) — assign work to a helper: a new one, the thread the user named (thread_id), or the helper already on the job (job_id). You are told here when there is news.")
             lines.append("- \(tool("ide__agent_jobs")) — list the work you assigned, read one job's reports, or cancel a job.")
             lines.append("- \(tool("ide__agent_schedule")) — list, create, update, delete or run your own schedules. Each run is handled by a subagent that reports back to you.")

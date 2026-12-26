@@ -16,12 +16,12 @@ final class MobileCallCoordinatorTests: XCTestCase {
         var outgoingStarts: [UUID] = []
         var connectedCalls: [UUID] = []
         var delayReport = false
-        var completeReport: ((Error?) -> Void)?
-        func request(_ action: CXCallAction, completion: @escaping (Error?) -> Void) {
+        var completeReport: (@MainActor @Sendable (Error?) -> Void)?
+        func request(_ action: CXCallAction, completion: @escaping @MainActor @Sendable (Error?) -> Void) {
             if action is CXStartCallAction { outgoingStarts.append(action.callUUID) }
             completion(nil)
         }
-        func reportIncoming(_ id: UUID, title: String, completion: @escaping (Error?) -> Void) {
+        func reportIncoming(_ id: UUID, title: String, completion: @escaping @MainActor @Sendable (Error?) -> Void) {
             calls.append(id)
             if delayReport { completeReport = completion } else { completion(nil) }
         }

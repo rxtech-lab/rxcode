@@ -145,6 +145,37 @@ final class FlowcyLintRunnerTests: XCTestCase {
         XCTAssertNotEqual(recovered.scanId, interrupted.scanId)
     }
 
+    func testWorkspaceRoutesProgressAndClearsItOnCompletion() async throws {
+        let root = try folder()
+        let runner = try script("""
+        read -r line
+        id=$(echo "$line" | /usr/bin/plutil -extract id raw -o - -)
+        printf '{"id":%s,"result":{"revision":"initial","document":{},"effective":{},"catalog":[],"afterTurn":false,"scheme":""}}\\n' "$id"
+        read -r line
+        parse "$line"
+        [[ $(echo "$line" | /usr/bin/plutil -extract params.progress raw -o - -) == true ]] || exit 1
+        printf '{"method":"progress","params":{"scanId":"%s","completed":1,"total":3,"filesScanned":237,"rule":"naming"}}\\n' "$scan"
+        printf '{"method":"progress","params":{"scanId":"other","completed":3,"total":3,"filesScanned":999}}\\n'
+        finding
+        while [[ ! -f "\(root.path)/finish" ]]; do sleep 0.02; done
+        printf '{"id":%s,"result":{"scanId":"%s","exitCode":0,"filesScanned":237}}\\n' "$id" "$scan"
+        """)
+        let workspace = LintWorkspace(root: root.path, runner: runner)
+        defer { workspace.stop() }
+        workspace.run()
+        for _ in 0..<300 where workspace.busy && workspace.incoming.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try Data().write(to: root.appending(path: "finish"))
+        XCTAssertEqual(workspace.progress?.percentage, 33)
+        XCTAssertEqual(workspace.progress?.rule, "naming")
+        XCTAssertEqual(workspace.progress?.filesScanned, 237)
+        XCTAssertEqual(workspace.incoming.count, 1)
+        while workspace.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(workspace.progress)
+        XCTAssertEqual(workspace.report?.filesScanned, 237)
+    }
+
     func testCancellingPreviewDoesNotInterruptChat() async throws {
         let runner = try script("""
         read -r line
@@ -277,6 +308,8 @@ final class FlowcyLintRunnerTests: XCTestCase {
         workspace.preview()
         try await finish(workspace)
         XCTAssertTrue(workspace.resultsArePreview)
+        XCTAssertNil(workspace.progress)
+        XCTAssertNil(workspace.report?.filesScanned)
         XCTAssertTrue(workspace.dirty)
         workspace.save()
         try await finish(workspace)

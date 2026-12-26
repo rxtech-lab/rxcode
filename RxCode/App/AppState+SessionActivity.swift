@@ -51,6 +51,9 @@ extension AppState {
         viewedChatSessions[viewID] = sessionID
         guard let sessionID else { return }
         markCompletionRead(for: sessionID)
+        if let owner = agentContext(forSession: sessionID), owner.role == .conversation {
+            markAgentMessagesRead(for: owner.agent.id)
+        }
         recordDesktopReadReceipts(for: sessionID)
     }
 

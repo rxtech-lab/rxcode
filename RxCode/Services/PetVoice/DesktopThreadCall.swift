@@ -39,7 +39,8 @@ final class DesktopThreadCall {
     func start(_ target: Target, app: AppState, audio: any VoiceAudioDriver, configuration: PetConfiguration? = nil,
                recognizer: (any SpeechRecognizing)? = nil,
                present: (() -> Void)? = nil) async {
-        guard generation == nil, !stopping, case let .thread(project, thread, provider, workspace) = target.conversation,
+        guard generation == nil, !stopping, case let .thread(project, thread, providerRaw, workspace) = target.conversation,
+              let provider = AgentProvider(rawValue: providerRaw),
               workspace == nil || workspace == app.activeWorkspace.id else { return }
         let token = UUID()
         generation = token

@@ -570,15 +570,7 @@ public struct RemoteFileResultPayload: Codable, Sendable, Identifiable {
     }
 }
 
-public struct PingPayload: Codable, Sendable {
-    public let t: Date
-    public init(t: Date = .now) { self.t = t }
-}
-
-public struct PongPayload: Codable, Sendable {
-    public let t: Date
-    public init(t: Date = .now) { self.t = t }
-}
+// PingPayload and PongPayload are provided by RxMobilePairing (re-exported via BridgeAdapters).
 
 public enum QueuedSendMode: String, Codable, Equatable, Sendable {
     case wait, steer, interrupt, steerOrInterrupt

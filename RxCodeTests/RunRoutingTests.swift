@@ -137,6 +137,16 @@ struct RunRoutingTests {
         }
     }
 
+    @Test func wrapperFailureRecoversMissingWaitStatus() {
+        let output = "EADDRINUSE 41000\n\n[rxcode] exited with code 1\n"
+        #expect(WaitStatus(rawStatus: 0, output: output) == .exited(1))
+        #expect(WaitStatus(rawStatus: 17 << 8, output: output) == .exited(17))
+        #expect(WaitStatus(rawStatus: SIGTERM, output: output) == .signaled(SIGTERM))
+        #expect(WaitStatus(rawStatus: 0, output: output + "more output\n") == .exited(0))
+        #expect(WaitStatus(rawStatus: 0, output: output + "\n[rxcode] exited with code 0\n") == .exited(0))
+        #expect(WaitStatus(rawStatus: 0, output: "\n[rxcode] exited with code 256\n") == .exited(0))
+    }
+
     @Test func boundedRetriesSkipSetupAndCleanup() async throws {
         try await withService { service, _, project in
             var profile = RunProfile(projectId: project.id, name: "Conflict",
@@ -146,6 +156,8 @@ struct RunRoutingTests {
             try await wait(for: task) { task.status.isTerminal }
             #expect(task.attemptedPorts.count == 3)
             #expect(task.problem?.contains("in use") == true)
+            #expect(task.status == .failed(1))
+            #expect(task.exitCode == 1)
             profile.beforeSteps = [.init(command: "echo setup >> steps")]
             profile.afterSteps = [.init(command: "echo cleanup >> steps")]
             let guarded = service.start(profile: profile, project: project)

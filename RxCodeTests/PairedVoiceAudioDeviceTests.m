@@ -1,6 +1,5 @@
 #import <XCTest/XCTest.h>
-#import "../RxCode/Services/PetVoice/PairedVoiceAudioDevice.h"
-#import "../RxCode/Services/PetVoice/PetRTCAudioDeviceProtocol.h"
+@import RxMobileVoiceAudioDevice;
 
 @interface PairedVoiceAudioDevice (Testing) <RTCAudioDevice>
 @end

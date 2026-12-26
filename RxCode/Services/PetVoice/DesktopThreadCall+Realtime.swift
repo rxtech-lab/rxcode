@@ -1,4 +1,5 @@
 import Foundation
+import RxMobileVoice
 import RxAgentCore
 import RxAgentClients
 import RxAgentVoice

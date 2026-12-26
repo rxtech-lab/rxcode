@@ -337,6 +337,16 @@
         }
       }
     },
+    "%@ — %lld unread" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ — %2$lld unread"
+          }
+        }
+      }
+    },
     "%@ · %@" : {
       "localizations" : {
         "en" : {
@@ -736,6 +746,9 @@
     "%@ Failed" : {
 
     },
+    "%@ files scanned" : {
+
+    },
     "%@ gets a message in its conversation when a selected event happens. You can also ask it to start or stop following one." : {
 
     },
@@ -964,6 +977,7 @@
       }
     },
     "%@ wants to pair" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -1027,6 +1041,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@, %2$@, %3$@"
+          }
+        }
+      }
+    },
+    "%@, %lld unread messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$lld unread messages"
           }
         }
       }
@@ -1579,6 +1603,16 @@
         }
       }
     },
+    "%lld of %lld rules complete" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld rules complete"
+          }
+        }
+      }
+    },
     "%lld of %lld running" : {
       "localizations" : {
         "en" : {
@@ -1668,6 +1702,9 @@
           }
         }
       }
+    },
+    "%lld of 1 rule complete" : {
+
     },
     "%lld of 11 layers saved" : {
 
@@ -2233,6 +2270,9 @@
     "1 error" : {
 
     },
+    "1 file scanned" : {
+
+    },
     "1 hour" : {
 
     },
@@ -2652,6 +2692,7 @@
       }
     },
     "Accept" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3915,6 +3956,9 @@
     "Address preview" : {
 
     },
+    "Adds a quick-chat local agent icon with an unread message badge to the macOS menu bar. Agents can also enable this for you." : {
+
+    },
     "Adjust replicas" : {
 
     },
@@ -4147,6 +4191,9 @@
       }
     },
     "Agent, model and app component downloads appear here." : {
+
+    },
+    "Agent: %@" : {
 
     },
     "Agents" : {
@@ -5453,6 +5500,9 @@
     "Attach files" : {
 
     },
+    "Attach files or images" : {
+
+    },
     "Attach files or images (up to 10)" : {
 
     },
@@ -6755,6 +6805,9 @@
 
     },
     "Call" : {
+
+    },
+    "Call %@" : {
 
     },
     "Call an external API — define the method, URL, headers, and body once, with {{placeholders}} for project and branch context." : {
@@ -9972,6 +10025,9 @@
     "Couldn’t select this element" : {
 
     },
+    "Couldn’t Send Message" : {
+
+    },
     "Couldn't send the message. Try again." : {
 
     },
@@ -10089,6 +10145,9 @@
 
     },
     "Create a Flowcy agent before publishing a look." : {
+
+    },
+    "Create a local agent in the Agents tab to chat from the menu bar." : {
 
     },
     "Create a new thread or continue an existing one with a templated message." : {
@@ -14697,6 +14756,9 @@
     "Expand chats in %@" : {
 
     },
+    "Expand Conversation" : {
+
+    },
     "Expand Details" : {
 
     },
@@ -14704,6 +14766,12 @@
 
     },
     "Expand to full width" : {
+
+    },
+    "Expand to read %lld unread messages" : {
+
+    },
+    "Expand, %lld unread messages" : {
 
     },
     "Expanded" : {
@@ -14746,6 +14814,7 @@
       }
     },
     "Expired — generating a new QR code" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -16567,6 +16636,9 @@
     "Hide" : {
 
     },
+    "Hide Agent Menu Bar Item" : {
+
+    },
     "Hide agents sidebar" : {
 
     },
@@ -16662,6 +16734,9 @@
 
     },
     "Hide linked chats" : {
+
+    },
+    "Hide Menu Bar Item" : {
 
     },
     "Hide more" : {
@@ -19066,6 +19141,9 @@
     "Lint Rules" : {
 
     },
+    "Lint rules completed" : {
+
+    },
     "Lint Unavailable" : {
 
     },
@@ -20543,6 +20621,9 @@
         }
       }
     },
+    "Menu Bar Settings…" : {
+
+    },
     "Merge" : {
 
     },
@@ -20640,6 +20721,9 @@
     "Messages are being cleared. Try again in a moment." : {
 
     },
+    "Messages stay synced with your agent conversation in RxCode." : {
+
+    },
     "Messages, tool inputs, results, and attachments are kept. An old copy is permanently removed only when its messages are preserved in another saved thread. This may take several minutes." : {
 
     },
@@ -20714,6 +20798,9 @@
           }
         }
       }
+    },
+    "Minimize" : {
+
     },
     "Minimize to the banner above the message box" : {
 
@@ -22454,6 +22541,9 @@
     "No Labeled Applications" : {
 
     },
+    "No Local Agents" : {
+
+    },
     "No local branches" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -23129,6 +23219,9 @@
 
     },
     "No Rules Added" : {
+
+    },
+    "No rules enabled" : {
 
     },
     "No Running Containers" : {
@@ -24257,6 +24350,9 @@
     "Open Accessibility Settings…" : {
 
     },
+    "Open Agents" : {
+
+    },
     "Open Briefing" : {
       "localizations" : {
         "zh-Hans" : {
@@ -24413,6 +24509,9 @@
       }
     },
     "Open in Right Sidebar" : {
+
+    },
+    "Open in RxCode" : {
 
     },
     "Open in Sheet" : {
@@ -25148,6 +25247,7 @@
 
     },
     "Pair a new device" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25839,6 +25939,7 @@
 
     },
     "Platform: %@ • %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27653,6 +27754,7 @@
       }
     },
     "Relay server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -27685,6 +27787,7 @@
       }
     },
     "Relay:" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -30220,6 +30323,9 @@
     "Saving…" : {
 
     },
+    "Say hi to %@" : {
+
+    },
     "Scale to zero?" : {
 
     },
@@ -30252,6 +30358,7 @@
 
     },
     "Scan with the RxCode app on your iPhone or iPad." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -30553,6 +30660,9 @@
           }
         }
       }
+    },
+    "Scroll down or click to expand conversation" : {
+
     },
     "Scroll to end" : {
 
@@ -31423,6 +31533,12 @@
     "Send a follow-up to this run's thread" : {
 
     },
+    "Send a message" : {
+
+    },
+    "Send a message first to call" : {
+
+    },
     "Send a message in this chat to create a draft from it." : {
 
     },
@@ -32206,6 +32322,9 @@
           }
         }
       }
+    },
+    "Show agent menu bar item" : {
+
     },
     "Show agents sidebar" : {
 
@@ -34383,6 +34502,9 @@
 
     },
     "Switch %@ account" : {
+
+    },
+    "Switch agent or open menu" : {
 
     },
     "Switch between Claude Code, Codex, and installed ACP agents without changing the global default." : {
@@ -38541,6 +38663,7 @@
       }
     },
     "Via:" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {

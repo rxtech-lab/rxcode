@@ -262,6 +262,8 @@ final class AppState: IDEToolHandling {
 
     /// Personal agents of this workspace (Agents tab). Loaded from disk on init.
     var agentProfiles: [AgentProfile] = []
+    /// Unread assistant message bubble counts per local agent conversation.
+    var unreadAgentMessageCounts: [UUID: Int] = [:]
     /// Memory notes of every agent, newest first.
     var agentMemoryNotes: [AgentMemoryNote] = []
     /// Subagents, background tasks and scheduled runs of every agent, newest first.

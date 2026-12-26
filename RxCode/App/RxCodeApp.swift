@@ -95,6 +95,7 @@ struct RxCodeApp: App {
         _settingsNavigation = State(initialValue: navigation)
         terminationDelegate.workspaces = manager
         terminationDelegate.settingsHelpSearch = SettingsHelpSearch(navigation: navigation)
+        AgentMenuBarController.shared.attachSettingsNavigation(navigation)
         #if DEBUG
         if ReminderRecording.enabled {
             UserDefaults.standard.set(true, forKey: "onboardingCompleted")
@@ -102,6 +103,7 @@ struct RxCodeApp: App {
         if AppSupport.isScreenshotCapture {
             UserDefaults.standard.set(true, forKey: "onboardingCompleted")
             UserDefaults.standard.set(false, forKey: "showMenuBarExtra")
+            UserDefaults.standard.set(false, forKey: AgentMenuBarPreferences.enabledKey)
             UserDefaults.standard.set(["en"], forKey: "AppleLanguages")
         }
         #endif

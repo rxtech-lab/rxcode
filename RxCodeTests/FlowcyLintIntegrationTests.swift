@@ -148,6 +148,32 @@ final class FlowcyLintIntegrationTests: XCTestCase {
         }
     }
 
+    func testSignedReleaseRequiresOneCorrectArchiveForThisMac() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let key = Curve25519.Signing.PrivateKey()
+        let install = FlowcyLintInstallation(directory: dir, publicKey: key.publicKey.rawRepresentation)
+        let version = try XCTUnwrap(LintVersion("1.5.0"))
+        let target = FlowcyLintInstallation.target
+        let entry = ["target": target, "archive": "flowcylint-\(target).zip", "sha256": String(repeating: "0", count: 64)]
+        var wrongArchive = entry
+        wrongArchive["archive"] = "flowcylint-linux-arm64.zip"
+        var otherPlatform = wrongArchive
+        otherPlatform["target"] = "linux-arm64"
+        for entries in [[otherPlatform], [entry, entry], [wrongArchive]] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "version": version.description, "catalog": "abc", "commit": "def", "targets": entries
+            ])
+            let signature = try key.signature(for: data)
+            do {
+                _ = try await install.activate(file: dir.appending(path: "unused.zip"), manifest: data,
+                                               signature: signature, version: version, progress: { _ in })
+                XCTFail("Accepted invalid release targets")
+            } catch let error as LintRunnerError {
+                XCTAssertTrue(error.localizedDescription.contains("does not match"))
+            }
+        }
+    }
+
     func testSignedUpgradeKeepsPreviousPairAndRejectsTampering() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let pair = dir.appending(path: "pair")
@@ -197,7 +223,9 @@ final class FlowcyLintIntegrationTests: XCTestCase {
             process.waitUntilExit()
             XCTAssertEqual(process.terminationStatus, 0)
             let digest = try SHA256.hash(data: Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
-            let targets = ["darwin", "linux", "windows"].flatMap { ["\($0)-arm64", "\($0)-amd64"] }
+            // Upgrade from a six-target release to one shipping only the current Mac architecture.
+            var targets = ["linux", "windows"].flatMap { ["\($0)-arm64", "\($0)-amd64"] }
+            targets += version == old ? ["darwin-arm64", "darwin-amd64"] : [target]
             let entries = targets.map { ["target": $0, "archive": "flowcylint-\($0).zip", "sha256": digest] }
             let data = try JSONSerialization.data(withJSONObject: [
                 "version": version.description, "catalog": "abc", "commit": "def", "targets": entries

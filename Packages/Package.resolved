@@ -1,5 +1,5 @@
 {
-  "originHash" : "7bac01f80b76b339c517f72edb4d54e11b60e6505f4e09830bab90b7be9198ec",
+  "originHash" : "d4ff03e937f9baedae7a480b30ee3263a24f4af04201aa578e11f3339697455a",
   "pins" : [
     {
       "identity" : "h",
@@ -38,6 +38,15 @@
       }
     },
     {
+      "identity" : "rxmobilebridge",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/rxtech-lab/RxMobileBridge.git",
+      "state" : {
+        "revision" : "eeb40622386fb9c42f1507b518fdbe725713e337",
+        "version" : "0.1.2"
+      }
+    },
+    {
       "identity" : "swift-argument-parser",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-argument-parser",
@@ -71,6 +80,15 @@
       "state" : {
         "revision" : "2dacb6e514be19379c605a5a11564d0f3fea89d9",
         "version" : "0.10.5"
+      }
+    },
+    {
+      "identity" : "webrtc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/stasel/WebRTC",
+      "state" : {
+        "revision" : "3cc466ea040e5dcd1344697bf211dc4c079d1a0c",
+        "version" : "156.0.0"
       }
     }
   ],

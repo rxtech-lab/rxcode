@@ -9,6 +9,7 @@ struct MainWindowRoot: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var windowState = WindowState()
     @State private var chatBridge = ChatBridge()
+    @State private var runtimeInvitation: RuntimePairingLink?
     @State private var missingRepository: String?
 
     private var appState: AppState { workspaceManager.appState(for: workspaceID) }
@@ -21,6 +22,7 @@ struct MainWindowRoot: View {
                     .environment(chatBridge)
                     .modifier(WorkspaceBrowserHost(appState: appState, windowState: windowState))
                     .generatedVideoSheet(windowState)
+                    .runtimeRepairTools()
                     .environment(appState)
                     .environment(windowState)
                     .localStudioSettingsSheet(windowState, appState: appState)
@@ -43,7 +45,17 @@ struct MainWindowRoot: View {
         } message: {
             Text("Add a local checkout of \(missingRepository ?? "") to FlowcyCode, then open the link again.")
         }
+        .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL, let invitation = RuntimePairingLink(url) {
+                runtimeInvitation = invitation
+            }
+        }
         .onOpenURL { url in
+            if let invitation = RuntimePairingLink(url) {
+                runtimeInvitation = invitation
+                return
+            }
             if let link = ProjectChatLink(url) {
                 Task {
                     await appState.initialize()

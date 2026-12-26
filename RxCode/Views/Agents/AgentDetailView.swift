@@ -95,6 +95,7 @@ struct AgentDetailView: View {
                                       if feature == .events { return state.followedEventCount(agent.id) }
                                       return AgentDetailTab(rawValue: feature.rawValue).flatMap(badge) ?? 0
                                   }) {
+            RuntimeDestinationPicker(agent: agent, config: state.resolvedAgentConfig(agent))
             AgentActivityPill(activity: activity)
         }
         .sheet(isPresented: $showsEmail) {

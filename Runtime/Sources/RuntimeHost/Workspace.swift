@@ -1,0 +1,166 @@
+import Foundation
+import RuntimeProtocol
+
+#if canImport(Glibc)
+    import Glibc
+#else
+    import Darwin
+#endif
+
+enum Workspace {
+    static func executable(_ name: String) -> URL? {
+        let paths = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin"
+        return paths.split(separator: ":").filter { $0.hasPrefix("/") }.map {
+            URL(fileURLWithPath: String($0)).appendingPathComponent(name)
+        }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    static func git(_ root: URL, _ arguments: [String]) throws -> String {
+        guard let git = executable("git") else { throw RuntimeFailure("Git is unavailable") }
+        let process = Process()
+        process.executableURL = git
+        process.currentDirectoryURL = root
+        process.arguments = ["--no-pager", "-c", "core.fsmonitor=false"] + arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(["GIT_TERMINAL_PROMPT": "0"]) { _, v in v }
+        let output = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        var data = Data()
+        while let part = try output.fileHandleForReading.read(upToCount: 65536), !part.isEmpty {
+            if data.count < 1_000_000 { data.append(part) }
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw RuntimeFailure("Git operation failed. Check repository access on the runtime.")
+        }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
+    static func info(id: UUID, root: URL) -> RuntimeWorkspace {
+        .init(
+            id: id, path: root.path, branch: try? git(root, ["branch", "--show-current"]),
+            revision: try? git(root, ["rev-parse", "HEAD"]),
+            dirty: (try? git(root, ["status", "--porcelain"]).isEmpty) == false)
+    }
+
+    static func folder(_ name: String, under base: URL, create: Bool) throws -> URL {
+        guard !name.isEmpty, name.count < 128, name.first != ".",
+            name.allSatisfy({ $0.isLetter || $0.isNumber || "-_.".contains($0) })
+        else {
+            throw RuntimeFailure("Choose a single folder name under the runtime workspaces directory")
+        }
+        let url = base.appendingPathComponent(name, isDirectory: true)
+        if create {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attrs[.type] as? FileAttributeType == .typeDirectory else {
+            throw RuntimeFailure("Invalid workspace")
+        }
+        return url
+    }
+
+    // Traverse from an opened directory, refusing symlinks at every level.
+    // A concurrent rename cannot redirect the final open or replace to a symlink target.
+    static func files(_ root: URL, path: String, command: RuntimeCommand) throws -> RuntimeReply {
+        let invalid = RuntimeFailure("Invalid or inaccessible workspace path")
+        let components = path.isEmpty ? [] : path.components(separatedBy: "/")
+        guard components.allSatisfy({ !["", ".", "..", ".git"].contains($0) && !$0.contains("\0") })
+        else { throw invalid }
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        var fd = open(root.path, flags)
+        guard fd >= 0 else { throw invalid }
+        defer { close(fd) }
+        let listing: Bool
+        if case .list = command { listing = true } else { listing = false }
+        for name in components.dropLast(listing ? 0 : 1) {
+            let next = openat(fd, name, flags)
+            guard next >= 0 else { throw invalid }
+            close(fd)
+            fd = next
+        }
+        var reply = RuntimeReply()
+        if listing {
+            guard let dir = fdopendir(dup(fd)) else { throw invalid }
+            defer { closedir(dir) }
+            var names = [String]()
+            while let entry = readdir(dir) {
+                let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                    String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+                }
+                guard ![".", "..", ".git"].contains(name) else { continue }
+                var statbuf = stat()
+                guard fstatat(fd, name, &statbuf, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                switch statbuf.st_mode & S_IFMT {
+                case S_IFDIR: names.append(name + "/")
+                case S_IFREG: names.append(name)
+                default: continue
+                }
+                guard names.count < 8192 else { throw RuntimeFailure("Directory too large") }
+            }
+            reply.files = names.sorted()
+            return reply
+        }
+        guard let name = components.last else { throw invalid }
+        let source = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        var mode: mode_t = 0o600
+        if source >= 0 {
+            let file = FileHandle(fileDescriptor: source, closeOnDealloc: true)
+            defer { try? file.close() }
+            var meta = stat()
+            guard fstat(source, &meta) == 0, meta.st_mode & S_IFMT == S_IFREG, meta.st_nlink == 1,
+                meta.st_size <= 2_000_000
+            else { throw invalid }
+            mode = meta.st_mode & 0o777
+            let bytes = try file.read(upToCount: 2_000_001) ?? Data()
+            guard bytes.count <= 2_000_000 else { throw invalid }
+            reply.revision = bytes.runtimeDigest
+            reply.data = bytes
+        } else if errno != ENOENT {
+            throw invalid
+        }
+        switch command {
+        case .rename(_, _, let destination, let revision):
+            guard !["", ".", "..", ".git"].contains(destination),
+                !destination.contains("/"), !destination.contains("\0"),
+                revision == reply.revision
+            else { throw RuntimeFailure("Invalid name or stale file revision.") }
+            // Creating the destination link fails atomically if a file already exists.
+            guard linkat(fd, name, fd, destination, 0) == 0 else {
+                throw RuntimeFailure("Cannot rename file. Check the destination name.")
+            }
+            guard unlinkat(fd, name, 0) == 0 else {
+                throw RuntimeFailure("Both names remain. Check the workspace before retrying.")
+            }
+            return RuntimeReply()
+        case .delete(_, _, let revision):
+            guard revision == reply.revision else { throw RuntimeFailure("File changed. Reload before deleting.") }
+            guard unlinkat(fd, name, 0) == 0 else { throw invalid }
+            return RuntimeReply()
+        case .save(_, _, let bytes, let revision):
+            guard bytes.count <= 2_000_000, revision == reply.revision else {
+                throw RuntimeFailure("File changed or too large. Reload before saving.")
+            }
+            let temporary = ".rxcode-" + UUID().uuidString
+            let dest = openat(fd, temporary, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, mode)
+            guard dest >= 0 else { throw invalid }
+            defer { unlinkat(fd, temporary, 0) }
+            let handle = FileHandle(fileDescriptor: dest, closeOnDealloc: true)
+            try handle.write(contentsOf: bytes)
+            try handle.synchronize()
+            try handle.close()
+            if revision == nil {
+                guard linkat(fd, temporary, fd, name, 0) == 0 else { throw invalid }
+            } else {
+                guard renameat(fd, temporary, fd, name) == 0 else { throw invalid }
+            }
+            reply.data = nil
+            reply.revision = bytes.runtimeDigest
+        default:
+            if source < 0 { throw invalid }
+        }
+        return reply
+    }
+}

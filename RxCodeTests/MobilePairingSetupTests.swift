@@ -1,4 +1,5 @@
 import AppKit
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -65,6 +66,19 @@ final class MobilePairingSetupTests: XCTestCase {
             XCTAssertTrue(sync.pairedDevices.isEmpty)
         }
         sync.cancelPairing()
+    }
+
+    func testRuntimeSSHSetup() async throws {
+        let host = NSHostingView(rootView: NavigationStack {
+            RuntimeSSHSetup { _, _ in AnyView(EmptyView()) }
+        }.frame(width: 620, height: 540))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 540),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await capture(host, "Runtime SSH setup")
     }
 
     func testSettingsBeforeAndAfterPairing() async throws {

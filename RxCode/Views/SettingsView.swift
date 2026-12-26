@@ -91,15 +91,15 @@ struct SettingsView: View {
             )
         case .notifications:
             NotificationsSettingsTab(onOpenMobileSettings: { selectedPane = .mobile })
-        case .agent: AgentSettingsTab()
+        case .agent: RuntimeSettings(.agents) { AgentSettingsTab() }
         case .memory: MemorySettingsTab()
         case .media: MediaGenerationSettingsTab()
         case .message: ChatSettingsTab(scrollRequest: scrollRequest)
         case .commands: CommandsSettingsTab()
         case .lint: LintSettingsTab()
-        case .skills: SkillMarketView(isEmbedded: true)
+        case .skills: RuntimeSettings(.skills) { SkillMarketView(isEmbedded: true) }
         case .extensions: ExtensionsSettingsTab()
-        case .mcp: MCPSettingsTab()
+        case .mcp: RuntimeSettings(.mcp) { MCPSettingsTab() }
         case .mobile: MobileSettingsTab()
         case .flowcy: AutopilotSettingsTab()
         case .tasks: TasksSettingsTab()

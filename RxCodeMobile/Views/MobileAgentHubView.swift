@@ -118,6 +118,9 @@ struct MobileAssistantView: View {
         }
         .toolbar {
             if let selectedAgent {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RuntimeDestinationPicker(agent: selectedAgent.profile, config: selectedAgent.profile.agent)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     MobileAgentBackButton { selection = "" }
                 }

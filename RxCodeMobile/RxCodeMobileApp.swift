@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import SwiftUI
 import RxCodeCore
 import RxCodeSync
@@ -7,6 +8,7 @@ import TipKit
 struct RxCodeMobileApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private var state: MobileAppState { appDelegate.pairedState }
+    @State private var runtimeInvitation: RuntimePairingLink?
     @State private var cloud = MobileCloudState()
     @State private var windowState = WindowState()
     @State private var liveActivityCoordinator = MobileLiveActivityCoordinator()
@@ -40,6 +42,7 @@ struct RxCodeMobileApp: App {
                     liveActivityCoordinator.bind(state: state)
                     state.start()
                 }
+                .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
                 .onOpenURL { url in
                     handlePairingURL(url)
                 }
@@ -58,6 +61,11 @@ struct RxCodeMobileApp: App {
     }
 
     private func handlePairingURL(_ url: URL) {
+        if let invitation = RuntimePairingLink(url) {
+            MobileHaptics.buttonTap()
+            runtimeInvitation = invitation
+            return
+        }
         guard Self.isPairingURL(url) else { return }
         MobileHaptics.buttonTap()
         Task {

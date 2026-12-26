@@ -3104,9 +3104,6 @@
         }
       }
     },
-    "Add a relay server…" : {
-
-    },
     "Add a reviewer to this plan" : {
 
     },
@@ -8388,6 +8385,9 @@
     "Closing “%@” will end the terminal sessions in this tab." : {
 
     },
+    "Closing ends the agent's access to %@." : {
+
+    },
     "Cloud" : {
       "localizations" : {
         "ko" : {
@@ -9543,6 +9543,9 @@
 
     },
     "Connection settings…" : {
+
+    },
+    "Connection works" : {
 
     },
     "Connections (%lld)" : {
@@ -15618,6 +15621,9 @@
         }
       }
     },
+    "Fix %@" : {
+
+    },
     "Fix Check Error" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15646,6 +15652,9 @@
       }
     },
     "Fix Git Error" : {
+
+    },
+    "Fix the RxCode runtime on %@" : {
 
     },
     "Fix with Agent" : {
@@ -26423,6 +26432,9 @@
     "Proactive Talk & Daily Report" : {
 
     },
+    "Problem" : {
+
+    },
     "Process" : {
 
     },
@@ -28718,6 +28730,9 @@
 
     },
     "Render Updated Storyboard" : {
+
+    },
+    "Repair" : {
 
     },
     "Repair Download…" : {
@@ -34271,6 +34286,9 @@
         }
       }
     },
+    "Stop and Close" : {
+
+    },
     "Stop and start this container with its current settings. Active connections will close." : {
 
     },
@@ -34338,6 +34356,9 @@
 
     },
     "Stop Speaking" : {
+
+    },
+    "Stop the repair?" : {
 
     },
     "Stop the running process in this container." : {
@@ -35334,6 +35355,9 @@
         }
       }
     },
+    "Test Connection" : {
+
+    },
     "Test Microphone" : {
 
     },
@@ -35347,6 +35371,9 @@
 
     },
     "Test Speaker…" : {
+
+    },
+    "Testing the connection…" : {
 
     },
     "Testing…" : {
@@ -35473,6 +35500,9 @@
           }
         }
       }
+    },
+    "The agent runs commands as your user on this server. It uses your signed-in connection and never sees your password or key. Access ends when you close this sheet." : {
+
     },
     "The agent runs in this project's folder." : {
       "localizations" : {
@@ -36061,6 +36091,9 @@
       }
     },
     "The remote branch “%@” is gone." : {
+
+    },
+    "The repair agent couldn't start." : {
 
     },
     "The request is missing %@." : {
@@ -38248,9 +38281,6 @@
 
     },
     "Use planner as host" : {
-
-    },
-    "Use RxCode on your phone" : {
 
     },
     "Use Shared With to add this story to other projects" : {

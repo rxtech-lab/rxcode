@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "DiffView", targets: ["DiffView"]),
     ],
     dependencies: [
+        .package(path: "../Runtime"),
         .package(url: "https://github.com/rxtech-lab/RxAttachmentField.git", from: "0.1.0"),
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
         .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.9.2"),
@@ -52,6 +53,9 @@ let package = Package(
         .target(
             name: "RxCodeChatKit",
             dependencies: [
+                .product(name: "RuntimeProtocol", package: "Runtime"),
+                .product(name: "RxMobilePairing", package: "RxMobileBridge"),
+                .product(name: "RxMobilePairingUI", package: "RxMobileBridge"),
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
                 "DiffView",
                 "RxCodeCore",
@@ -107,6 +111,7 @@ let package = Package(
             dependencies: [
                 "RxCodeChatKit",
                 "RxCodeCore",
+                .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "ViewInspector", package: "ViewInspector"),
             ],
             path: "Tests/RxCodeChatKitTests"

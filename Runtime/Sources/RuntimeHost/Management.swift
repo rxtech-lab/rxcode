@@ -1,0 +1,142 @@
+import Foundation
+import RuntimeProtocol
+
+#if canImport(Glibc)
+    import Glibc
+#else
+    import Darwin
+#endif
+
+extension Runtime {
+    func configure(_ item: RuntimeResource) throws {
+        guard item.name.range(of: #"^[a-zA-Z0-9_-]{1,64}$"#, options: .regularExpression) != nil,
+            !item.content.isEmpty, item.content.utf8.count <= 64_000,
+            !(state.resources ?? [:]).values.contains(where: {
+                $0.name == item.name && $0.provider == item.provider && $0.kind == item.kind
+                    && $0.id != item.id
+            })
+        else { throw RuntimeFailure("Invalid or duplicate resource name or content") }
+        if item.kind == .mcp {
+            guard let command = item.content.components(separatedBy: "\n").first, command.hasPrefix("/"),
+                FileManager.default.isExecutableFile(atPath: command), !item.content.contains("\0")
+            else {
+                throw RuntimeFailure(
+                    "Specify an executable absolute path on this machine, then one argument per line")
+            }
+        }
+        var next = state
+        var resources = next.resources ?? [:]
+        resources[item.id] = item
+        next.resources = resources
+        try commit(next)
+    }
+
+    /// Returns once npm has started. A download can outlast any single request,
+    /// so clients follow the result through the runtime status.
+    func installProvider(_ provider: RuntimeProvider, limit: TimeInterval = 600) throws -> RuntimeInstallation {
+        guard !installing else { throw RuntimeFailure("Another installation is active") }
+        guard let npm = providerDirectory?.appendingPathComponent("npm") ?? Workspace.executable("npm") else {
+            throw RuntimeFailure("Install Node.js with npm on the runtime first")
+        }
+        let package: String =
+            switch provider {
+            case .codex: "@openai/codex"
+            case .claude: "@anthropic-ai/claude-code"
+            case .opencode: "opencode-ai"
+            }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let process = Process()
+        process.executableURL = npm
+        process.currentDirectoryURL = home
+        process.arguments = [
+            "install", "--global", "--prefix", home.appendingPathComponent(".local").path,
+            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", package + "@latest",
+        ]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { throw RuntimeFailure("Could not start npm on the runtime") }
+        let started = RuntimeInstallation(provider: provider)
+        installation = started
+        Task { await follow(process, for: started.id, limit: limit) }
+        return started
+    }
+
+    private func follow(_ process: Process, for id: UUID, limit: TimeInterval) async {
+        let pid = process.processIdentifier
+        let deadline = Date().addingTimeInterval(limit)
+        var success = succeeded(process)
+        while success == nil {
+            // npm runs its own children, so stop the whole group.
+            if Date() > deadline {
+                let signal = Date() > deadline.addingTimeInterval(5) ? SIGKILL : SIGTERM
+                kill(getpgid(pid) == pid ? -pid : pid, signal)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            success = succeeded(process)
+        }
+        guard installation?.id == id else { return }
+        installation?.finished = true
+        if success != true {
+            installation?.error = "Provider installation failed. Check Node version and npm access."
+        }
+    }
+
+    /// Nil while the process runs. On Linux, Foundation reports an exit only after
+    /// the process's children, and any agent started at the same moment, have exited
+    /// too. Read the process's own state first, without reaping it.
+    private func succeeded(_ process: Process) -> Bool? {
+        var info = siginfo_t()
+        if waitid(P_PID, id_t(process.processIdentifier), &info, WEXITED | WNOHANG | WNOWAIT) == 0 {
+            #if canImport(Glibc)
+                let child = info._sifields._sigchld
+                let (pid, status) = (child.si_pid, child.si_status)
+            #else
+                let (pid, status) = (info.si_pid, info.si_status)
+            #endif
+            return pid == 0 ? nil : info.si_code == CLD_EXITED && status == 0
+        }
+        guard !process.isRunning else { return nil }
+        return process.terminationReason == .exit && process.terminationStatus == 0
+    }
+}
+
+extension AgentProcess {
+    func apply(_ resources: [RuntimeResource], provider: RuntimeProvider) throws {
+        let servers = resources.filter { $0.kind == .mcp }
+        guard !servers.isEmpty else { return }
+        var config: [String: Any] = [:]
+        var args = process.arguments ?? []
+        for server in servers {
+            let lines = server.content.components(separatedBy: "\n")
+            switch provider {
+            case .codex:
+                let encoder = JSONEncoder()
+                let command = String(decoding: try encoder.encode(lines[0]), as: UTF8.self)
+                let arguments = String(
+                    decoding: try encoder.encode(Array(lines.dropFirst())), as: UTF8.self)
+                args += [
+                    "-c", "mcp_servers.\(server.name).command=\(command)", "-c",
+                    "mcp_servers.\(server.name).args=\(arguments)",
+                ]
+            case .claude:
+                config[server.name] =
+                    ["command": lines[0], "args": Array(lines.dropFirst())] as [String: Any]
+            case .opencode: config[server.name] = ["type": "local", "command": lines] as [String: Any]
+            }
+        }
+        let payload = try JSONSerialization.data(withJSONObject: [
+            provider == .claude ? "mcpServers" : "mcp": config
+        ])
+        let json = String(decoding: payload, as: UTF8.self)
+        switch provider {
+        case .claude: args += ["--mcp-config", json]
+        case .opencode:
+            var environment = ProcessInfo.processInfo.environment
+            environment["OPENCODE_CONFIG_CONTENT"] = json
+            process.environment = environment
+        case .codex: break
+        }
+        process.arguments = args
+    }
+}

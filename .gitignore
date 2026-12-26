@@ -58,3 +58,6 @@ android/.idea
 
 # Private Flowcy publisher certificates
 *.flowcy.json
+
+Runtime/.build/
+Runtime/dist/

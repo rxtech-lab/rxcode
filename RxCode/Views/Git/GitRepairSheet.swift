@@ -65,7 +65,7 @@ struct GitRepairSheet: View {
     @Environment(RepositoryStatus.self) private var repository: RepositoryStatus?
     @State private var window = WindowState()
     @State private var bridge = ChatBridge()
-    @State private var modelKey: String?
+    @State private var model: AgentModel?
     @State private var starting = false
     @State private var startError: String?
 
@@ -135,12 +135,6 @@ struct GitRepairSheet: View {
 
     private var setup: some View {
         let project = store.repairProject(in: appState)
-        let sections = appState.codingModelSections.filter { $0.provider != .flowcy || appState.isSignedIn }
-        let models = sections.flatMap(\.models)
-        let preferred = appState.defaultModelSelection(for: project)
-        let model = models.first { $0.key == modelKey }
-            ?? models.first { $0.provider == preferred.provider && $0.id == preferred.model }
-            ?? models.first
         return Form {
             LabeledContent("Checkout") {
                 Text((store.root as NSString).abbreviatingWithTildeInPath)
@@ -148,21 +142,8 @@ struct GitRepairSheet: View {
                     .lineLimit(1)
                     .help(store.root)
             }
-            Picker("Model", selection: Binding(
-                get: { model?.key },
-                set: { modelKey = $0 }
-            )) {
-                ForEach(sections, id: \.id) { section in
-                    Section(section.title) {
-                        ForEach(section.models, id: \.key) { option in
-                            Text(option.displayName).tag(Optional(option.key))
-                        }
-                    }
-                }
-            }
-            .pickerStyle(.menu)
-            .menuOrder(.fixed)
-            .accessibilityIdentifier("git-repair-model-picker")
+            RepairModelPicker(project: project, selection: $model)
+                .accessibilityIdentifier("git-repair-model-picker")
             if project == nil {
                 Text("The project for this checkout is no longer available.")
                     .foregroundStyle(.secondary)
@@ -178,29 +159,7 @@ struct GitRepairSheet: View {
     }
 
     private var conversation: some View {
-        ChatView(showsStatusLine: false, inputAccessory: {
-            Label(bridge.modelDisplayName, systemImage: "cpu")
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
-            if let mode = window.sessionPermissionMode {
-                Label(mode.displayNameText, systemImage: mode.systemImage)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-        }, aboveInputAccessory: {
-            VStack(alignment: .leading, spacing: 6) {
-                if bridge.isStreaming, let latest = bridge.messages.reversed().lazy.compactMap({ $0.toolCalls.last }).first {
-                    ChatTransientToolSummaryView(tools: [latest], isStreaming: bridge.isStreaming)
-                        .padding(.horizontal, 16)
-                        .accessibilityIdentifier("git-repair-latest-tool-call")
-                }
-                PermissionQueueBanner()
-            }
-        })
-        .environment(\.showsTranscriptMessageSlider, false)
-        .modifier(ChatDetailModifiers())
-        .environment(window)
-        .environment(bridge)
+        RepairConversation(window: window, bridge: bridge, latestToolIdentifier: "git-repair-latest-tool-call")
     }
 
     private func start(_ model: AgentModel, for project: Project) {

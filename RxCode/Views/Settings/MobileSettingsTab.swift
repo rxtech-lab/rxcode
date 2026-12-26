@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -15,29 +16,22 @@ struct MobileSettingsTab: View {
     @State private var relayToEdit: SavedRelayServer?
 
     var body: some View {
-        ZStack {
-            if sync.pairedDevices.isEmpty && sync.savedRelayServers.isEmpty {
-                ContentUnavailableView {
-                    Label("Use RxCode on your phone", systemImage: "laptopcomputer.and.iphone")
-                } description: {
-                    Text("Read chats and approve requests from your phone or tablet.")
-                } actions: {
-                    pairButton
-                        .controlSize(.large)
-                    Button("Add a relay server…") { showAddRelaySheet = true }
-                        .buttonStyle(.link)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        pairedSection
-                        MobileAvailabilitySection(sync: sync)
-                        relaySection
-                    }
-                    .padding(20)
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ExecutionMachines(setup: { done in
+                    AnyView(RuntimeSSHSetup(done: done) { arguments, onExit in
+                        AnyView(EmbeddedTerminalView(executable: "/usr/bin/ssh", arguments: arguments, onProcessTerminated: onExit)
+                            .frame(minWidth: 700, minHeight: 500, maxHeight: .infinity))
+                    })
+                }, terminal: { arguments in
+                    AnyView(EmbeddedTerminalView(executable: "/usr/bin/ssh", arguments: arguments)
+                        .frame(minWidth: 700, minHeight: 500, maxHeight: .infinity))
+                })
+                pairedSection
+                MobileAvailabilitySection(sync: sync)
+                relaySection
             }
+            .padding(20)
         }
         .task {
             await catalog.refresh()

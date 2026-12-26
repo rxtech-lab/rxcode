@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import SwiftUI
 import PhotosUI
 import RxCodeSync
@@ -48,6 +49,7 @@ struct OnboardingView: View {
                     instructions
                     deviceNameField
                     scanButton
+                    ExecutionMachines()
                     if let err = combinedError {
                         errorBanner(err)
                             .transition(.opacity.combined(with: .move(edge: .top)))

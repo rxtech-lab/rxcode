@@ -1,0 +1,344 @@
+import Foundation
+import RuntimeProtocol
+
+public actor Runtime {
+    struct State: Codable {
+        var devices: [String: Set<RuntimePermission>] = [:]
+        var schedule: RuntimeSchedule?
+        var lastCheck: Date?
+        var resources: [UUID: RuntimeResource]?
+        var agents: [UUID: RuntimeAgent] = [:]
+        var folders: [UUID: String] = [:]
+        var setups: [UUID: String] = [:]
+        var replay: [UUID: Date] = [:]
+    }
+    public nonisolated let identity: RuntimeIdentity
+    let root: URL
+    let workspaces: URL
+    let tasks: URL
+    var state: State
+    var runs = [UUID: RuntimeRun]()
+    var processes = [UUID: AgentProcess]()
+    var decisions = [UUID: (Data, Data)]()
+    var shares = [UInt16: Date]()
+    var streams = [UUID: PreviewStream]()
+    var installation: RuntimeInstallation?
+    var installing: Bool { installation?.finished == false }
+    var cloning = Set<UUID>()
+    var paused = false
+    var invitation: RuntimeInvitation?
+    private var candidate: String?
+    private let version: String
+    let providerDirectory: URL?
+
+    public init(root: URL, version: String = "dev", providerDirectory: URL? = nil) throws {
+        self.providerDirectory = providerDirectory
+        self.root = root
+        self.version = version
+        workspaces = root.appendingPathComponent("workspaces", isDirectory: true)
+        tasks = root.appendingPathComponent("tasks", isDirectory: true)
+        let files = FileManager.default
+        paused = files.fileExists(atPath: root.appendingPathComponent("activating").path)
+        for dir in [root, workspaces, tasks] {
+            try files.createDirectory(
+                at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard
+                try files.attributesOfItem(atPath: dir.path)[.type] as? FileAttributeType == .typeDirectory
+            else {
+                throw RuntimeFailure("Invalid runtime data directory")
+            }
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        }
+        let key = root.appendingPathComponent("identity")
+        if !files.fileExists(atPath: key.path) {
+            try RuntimeIdentity().privateBytes.write(to: key, options: .withoutOverwriting)
+        }
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
+        identity = try RuntimeIdentity(privateBytes: Data(contentsOf: key))
+        let config = root.appendingPathComponent("config.json")
+        state =
+            files.fileExists(atPath: config.path)
+            ? try JSONDecoder().decode(State.self, from: Data(contentsOf: config)) : State()
+        for file in try files.contentsOfDirectory(at: tasks, includingPropertiesForKeys: nil)
+        where file.pathExtension == "json" {
+            var run = try JSONDecoder().decode(RuntimeRun.self, from: Data(contentsOf: file))
+            if run.phase.active {
+                run.phase = .interrupted
+                run.pending = nil
+                run.events.append(
+                    .init(
+                        id: run.events.count + 1, kind: .status,
+                        text: "Runtime restarted. Check changes before resuming."))
+                try JSONEncoder().encode(run).write(to: file, options: .atomic)
+            }
+            runs[run.id] = run
+        }
+    }
+
+    func commit(_ next: State) throws {
+        try JSONEncoder().encode(next).write(
+            to: root.appendingPathComponent("config.json"), options: .atomic)
+        state = next
+        sweep()
+    }
+
+    public func invite(direct: URL?, relay: URL?, now: Date = .now) throws -> RuntimeInvitation {
+        guard !paused else { throw RuntimeFailure("Maintenance in progress") }
+        guard invitation.map({ $0.expires <= now }) ?? true else {
+            throw RuntimeFailure("Another invitation is active")
+        }
+        guard direct != nil || relay != nil else {
+            throw RuntimeFailure("Configure a direct address or relay")
+        }
+        let token = RuntimeInvitation(runtime: identity.id, direct: direct, relay: relay, now: now)
+        invitation = token
+        candidate = nil
+        return token
+    }
+
+    public func pending(_ id: UUID, now: Date = .now) -> String? {
+        guard let invitation, invitation.id == id, invitation.expires > now, let candidate else {
+            return nil
+        }
+        return invitation.confirmation(for: candidate)
+    }
+
+    public func confirm(
+        _ id: UUID, code: String, permissions: Set<RuntimePermission>, now: Date = .now
+    ) throws {
+        guard let candidate, pending(id, now: now) == code else {
+            throw RuntimeFailure("Confirmation failed")
+        }
+        var next = state
+        next.devices[candidate] = permissions
+        try commit(next)
+        invitation = nil
+        self.candidate = nil
+    }
+
+    /// Only available through the local account's administrative socket.
+    public func bootstrap(_ device: String, setup: UUID) throws -> String {
+        guard !paused else { throw RuntimeFailure("Maintenance in progress") }
+        _ = try identity.seal(RuntimeCommand.status, to: device, request: setup)
+        if let existing = state.setups[setup] {
+            guard existing == device, state.devices[device] != nil else {
+                throw RuntimeFailure("Setup expired")
+            }
+            return identity.id
+        }
+        var next = state
+        next.setups[setup] = device
+        if next.devices[device] == nil { next.devices[device] = Set(RuntimePermission.allCases) }
+        try commit(next)
+        return identity.id
+    }
+
+    public func handle(_ envelope: RuntimeEnvelope, now: Date = .now) async throws -> RuntimeEnvelope {
+        let request = try identity.open(envelope, as: RuntimeCommand.self, now: now)
+        let device = envelope.from
+        var reply = RuntimeReply()
+        do {
+            if case .join(let id, let proof) = request.body {
+                guard let invitation, invitation.id == id, state.devices[device] == nil,
+                    candidate == nil || candidate == device,
+                    invitation.verify(proof, device: device, now: now)
+                else { throw RuntimeFailure("Invalid invitation") }
+                candidate = device
+                reply.code = invitation.confirmation(for: device)
+            } else {
+                guard state.devices[device] != nil else { throw RuntimeFailure("Device is not paired") }
+                // Submissions are deduplicated durably by submission ID, including a
+                // retry of the same envelope over the relay after direct acknowledgement loss.
+                if case .submit = request.body {
+                    try authorize(request.body, device: device)
+                } else if request.body.mutates {
+                    guard !paused else { throw RuntimeFailure("Maintenance in progress") }
+                    var next = state
+                    next.replay = next.replay.filter { $0.value > now }
+                    guard next.replay[request.id] == nil else {
+                        throw RuntimeFailure("Request already processed")
+                    }
+                    next.replay[request.id] = request.timestamp.addingTimeInterval(90)
+                    try commit(next)
+                }
+                reply = try await execute(request.body, device: device)
+                if state.devices[device] == nil, case .revoke = request.body {
+                    reply = RuntimeReply()
+                } else {
+                    try authorize(request.body, device: device)
+                }
+            }
+        } catch {
+            reply = .init(error: (error as? RuntimeFailure)?.message ?? "Runtime operation failed")
+        }
+        return try identity.seal(reply, to: device, request: request.id, now: now)
+    }
+
+    func authorize(_ command: RuntimeCommand, device: String?) throws {
+        guard let device else { return }
+        if case .revoke(let key) = command, key == device, state.devices[device] != nil { return }
+        guard let access = state.devices[device], access.isSuperset(of: command.permissions) else {
+            throw RuntimeFailure("Device lacks permission")
+        }
+    }
+
+    public func execute(_ command: RuntimeCommand, device: String? = nil) async throws -> RuntimeReply {
+        try authorize(command, device: device)
+        if paused && command.mutates { throw RuntimeFailure("Maintenance in progress") }
+        var reply = RuntimeReply()
+        var next = state
+        switch command {
+        case .maintenance:
+            reply.schedule = state.schedule ?? RuntimeSchedule()
+            reply.managed = canUpdate
+            reply.code = try? String(
+                contentsOf: root.appendingPathComponent("update-status"), encoding: .utf8)
+        case .schedule(let schedule):
+            guard schedule.valid && canUpdate else { throw RuntimeFailure("Update schedule unavailable") }
+            next.schedule = schedule
+            try commit(next)
+        case .update: try launchMaintenance("update")
+        case .restart: try launchMaintenance("restart-idle")
+        case .preview(let operation):
+            guard let device else { throw RuntimeFailure("Device required") }
+            return try preview(operation, device: device)
+        case .join: throw RuntimeFailure("Encrypted invitation required")
+        case .status:
+            let info = ProcessInfo.processInfo
+            #if arch(arm64)
+                let arch = "arm64"
+            #else
+                let arch = "x86_64"
+            #endif
+            let disk =
+                try? FileManager.default.attributesOfFileSystem(forPath: root.path)[.systemFreeSize]
+                as? UInt64
+            let linger = info.environment["USER"].map {
+                FileManager.default.fileExists(atPath: "/var/lib/systemd/linger/" + $0)
+            }
+            reply.status = .init(
+                name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
+                version: version, cores: info.processorCount, memory: info.physicalMemory,
+                uptime: info.systemUptime,
+                availableDisk: disk, active: runs.values.filter { $0.phase.active }.count,
+                pending: decisions.count,
+                installed: RuntimeProvider.allCases.filter { Workspace.executable($0.rawValue) != nil },
+                permissions: device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases),
+                lingers: linger, installation: installation)
+        case .devices: reply.devices = state.devices
+        case .grant(let key, let permissions):
+            guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
+            next.devices[key] = permissions
+            try commit(next)
+        case .revoke(let key):
+            next.devices.removeValue(forKey: key)
+            try commit(next)
+        case .agents: reply.agents = state.agents.values.sorted { $0.name < $1.name }
+        case .resources:
+            reply.resources = (state.resources ?? [:]).values.sorted { $0.name < $1.name }
+        case .configure(let item): try configure(item)
+        case .removeResource(let id):
+            next.resources?[id] = nil
+            try commit(next)
+        case .install(let provider): reply.installation = try installProvider(provider)
+        case .saveAgent(let profile):
+            guard !profile.name.isEmpty, profile.name.count <= 128,
+                profile.instructions.utf8.count <= 64_000
+            else {
+                throw RuntimeFailure("Invalid agent profile")
+            }
+            next.agents[profile.id] = profile
+            try commit(next)
+        case .workspaces:
+            reply.workspaces = try state.folders.map {
+                Workspace.info(id: $0.key, root: try folder($0.key))
+            }
+        case .link(let id, let name):
+            let url = try Workspace.folder(name, under: workspaces, create: false)
+            try register(id, name)
+            reply.workspaces = [Workspace.info(id: id, root: url)]
+        case .clone(let id, let repo, let name, let branch):
+            guard let url = URL(string: repo), ["https", "ssh"].contains(url.scheme), url.host != nil,
+                url.password == nil, url.query == nil, url.fragment == nil,
+                url.scheme != "https" || url.user == nil,
+                state.folders[id] == nil, !cloning.contains(id), branch?.first != "-"
+            else { throw RuntimeFailure("Invalid clone request") }
+            let dir = try Workspace.folder(name, under: workspaces, create: true)
+            cloning.insert(id)
+            defer { cloning.remove(id) }
+            _ = try await Task.detached {
+                try Workspace.git(
+                    dir, ["clone"] + (branch.map { ["--branch", $0] } ?? []) + ["--", repo, "."])
+            }.value
+            try authorize(command, device: device)
+            try register(id, name)
+            reply.workspaces = [Workspace.info(id: id, root: dir)]
+        case .list(let id, let path), .read(let id, let path), .save(let id, let path, _, _),
+            .rename(let id, let path, _, _), .delete(let id, let path, _):
+            reply = try Workspace.files(folder(id), path: path, command: command)
+        case .changes(let id):
+            let dir = try folder(id)
+            let changes =
+                try Workspace.git(dir, ["status", "--short"]) + "\n"
+                + Workspace.git(dir, ["diff", "--no-ext-diff", "--no-textconv"])
+            reply.data = Data(changes.utf8)
+        case .runs:
+            reply.runs = runs.values.sorted { $0.created < $1.created }.map { run in
+                var summary = run
+                summary.events = []
+                return summary
+            }
+        case .submit(let submission): reply.runs = [try submit(submission)]
+        case .fetch(let id, let after):
+            guard var run = runs[id] else { throw RuntimeFailure("Unknown run") }
+            if after > 0 && after <= run.events.count { run.events = Array(run.events.dropFirst(after)) }
+            reply.runs = [run]
+        case .decide(let id, let approval, let allow):
+            try decide(id, approval, allow: allow)
+        case .interrupt(let id):
+            guard runs[id]?.phase.active == true else { throw RuntimeFailure("No active run") }
+            try finish(id, phase: .interrupted)
+        }
+        return reply
+    }
+
+    func folder(_ id: UUID) throws -> URL {
+        guard let name = state.folders[id] else { throw RuntimeFailure("Unknown workspace") }
+        return try Workspace.folder(name, under: workspaces, create: false)
+    }
+
+    private func register(_ id: UUID, _ name: String) throws {
+        guard state.folders[id] == nil || state.folders[id] == name else {
+            throw RuntimeFailure("Project is already linked")
+        }
+        var next = state
+        next.folders[id] = name
+        try commit(next)
+    }
+}
+
+extension RuntimeCommand {
+    var mutates: Bool {
+        switch self {
+        case .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
+            .runs,
+            .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
+            false
+        default: true
+        }
+    }
+    var permissions: Set<RuntimePermission> {
+        switch self {
+        case .preview: [.previews]
+        case .maintenance, .schedule, .update, .restart: [.maintenance]
+        case .status: [.status]
+        case .agents, .workspaces, .list, .read, .changes: [.projects]
+        case .submit, .interrupt: [.projects, .execute]
+        case .fetch, .runs: [.projects, .execute]
+        case .decide: [.approve]
+        case .resources, .configure, .removeResource, .install, .saveAgent: [.agents]
+        case .save, .rename, .delete, .link, .clone: [.projects, .modify]
+        case .devices, .revoke, .grant, .join: [.devices]
+        }
+    }
+}

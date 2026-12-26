@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -20,6 +21,7 @@ struct MobileSettingsView: View {
         NavigationStack {
             Form {
                 computerStatusSection
+                Section { ExecutionMachines() }
 
                 if state.desktopUsage != nil || state.usageDashboard.snapshots.contains(where: {
                     $0.pluginID == ACPUsageProvider.antigravity.pluginID

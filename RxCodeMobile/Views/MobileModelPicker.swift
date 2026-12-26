@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import OSLog
 import RxCodeCore
 import SwiftUI
@@ -35,6 +36,7 @@ struct MobileModelPicker: View {
     var body: some View {
         NavigationStack {
             List {
+                RuntimeDestinationPicker()
                 ForEach(filteredSections) { section in
                     Section(section.title) {
                         ForEach(section.models, id: \.key) { model in

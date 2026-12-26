@@ -30,6 +30,8 @@ struct ModelPickerSheet: View {
                 .font(.headline)
                 .foregroundStyle(ClaudeTheme.textPrimary)
 
+            RuntimeDestinationPicker(project: windowState.selectedProject)
+
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(appState.availableAgentModelSections(in: windowState), id: \.id) { section in

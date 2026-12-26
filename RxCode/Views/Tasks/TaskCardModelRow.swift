@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import AppKit
 import RxAuthSwift
 import RxCodeCore
@@ -51,6 +52,7 @@ struct TaskCardModelRow: View {
                     thinkingLevel(canEdit: canEdit)
                 }
                 if canEdit {
+                    RuntimeDestinationPicker(task: task)
                     modelMenu
                 } else {
                     footerLabel

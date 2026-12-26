@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -41,6 +42,7 @@ struct MobileTaskRunDeviceSheet: View {
             }
 
             Section {
+                RuntimeDestinationPicker(task: request.task)
                 ForEach(state.pairedDesktops) { desktop in
                     desktopRow(desktop)
                 }

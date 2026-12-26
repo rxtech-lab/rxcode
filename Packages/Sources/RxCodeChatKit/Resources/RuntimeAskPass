@@ -1,0 +1,6 @@
+#!/bin/sh
+# OpenSSH supplies the prompt in $1 and reads the answer from stdout.
+# Keep the answer on the inherited pipe, out of arguments, files and the environment.
+printf '\n%s:%s\n' "$RXCODE_PROMPT_ID" "$(printf '%s' "$1" | /usr/bin/base64)" >&2
+IFS= read -r answer || exit 1
+printf '%s\n' "$answer"

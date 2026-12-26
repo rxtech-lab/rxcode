@@ -130,6 +130,16 @@
         }
       }
     },
+    "%@ · localhost:%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · localhost:%2$@"
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -181,10 +191,19 @@
         }
       }
     },
+    "%@ is up to date" : {
+
+    },
     "%@ Model Settings" : {
 
     },
     "%@ only" : {
+
+    },
+    "%@ removed" : {
+
+    },
+    "%@ saved" : {
 
     },
     "%@ tokens" : {
@@ -255,6 +274,9 @@
     "%lld active" : {
 
     },
+    "%lld awaiting approval" : {
+
+    },
     "%lld commands" : {
       "localizations" : {
         "en" : {
@@ -276,6 +298,9 @@
           }
         }
       }
+    },
+    "%lld CPUs" : {
+
     },
     "%lld failed" : {
 
@@ -463,6 +488,9 @@
     "+%lld" : {
 
     },
+    "~/.local/share/rxcode/workspaces/%@" : {
+
+    },
     "−%lld" : {
 
     },
@@ -596,6 +624,9 @@
         }
       }
     },
+    "192.0.2.10 or server.example.com" : {
+
+    },
     "A command with this name already exists." : {
       "localizations" : {
         "en" : {
@@ -619,6 +650,9 @@
       }
     },
     "A subagent is waiting to use your computer. Confirm to allow computer use for the rest of its session." : {
+
+    },
+    "Absolute executable path, then one argument per line" : {
 
     },
     "Accept + Auto" : {
@@ -753,7 +787,13 @@
     "Access enabled" : {
 
     },
+    "Access update failed" : {
+
+    },
     "ACP usage limits" : {
+
+    },
+    "Actions for %@" : {
 
     },
     "Activity" : {
@@ -829,6 +869,9 @@
         }
       }
     },
+    "Add MCP Server…" : {
+
+    },
     "Add Model" : {
 
     },
@@ -885,6 +928,15 @@
     "Add Pose" : {
 
     },
+    "Add Project…" : {
+
+    },
+    "Add Runtime" : {
+
+    },
+    "Add Skill…" : {
+
+    },
     "Add working directory to session" : {
       "localizations" : {
         "en" : {
@@ -908,6 +960,9 @@
       }
     },
     "Advanced" : {
+
+    },
+    "Advanced settings" : {
 
     },
     "Advanced Settings…" : {
@@ -968,6 +1023,9 @@
     "Agent model" : {
 
     },
+    "Agent sent" : {
+
+    },
     "Agent: %@" : {
 
     },
@@ -992,6 +1050,9 @@
           }
         }
       }
+    },
+    "Agents" : {
+
     },
     "All" : {
 
@@ -1078,6 +1139,9 @@
     "Allow access" : {
 
     },
+    "Allow Once" : {
+
+    },
     "Allow this agent to send email, update tasks and manage GitHub work using your Flowcy account." : {
 
     },
@@ -1107,6 +1171,9 @@
       }
     },
     "An agent assigned this work. It runs as its own turn. Removing it cancels the assignment." : {
+
+    },
+    "An agent on this Mac finds and fixes the problem over SSH." : {
 
     },
     "Analyze security vulnerabilities" : {
@@ -1165,6 +1232,9 @@
     "Approve and Run" : {
 
     },
+    "Approve in the terminal only if both codes match" : {
+
+    },
     "Apps" : {
 
     },
@@ -1178,6 +1248,9 @@
 
     },
     "Ask in Side Chat" : {
+
+    },
+    "Ask the owner of %@ for its fingerprint. Continue only if it matches this one." : {
 
     },
     "Ask this agent to build a live app, such as a Mac battery monitor." : {
@@ -1294,6 +1367,9 @@
     "Automatically reply to email senders" : {
 
     },
+    "Available" : {
+
+    },
     "Available tools (%lld)" : {
 
     },
@@ -1323,6 +1399,9 @@
 
     },
     "Both eyes open, mouth closed" : {
+
+    },
+    "Branch (default if empty)" : {
 
     },
     "Browse Flowcy Tools" : {
@@ -1416,6 +1495,9 @@
     "Callback: %@" : {
 
     },
+    "Can't load %@" : {
+
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -1475,10 +1557,22 @@
     "Change: %lld%%" : {
 
     },
+    "Change…" : {
+
+    },
+    "Changes" : {
+
+    },
+    "Changes · %@" : {
+
+    },
     "Changes apply to this project's tasks, stories and saved views immediately." : {
 
     },
     "Choose among %lld options" : {
+
+    },
+    "Choose File…" : {
 
     },
     "Choose Files…" : {
@@ -1487,7 +1581,16 @@
     "Choose Folder…" : {
 
     },
+    "Choose Machine" : {
+
+    },
     "Choose Plan Mode in the Add menu to draft and review an implementation plan." : {
+
+    },
+    "Choose where to run “%@”. Review the prompt before sending. The board status stays unchanged." : {
+
+    },
+    "Choose which machine to configure" : {
 
     },
     "Clear" : {
@@ -1514,6 +1617,15 @@
           }
         }
       }
+    },
+    "Clone" : {
+
+    },
+    "Clone a repository or link a folder that is already on %@." : {
+
+    },
+    "Clone Repository" : {
+
     },
     "Close" : {
       "localizations" : {
@@ -1585,6 +1697,12 @@
       }
     },
     "Codex is waiting to use your computer. Confirm to allow computer use for the rest of this session." : {
+
+    },
+    "Coding agent" : {
+
+    },
+    "Coding Agents" : {
 
     },
     "Collapse" : {
@@ -1774,6 +1892,9 @@
     "Concurrent" : {
 
     },
+    "Configuration on %@" : {
+
+    },
     "Configure Claude in Chrome" : {
       "localizations" : {
         "en" : {
@@ -1924,6 +2045,12 @@
     "Connect" : {
 
     },
+    "Connect & Set Up" : {
+
+    },
+    "Connect a Linux server" : {
+
+    },
     "Connect GitHub account to Claude Code on the web" : {
       "localizations" : {
         "en" : {
@@ -1958,7 +2085,19 @@
     "Connect to your Mac to load apps." : {
 
     },
+    "Connecting to %@…" : {
+
+    },
+    "Connecting…" : {
+
+    },
+    "Connection" : {
+
+    },
     "Connection name" : {
+
+    },
+    "Connection works" : {
 
     },
     "Connections" : {
@@ -2008,6 +2147,9 @@
         }
       }
     },
+    "Continue" : {
+
+    },
     "Continue from this image" : {
 
     },
@@ -2046,6 +2188,9 @@
 
     },
     "Continues from" : {
+
+    },
+    "Conversations" : {
 
     },
     "Copied" : {
@@ -2476,6 +2621,9 @@
         }
       }
     },
+    "Default (usually 22)" : {
+
+    },
     "Default agent" : {
 
     },
@@ -2511,6 +2659,16 @@
         }
       }
     },
+    "Delete %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$@ on %2$@?"
+          }
+        }
+      }
+    },
     "Delete %lld Messages?" : {
 
     },
@@ -2533,6 +2691,9 @@
 
     },
     "Delete Video from Disk?" : {
+
+    },
+    "Delete…" : {
 
     },
     "Deleting Message…" : {
@@ -2662,6 +2823,12 @@
     "Detected File Changes" : {
 
     },
+    "Device Access" : {
+
+    },
+    "Device Permissions" : {
+
+    },
     "Diagnose installation/configuration" : {
       "localizations" : {
         "en" : {
@@ -2731,6 +2898,9 @@
     "Digest interval" : {
 
     },
+    "Direct" : {
+
+    },
     "Disable" : {
       "localizations" : {
         "en" : {
@@ -2752,6 +2922,15 @@
           }
         }
       }
+    },
+    "Disabled" : {
+
+    },
+    "Discard and Reload" : {
+
+    },
+    "Disk free" : {
+
     },
     "Dislike" : {
 
@@ -3130,6 +3309,9 @@
     "Emphasize" : {
 
     },
+    "Empty folder" : {
+
+    },
     "Enable" : {
       "localizations" : {
         "en" : {
@@ -3180,6 +3362,9 @@
     "End attempt" : {
 
     },
+    "End hour  %lld" : {
+
+    },
     "Engine and setup agent" : {
 
     },
@@ -3207,6 +3392,9 @@
           }
         }
       }
+    },
+    "Enter your server password when prompted." : {
+
     },
     "error" : {
       "localizations" : {
@@ -3250,6 +3438,12 @@
 
     },
     "Events sent to this agent’s webhook URL." : {
+
+    },
+    "Execution and agent configuration can run programs as the Linux account. Grant these permissions only to trusted devices." : {
+
+    },
+    "Execution machines" : {
 
     },
     "Execution Mode" : {
@@ -3446,7 +3640,16 @@
     "Fallback Models" : {
 
     },
+    "File Actions" : {
+
+    },
     "File missing" : {
+
+    },
+    "File name" : {
+
+    },
+    "File on %@" : {
 
     },
     "Files" : {
@@ -3497,6 +3700,12 @@
     "First Page" : {
 
     },
+    "Fix with Agent" : {
+
+    },
+    "Fix with Agent…" : {
+
+    },
     "Flowcy" : {
 
     },
@@ -3512,7 +3721,16 @@
     "Flowcy Tools" : {
 
     },
+    "Folder name" : {
+
+    },
+    "Folder unavailable" : {
+
+    },
     "Follow Agent" : {
+
+    },
+    "For example, ubuntu" : {
 
     },
     "Frame Rate (fps)" : {
@@ -3677,7 +3895,22 @@
         }
       }
     },
+    "How do you sign in?" : {
+
+    },
+    "How do you want to fix it?" : {
+
+    },
     "How far a refine moves away from the source image. Lower keeps the composition; higher follows the new prompt more." : {
+
+    },
+    "HTTPS or SSH repository URL" : {
+
+    },
+    "I have a pairing link from my server." : {
+
+    },
+    "I have a server address and a password or key." : {
 
     },
     "id: optional unique identifier (UUID). Auto-generated on import if omitted." : {
@@ -3701,6 +3934,9 @@
           }
         }
       }
+    },
+    "If SSH shows a new fingerprint, compare it with the server owner’s copy before typing yes." : {
+
     },
     "If the primary model is unavailable, the agent and its helpers try these models in order. Each provider may receive your request and recent messages." : {
 
@@ -3992,6 +4228,25 @@
         }
       }
     },
+    "Install" : {
+
+    },
+    "Install %@" : {
+
+    },
+    "Install %@ on %@ before sending." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ on %2$@ before sending."
+          }
+        }
+      }
+    },
+    "Install Runtime" : {
+
+    },
     "Install Slack app" : {
       "localizations" : {
         "en" : {
@@ -4013,6 +4268,34 @@
           }
         }
       }
+    },
+    "Install the latest %@ with npm on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install the latest %1$@ with npm on %2$@?"
+          }
+        }
+      }
+    },
+    "Install the signed version %@." : {
+
+    },
+    "Install when idle" : {
+
+    },
+    "Install…" : {
+
+    },
+    "Installed" : {
+
+    },
+    "Installing %@…" : {
+
+    },
+    "Installing…" : {
+
     },
     "Instruction" : {
 
@@ -4085,6 +4368,9 @@
       }
     },
     "Interactive View" : {
+
+    },
+    "Interrupt" : {
 
     },
     "Interrupt and send all now" : {
@@ -4229,6 +4515,18 @@
     "Jump between your messages" : {
 
     },
+    "Keep credentials in the runtime environment. Command arguments are visible to administrators." : {
+
+    },
+    "Keep Draft" : {
+
+    },
+    "Keep your agents running while your Mac is offline." : {
+
+    },
+    "Key passphrase" : {
+
+    },
     "Language and Length" : {
 
     },
@@ -4241,7 +4539,19 @@
     "Last Page" : {
 
     },
+    "Leave blank to use your SSH settings or Mac username." : {
+
+    },
     "Like" : {
+
+    },
+    "Link" : {
+
+    },
+    "Link Existing Folder" : {
+
+    },
+    "Linux Runtime" : {
 
     },
     "List available skills" : {
@@ -4294,6 +4604,9 @@
     "Load More" : {
 
     },
+    "Loading %@…" : {
+
+    },
     "Loading agents…" : {
 
     },
@@ -4319,6 +4632,9 @@
 
     },
     "Local" : {
+
+    },
+    "localhost:%@" : {
 
     },
     "Log in to Anthropic account" : {
@@ -4371,6 +4687,12 @@
     "Love" : {
 
     },
+    "Machine unavailable" : {
+
+    },
+    "macOS · %@ · Local" : {
+
+    },
     "made in %lld min %lld s" : {
       "localizations" : {
         "en" : {
@@ -4388,6 +4710,9 @@
 
     },
     "Mailbox unavailable" : {
+
+    },
+    "Maintenance" : {
 
     },
     "Make a Decision" : {
@@ -4493,6 +4818,9 @@
         }
       }
     },
+    "Manage configuration on" : {
+
+    },
     "Manage IDE integration" : {
       "localizations" : {
         "en" : {
@@ -4593,16 +4921,28 @@
     "Maximum length: %lld tokens" : {
 
     },
+    "May stop after logout" : {
+
+    },
     "MCP" : {
 
     },
     "MCP Marketplace" : {
 
     },
+    "MCP Servers" : {
+
+    },
+    "MCP servers give agents on %@ access to more tools." : {
+
+    },
     "Members" : {
 
     },
     "Members can hand off work using a structured reply. Plain messages go to the default agent." : {
+
+    },
+    "Memory" : {
 
     },
     "Memory of the local model process, including model weights, cache, and runtime overhead. Excludes other apps and system memory." : {
@@ -4629,6 +4969,9 @@
           }
         }
       }
+    },
+    "Message %@" : {
+
     },
     "Message %lld of %lld" : {
       "localizations" : {
@@ -4718,6 +5061,9 @@
     "Model" : {
 
     },
+    "Model ID (optional)" : {
+
+    },
     "Model RAM %@" : {
 
     },
@@ -4725,6 +5071,9 @@
 
     },
     "Model Settings…" : {
+
+    },
+    "Modified" : {
 
     },
     "Move down" : {
@@ -4846,6 +5195,12 @@
         }
       }
     },
+    "New Conversation" : {
+
+    },
+    "New File" : {
+
+    },
     "New Group" : {
 
     },
@@ -4905,6 +5260,9 @@
     "No Agents" : {
 
     },
+    "No agents yet" : {
+
+    },
     "No Apps" : {
 
     },
@@ -4930,6 +5288,9 @@
         }
       }
     },
+    "No conversations yet" : {
+
+    },
     "No email address" : {
 
     },
@@ -4951,6 +5312,9 @@
     "No matches" : {
 
     },
+    "No MCP servers yet" : {
+
+    },
     "No Model Settings Yet" : {
 
     },
@@ -4958,6 +5322,9 @@
 
     },
     "No Parameters" : {
+
+    },
+    "No projects yet" : {
 
     },
     "No results found" : {
@@ -5007,6 +5374,9 @@
         }
       }
     },
+    "No skills yet" : {
+
+    },
     "No subject" : {
 
     },
@@ -5041,6 +5411,12 @@
     "None" : {
 
     },
+    "None installed" : {
+
+    },
+    "Not installed" : {
+
+    },
     "Nothing was generated" : {
 
     },
@@ -5048,6 +5424,9 @@
 
     },
     "Offline" : {
+
+    },
+    "Offline · Reconnecting" : {
 
     },
     "ok" : {
@@ -5089,10 +5468,25 @@
         }
       }
     },
+    "Online" : {
+
+    },
     "Only approve code you trust. It can run while the app window is closed." : {
 
     },
+    "Only committed changes travel through Git. Files on your other devices will stay where they are." : {
+
+    },
+    "Only connect to a server you trust. This Mac will have full access to its runtime." : {
+
+    },
     "Open" : {
+
+    },
+    "Open a project or an agent to start working on %@." : {
+
+    },
+    "Open an agent in RxCode and choose Run on to send it to %@." : {
 
     },
     "Open in browser" : {
@@ -5122,6 +5516,9 @@
 
     },
     "Open preview" : {
+
+    },
+    "Open SSH Terminal" : {
 
     },
     "Open the plan to accept or reject" : {
@@ -5275,10 +5672,34 @@
         }
       }
     },
+    "Pair Existing Runtime" : {
+
+    },
+    "Pair with Linux" : {
+
+    },
+    "Paired Devices and Permissions" : {
+
+    },
+    "Paired with %@" : {
+
+    },
+    "Pairing failed" : {
+
+    },
+    "Pairing link" : {
+
+    },
     "Parameters" : {
 
     },
+    "Password" : {
+
+    },
     "Pause" : {
+
+    },
+    "Permissions" : {
 
     },
     "Photos" : {
@@ -5462,6 +5883,9 @@
     "POST a JSON object with a bearer token and an X-Delivery-ID header. Reuse the delivery ID when retrying." : {
 
     },
+    "Preparing %@…" : {
+
+    },
     "Preparing images…" : {
 
     },
@@ -5487,6 +5911,9 @@
 
     },
     "Preview image" : {
+
+    },
+    "Preview unavailable" : {
 
     },
     "Previous" : {
@@ -5542,6 +5969,18 @@
         }
       }
     },
+    "Private key file" : {
+
+    },
+    "Private Previews" : {
+
+    },
+    "Private repositories use the credentials configured on %@." : {
+
+    },
+    "Processor" : {
+
+    },
     "Project" : {
 
     },
@@ -5551,10 +5990,16 @@
     "Project Groups" : {
 
     },
+    "Project unavailable" : {
+
+    },
     "Projects" : {
 
     },
     "Prompt tokens reused from cache by the latest model request. Resets when the model is released." : {
+
+    },
+    "Provider" : {
 
     },
     "Pull a web session into this terminal" : {
@@ -5759,6 +6204,9 @@
         }
       }
     },
+    "Relay" : {
+
+    },
     "Release model" : {
 
     },
@@ -5766,6 +6214,9 @@
 
     },
     "Release model from memory?" : {
+
+    },
+    "Reload" : {
 
     },
     "Reload plugins" : {
@@ -5831,6 +6282,16 @@
     "Remove %@" : {
 
     },
+    "Remove %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ from %2$@?"
+          }
+        }
+      }
+    },
     "Remove fallback model?" : {
 
     },
@@ -5844,6 +6305,15 @@
 
     },
     "Remove Selection" : {
+
+    },
+    "Remove…" : {
+
+    },
+    "Removing %@…" : {
+
+    },
+    "Rename" : {
 
     },
     "Rename Group" : {
@@ -5871,7 +6341,22 @@
         }
       }
     },
+    "Rename…" : {
+
+    },
     "Renaming group…" : {
+
+    },
+    "Repair or Update" : {
+
+    },
+    "Repair over SSH" : {
+
+    },
+    "Repair paused" : {
+
+    },
+    "Repair…" : {
 
     },
     "Repeat execution (e.g. /loop 5m /foo)" : {
@@ -5892,6 +6377,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重复执行（例如 /loop 5m /foo）"
+          }
+        }
+      }
+    },
+    "Replace %@ with the signed version %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Replace %1$@ with the signed version %2$@."
           }
         }
       }
@@ -5918,6 +6413,9 @@
 
     },
     "Replying to" : {
+
+    },
+    "Request failed on %@" : {
 
     },
     "Reset" : {
@@ -6026,6 +6524,12 @@
           }
         }
       }
+    },
+    "Restart %@ if idle?" : {
+
+    },
+    "Restart…" : {
+
     },
     "Restore" : {
 
@@ -6202,6 +6706,19 @@
     "Review the front view" : {
 
     },
+    "Revoke Access" : {
+
+    },
+    "Revoke access for %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke access for %1$@ on %2$@?"
+          }
+        }
+      }
+    },
     "Rewind to a previous point" : {
       "localizations" : {
         "en" : {
@@ -6224,7 +6741,13 @@
         }
       }
     },
+    "Route" : {
+
+    },
     "Run" : {
+
+    },
+    "Run as" : {
 
     },
     "Run as terminal command" : {
@@ -6275,6 +6798,12 @@
     "Run generated code on %@?" : {
 
     },
+    "Run on" : {
+
+    },
+    "Run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust." : {
+
+    },
     "Running" : {
       "localizations" : {
         "en" : {
@@ -6298,6 +6827,30 @@
       }
     },
     "Running App action…" : {
+
+    },
+    "Running now" : {
+
+    },
+    "Runtime" : {
+
+    },
+    "Runtime MCP Server" : {
+
+    },
+    "Runtime Skill" : {
+
+    },
+    "Runtime unavailable" : {
+
+    },
+    "Runtime version" : {
+
+    },
+    "Runtime Version" : {
+
+    },
+    "Runtime Version and Updates" : {
 
     },
     "RxCode shortcut export file." : {
@@ -6344,6 +6897,12 @@
         }
       }
     },
+    "RxCode will use the runtime on your server or install the signed preview if needed." : {
+
+    },
+    "RxCode won’t save this information." : {
+
+    },
     "Sampling Steps" : {
 
     },
@@ -6380,6 +6939,15 @@
           }
         }
       }
+    },
+    "Save Schedule" : {
+
+    },
+    "Saved SSH hosts" : {
+
+    },
+    "Saving %@…" : {
+
     },
     "Saving address…" : {
 
@@ -6468,6 +7036,9 @@
     "seed %lld" : {
 
     },
+    "Seen %@" : {
+
+    },
     "Select Messages" : {
 
     },
@@ -6499,6 +7070,9 @@
     "Selection: %@" : {
 
     },
+    "Self-update is unavailable. Use a signed installation managed by the user service." : {
+
+    },
     "Send" : {
       "localizations" : {
         "en" : {
@@ -6520,6 +7094,22 @@
           }
         }
       }
+    },
+    "Send %@ to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Send %1$@ to %2$@?"
+          }
+        }
+      }
+    },
+    "Send %@ to this runtime" : {
+
+    },
+    "Send Agent" : {
+
     },
     "Send all as one" : {
       "localizations" : {
@@ -6599,10 +7189,25 @@
     "Send this queued message now" : {
 
     },
+    "Send…" : {
+
+    },
     "Senders will need the new token for future deliveries." : {
 
     },
+    "Sending %@…" : {
+
+    },
     "Sending queued instruction" : {
+
+    },
+    "Server address" : {
+
+    },
+    "Server connected" : {
+
+    },
+    "Server password" : {
 
     },
     "Session analysis report" : {
@@ -6743,6 +7348,9 @@
         }
       }
     },
+    "Set up over SSH" : {
+
+    },
     "Setting Up…" : {
 
     },
@@ -6775,6 +7383,9 @@
       }
     },
     "Settings Mode" : {
+
+    },
+    "Setup paused" : {
 
     },
     "Share free 1-week passes" : {
@@ -7018,10 +7629,19 @@
     "Sign In Again…" : {
 
     },
+    "Sign in on %@ using the provider CLI. Credentials stay on that machine." : {
+
+    },
     "Sign in through your browser. Flowcy receives an access token. Sign in again when it expires." : {
 
     },
+    "Sign in to %@" : {
+
+    },
     "Sign in to Flowcy to manage email" : {
+
+    },
+    "Sign in with SSH" : {
 
     },
     "Skill" : {
@@ -7046,6 +7666,12 @@
           }
         }
       }
+    },
+    "Skills" : {
+
+    },
+    "Skills are standing instructions for agents running on %@." : {
+
     },
     "Slash Command Manager" : {
       "localizations" : {
@@ -7097,6 +7723,21 @@
     "Speech" : {
 
     },
+    "SSH" : {
+
+    },
+    "SSH port" : {
+
+    },
+    "SSH settings" : {
+
+    },
+    "Stable releases" : {
+
+    },
+    "Standing instructions included on each turn" : {
+
+    },
     "Start a new conversation" : {
       "localizations" : {
         "en" : {
@@ -7118,6 +7759,9 @@
           }
         }
       }
+    },
+    "Start hour  %lld" : {
+
     },
     "Start image required" : {
 
@@ -7178,6 +7822,12 @@
       }
     },
     "Steer the current response or interrupt and send" : {
+
+    },
+    "Step 1 of 2" : {
+
+    },
+    "Step 2 of 2" : {
 
     },
     "Steps appear here while a video is being prepared and rendered." : {
@@ -7350,6 +8000,9 @@
     "Terminate Sandbox?" : {
 
     },
+    "Test Connection" : {
+
+    },
     "The attached image is refined with your message" : {
 
     },
@@ -7387,6 +8040,9 @@
     "The model will load again when you send the next message." : {
 
     },
+    "The runtime restarts. Pairing, projects and conversations stay on the server." : {
+
+    },
     "The saved value of %lld frames resolves to %lld for this model." : {
       "localizations" : {
         "en" : {
@@ -7398,6 +8054,9 @@
       }
     },
     "The saved value of %lld is ignored for this model." : {
+
+    },
+    "The server is asking for more information." : {
 
     },
     "The setup agent is reading this model's README to build its settings" : {
@@ -7458,7 +8117,16 @@
     "This connection is shared by every agent you’ve granted access to. Re-enter any required credentials." : {
 
     },
+    "This device" : {
+
+    },
+    "This device loses access. Projects and conversations stay on the server." : {
+
+    },
     "This instruction is still queued." : {
+
+    },
+    "This Mac" : {
 
     },
     "This message will be removed from the conversation." : {
@@ -7504,6 +8172,12 @@
     "This replaces credentials for all agents using this connection." : {
 
     },
+    "This runtime is no longer paired. Choose another machine in the toolbar." : {
+
+    },
+    "This sends the name, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
+
+    },
     "This stops the running sandbox and any work in progress." : {
 
     },
@@ -7522,7 +8196,13 @@
     "Threads" : {
 
     },
+    "Time zone" : {
+
+    },
     "To %@" : {
+
+    },
+    "To keep agents running after you sign out of Linux, run this on the server:" : {
 
     },
     "Today %@" : {
@@ -7760,6 +8440,12 @@
     "True or false — add two or more options for a choice" : {
 
     },
+    "Trust and Continue" : {
+
+    },
+    "Trust this server?" : {
+
+    },
     "Try a different keyword" : {
       "localizations" : {
         "en" : {
@@ -7781,6 +8467,9 @@
           }
         }
       }
+    },
+    "Try Again" : {
+
     },
     "Turn off plan mode" : {
       "localizations" : {
@@ -7869,7 +8558,25 @@
     "Unable to Load Events" : {
 
     },
+    "Unable to load paired devices" : {
+
+    },
     "Unable to Save" : {
+
+    },
+    "Unlock your private key" : {
+
+    },
+    "Unpair" : {
+
+    },
+    "Unpair from %@?" : {
+
+    },
+    "Unpair…" : {
+
+    },
+    "Unpairing %@…" : {
 
     },
     "Unsupported" : {
@@ -7884,7 +8591,28 @@
     "Untitled take" : {
 
     },
+    "Update" : {
+
+    },
+    "Update %@" : {
+
+    },
+    "Update Now…" : {
+
+    },
+    "Update Runtime" : {
+
+    },
+    "Update the runtime on %@?" : {
+
+    },
+    "Update…" : {
+
+    },
     "Updated %@" : {
+
+    },
+    "Updating %@…" : {
 
     },
     "Upgrade plan" : {
@@ -7968,6 +8696,9 @@
     "Use %@" : {
 
     },
+    "Use a .pem file or an OpenSSH key from this Mac." : {
+
+    },
     "Use Add to create a project value." : {
 
     },
@@ -7994,7 +8725,16 @@
         }
       }
     },
+    "Use the address and username from your server provider." : {
+
+    },
+    "Use your saved SSH configuration or agent in Terminal." : {
+
+    },
     "Used when an attached audio file is sent without a message. A message replaces it, for example “Summarize this recording.”" : {
+
+    },
+    "Username" : {
 
     },
     "Variation: %@" : {
@@ -8176,6 +8916,9 @@
         }
       }
     },
+    "Waiting for approval…" : {
+
+    },
     "Waiting for logs" : {
 
     },
@@ -8279,6 +9022,9 @@
         }
       }
     },
+    "Where’s your Linux server?" : {
+
+    },
     "Width (px)" : {
 
     },
@@ -8286,6 +9032,15 @@
 
     },
     "Width: %lld px" : {
+
+    },
+    "Working copy" : {
+
+    },
+    "Works over SSH, even when the relay is down" : {
+
+    },
+    "Workspace" : {
 
     },
     "Workspace Default" : {
@@ -8317,6 +9072,9 @@
 
     },
     "You: %@" : {
+
+    },
+    "Your answer" : {
 
     },
     "Your messages" : {

@@ -493,6 +493,7 @@ struct SettingsWindowRoot: View {
         SettingsView()
             .background(SettingsWindowToolbar())
             .containerBackground(ClaudeTheme.background, for: .window)
+            .runtimeRepairTools()
             .environment(appState)
             .environment(windowState)
     }

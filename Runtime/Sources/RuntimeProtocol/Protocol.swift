@@ -4,17 +4,6 @@ public enum RuntimePermission: String, CaseIterable, Codable, Sendable {
     case status, projects, modify, execute, approve, agents, previews, maintenance, devices
 }
 
-public enum RuntimeProvider: String, CaseIterable, Codable, Sendable {
-    case codex, claude, opencode
-    public var name: String {
-        switch self {
-        case .codex: "Codex"
-        case .claude: "Claude Code"
-        case .opencode: "OpenCode (ACP)"
-        }
-    }
-}
-
 /// Only the portable part of a personal agent. Never transfer local paths,
 /// history, hooks, environment variables or provider credentials implicitly.
 public struct RuntimeAgent: Codable, Identifiable, Sendable, Equatable {
@@ -105,6 +94,7 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     public let created: Date
     public var phase: Phase = .accepted
     public var session: String?
+    public var account: UUID?
     public var pending: RuntimeApproval?
     public var events: [Event] = []
     public init(submission: RuntimeSubmission) {
@@ -144,10 +134,11 @@ public struct RuntimeStatus: Codable, Sendable {
     public let lingers: Bool?
     /// Absent on runtimes that finish an installation before replying.
     public let installation: RuntimeInstallation?
+    public let clients: [RuntimeClient]?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
-        permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil
+        permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil
     ) {
         self.name = name
         self.system = system
@@ -163,6 +154,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.permissions = permissions
         self.lingers = lingers
         self.installation = installation
+        self.clients = clients
     }
 }
 
@@ -185,6 +177,9 @@ public enum RuntimeCommand: Codable, Sendable {
     case configure(RuntimeResource)
     case removeResource(UUID)
     case install(RuntimeProvider)
+    case installRegistry(RuntimeProvider, version: String)
+    case account(RuntimeProvider, RuntimeAccountAction)
+    case login(RuntimeLogin)
     case link(id: UUID, folder: String)
     case clone(id: UUID, repository: String, folder: String, branch: String?)
     case list(UUID, path: String)
@@ -203,6 +198,7 @@ public enum RuntimeCommand: Codable, Sendable {
 }
 
 public struct RuntimeReply: Codable, Sendable {
+    public var login: RuntimeLoginPrompt?
     public var schedule: RuntimeSchedule?
     public var managed: Bool?
     public var ports: [UInt16]?

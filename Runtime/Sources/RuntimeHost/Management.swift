@@ -38,12 +38,7 @@ extension Runtime {
         guard let npm = providerDirectory?.appendingPathComponent("npm") ?? Workspace.executable("npm") else {
             throw RuntimeFailure("Install Node.js with npm on the runtime first")
         }
-        let package: String =
-            switch provider {
-            case .codex: "@openai/codex"
-            case .claude: "@anthropic-ai/claude-code"
-            case .opencode: "opencode-ai"
-            }
+        guard let package = provider.npmPackage else { throw RuntimeFailure("Select a registry release") }
         let home = FileManager.default.homeDirectoryForCurrentUser
         let process = Process()
         process.executableURL = npm
@@ -65,7 +60,7 @@ extension Runtime {
     private func follow(_ process: Process, for id: UUID, limit: TimeInterval) async {
         let pid = process.processIdentifier
         let deadline = Date().addingTimeInterval(limit)
-        var success = succeeded(process)
+        var success = Self.succeeded(process)
         while success == nil {
             // npm runs its own children, so stop the whole group.
             if Date() > deadline {
@@ -73,7 +68,7 @@ extension Runtime {
                 kill(getpgid(pid) == pid ? -pid : pid, signal)
             }
             try? await Task.sleep(for: .milliseconds(250))
-            success = succeeded(process)
+            success = Self.succeeded(process)
         }
         guard installation?.id == id else { return }
         installation?.finished = true
@@ -85,7 +80,7 @@ extension Runtime {
     /// Nil while the process runs. On Linux, Foundation reports an exit only after
     /// the process's children, and any agent started at the same moment, have exited
     /// too. Read the process's own state first, without reaping it.
-    private func succeeded(_ process: Process) -> Bool? {
+    static func succeeded(_ process: Process) -> Bool? {
         var info = siginfo_t()
         if waitid(P_PID, id_t(process.processIdentifier), &info, WEXITED | WNOHANG | WNOWAIT) == 0 {
             #if canImport(Glibc)
@@ -122,6 +117,8 @@ extension AgentProcess {
             case .claude:
                 config[server.name] =
                     ["command": lines[0], "args": Array(lines.dropFirst())] as [String: Any]
+            case .acp:
+                mcpServers.append(["name": server.name, "command": lines[0], "args": Array(lines.dropFirst()), "env": []])
             case .opencode: config[server.name] = ["type": "local", "command": lines] as [String: Any]
             }
         }
@@ -132,10 +129,10 @@ extension AgentProcess {
         switch provider {
         case .claude: args += ["--mcp-config", json]
         case .opencode:
-            var environment = ProcessInfo.processInfo.environment
+            var environment = process.environment ?? ProcessInfo.processInfo.environment
             environment["OPENCODE_CONFIG_CONTENT"] = json
             process.environment = environment
-        case .codex: break
+        case .codex, .acp: break
         }
         process.arguments = args
     }

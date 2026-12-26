@@ -16,8 +16,7 @@ extension Runtime {
             return previous
         }
         guard
-            let executable = providerDirectory?.appendingPathComponent(submission.provider.rawValue)
-                ?? Workspace.executable(submission.provider.rawValue)
+            let executable = executable(submission.provider)
         else {
             throw RuntimeFailure("Install \(submission.provider.name) on this runtime first")
         }
@@ -44,6 +43,8 @@ extension Runtime {
         } else {
             throw RuntimeFailure("Choose a workspace or personal agent")
         }
+        let config = settings(submission.provider)
+        var account = config.active
         var resume: String?
         if let parent = submission.parent {
             guard let last = runs[parent], !last.phase.active,
@@ -53,9 +54,11 @@ extension Runtime {
             else {
                 throw RuntimeFailure("This conversation cannot be resumed. Refresh or start a new one.")
             }
+            account = last.account
             resume = session
         }
         var run = RuntimeRun(submission: submission)
+        run.account = account
         try persist(run)
         let resources = (state.resources ?? [:]).values.filter {
             $0.enabled && $0.provider == submission.provider
@@ -69,6 +72,11 @@ extension Runtime {
             resume: resume)
         processes[run.id] = process
         do {
+            process.process.environment = try environment(submission.provider, account)
+            if let release = config.release {
+                process.process.arguments = release.arguments
+                process.authenticationMethod = config.methods[account?.uuidString ?? "default"]
+            }
             try process.apply(resources, provider: submission.provider)
             try process.start(runtime: self, id: run.id)
             run.phase = .running

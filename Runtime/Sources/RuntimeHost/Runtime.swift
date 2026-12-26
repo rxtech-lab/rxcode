@@ -7,6 +7,7 @@ public actor Runtime {
         var schedule: RuntimeSchedule?
         var lastCheck: Date?
         var resources: [UUID: RuntimeResource]?
+        var clients: [String: ClientSettings]?
         var agents: [UUID: RuntimeAgent] = [:]
         var folders: [UUID: String] = [:]
         var setups: [UUID: String] = [:]
@@ -23,6 +24,7 @@ public actor Runtime {
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
+    var logins: [UUID: ProviderLogin] = [:]
     var installing: Bool { installation?.finished == false }
     var cloning = Set<UUID>()
     var paused = false
@@ -216,15 +218,17 @@ public actor Runtime {
             let linger = info.environment["USER"].map {
                 FileManager.default.fileExists(atPath: "/var/lib/systemd/linger/" + $0)
             }
+            let clients = installedClients()
+            let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
                 uptime: info.systemUptime,
                 availableDisk: disk, active: runs.values.filter { $0.phase.active }.count,
                 pending: decisions.count,
-                installed: RuntimeProvider.allCases.filter { Workspace.executable($0.rawValue) != nil },
-                permissions: device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases),
-                lingers: linger, installation: installation)
+                installed: clients.map(\.id),
+                permissions: permissions,
+                lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil)
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
@@ -240,6 +244,12 @@ public actor Runtime {
         case .removeResource(let id):
             next.resources?[id] = nil
             try commit(next)
+        case .login(let operation):
+            guard let device else { throw RuntimeFailure("Paired device required") }
+            reply.login = try login(operation, device: device)
+        case .account(let provider, let action): try account(provider, action)
+        case .installRegistry(let provider, let version):
+            reply.installation = try installRegistry(provider, version: version)
         case .install(let provider): reply.installation = try installProvider(provider)
         case .saveAgent(let profile):
             guard !profile.name.isEmpty, profile.name.count <= 128,
@@ -320,7 +330,7 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
-        case .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
+        case .login(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs,
             .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
@@ -336,7 +346,7 @@ extension RuntimeCommand {
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .configure, .removeResource, .install, .saveAgent: [.agents]
+        case .resources, .configure, .removeResource, .install, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .rename, .delete, .link, .clone: [.projects, .modify]
         case .devices, .revoke, .grant, .join: [.devices]
         }

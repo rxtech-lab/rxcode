@@ -1,0 +1,122 @@
+import Foundation
+
+/// Built-in IDs retain their original wire representation. Registry IDs never
+/// double as executable names or file paths.
+public enum RuntimeProvider: RawRepresentable, CaseIterable, Codable, Sendable, Hashable {
+  case codex, claude, opencode
+  case acp(String)
+  public static let allCases: [Self] = [.codex, .claude, .opencode]
+
+  public init?(rawValue: String) {
+    switch rawValue {
+    case "codex": self = .codex
+    case "claude": self = .claude
+    case "opencode": self = .opencode
+    default:
+      guard
+        rawValue.range(
+          of: #"\Aacp:[a-zA-Z0-9_][a-zA-Z0-9._-]{0,99}\z"#, options: .regularExpression) != nil
+      else { return nil }
+      self = .acp(String(rawValue.dropFirst(4)))
+    }
+  }
+  public var rawValue: String {
+    switch self {
+    case .codex: "codex"
+    case .claude: "claude"
+    case .opencode: "opencode"
+    case .acp(let id): "acp:" + id
+    }
+  }
+  public var name: String {
+    switch self {
+    case .codex: "Codex"
+    case .claude: "Claude Code"
+    case .opencode: "OpenCode (ACP)"
+    case .acp(let id): id
+    }
+  }
+  public var npmPackage: String? {
+    switch self {
+    case .codex: "@openai/codex"
+    case .claude: "@anthropic-ai/claude-code"
+    case .opencode: "opencode-ai"
+    case .acp: nil
+    }
+  }
+}
+
+public struct RuntimeAccount: Codable, Sendable, Identifiable, Equatable {
+  public let id: UUID
+  public let name: String
+  public init(id: UUID = UUID(), name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct RuntimeClient: Codable, Sendable, Identifiable {
+  public let id: RuntimeProvider
+  public let name: String
+  public let version: String?
+  public let path: String
+  public var accounts: [RuntimeAccount]
+  public var active: UUID?
+  public var configured: Bool
+  public init(
+    id: RuntimeProvider, name: String, version: String?, path: String,
+    accounts: [RuntimeAccount] = [], active: UUID? = nil, configured: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.version = version
+    self.path = path
+    self.accounts = accounts
+    self.active = active
+    self.configured = configured
+  }
+}
+
+public enum RuntimeAccountAction: Codable, Sendable {
+  case add(String)
+  case select(UUID?)
+}
+
+public struct RuntimeLoginMethod: Codable, Sendable, Identifiable {
+  public struct Field: Codable, Sendable {
+    public let name: String
+    public let label: String?
+    public let optional: Bool?
+    public init(name: String, label: String? = nil, optional: Bool? = nil) {
+      self.name = name
+      self.label = label
+      self.optional = optional
+    }
+  }
+  public let id: String
+  public let name: String
+  public let fields: [Field]
+  public init(id: String, name: String, fields: [Field] = []) {
+    self.id = id
+    self.name = name
+    self.fields = fields
+  }
+}
+
+public enum RuntimeLogin: Codable, Sendable {
+  case start(UUID, RuntimeProvider, account: UUID?)
+  case poll(UUID)
+  case choose(UUID, method: String, values: [String: String])
+  case input(UUID, Data)
+  case callback(UUID, path: String)
+  case cancel(UUID)
+}
+
+public struct RuntimeLoginPrompt: Codable, Sendable {
+  public var output = ""
+  public var methods: [RuntimeLoginMethod] = []
+  public var interactive = false
+  public var finished = false
+  public var error: String?
+  public init() {}
+}

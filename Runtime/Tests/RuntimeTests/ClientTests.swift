@@ -1,0 +1,190 @@
+import Foundation
+import RuntimeProtocol
+import Testing
+
+@testable import RuntimeHost
+
+extension Fixture {
+  func client(_ name: String, _ body: String) throws -> URL {
+    let file = root.appendingPathComponent(name)
+    try Data(("#!/bin/sh\n" + body + "\n").utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+    return file
+  }
+
+  func prompt(_ id: UUID, _ key: RuntimeIdentity, until ready: (RuntimeLoginPrompt) -> Bool)
+    async throws -> RuntimeLoginPrompt
+  {
+    for _ in 0..<100 {
+      let reply = try await send(.login(.poll(id)), from: key)
+      guard let value = reply.login else { throw RuntimeFailure(reply.error ?? "Missing login") }
+      if ready(value) { return value }
+      try await Task.sleep(for: .milliseconds(30))
+    }
+    throw RuntimeFailure("Timed out waiting for sign-in")
+  }
+}
+
+@Test(arguments: [RuntimeProvider.codex, .claude, .opencode])
+func pairedSignIn(_ provider: RuntimeProvider) async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  _ = try f.client(
+    provider.rawValue,
+    """
+    test -t 0 && test -t 1 || exit 2
+    case "$*" in "login --device-auth"|"auth login") ;; *) exit 3 ;; esac
+    "$BROWSER" https://example.org/device
+    read -r reply
+    test "$reply" = "1234" || exit 4
+    echo done > "$HOME/logged-in"
+    """)
+  let key = RuntimeIdentity()
+  let other = RuntimeIdentity()
+  let id = UUID()
+  for device in [key, other] { _ = try await f.runtime.bootstrap(device.id, setup: UUID()) }
+  #expect(try await f.send(.account(provider, .add("Work")), from: key).error == nil)
+  let client = try #require(try await f.send(.status, from: key).status?.clients?.first)
+  let account = try #require(client.active)
+  #expect(
+    try await f.send(.login(.start(id, provider, account: account)), from: key).login?.interactive
+      == true)
+  #expect(try await f.send(.login(.poll(id)), from: other).error != nil)
+  #expect(try await f.send(.login(.input(id, Data([13]))), from: other).error != nil)
+  _ = try await f.prompt(id, key) { $0.output.contains("https://example.org/device") }
+  _ = try await f.send(.login(.input(id, Data("1234\r".utf8))), from: key)
+  let value = try await f.prompt(id, key) { $0.finished }
+  #expect(value.error == nil)
+  let folder = try await f.runtime.accountFolder(provider, account)
+  #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("logged-in").path))
+  #expect(try await f.send(.status, from: key).status?.clients?.first?.configured == true)
+  _ = try await f.send(.account(provider, .select(nil)), from: key)
+  #expect(try await f.send(.status, from: key).status?.clients?.first?.configured == false)
+  _ = try await f.send(.grant(key.id, [.status]), from: other)
+  #expect(try await f.send(.login(.poll(id)), from: key).error != nil)
+  #expect(try await f.send(.status, from: key).status?.clients == nil)
+  try await f.runtime.checkIdle()
+  let config = try String(contentsOf: f.root.appendingPathComponent("config.json"), encoding: .utf8)
+  #expect(!config.contains("example.org/device"))
+}
+
+@Test func registryAuthenticationAndResume() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  let provider = RuntimeProvider.acp("demo")
+  let file = try f.client(
+    "demo",
+    """
+    test "$1" = "--acp" || exit 2
+    read -r init
+    echo '{"id":1,"result":{"authMethods":[{"id":"token","type":"env_var","varName":"TEST_TOKEN"},{"id":"oauth","name":"Browser"}]}}'
+    read -r next
+    case "$next" in
+        *authenticate*) echo '{"id":2,"result":{}}'; exit 0 ;;
+    esac
+    test "$TEST_TOKEN" = "private-value" || exit 3
+    echo '{"id":2,"result":{"sessionId":"demo"}}'
+    read -r prompt
+    echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    """)
+  var settings = ClientSettings()
+  settings.release = .init(
+    name: "Demo", version: "1.0.0", executable: file, arguments: ["--acp"], environment: [:])
+  try await f.runtime.save(settings, for: provider)
+  let key = RuntimeIdentity()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  _ = try await f.send(.account(provider, .add("Work")), from: key)
+  let account = try #require(try await f.send(.status, from: key).status?.clients?.first?.active)
+  for method in ["oauth", "token"] {
+    let id = UUID()
+    _ = try await f.send(.login(.start(id, provider, account: account)), from: key)
+    let prompt = try await f.prompt(id, key) { !$0.methods.isEmpty }
+    #expect(prompt.methods.map(\.id) == ["token", "oauth"])
+    let reply = try await f.send(
+      .login(.choose(id, method: method, values: ["TEST_TOKEN": "private-value"])), from: key)
+    #expect(reply.error == nil)
+    _ = try await f.prompt(id, key) { $0.finished }
+    _ = try await f.send(.login(.cancel(id)), from: key)
+  }
+  let agent = RuntimeAgent(
+    id: UUID(), name: "Test", instructions: "", provider: provider, model: nil)
+  _ = try await f.send(.saveAgent(agent), from: key)
+  let request = RuntimeSubmission(agent: agent.id, provider: provider, prompt: "hello")
+  let run = try #require(try await f.send(.submit(request), from: key).runs?.first)
+  _ = try await f.wait(run.id, for: .completed)
+  _ = try await f.send(.account(provider, .select(nil)), from: key)
+  let follow = RuntimeSubmission(
+    agent: agent.id, parent: run.id, provider: provider, prompt: "again")
+  let child = try #require(try await f.send(.submit(follow), from: key).runs?.first)
+  #expect(child.account == account)
+  _ = try await f.wait(child.id, for: .completed)
+  let restarted = try Runtime(root: f.root, providerDirectory: f.root)
+  let client = try #require(try await restarted.execute(.status).status?.clients?.first)
+  #expect(client.accounts.first?.id == account)
+  #expect(client.active == nil)
+  let config = try String(contentsOf: f.root.appendingPathComponent("config.json"), encoding: .utf8)
+  #expect(!config.contains("private-value"))
+}
+
+@Test func providerWireFormat() throws {
+  #expect(try JSONEncoder().encode(RuntimeProvider.codex) == Data("\"codex\"".utf8))
+  #expect(RuntimeProvider(rawValue: "acp:../../bad") == nil)
+}
+
+@Test func redirectIsBoundToProvider() throws {
+  var prompt = RuntimeLoginPrompt()
+  prompt.output =
+    "\u{1b}[33mhttps://example.org/auth?state=abc&redirect_uri=http%3A%2F%2Flocalhost%3A4545%2Freturn\u{1b}[0m"
+  let target = try #require(prompt.links.first.flatMap(LoginRedirect.init(authorization:)))
+  #expect(target.port == 4545)
+  #expect(target.accepts("/return?code=one&state=abc"))
+  #expect(!target.accepts("/other?code=one&state=abc"))
+  #expect(!target.accepts("/return?code=one&state=bad"))
+  #expect(!target.accepts("/return?code=one&state=abc\r\n"))
+}
+
+@Test func registryInstallUsesPublishedRelease() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  let key = RuntimeIdentity()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  let provider = RuntimeProvider.acp("demo")
+  _ = try f.client(
+    "curl",
+    #"""
+    while test "$1" != "-o"; do shift; done
+    case "$4" in
+    https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)
+        echo '{"agents":[{"id":"demo","name":"Demo","version":"1.2.3","distribution":{"npx":{"package":"@example/demo@latest","args":["--acp"],"env":{"DEMO":"1"}}}}]}' > "$2" ;;
+    *) exit 1 ;;
+    esac
+    """#)
+  _ = try f.client(
+    "npm",
+    #"""
+    case "$*" in *"@example/demo@1.2.3") ;; *) exit 2 ;; esac
+    mkdir -p node_modules/@example/demo
+    echo '{"bin":{"demo":"cli.js"}}' > node_modules/@example/demo/package.json
+    echo '#!/bin/sh' > node_modules/@example/demo/cli.js
+    """#)
+  func install(_ version: String) async throws -> RuntimeInstallation {
+    let result = try await f.send(.installRegistry(provider, version: version), from: key)
+    let job = try #require(result.installation)
+    for _ in 0..<150 {
+      if let value = try await f.send(.status, from: key).status?.installation, value.id == job.id,
+        value.finished
+      {
+        return value
+      }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw RuntimeFailure("Installation stalled")
+  }
+  #expect(try await install("1.2.3").error == nil)
+  #expect(try await install("2.0.0").error != nil)
+  let release = try #require(await f.runtime.settings(provider).release)
+  #expect(release.version == "1.2.3")
+  #expect(release.arguments == ["--acp"])
+  #expect(release.environment == ["DEMO": "1"])
+  #expect(try await f.send(.status, from: key).status?.installed.contains(provider) == true)
+}

@@ -85,6 +85,9 @@ extension Runtime {
     }
 
     func sweep() {
+        logins = logins.filter { _, login in
+            state.devices[login.owner]?.contains(.agents) == true && login.expires > Date()
+        }
         shares = shares.filter { $0.value > Date() }
         streams = streams.filter { _, stream in
             shares[stream.port] != nil && state.devices[stream.owner]?.contains(.previews) == true

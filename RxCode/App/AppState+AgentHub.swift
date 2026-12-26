@@ -364,6 +364,7 @@ extension AppState {
         }
 
         defer {
+            unreadAgentMessageCounts.removeValue(forKey: id)
             scheduleMobileSnapshotBroadcast()
             scheduleAgentHubBroadcast()
         }
@@ -409,6 +410,7 @@ extension AppState {
         agentIntakeTimers.removeValue(forKey: id)?()
         agentMessageBatches.removeAll { $0.agentId == id }
         agentProfiles.removeAll { $0.id == id }
+        unreadAgentMessageCounts.removeValue(forKey: id)
         agentMemoryNotes.removeAll { $0.agentId == id }
         agentJobs.removeAll { $0.agentId == id }
         agentComputerUseActivity.removeValue(forKey: id)

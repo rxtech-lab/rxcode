@@ -107,7 +107,7 @@ struct DesktopCallWindow: View {
                 .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("voice-call-target")
-            if let target = thread.target, case let .thread(_, _, provider, _) = target.conversation {
+            if let target = thread.target, let provider = target.conversation.agentProvider {
                 Text("\(target.projectName) · \(provider.displayNameText)").foregroundStyle(.secondary)
             }
             Text(status).font(.callout).foregroundStyle(.secondary)

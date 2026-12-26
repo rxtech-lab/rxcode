@@ -33,6 +33,7 @@ final class WorkspaceManager {
         self.core = core
         self.frontmostWorkspaceID = core.workspaceRegistry.load().active.id
         PetController.shared.bind(to: self)
+        AgentMenuBarController.shared.bind(to: self)
     }
 
     /// Known workspaces — source of truth is the shared registry.

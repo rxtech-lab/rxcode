@@ -195,66 +195,8 @@ public extension Payload {
 }
 
 // MARK: - Wire structs
-
-public struct PairRequestPayload: Codable, Sendable {
-    public let mobilePubkeyHex: String
-    public let displayName: String
-    public let platform: String
-    public let appVersion: String
-    public let apnsEnvironment: String?
-    public init(
-        mobilePubkeyHex: String,
-        displayName: String,
-        platform: String,
-        appVersion: String,
-        apnsEnvironment: String? = nil
-    ) {
-        self.mobilePubkeyHex = mobilePubkeyHex
-        self.displayName = displayName
-        self.platform = platform
-        self.appVersion = appVersion
-        self.apnsEnvironment = apnsEnvironment
-    }
-}
-
-public struct PairAckPayload: Codable, Sendable {
-    public let accepted: Bool
-    public let desktopName: String
-    public let reason: String?
-    public init(accepted: Bool, desktopName: String, reason: String? = nil) {
-        self.accepted = accepted
-        self.desktopName = desktopName
-        self.reason = reason
-    }
-}
-
-public struct UnpairPayload: Codable, Sendable {
-    public let reason: String?
-    public init(reason: String? = nil) {
-        self.reason = reason
-    }
-}
-
-public struct APNsTokenPayload: Codable, Sendable {
-    public let tokenHex: String
-    public let environment: String
-    public init(tokenHex: String, environment: String) {
-        self.tokenHex = tokenHex
-        self.environment = environment
-    }
-}
-
-public struct PushTokenPayload: Codable, Sendable {
-    public let provider: String
-    public let token: String
-    public let environment: String?
-
-    public init(provider: String, token: String, environment: String? = nil) {
-        self.provider = provider
-        self.token = token
-        self.environment = environment
-    }
-}
+// PairRequestPayload, PairAckPayload, UnpairPayload, APNsTokenPayload, and
+// PushTokenPayload are provided by RxMobilePairing (re-exported via BridgeAdapters).
 
 /// Mobile → desktop: ActivityKit push tokens for the job Live Activity. A
 /// single payload reports either the device-wide push-to-start token, a

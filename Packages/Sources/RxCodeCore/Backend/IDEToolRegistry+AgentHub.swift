@@ -55,6 +55,20 @@ extension IDEToolRegistry {
         ])
     )
 
+    public static let agentMenuBarTool = IDETool(
+        name: "ide__agent_menu_bar",
+        description: "Show, hide, or inspect the RxCode Agent menu bar item in the macOS menu bar, and optionally choose which local agent it displays. Pass enabled=true to turn it on or enabled=false to hide it; omit enabled to inspect current state.",
+        visibility: .alwaysIDEOnly,
+        inputSchema: .object([
+            "type": .string("object"),
+            "properties": .object([
+                "enabled": boolean("true to show the Agent menu bar item, false to hide it."),
+                "agent": string("Optional local agent id or name to select in the menu bar item. When a local agent enables it without specifying agent, defaults to itself."),
+            ]),
+            "additionalProperties": .bool(false),
+        ])
+    )
+
     public static let agentSpawnSubagentTool = IDETool(
         name: "ide__agent_spawn_subagent",
         description: "Assign work to a helper, which does it in the background in its own thread and reports back to your conversation. Editing files, running commands and tests, and opening pull requests always go through this tool. Pass job_id to send a correction or follow-up to a helper you already assigned; it continues the same work. Pass thread_id to use a thread the user named: it keeps its history, branch, folder and permissions, and a busy thread takes the work next. Pass project_id for a new helper that works in that project. Otherwise a new helper starts in your own folder. RxCode selects the model from the user’s subagent settings. Returns the job id immediately.",

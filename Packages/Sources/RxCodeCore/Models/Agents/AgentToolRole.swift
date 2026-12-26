@@ -63,7 +63,8 @@ public enum AgentToolRoles {
     static let mainAgentTools: Set<String> = [
         IDEToolRegistry.agentAppsTool.name, IDEToolRegistry.agentSpawnSubagentTool.name, IDEToolRegistry.agentJobsTool.name,
         IDEToolRegistry.agentScheduleTool.name, IDEToolRegistry.agentHooksTool.name,
-        IDEToolRegistry.agentRenameTool.name, IDEToolRegistry.agentContactTool.name, IDEToolRegistry.agentSendEmailTool.name,
+        IDEToolRegistry.agentRenameTool.name, IDEToolRegistry.agentMenuBarTool.name, IDEToolRegistry.agentContactTool.name,
+        IDEToolRegistry.agentSendEmailTool.name,
     ]
 
     private static let conversationTools = mainAgentTools.union(IDEToolRegistry.browserTools.map(\.name)).union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union([

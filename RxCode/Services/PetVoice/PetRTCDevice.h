@@ -1,6 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
 #import <WebRTC/RTCPeerConnectionFactory.h>
-#import "PairedVoiceAudioDevice.h"
 
 NS_ASSUME_NONNULL_BEGIN
 NS_SWIFT_SENDABLE

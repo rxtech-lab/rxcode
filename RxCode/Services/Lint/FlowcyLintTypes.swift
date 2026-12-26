@@ -136,9 +136,22 @@ nonisolated struct LintCoverage: Decodable, Sendable {
     let range: LintRange?
 }
 
+nonisolated struct LintScanProgress: Sendable {
+    let completed: Int
+    let total: Int
+    let filesScanned: Int
+    let rule: String
+
+    var percentage: Int? {
+        guard total > 0 else { return nil }
+        return Int((Double(completed) * 100 / Double(total)).rounded(.down))
+    }
+}
+
 nonisolated struct LintReport: Decodable, Sendable {
     let scanId: String
     let exitCode: Int
+    let filesScanned: Int?
     let findings: [LintFinding]
     let coverage: [LintCoverage]
     let failure: String?
@@ -147,17 +160,19 @@ nonisolated struct LintReport: Decodable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         scanId = try container.decode(String.self, forKey: .scanId)
         exitCode = try container.decode(Int.self, forKey: .exitCode)
+        filesScanned = try container.decodeIfPresent(Int.self, forKey: .filesScanned)
         findings = try container.decodeIfPresent([LintFinding].self, forKey: .findings) ?? []
         coverage = try container.decodeIfPresent([LintCoverage].self, forKey: .coverage) ?? []
         failure = nil
     }
 
-    private enum CodingKeys: CodingKey { case scanId, exitCode, findings, coverage }
+    private enum CodingKeys: CodingKey { case scanId, exitCode, filesScanned, findings, coverage }
 
     init(interrupted scanId: String, findings: [LintFinding], failure: String) {
         self.scanId = scanId
         self.findings = findings
         self.failure = failure
+        filesScanned = nil
         exitCode = 2
         coverage = []
     }

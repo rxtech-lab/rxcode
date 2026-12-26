@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import RxCodeSync
+import RxMobilePairingUI
 import os
 import TipKit
 
@@ -368,7 +369,7 @@ struct OnboardingView: View {
                 return
             }
             onboardingLogger.info("decoded image size=\(image.size.debugDescription, privacy: .public)")
-            if let payload = QRImageDecoder.decode(image) {
+            if let payload = BridgeQRCode.decode(image: image) {
                 onboardingLogger.info("QR decoded from photo length=\(payload.count, privacy: .public)")
                 handleScan(payload)
             } else {
@@ -379,28 +380,6 @@ struct OnboardingView: View {
             onboardingLogger.error("loadTransferable error: \(error.localizedDescription, privacy: .public)")
             pairingError = String(localized: "Couldn't load the selected image.")
         }
-    }
-}
-
-// MARK: - Image QR decoding
-
-private enum QRImageDecoder {
-    static func decode(_ image: UIImage) -> String? {
-        guard let cgImage = image.cgImage else { return nil }
-        let ciImage = CIImage(cgImage: cgImage)
-        let context = CIContext()
-        let detector = CIDetector(
-            ofType: CIDetectorTypeQRCode,
-            context: context,
-            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
-        )
-        let features = detector?.features(in: ciImage) ?? []
-        for feature in features {
-            if let qr = feature as? CIQRCodeFeature, let value = qr.messageString {
-                return value
-            }
-        }
-        return nil
     }
 }
 

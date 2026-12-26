@@ -270,7 +270,11 @@ struct ProjectLintSheet: View {
                         Label("Draft Preview", systemImage: "eye")
                         Spacer()
                         if workspace.scanning {
-                            ProgressView().controlSize(.mini)
+                            if let percentage = workspace.progress?.percentage {
+                                Text("\(percentage)%").monospacedDigit()
+                            } else {
+                                ProgressView().controlSize(.mini)
+                            }
                         } else if let report = workspace.report {
                             Text(report.findings.count, format: .number).monospacedDigit()
                                 .font(.callout.weight(.medium))

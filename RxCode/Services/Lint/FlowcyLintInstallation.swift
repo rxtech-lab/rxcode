@@ -195,11 +195,9 @@ actor FlowcyLintInstallation {
             throw LintRunnerError(message: "The release signature is invalid.")
         }
         let manifest = try JSONDecoder().decode(LintManifest.self, from: data)
-        let targets = Set(["darwin", "linux", "windows"].flatMap { ["\($0)-amd64", "\($0)-arm64"] })
+        let matches = manifest.targets.filter { $0.target == Self.target }
         guard version.major == 1, manifest.version == version.description, !manifest.commit.isEmpty,
-              !manifest.catalog.isEmpty, manifest.targets.count == targets.count,
-              Set(manifest.targets.map(\.target)) == targets,
-              let target = manifest.targets.first(where: { $0.target == Self.target }),
+              !manifest.catalog.isEmpty, matches.count == 1, let target = matches.first,
               target.archive == "flowcylint-\(Self.target).zip" else {
             throw LintRunnerError(message: "The release does not match this Mac or the selected version.")
         }

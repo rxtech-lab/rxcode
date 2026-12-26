@@ -1,0 +1,662 @@
+import AppKit
+import Observation
+import QuartzCore
+import RxCodeCore
+import SwiftUI
+
+// MARK: - Scroll-to-Expand Accumulator
+
+/// Accumulates vertical scroll-wheel deltas while the Agent menu bar popover is
+/// minimized so a deliberate downward scroll (or pull-down gesture) expands it.
+struct AgentMenuBarScrollAccumulator: Sendable {
+    var accumulatedDeltaY: CGFloat = 0
+    var lastEventAt: Date?
+    var cooldownUntil: Date?
+
+    mutating func record(deltaY: CGFloat, isPrecise: Bool, now: Date = .now) -> Bool {
+        if let cooldownUntil, now < cooldownUntil {
+            return false
+        }
+        if let lastEventAt, now.timeIntervalSince(lastEventAt) > 0.25 {
+            accumulatedDeltaY = 0
+        }
+        lastEventAt = now
+        let scaled = isPrecise ? deltaY : deltaY * 10
+        accumulatedDeltaY += scaled
+        // Natural scrolling down yields negative deltaY; pulling down yields positive deltaY.
+        if accumulatedDeltaY <= -18 || accumulatedDeltaY >= 24 {
+            accumulatedDeltaY = 0
+            return true
+        }
+        return false
+    }
+
+    mutating func reset(cooldown: TimeInterval = 0, now: Date = .now) {
+        accumulatedDeltaY = 0
+        lastEventAt = nil
+        cooldownUntil = cooldown > 0 ? now.addingTimeInterval(cooldown) : nil
+    }
+}
+
+// MARK: - Menu Bar Icon & Badge
+
+enum AgentMenuBarBadgeFormatter {
+    static func text(for count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count > 99 ? "99+" : "\(count)"
+    }
+}
+
+@MainActor
+enum AgentMenuBarIconRenderer {
+    /// Template mascot cloud icon with happy `^ ^` eyes (adapts natively to
+    /// macOS light and dark menu bars).
+    static func makeTemplateIcon() -> NSImage {
+        let size = NSSize(width: 20, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+
+            // Fluffy cloud outline built from smooth tangent arcs.
+            let cloud = NSBezierPath()
+            cloud.lineWidth = 1.65
+            cloud.lineJoinStyle = .round
+            cloud.lineCapStyle = .round
+
+            // Bottom-left lobe -> top-left -> top-center -> top-right -> right -> bottom-right -> bottom
+            cloud.move(to: NSPoint(x: 6.0, y: 3.8))
+            cloud.curve(to: NSPoint(x: 2.3, y: 8.6),
+                        controlPoint1: NSPoint(x: 3.1, y: 3.8),
+                        controlPoint2: NSPoint(x: 1.6, y: 6.2))
+            cloud.curve(to: NSPoint(x: 5.5, y: 13.0),
+                        controlPoint1: NSPoint(x: 1.8, y: 11.1),
+                        controlPoint2: NSPoint(x: 3.4, y: 13.0))
+            cloud.curve(to: NSPoint(x: 11.4, y: 15.1),
+                        controlPoint1: NSPoint(x: 6.3, y: 15.3),
+                        controlPoint2: NSPoint(x: 9.8, y: 16.0))
+            cloud.curve(to: NSPoint(x: 16.0, y: 12.6),
+                        controlPoint1: NSPoint(x: 13.7, y: 15.1),
+                        controlPoint2: NSPoint(x: 15.9, y: 14.2))
+            cloud.curve(to: NSPoint(x: 17.5, y: 7.4),
+                        controlPoint1: NSPoint(x: 18.2, y: 11.5),
+                        controlPoint2: NSPoint(x: 18.6, y: 8.8))
+            cloud.curve(to: NSPoint(x: 13.6, y: 3.6),
+                        controlPoint1: NSPoint(x: 17.4, y: 4.8),
+                        controlPoint2: NSPoint(x: 15.7, y: 3.5))
+            cloud.curve(to: NSPoint(x: 6.0, y: 3.8),
+                        controlPoint1: NSPoint(x: 11.4, y: 2.3),
+                        controlPoint2: NSPoint(x: 8.0, y: 2.5))
+            cloud.close()
+            cloud.stroke()
+
+            // Left happy `^` eye
+            let leftEye = NSBezierPath()
+            leftEye.lineWidth = 1.55
+            leftEye.lineCapStyle = .round
+            leftEye.lineJoinStyle = .round
+            leftEye.move(to: NSPoint(x: 6.6, y: 9.2))
+            leftEye.line(to: NSPoint(x: 7.9, y: 10.6))
+            leftEye.line(to: NSPoint(x: 9.1, y: 9.4))
+            leftEye.stroke()
+
+            // Right happy `^` eye
+            let rightEye = NSBezierPath()
+            rightEye.lineWidth = 1.55
+            rightEye.lineCapStyle = .round
+            rightEye.lineJoinStyle = .round
+            rightEye.move(to: NSPoint(x: 11.0, y: 9.8))
+            rightEye.line(to: NSPoint(x: 12.4, y: 11.3))
+            rightEye.line(to: NSPoint(x: 13.7, y: 10.0))
+            rightEye.stroke()
+
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// Compact red pill badge drawn on top of the menu bar button when unread > 0.
+@MainActor
+private final class AgentMenuBarBadgeView: NSView {
+    private let label = NSTextField(labelWithString: "")
+
+    var count: Int = 0 {
+        didSet { updateAppearance() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.systemRed.cgColor
+        layer?.borderColor = NSColor.black.withAlphaComponent(0.18).cgColor
+        layer?.borderWidth = 0.5
+
+        label.font = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold)
+        label.textColor = .white
+        label.alignment = .center
+        label.lineBreakMode = .byClipping
+        label.drawsBackground = false
+        label.isBezeled = false
+        label.isEditable = false
+        label.isSelectable = false
+        addSubview(label)
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func updateAppearance() {
+        guard let text = AgentMenuBarBadgeFormatter.text(for: count) else {
+            isHidden = true
+            return
+        }
+        isHidden = false
+        label.stringValue = text
+        label.sizeToFit()
+        let height: CGFloat = 12.5
+        let horizontalPadding: CGFloat = text.count == 1 ? 3 : 4
+        let width = max(height, ceil(label.frame.width) + horizontalPadding * 2)
+        frame.size = NSSize(width: width, height: height)
+        layer?.cornerRadius = height / 2
+        label.frame = NSRect(
+            x: (width - label.frame.width) / 2,
+            y: (height - label.frame.height) / 2 - 0.3,
+            width: label.frame.width,
+            height: label.frame.height
+        )
+    }
+}
+
+// MARK: - Floating Non-Activating Panel
+
+@MainActor
+private final class AgentMenuBarPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+}
+
+// MARK: - Agent Menu Bar Controller
+
+@MainActor
+@Observable
+final class AgentMenuBarController: NSObject {
+    static let shared = AgentMenuBarController()
+
+    static let panelWidth: CGFloat = 384
+    static let minimizedHeight: CGFloat = 152
+    static let maxExpandedHeight: CGFloat = 580
+
+    private(set) var isPresented = false
+    private(set) var isExpanded = false
+    private(set) var isPresentingModal = false
+
+    @ObservationIgnored private weak var workspaceManager: WorkspaceManager?
+    @ObservationIgnored private weak var settingsNavigation: SettingsNavigation?
+    @ObservationIgnored private let preferences: AgentMenuBarPreferences
+
+    @ObservationIgnored private var statusItem: NSStatusItem?
+    @ObservationIgnored private var badgeView: AgentMenuBarBadgeView?
+    @ObservationIgnored private var panel: AgentMenuBarPanel?
+    @ObservationIgnored private var hostingController: NSHostingController<AnyView>?
+    @ObservationIgnored private var observationTask: Task<Void, Never>?
+    @ObservationIgnored private var globalMouseMonitor: Any?
+    @ObservationIgnored private var localMouseMonitor: Any?
+    @ObservationIgnored private var localScrollMonitor: Any?
+    @ObservationIgnored private var scrollAccumulator = AgentMenuBarScrollAccumulator()
+    @ObservationIgnored private var anchorTopY: CGFloat?
+    @ObservationIgnored private let viewedChatID = UUID()
+    @ObservationIgnored private lazy var templateIcon = AgentMenuBarIconRenderer.makeTemplateIcon()
+
+    init(preferences: AgentMenuBarPreferences = .shared) {
+        self.preferences = preferences
+        super.init()
+    }
+
+    var appState: AppState? { workspaceManager?.frontmostAppState }
+
+    var selectedAgent: AgentProfile? {
+        guard let appState else { return nil }
+        return preferences.resolvedAgent(in: appState.agentProfiles)
+    }
+
+    var unreadCount: Int {
+        appState?.totalUnreadAgentMessageCount ?? 0
+    }
+
+    func bind(to workspaceManager: WorkspaceManager, settingsNavigation: SettingsNavigation? = nil) {
+        self.workspaceManager = workspaceManager
+        if let settingsNavigation {
+            self.settingsNavigation = settingsNavigation
+        }
+        guard !AppSupport.isTestProcess && !AppSupport.isScreenshotCapture else { return }
+        startObserving()
+        syncStatusItem()
+    }
+
+    func attachSettingsNavigation(_ settingsNavigation: SettingsNavigation) {
+        self.settingsNavigation = settingsNavigation
+    }
+
+    private func startObserving() {
+        observationTask?.cancel()
+        observationTask = Task { @MainActor [weak self] in
+            let snapshots = Observations { [weak self] () -> StatusSnapshot in
+                guard let self else { return StatusSnapshot() }
+                let app = self.workspaceManager?.frontmostAppState
+                let profiles = app?.agentProfiles ?? []
+                let resolved = self.preferences.resolvedAgent(in: profiles)
+                return StatusSnapshot(
+                    enabled: self.preferences.isEnabled,
+                    workspaceID: self.workspaceManager?.frontmostWorkspaceID ?? "",
+                    selectedAgentID: resolved?.id,
+                    unreadCount: app?.totalUnreadAgentMessageCount ?? 0
+                )
+            }
+            for await _ in snapshots {
+                guard !Task.isCancelled, let self else { return }
+                self.syncStatusItem()
+                if self.isPresented {
+                    self.syncViewedChatState()
+                }
+            }
+        }
+    }
+
+    private struct StatusSnapshot: Equatable {
+        var enabled = false
+        var workspaceID = ""
+        var selectedAgentID: UUID?
+        var unreadCount = 0
+    }
+
+    // MARK: - Status Item Management
+
+    private func syncStatusItem() {
+        guard !AppSupport.isTestProcess && !AppSupport.isScreenshotCapture else { return }
+        guard preferences.isEnabled else {
+            close()
+            if let statusItem {
+                NSStatusBar.system.removeStatusItem(statusItem)
+                self.statusItem = nil
+                self.badgeView = nil
+            }
+            return
+        }
+
+        let item: NSStatusItem
+        if let existing = statusItem {
+            item = existing
+        } else {
+            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            statusItem = item
+            if let button = item.button {
+                button.image = templateIcon
+                button.imageScaling = .scaleProportionallyDown
+                button.imagePosition = .imageOnly
+                button.target = self
+                button.action = #selector(handleStatusItemClick(_:))
+                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+                let badge = AgentMenuBarBadgeView(frame: .zero)
+                button.addSubview(badge)
+                badgeView = badge
+            }
+        }
+
+        updateStatusButton(item: item)
+    }
+
+    private func updateStatusButton(item: NSStatusItem) {
+        guard let button = item.button else { return }
+        let count = unreadCount
+        let agentName = selectedAgent?.displayName ?? String(localized: "Agent")
+        if count > 0 {
+            button.toolTip = String(localized: "\(agentName) — \(count) unread")
+            button.setAccessibilityLabel(String(localized: "\(agentName), \(count) unread messages"))
+        } else {
+            button.toolTip = agentName
+            button.setAccessibilityLabel(agentName)
+        }
+
+        badgeView?.count = count
+        if let badge = badgeView, !badge.isHidden {
+            let extra = max(8, badge.frame.width - 4)
+            item.length = 26 + extra
+            let x = max(14, button.bounds.width - badge.frame.width - 1)
+            let y = max(2, button.bounds.height - badge.frame.height - 2)
+            badge.frame.origin = NSPoint(x: x, y: y)
+        } else {
+            item.length = 28
+        }
+        button.highlight(isPresented)
+    }
+
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showContextMenu(from: sender)
+            return
+        }
+        togglePopover()
+    }
+
+    private func showContextMenu(from button: NSStatusBarButton) {
+        let menu = NSMenu()
+        if let appState, !appState.agentProfiles.isEmpty {
+            let currentID = selectedAgent?.id
+            for agent in appState.agentProfiles {
+                let unread = appState.unreadAgentMessageCount(for: agent.id)
+                let title = unread > 0 ? "\(agent.displayName) (\(unread))" : agent.displayName
+                let item = NSMenuItem(title: title, action: #selector(selectAgentFromMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = agent.id
+                item.state = agent.id == currentID ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+
+        let openApp = NSMenuItem(title: String(localized: "Open in RxCode"), action: #selector(openInMainWindowAction), keyEquivalent: "")
+        openApp.target = self
+        menu.addItem(openApp)
+
+        let settings = NSMenuItem(title: String(localized: "Menu Bar Settings…"), action: #selector(openSettingsAction), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+
+        menu.addItem(.separator())
+
+        let hide = NSMenuItem(title: String(localized: "Hide Agent Menu Bar Item"), action: #selector(hideMenuBarItemAction), keyEquivalent: "")
+        hide.target = self
+        menu.addItem(hide)
+
+        statusItem?.menu = menu
+        button.performClick(nil)
+        statusItem?.menu = nil
+    }
+
+    @objc private func selectAgentFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        selectAgent(id)
+    }
+
+    @objc private func openInMainWindowAction() {
+        openSelectedAgentInMainWindow()
+    }
+
+    @objc private func openSettingsAction() {
+        close()
+        NSApp.activate(ignoringOtherApps: true)
+        settingsNavigation?.open(.general, section: .menuBar)
+    }
+
+    @objc private func hideMenuBarItemAction() {
+        preferences.isEnabled = false
+    }
+
+    // MARK: - Popover Lifecycle
+
+    func togglePopover() {
+        if isPresented {
+            close()
+        } else {
+            open()
+        }
+    }
+
+    func open() {
+        guard let workspaceManager else { return }
+        let panel = ensurePanel(workspaceManager: workspaceManager)
+        isExpanded = false
+        scrollAccumulator.reset()
+        anchorTopY = nil
+
+        let frame = targetFrame(expanded: false)
+        anchorTopY = frame.maxY
+        panel.setFrame(frame, display: true)
+        panel.alphaValue = 0
+        panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+        isPresented = true
+        statusItem?.button?.highlight(true)
+        installEventMonitors()
+        syncViewedChatState()
+    }
+
+    func close() {
+        guard isPresented || panel?.isVisible == true else { return }
+        isPresented = false
+        isExpanded = false
+        isPresentingModal = false
+        anchorTopY = nil
+        scrollAccumulator.reset()
+        removeEventMonitors()
+        if let appState {
+            appState.setViewedChat(nil, for: viewedChatID)
+        }
+        panel?.orderOut(nil)
+        statusItem?.button?.highlight(false)
+    }
+
+    func setExpanded(_ expanded: Bool, animated: Bool = true) {
+        guard isPresented, let panel else {
+            isExpanded = expanded
+            return
+        }
+        guard isExpanded != expanded else { return }
+        isExpanded = expanded
+        if !expanded {
+            scrollAccumulator.reset(cooldown: 0.35)
+        } else {
+            scrollAccumulator.reset()
+        }
+        let target = targetFrame(expanded: expanded)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.24
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(target, display: true)
+            }
+        } else {
+            panel.setFrame(target, display: true)
+        }
+        syncViewedChatState()
+    }
+
+    func selectAgent(_ id: UUID) {
+        preferences.selectedAgentID = id
+        syncViewedChatState()
+        if let item = statusItem {
+            updateStatusButton(item: item)
+        }
+    }
+
+    func syncViewedChatState() {
+        guard let appState else { return }
+        guard isPresented, isExpanded, let agent = selectedAgent else {
+            appState.setViewedChat(nil, for: viewedChatID)
+            return
+        }
+        if let sessionID = appState.agentConversationSummary(agent)?.id {
+            appState.setViewedChat(sessionID, for: viewedChatID)
+        } else {
+            appState.setViewedChat(nil, for: viewedChatID)
+            appState.markAgentMessagesRead(for: agent.id)
+        }
+    }
+
+    func openSelectedAgentInMainWindow() {
+        let agentID = selectedAgent?.id
+        close()
+        NSApp.activate(ignoringOtherApps: true)
+        guard let appState else { return }
+        if let window = appState.registeredWindows().first {
+            if let agentID {
+                appState.openAgentConversation(agentID, in: window)
+            } else {
+                window.generalRoute = .agents
+            }
+        }
+        for nsWindow in NSApp.windows where nsWindow.isVisible && !(nsWindow is NSPanel) {
+            nsWindow.makeKeyAndOrderFront(nil)
+            break
+        }
+    }
+
+    func openSettings() {
+        openSettingsAction()
+    }
+
+    func presentFilePicker(completion: @escaping ([URL]) -> Void) {
+        isPresentingModal = true
+        let openPanel = NSOpenPanel()
+        openPanel.allowsMultipleSelection = true
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.begin { [weak self] response in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isPresentingModal = false
+                if response == .OK {
+                    completion(openPanel.urls)
+                }
+                if self.isPresented {
+                    self.panel?.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+    }
+
+    // MARK: - Panel Construction & Geometry
+
+    private func ensurePanel(workspaceManager: WorkspaceManager) -> AgentMenuBarPanel {
+        if let panel { return panel }
+        let newPanel = AgentMenuBarPanel(
+            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.minimizedHeight),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.isOpaque = false
+        newPanel.backgroundColor = .clear
+        newPanel.hasShadow = true
+        newPanel.isMovable = false
+        newPanel.level = .floating
+        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        newPanel.hidesOnDeactivate = false
+        newPanel.onEscape = { [weak self] in self?.close() }
+
+        let rootView = AgentMenuBarPopoverView(
+            controller: self,
+            workspaceManager: workspaceManager,
+            preferences: preferences
+        )
+        let hosting = NSHostingController(rootView: AnyView(rootView))
+        hosting.view.wantsLayer = true
+        hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
+        newPanel.contentViewController = hosting
+        hostingController = hosting
+        panel = newPanel
+        return newPanel
+    }
+
+    private func targetFrame(expanded: Bool) -> NSRect {
+        let buttonFrame = statusItem?.button?.window?.frame
+        let screen = buttonFrame.flatMap { rect in
+            NSScreen.screens.first { $0.frame.intersects(rect) }
+        } ?? NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+
+        let width = min(Self.panelWidth, max(320, visible.width - 20))
+        let expandedHeight = min(Self.maxExpandedHeight, max(360, visible.height - 36))
+        let height = expanded ? expandedHeight : Self.minimizedHeight
+
+        let topY: CGFloat
+        if let anchorTopY {
+            topY = anchorTopY
+        } else if let buttonFrame {
+            topY = min(visible.maxY - 4, buttonFrame.minY - 6)
+        } else {
+            topY = visible.maxY - 8
+        }
+
+        let desiredX: CGFloat
+        if let buttonFrame {
+            desiredX = buttonFrame.midX - width / 2
+        } else {
+            desiredX = visible.maxX - width - 16
+        }
+        let clampedX = min(max(visible.minX + 10, desiredX), max(visible.minX + 10, visible.maxX - width - 10))
+        let clampedY = max(visible.minY + 10, topY - height)
+        return NSRect(x: round(clampedX), y: round(clampedY), width: round(width), height: round(height))
+    }
+
+    // MARK: - Event Monitors (Outside Click + Scroll-to-Expand)
+
+    private func installEventMonitors() {
+        removeEventMonitors()
+
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isPresented, !self.isPresentingModal else { return }
+                self.close()
+            }
+        }
+
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, self.isPresented, !self.isPresentingModal, let panel = self.panel else { return event }
+            let eventWindow = event.window
+            if eventWindow === panel { return event }
+            if let statusWindow = self.statusItem?.button?.window, eventWindow === statusWindow { return event }
+            // Keep menus/popovers spawned inside our panel open.
+            if let eventWindow, eventWindow.parent === panel || eventWindow.level.rawValue > panel.level.rawValue {
+                return event
+            }
+            self.close()
+            return event
+        }
+
+        localScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
+            guard let self, self.isPresented, !self.isExpanded, let panel = self.panel,
+                  event.window === panel else { return event }
+            if event.phase == .ended || event.phase == .cancelled {
+                self.scrollAccumulator.reset()
+                return event
+            }
+            // Don't hijack scrolling inside a multi-line text input view.
+            if let contentView = panel.contentView,
+               let hit = contentView.hitTest(event.locationInWindow),
+               hit is NSTextView,
+               let scrollView = hit.enclosingScrollView,
+               let doc = scrollView.documentView,
+               doc.bounds.height > scrollView.contentView.bounds.height + 2 {
+                return event
+            }
+            if self.scrollAccumulator.record(deltaY: event.scrollingDeltaY, isPrecise: event.hasPreciseScrollingDeltas) {
+                self.setExpanded(true, animated: true)
+            }
+            return event
+        }
+    }
+
+    private func removeEventMonitors() {
+        if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
+        if let localScrollMonitor { NSEvent.removeMonitor(localScrollMonitor) }
+        globalMouseMonitor = nil
+        localMouseMonitor = nil
+        localScrollMonitor = nil
+    }
+}

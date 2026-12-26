@@ -15,9 +15,45 @@ extension AppState {
         sessionStates[sessionID]?.needsNewMessage = true
     }
 
+    func recordUnreadAgentReplies(
+        sessionID: String, startedAt: Date, completedStreamID: UUID? = nil
+    ) {
+        guard let state = sessionStates[sessionID],
+              let streamID = completedStreamID ?? state.activeStreamId,
+              assignment(forTurn: streamID) == nil,
+              let owner = agentContext(forSession: sessionID), owner.role == .conversation else { return }
+
+        let messages = state.messages
+        let isBeingRead = isViewingChat(sessionID)
+        var countsByMessageID: [UUID: Int] = [:]
+        for (messageID, texts) in ChatTranscriptListItem.completedAgentReplies(in: messages, since: startedAt) {
+            countsByMessageID[messageID] = texts.count
+        }
+        for message in AgentConversationProjection.visibleMessages(messages)
+            where message.role == .assistant && !message.isError && message.timestamp >= startedAt {
+            if countsByMessageID[message.id] == nil,
+               !message.attachmentPaths.isEmpty || message.agentPhoto != nil {
+                countsByMessageID[message.id] = 1
+            }
+        }
+        var added = 0
+        for (messageID, count) in countsByMessageID {
+            let previous = state.countedUnreadAgentBubbles[messageID, default: 0]
+            guard previous < count else { continue }
+            sessionStates[sessionID]?.countedUnreadAgentBubbles[messageID] = count
+            if !isBeingRead {
+                added += (count - previous)
+            }
+        }
+        if added > 0 {
+            unreadAgentMessageCounts[owner.agent.id, default: 0] += added
+        }
+    }
+
     func notifyCompletedAgentBubbles(
         sessionID: String, startedAt: Date, completedStreamID: UUID? = nil
     ) {
+        recordUnreadAgentReplies(sessionID: sessionID, startedAt: startedAt, completedStreamID: completedStreamID)
         let channels = notificationRouting[.agentResponseComplete]
         let postLocalBanner = !hookController.isAppActive
         guard channels.contains(.pairedDevices) || (postLocalBanner && channels.contains(.desktop)),

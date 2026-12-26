@@ -88,6 +88,7 @@ actor FlowcyLintRunner {
     func scan(
         root: String, changed: Bool = false, scheme: String = "", paths: [String] = [],
         scope: String = "project", projectOnly: Bool = false, draft: [String: JSONValue]? = nil,
+        progress: AsyncStream<LintScanProgress>.Continuation? = nil,
         onFinding: (@Sendable (LintFinding) -> Void)? = nil
     ) async throws -> LintReport {
         let id = UUID().uuidString
@@ -97,7 +98,8 @@ actor FlowcyLintRunner {
         ]
         if !paths.isEmpty { params["paths"] = .array(paths.map(JSONValue.string)) }
         if let draft { params["draft"] = .object(draft) }
-        return try await withConnection { try await $0.scan(id, params, onFinding: onFinding) }
+        if progress != nil { params["progress"] = .bool(true) }
+        return try await withConnection { try await $0.scan(id, params, progress: progress, onFinding: onFinding) }
     }
 
     // Keep networking, digest verification and policy locking in the same
@@ -177,11 +179,23 @@ private actor LintConnection {
 
     private struct Scan {
         var findings: [LintFinding] = []
+        let progress: AsyncStream<LintScanProgress>.Continuation?
         let onFinding: (@Sendable (LintFinding) -> Void)?
     }
     private struct Header: Decodable {
         struct Failure: Decodable { let message: String; let code: Int? }
-        struct Event: Decodable { let scanId: String?; let finding: LintFinding? }
+        struct Event: Decodable {
+            let scanId: String?
+            let finding: LintFinding?
+            let completed, total, filesScanned: Int?
+            let rule: String?
+
+            var progress: LintScanProgress? {
+                guard let completed, let total, let filesScanned,
+                      completed >= 0, completed <= total, filesScanned >= 0 else { return nil }
+                return LintScanProgress(completed: completed, total: total, filesScanned: filesScanned, rule: rule ?? "")
+            }
+        }
         let id: Int?
         let method: String?
         let error: Failure?
@@ -198,9 +212,10 @@ private actor LintConnection {
     }
 
     func scan(
-        _ id: String, _ params: [String: JSONValue], onFinding: (@Sendable (LintFinding) -> Void)?
+        _ id: String, _ params: [String: JSONValue],
+        progress: AsyncStream<LintScanProgress>.Continuation?, onFinding: (@Sendable (LintFinding) -> Void)?
     ) async throws -> LintReport {
-        scans[id] = Scan(onFinding: onFinding)
+        scans[id] = Scan(progress: progress, onFinding: onFinding)
         defer { scans.removeValue(forKey: id) }
         do {
             let report: LintReport = try await request("scan", params, scanID: id)
@@ -341,6 +356,8 @@ private actor LintConnection {
                     continuation.resume(throwing: LintRunnerError(message: error.message, code: error.code))
                 }
                 else { continuation.resume(returning: data) }
+            } else if header.method == "progress", let id = header.params?.scanId, let update = header.params?.progress {
+                scans[id]?.progress?.yield(update)
             } else if header.method == "finding", let id = header.params?.scanId, let finding = header.params?.finding {
                 scans[id]?.findings.append(finding)
                 scans[id]?.onFinding?(finding)

@@ -84,9 +84,14 @@ struct LintResultsInspector: View {
                 Text(workspace.resultsArePreview ? "Draft Preview" : "Scan Results").font(.title.bold())
                 Spacer()
                 if workspace.scanning {
-                    ProgressView().controlSize(.small)
-                    Text("Scanning…").foregroundStyle(.secondary)
+                    if let progress = workspace.progress {
+                        fileCount(progress.filesScanned)
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text("Scanning…").foregroundStyle(.secondary)
+                    }
                 } else if let report = workspace.report {
+                    if let count = report.filesScanned { fileCount(count) }
                     switch report.exitCode {
                     case 0:
                         status("Passed", symbol: "checkmark.circle.fill", color: ClaudeTheme.statusSuccess)
@@ -96,6 +101,28 @@ struct LintResultsInspector: View {
                     default:
                         status("Incomplete", symbol: "exclamationmark.triangle.fill", color: ClaudeTheme.statusWarning)
                     }
+                }
+            }
+            if let progress = workspace.progress {
+                if let percentage = progress.percentage {
+                    VStack(spacing: 6) {
+                        HStack {
+                            Text(progress.rule.isEmpty
+                                 ? (progress.completed == progress.total ? "Finishing…" : "Scanning files…")
+                                 : progress.rule)
+                                .lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(progress.total == 1 ? "\(progress.completed) of 1 rule complete" : "\(progress.completed) of \(progress.total) rules complete")
+                                .foregroundStyle(.secondary)
+                            Text("\(percentage)%").fontWeight(.semibold)
+                        }
+                        .font(.callout).monospacedDigit()
+                        ProgressView(value: Double(progress.completed), total: Double(progress.total))
+                            .progressViewStyle(.linear)
+                            .accessibilityLabel("Lint rules completed")
+                    }
+                } else {
+                    Text("No rules enabled").foregroundStyle(.secondary)
                 }
             }
             HStack {
@@ -115,6 +142,11 @@ struct LintResultsInspector: View {
             }
         }
         .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 16)
+    }
+
+    private func fileCount(_ count: Int) -> some View {
+        Text(count == 1 ? "1 file scanned" : "\(count.formatted()) files scanned")
+            .foregroundStyle(.secondary).monospacedDigit()
     }
 
     private func status(_ title: LocalizedStringKey, symbol: String, color: Color) -> some View {

@@ -46,7 +46,10 @@ extension AppState {
     /// The agent tools of a turn, for a model running in this process. Local models
     /// get this short list rather than everything RxCode offers.
     func inProcessAgentTools(sessionKey: String, role: AgentToolRole, handler: (any IDEToolHandling)? = nil) async -> BackendSendRequest.InProcessTools {
-        let lookups = ["ide__get_projects", "ide__get_threads", "ide__get_thread_messages", "ide__get_tasks"]
+        let lookups = [
+            "ide__get_projects", "ide__get_threads", "ide__get_thread_messages", "ide__get_tasks",
+            IDEToolRegistry.agentMenuBarTool.name,
+        ]
         var tools = agentMemoryDatabaseTools(forSession: sessionKey) + IDEContainerTool.tools + IDEToolRegistry.browserTools
         if role != .mainAgent {
             tools += [IDEToolRegistry.listThreadTempFiles, IDEToolRegistry.cleanThreadTempFiles]

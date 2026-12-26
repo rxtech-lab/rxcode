@@ -17,6 +17,7 @@ final class LintWorkspace {
     private(set) var resultsArePreview = false
     private(set) var incoming: [LintFinding] = []
     private(set) var scanning = false
+    private(set) var progress: LintScanProgress?
     private(set) var installationIssue: String?
     var failure: String?
     var selectedRule = "max-folder-files"
@@ -270,13 +271,25 @@ final class LintWorkspace {
         report = nil
         status = nil
         scanning = true
+        // Each event is a complete snapshot. Keep the latest if the UI is busy.
+        let updates = AsyncStream<LintScanProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let listener = Task {
+            for await update in updates.stream {
+                guard currentScan == id else { return }
+                progress = update
+            }
+        }
         defer {
+            updates.continuation.finish()
+            listener.cancel()
+            progress = nil
             currentScan = nil
             scanning = false
             incoming = []
         }
         let result = try await runner.scan(
-            root: root, scope: scope, projectOnly: projectOnly, draft: draft
+            root: root, scope: scope, projectOnly: projectOnly, draft: draft,
+            progress: updates.continuation
         ) { [weak self] finding in
             Task { @MainActor [weak self] in
                 guard let self, self.currentScan == id else { return }

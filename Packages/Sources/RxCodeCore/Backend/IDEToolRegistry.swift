@@ -65,6 +65,7 @@ public enum IDEToolRegistry {
     }
 
     public static let allTools: [IDETool] = IDEContainerTool.tools + extensionDevelopmentTools + designTools + petCaptureTools + petInteractionTools + flowcyTools + mediaTools + [
+        agentMenuBarTool,
         usageCardsTool,
         integrationUsageTool,
         taskViewsTool,

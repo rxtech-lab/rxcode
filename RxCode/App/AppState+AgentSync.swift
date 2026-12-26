@@ -36,7 +36,7 @@ extension AppState {
             canCaptureScreen: ComputerControl.hasScreenRecordingAccess, canControlInput: ComputerControl.hasAccessibilityAccess(),
             hooks: agentHookCatalog, recognizesRepeatedMessages: true,
             supportsAgentRelay: relayAccountID != nil,
-            agentRelayAccountTag: relayAccountID.map(AgentRelayAccount.tag(for:)))
+            agentRelayAccountTag: relayAccountID.map { AgentRelayAccount.tag(for: $0) })
         hub.supportsLiveBrowser = true
         hub.apps = agentApps.apps
         hub.projectGroups = localGroups

@@ -3,10 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func activate(base, name, target string) error {
@@ -17,6 +19,21 @@ func activate(base, name, target string) error {
 		return err
 	}
 	return os.Rename(tmp, link)
+}
+
+// Without lingering, systemd stops the service after the last logout and doesn't
+// start it at boot. Most systems let users enable it for themselves. Never use sudo here.
+func linger() bool {
+	account, err := user.Current()
+	if err != nil {
+		return false
+	}
+	marker := filepath.Join("/var/lib/systemd/linger", account.Username)
+	if _, err := os.Stat(marker); err != nil {
+		_, _ = command(10*time.Second, "loginctl", "--no-ask-password", "enable-linger")
+	}
+	_, err = os.Stat(marker)
+	return err == nil
 }
 func install(home string) {
 	base := filepath.Join(home, ".local/lib/rxcode")
@@ -80,5 +97,8 @@ WantedBy=default.target
 	}
 	run("systemctl", "--user", "daemon-reload")
 	run("systemctl", "--user", "enable", "rxcode.service")
-	fmt.Println("Run ~/.local/bin/rxcode restart. Check loginctl show-user $USER -p Linger for availability after logout.")
+	fmt.Println("Run ~/.local/bin/rxcode restart.")
+	if !linger() {
+		fmt.Println("The runtime will stop when you sign out. To keep it running, run: sudo loginctl enable-linger \"$USER\"")
+	}
 }

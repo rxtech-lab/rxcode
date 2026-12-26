@@ -73,8 +73,8 @@ extension Runtime {
         processes[run.id] = process
         do {
             process.process.environment = try environment(submission.provider, account)
-            if let release = config.release {
-                process.process.arguments = release.arguments
+            if case .acp = submission.provider {
+                process.process.arguments = arguments(submission.provider)
                 process.authenticationMethod = config.methods[account?.uuidString ?? "default"]
             }
             try process.apply(resources, provider: submission.provider)

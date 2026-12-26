@@ -8,8 +8,11 @@ public struct LoginRedirect: Sendable, Equatable {
   private let state: String
 
   public init?(authorization: URL) {
-    guard authorization.scheme == "https",
+    guard authorization.scheme == "https", authorization.host != nil,
+      authorization.user == nil, authorization.password == nil,
       let items = URLComponents(url: authorization, resolvingAgainstBaseURL: false)?.queryItems,
+      items.filter({ $0.name == "state" }).count == 1,
+      items.filter({ $0.name == "redirect_uri" }).count == 1,
       let state = items.first(where: { $0.name == "state" })?.value, !state.isEmpty,
       let uri = items.first(where: { $0.name == "redirect_uri" })?.value,
       let target = URLComponents(string: uri), target.scheme == "http",
@@ -27,11 +30,11 @@ public struct LoginRedirect: Sendable, Equatable {
       request.hasPrefix(path + "?"), let target = URLComponents(string: request),
       target.host == nil, target.fragment == nil,
       let items = target.queryItems,
+      items.filter({ $0.name == "state" }).count == 1,
       items.filter({ $0.name == "state" }).compactMap(\.value) == [state]
     else { return false }
-    return items.contains {
-      ($0.name == "code" || $0.name == "error") && $0.value?.isEmpty == false
-    }
+    let results = items.filter { $0.name == "code" || $0.name == "error" }
+    return results.count == 1 && results.first?.value?.isEmpty == false
   }
 }
 
@@ -45,8 +48,12 @@ extension RuntimeLoginPrompt {
 
   public var links: [URL] {
     var seen = Set<URL>()
-    return transcript.matches(of: /https:\/\/[^\s\x00-\x1f<>"']+/).compactMap {
-      guard let url = URL(string: String($0.output)), url.host != nil, seen.insert(url).inserted
+    if let browserURL, browserURL.scheme == "https", browserURL.host != nil,
+      browserURL.user == nil, browserURL.password == nil { seen.insert(browserURL) }
+    let captured = Array(seen)
+    return captured + transcript.matches(of: /https:\/\/[^\s\x00-\x1f<>"']+/).compactMap {
+      guard let url = URL(string: String($0.output)), url.host != nil,
+        url.user == nil, url.password == nil, seen.insert(url).inserted
       else { return nil }
       return url
     }

@@ -27,8 +27,13 @@ final class ProviderLogin {
   private var input: FileHandle?
   private var output: FileHandle?
   private var errors: FileHandle?
+  private var terminalSize: RuntimeTerminalSize?
   private var buffer = Data()
+  private var browser: LoginBrowser?
   private var callback: PreviewStream?
+  private var callbackHeaders = Data()
+  private var awaitingSuccessRedirect = false
+  private var returnedState: LoginRedirect?
   private var sequence = 0
   private var options: [String: Object] = [:]
 
@@ -45,15 +50,24 @@ final class ProviderLogin {
     self.environment = environment
   }
 
-  func start() throws {
-    let helper = folder.appendingPathComponent("open-browser")
-    try Data("#!/bin/sh\nprintf '%s\\n' \"$@\" >&2\n".utf8).write(to: helper, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-    environment["BROWSER"] = helper.path
+  func start(manual: Bool, root: URL) throws {
+    // ACP account paths contain a colon, which would split the launcher PATH entry.
+    browser = try LoginBrowser(in: root, environment: &environment)
+    // Gemini and agy otherwise choose a headless code prompt before trying
+    // the browser helper. Only the login process gets this virtual display.
+    switch provider {
+    case .acp("gemini"), .acp("gemini-cli"), .acp("antigravity"), .acp("agy"):
+      environment["DISPLAY"] = ":0"
+      for key in ["NO_BROWSER", "CI", "DEBIAN_FRONTEND", "SSH_CONNECTION"] { environment[key] = nil }
+      environment["OAUTH_CALLBACK_HOST"] = "127.0.0.1"
+    default: break
+    }
     environment["TERM"] = "xterm-256color"
     environment["NO_COLOR"] = "1"
     switch provider {
-    case .codex: try terminal(executable, ["login", "--device-auth"])
+    case .codex: try terminal(executable, manual ? ["login", "--device-auth"] : ["login"])
+    case .acp("antigravity"), .acp("agy"):
+      try terminal(executable, manual ? ["login", "--no-browser"] : ["login"])
     case .claude: try terminal(executable, ["auth", "login"])
     case .opencode, .acp("opencode"), .acp("opencode-v2"):
       try terminal(executable, ["auth", "login"])
@@ -75,7 +89,9 @@ final class ProviderLogin {
       input = stdin.fileHandleForWriting
       output = stdout.fileHandleForReading
       errors = stderr.fileHandleForReading
-      try rpc(1, "initialize", ["protocolVersion": 1, "clientCapabilities": Object()])
+      try rpc(1, "initialize", [
+        "protocolVersion": 1, "clientCapabilities": ["_meta": ["terminal-auth": true]],
+      ])
     }
   }
 
@@ -135,6 +151,14 @@ final class ProviderLogin {
     try input.write(contentsOf: bytes)
   }
 
+  func resize(_ size: RuntimeTerminalSize) {
+    guard prompt.interactive, size != terminalSize, let input,
+      (1...1000).contains(size.columns), (1...1000).contains(size.rows)
+    else { return }
+    var window = winsize(ws_row: size.rows, ws_col: size.columns, ws_xpixel: 0, ws_ypixel: 0)
+    if ioctl(input.fileDescriptor, UInt(TIOCSWINSZ), &window) == 0 { terminalSize = size }
+  }
+
   private func readAvailable(_ handle: FileHandle?) -> Data {
     guard let fd = handle?.fileDescriptor else { return Data() }
     _ = fcntl(fd, F_SETFL, O_NONBLOCK)
@@ -150,30 +174,71 @@ final class ProviderLogin {
 
   private func append(_ bytes: Data) {
     guard !bytes.isEmpty else { return }
-    prompt.output = String((prompt.output + String(decoding: bytes, as: UTF8.self)).suffix(32768))
+    let text = String(decoding: bytes, as: UTF8.self)
+    prompt.outputByteCount = (prompt.outputByteCount ?? 0) + text.utf8.count
+    prompt.output = String((prompt.output + text).suffix(32768))
   }
 
   func redirect(_ path: String) throws {
     guard callback == nil, !prompt.finished,
       let target = prompt.links.compactMap(LoginRedirect.init(authorization:)).first(where: {
         $0.accepts(path)
-      })
+      }), target != returnedState
     else { throw RuntimeFailure("Unexpected browser callback") }
-    let stream = try PreviewStream(owner: owner, port: target.port)
+    awaitingSuccessRedirect = provider == .codex && target.path == "/auth/callback"
+    try forward(path, port: target.port)
+    returnedState = target
+  }
+
+  private func forward(_ path: String, port: UInt16) throws {
+    let stream = try PreviewStream(owner: owner, port: port)
     let request =
-      "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(target.port)\r\nConnection: close\r\n\r\n"
-    guard try stream.exchange(sequence: 0, data: Data(request.utf8)) != nil else {
+      "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n\r\n"
+    guard let bytes = try stream.exchange(sequence: 0, data: Data(request.utf8)) else {
       throw RuntimeFailure("The sign-in callback is no longer listening.")
     }
     callback = stream
     sequence = 1
+    try handleResponse(bytes, port: port)
+  }
+
+  // Codex waits for a second GET to its own /success endpoint before
+  // exiting. Keep that redirect (including its query) entirely on the host.
+  private func drainCallback(_ stream: PreviewStream) throws {
+    guard let bytes = try stream.exchange(sequence: sequence, data: Data()) else {
+      callback = nil
+      return
+    }
+    sequence += 1
+    try handleResponse(bytes, port: stream.port)
+  }
+
+  private func handleResponse(_ bytes: Data, port: UInt16) throws {
+    guard awaitingSuccessRedirect, !bytes.isEmpty else { return }
+    callbackHeaders.append(bytes)
+    guard callbackHeaders.count <= 65536 else { throw RuntimeFailure("Invalid callback response") }
+    guard let end = callbackHeaders.range(of: Data("\r\n\r\n".utf8)) else { return }
+    awaitingSuccessRedirect = false
+    let lines = String(decoding: callbackHeaders[..<end.lowerBound], as: UTF8.self)
+      .components(separatedBy: "\r\n")
+    callbackHeaders.removeAll()
+    guard let status = lines.first?.split(separator: " ").dropFirst().first,
+      ["302", "303", "307"].contains(status),
+      let location = lines.first(where: { $0.lowercased().hasPrefix("location:") }),
+      let url = URLComponents(string: location.dropFirst(9).trimmingCharacters(in: .whitespaces)),
+      url.percentEncodedPath == "/success", url.user == nil, url.password == nil, url.fragment == nil,
+      (url.scheme == nil && url.host == nil && url.port == nil)
+        || (url.scheme == "http" && ["localhost", "127.0.0.1"].contains(url.host)
+          && url.port == Int(port))
+    else { return }
+    try forward("/success" + (url.percentEncodedQuery.map { "?" + $0 } ?? ""), port: port)
   }
 
   func poll() throws {
     guard !prompt.finished else { return }
-    if let callback {
-      if try callback.exchange(sequence: sequence, data: Data()) == nil { self.callback = nil }
-      sequence += 1
+    if let callback { try drainCallback(callback) }
+    if let browser, let url = browser.consume(readAvailable(browser.reader)) {
+      prompt.browserURL = url
     }
     append(readAvailable(errors))
     let data = readAvailable(output)
@@ -284,7 +349,7 @@ extension Runtime {
   func login(_ operation: RuntimeLogin, device: String) throws -> RuntimeLoginPrompt {
     let key: UUID
     switch operation {
-    case .start(let id, let provider, let account):
+    case .start(let id, let provider, let account, let manual):
       guard logins.count < 16, logins[id] == nil,
         !logins.values.contains(where: { $0.provider == provider && $0.account == account }),
         let file = executable(provider), settings(provider).active == account
@@ -294,16 +359,16 @@ extension Runtime {
       let session = try ProviderLogin(
         owner: device, provider: provider, account: account,
         folder: accountFolder(provider, account), executable: file,
-        arguments: settings(provider).release?.arguments ?? [],
+        arguments: arguments(provider),
         environment: environment(provider, account))
-      try session.start()
+      try session.start(manual: manual == true, root: root)
       logins[id] = session
       Task {
         try? await Task.sleep(for: .seconds(600))
         sweep()
       }
       return session.prompt
-    case .callback(let id, _), .input(let id, _), .poll(let id), .choose(let id, _, _),
+    case .callback(let id, _), .input(let id, _), .poll(let id, _), .choose(let id, _, _),
       .cancel(let id):
       key = id
     }
@@ -315,6 +380,7 @@ extension Runtime {
       logins[key] = nil
       return session.prompt
     case .callback(_, let path): try session.redirect(path)
+    case .poll(_, let size?): session.resize(size)
     case .input(_, let bytes): try session.send(bytes)
     case .choose(_, let method, let values): try session.choose(method, values: values)
     default: break

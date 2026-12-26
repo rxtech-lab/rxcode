@@ -29,8 +29,26 @@ extension Runtime {
     try commit(next)
   }
 
+  // Only these known ACP commands can be discovered outside the registry.
+  private static let systemClients: [RuntimeProvider: (command: String, arguments: [String])] = [
+    .acp("gemini"): ("gemini", ["--acp"]),
+    .acp("antigravity"): ("agy", ["acp"]),
+  ]
+
+  func arguments(_ provider: RuntimeProvider) -> [String] {
+    settings(provider).release?.arguments ?? Self.systemClients[provider]?.arguments ?? []
+  }
+
   func executable(_ provider: RuntimeProvider) -> URL? {
-    if case .acp = provider { return settings(provider).release?.executable }
+    if case .acp = provider {
+      if let release = settings(provider).release { return release.executable }
+      guard let command = Self.systemClients[provider]?.command else { return nil }
+      if let providerDirectory {
+        let file = providerDirectory.appendingPathComponent(command)
+        return FileManager.default.isExecutableFile(atPath: file.path) ? file : nil
+      }
+      return Workspace.executable(command)
+    }
     return providerDirectory?.appendingPathComponent(provider.rawValue)
       ?? Workspace.executable(provider.rawValue)
   }
@@ -38,7 +56,8 @@ extension Runtime {
   func installedClients() -> [RuntimeClient] {
     let registry = (state.clients ?? [:]).keys.sorted().compactMap(RuntimeProvider.init(rawValue:))
       .filter { $0.npmPackage == nil }
-    return (RuntimeProvider.allCases + registry).compactMap { provider in
+    let system = Self.systemClients.keys.filter { !registry.contains($0) }.sorted { $0.rawValue < $1.rawValue }
+    return (RuntimeProvider.allCases + registry + system).compactMap { provider in
       guard let file = executable(provider), FileManager.default.isExecutableFile(atPath: file.path)
       else { return nil }
       let config = settings(provider)

@@ -33,6 +33,8 @@ public enum RuntimeProvider: RawRepresentable, CaseIterable, Codable, Sendable, 
     case .codex: "Codex"
     case .claude: "Claude Code"
     case .opencode: "OpenCode (ACP)"
+    case .acp("gemini"), .acp("gemini-cli"): "Gemini CLI"
+    case .acp("antigravity"), .acp("agy"): "Antigravity CLI"
     case .acp(let id): id
     }
   }
@@ -103,9 +105,18 @@ public struct RuntimeLoginMethod: Codable, Sendable, Identifiable {
   }
 }
 
+public struct RuntimeTerminalSize: Codable, Sendable, Equatable {
+  public let columns: UInt16
+  public let rows: UInt16
+  public init(columns: Int, rows: Int) {
+    self.columns = UInt16(clamping: columns)
+    self.rows = UInt16(clamping: rows)
+  }
+}
+
 public enum RuntimeLogin: Codable, Sendable {
-  case start(UUID, RuntimeProvider, account: UUID?)
-  case poll(UUID)
+  case start(UUID, RuntimeProvider, account: UUID?, manual: Bool? = nil)
+  case poll(UUID, size: RuntimeTerminalSize? = nil)
   case choose(UUID, method: String, values: [String: String])
   case input(UUID, Data)
   case callback(UUID, path: String)
@@ -114,6 +125,9 @@ public enum RuntimeLogin: Codable, Sendable {
 
 public struct RuntimeLoginPrompt: Codable, Sendable {
   public var output = ""
+  public var browserURL: URL?
+  /// Cumulative UTF-8 length, including text evicted from the rolling output window.
+  public var outputByteCount: Int?
   public var methods: [RuntimeLoginMethod] = []
   public var interactive = false
   public var finished = false

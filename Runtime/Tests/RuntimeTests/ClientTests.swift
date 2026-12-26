@@ -33,7 +33,7 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
     provider.rawValue,
     """
     test -t 0 && test -t 1 || exit 2
-    case "$*" in "login --device-auth"|"auth login") ;; *) exit 3 ;; esac
+    case "$*" in "login"|"auth login") ;; *) exit 3 ;; esac
     "$BROWSER" https://example.org/device
     read -r reply
     test "$reply" = "1234" || exit 4
@@ -51,7 +51,7 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
       == true)
   #expect(try await f.send(.login(.poll(id)), from: other).error != nil)
   #expect(try await f.send(.login(.input(id, Data([13]))), from: other).error != nil)
-  _ = try await f.prompt(id, key) { $0.output.contains("https://example.org/device") }
+  _ = try await f.prompt(id, key) { $0.links.first?.absoluteString == "https://example.org/device" }
   _ = try await f.send(.login(.input(id, Data("1234\r".utf8))), from: key)
   let value = try await f.prompt(id, key) { $0.finished }
   #expect(value.error == nil)
@@ -138,6 +138,9 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
   let target = try #require(prompt.links.first.flatMap(LoginRedirect.init(authorization:)))
   #expect(target.port == 4545)
   #expect(target.accepts("/return?code=one&state=abc"))
+  #expect(target.accepts("/return?error=access_denied&state=abc"))
+  #expect(!target.accepts("/return?code=one&state=abc&state"))
+  #expect(!target.accepts("/return?code=one&state=abc&error=bad"))
   #expect(!target.accepts("/other?code=one&state=abc"))
   #expect(!target.accepts("/return?code=one&state=bad"))
   #expect(!target.accepts("/return?code=one&state=abc\r\n"))
@@ -187,4 +190,35 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
   #expect(release.arguments == ["--acp"])
   #expect(release.environment == ["DEMO": "1"])
   #expect(try await f.send(.status, from: key).status?.installed.contains(provider) == true)
+}
+
+@Test func signInTerminalResize() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  _ = try f.client("opencode", """
+    read -r reply
+    stty size
+    """)
+  let key = RuntimeIdentity()
+  let id = UUID()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  _ = try await f.send(.login(.start(id, .opencode, account: nil)), from: key)
+  let size = RuntimeTerminalSize(columns: 74, rows: 21)
+  let reply = try await f.send(.login(.poll(id, size: size)), from: key)
+  #expect(reply.error == nil)
+  _ = try await f.send(.login(.input(id, Data([13]))), from: key)
+  let result = try await f.prompt(id, key) { $0.finished }
+  #expect(result.transcript == "21 74")
+  #expect(result.outputByteCount == result.output.utf8.count)
+}
+
+@Test func signInPollCompatibility() throws {
+  enum Legacy: Codable, Equatable { case poll(UUID) }
+  let id = UUID()
+  let old = try JSONEncoder().encode(Legacy.poll(id))
+  let poll = try JSONDecoder().decode(RuntimeLogin.self, from: old)
+  guard case .poll(let session, nil) = poll else { Issue.record("Expected unsized poll"); return }
+  #expect(session == id)
+  let new = try JSONEncoder().encode(RuntimeLogin.poll(id, size: .init(columns: 80, rows: 24)))
+  #expect(try JSONDecoder().decode(Legacy.self, from: new) == .poll(id))
 }

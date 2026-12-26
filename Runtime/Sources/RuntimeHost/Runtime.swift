@@ -22,7 +22,8 @@ public actor Runtime {
     var decisions = [UUID: (Data, Data)]()
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
-    var installing = false
+    var installation: RuntimeInstallation?
+    var installing: Bool { installation?.finished == false }
     var cloning = Set<UUID>()
     var paused = false
     var invitation: RuntimeInvitation?
@@ -223,7 +224,7 @@ public actor Runtime {
                 pending: decisions.count,
                 installed: RuntimeProvider.allCases.filter { Workspace.executable($0.rawValue) != nil },
                 permissions: device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases),
-                lingers: linger)
+                lingers: linger, installation: installation)
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
@@ -239,7 +240,7 @@ public actor Runtime {
         case .removeResource(let id):
             next.resources?[id] = nil
             try commit(next)
-        case .install(let provider): try await installProvider(provider)
+        case .install(let provider): reply.installation = try installProvider(provider)
         case .saveAgent(let profile):
             guard !profile.name.isEmpty, profile.name.count <= 128,
                 profile.instructions.utf8.count <= 64_000

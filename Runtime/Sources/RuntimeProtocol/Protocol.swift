@@ -114,6 +114,20 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     }
 }
 
+/// The latest provider installation. It outlives the request that started it.
+public struct RuntimeInstallation: Codable, Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let provider: RuntimeProvider
+    public var finished = false
+    public var error: String?
+    public init(id: UUID = UUID(), provider: RuntimeProvider, finished: Bool = false, error: String? = nil) {
+        self.id = id
+        self.provider = provider
+        self.finished = finished
+        self.error = error
+    }
+}
+
 public struct RuntimeStatus: Codable, Sendable {
     public let name: String
     public let system: String
@@ -128,10 +142,12 @@ public struct RuntimeStatus: Codable, Sendable {
     public let installed: [RuntimeProvider]
     public let permissions: Set<RuntimePermission>
     public let lingers: Bool?
+    /// Absent on runtimes that finish an installation before replying.
+    public let installation: RuntimeInstallation?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
-        permissions: Set<RuntimePermission>, lingers: Bool?
+        permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil
     ) {
         self.name = name
         self.system = system
@@ -146,6 +162,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.installed = installed
         self.permissions = permissions
         self.lingers = lingers
+        self.installation = installation
     }
 }
 
@@ -193,6 +210,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var error: String?
     public var code: String?
     public var status: RuntimeStatus?
+    public var installation: RuntimeInstallation?
     public var workspaces: [RuntimeWorkspace]?
     public var agents: [RuntimeAgent]?
     public var runs: [RuntimeRun]?

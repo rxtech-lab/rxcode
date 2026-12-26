@@ -1,6 +1,12 @@
 import Foundation
 import RuntimeProtocol
 
+#if canImport(Glibc)
+    import Glibc
+#else
+    import Darwin
+#endif
+
 extension Runtime {
     func configure(_ item: RuntimeResource) throws {
         guard item.name.range(of: #"^[a-zA-Z0-9_-]{1,64}$"#, options: .regularExpression) != nil,
@@ -25,13 +31,13 @@ extension Runtime {
         try commit(next)
     }
 
-    func installProvider(_ provider: RuntimeProvider) async throws {
-        guard let npm = Workspace.executable("npm") else {
+    /// Returns once npm has started. A download can outlast any single request,
+    /// so clients follow the result through the runtime status.
+    func installProvider(_ provider: RuntimeProvider, limit: TimeInterval = 600) throws -> RuntimeInstallation {
+        guard !installing else { throw RuntimeFailure("Another installation is active") }
+        guard let npm = providerDirectory?.appendingPathComponent("npm") ?? Workspace.executable("npm") else {
             throw RuntimeFailure("Install Node.js with npm on the runtime first")
         }
-        guard !installing else { throw RuntimeFailure("Another installation is active") }
-        installing = true
-        defer { installing = false }
         let package: String =
             switch provider {
             case .codex: "@openai/codex"
@@ -39,24 +45,59 @@ extension Runtime {
             case .opencode: "opencode-ai"
             }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let success = try await Task.detached {
-            let process = Process()
-            process.executableURL = npm
-            process.currentDirectoryURL = home
-            process.arguments = [
-                "install", "--global", "--prefix", home.appendingPathComponent(".local").path,
-                "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", package + "@latest",
-            ]
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        }.value
-        guard success else {
-            throw RuntimeFailure("Provider installation failed. Check Node version and npm access.")
+        let process = Process()
+        process.executableURL = npm
+        process.currentDirectoryURL = home
+        process.arguments = [
+            "install", "--global", "--prefix", home.appendingPathComponent(".local").path,
+            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", package + "@latest",
+        ]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { throw RuntimeFailure("Could not start npm on the runtime") }
+        let started = RuntimeInstallation(provider: provider)
+        installation = started
+        Task { await follow(process, for: started.id, limit: limit) }
+        return started
+    }
+
+    private func follow(_ process: Process, for id: UUID, limit: TimeInterval) async {
+        let pid = process.processIdentifier
+        let deadline = Date().addingTimeInterval(limit)
+        var success = succeeded(process)
+        while success == nil {
+            // npm runs its own children, so stop the whole group.
+            if Date() > deadline {
+                let signal = Date() > deadline.addingTimeInterval(5) ? SIGKILL : SIGTERM
+                kill(getpgid(pid) == pid ? -pid : pid, signal)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            success = succeeded(process)
         }
+        guard installation?.id == id else { return }
+        installation?.finished = true
+        if success != true {
+            installation?.error = "Provider installation failed. Check Node version and npm access."
+        }
+    }
+
+    /// Nil while the process runs. On Linux, Foundation reports an exit only after
+    /// the process's children, and any agent started at the same moment, have exited
+    /// too. Read the process's own state first, without reaping it.
+    private func succeeded(_ process: Process) -> Bool? {
+        var info = siginfo_t()
+        if waitid(P_PID, id_t(process.processIdentifier), &info, WEXITED | WNOHANG | WNOWAIT) == 0 {
+            #if canImport(Glibc)
+                let child = info._sifields._sigchld
+                let (pid, status) = (child.si_pid, child.si_status)
+            #else
+                let (pid, status) = (info.si_pid, info.si_status)
+            #endif
+            return pid == 0 ? nil : info.si_code == CLD_EXITED && status == 0
+        }
+        guard !process.isRunning else { return nil }
+        return process.terminationReason == .exit && process.terminationStatus == 0
     }
 }
 

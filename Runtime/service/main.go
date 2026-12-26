@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,11 +113,12 @@ func (w *worker) handler(admin bool) http.HandlerFunc {
 		out.Write(result.Envelope)
 	}
 }
-func (w *worker) connect(address string) {
+func (w *worker) connect(address string) error {
 	ws, _, err := websocket.DefaultDialer.Dial(address, nil)
 	if err != nil {
-		return
+		return err
 	}
+	log.Print("Relay connected")
 	defer ws.Close()
 	ws.SetReadLimit(limit)
 	ws.SetReadDeadline(time.Now().Add(100 * time.Second))
@@ -128,7 +130,7 @@ func (w *worker) connect(address string) {
 	for {
 		_, data, err := ws.ReadMessage()
 		if err != nil {
-			return
+			return err
 		}
 		if !json.Valid(data) {
 			continue
@@ -150,6 +152,34 @@ func (w *worker) connect(address string) {
 			}
 		}()
 	}
+}
+
+// Tests the network path only. The relay accepts work once the service connects.
+func reach(address string) string {
+	if address == "" {
+		return "disabled"
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "reachable=false: invalid address"
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"wss": "443", "ws": "80"}[u.Scheme]
+	}
+	target := net.JoinHostPort(u.Hostname(), port)
+	dialer := &net.Dialer{Timeout: 8 * time.Second}
+	var c net.Conn
+	if u.Scheme == "wss" {
+		c, err = tls.DialWithDialer(dialer, "tcp", target, nil)
+	} else {
+		c, err = dialer.Dial("tcp", target)
+	}
+	if err != nil {
+		return "reachable=false: " + err.Error()
+	}
+	c.Close()
+	return "reachable=true"
 }
 func must(err error) {
 	if err != nil {
@@ -200,8 +230,15 @@ func serve() {
 		}
 		u.RawQuery = "pubkey=" + identity.Value
 		go func() {
+			// Repeated failures share one line, so an outage doesn't fill the journal.
+			last := ""
 			for {
-				w.connect(u.String())
+				started := time.Now()
+				err := w.connect(u.String()).Error()
+				if err != last || time.Since(started) > time.Minute {
+					log.Print("Relay unavailable, retrying: ", err)
+				}
+				last = err
 				time.Sleep(3 * time.Second)
 			}
 		}()
@@ -305,10 +342,11 @@ func main() {
 	case "logs":
 		run("journalctl", "--user", "-u", "rxcode.service", "--no-pager", "-n", "100")
 	case "doctor":
-		for _, name := range []string{"git", "systemctl", "codex", "claude", "opencode"} {
+		for _, name := range []string{"git", "systemctl", "node", "npm", "codex", "claude", "opencode"} {
 			_, err := exec.LookPath(name)
 			fmt.Printf("%s available=%t\n", name, err == nil)
 		}
+		fmt.Println("relay " + reach(relay))
 	case "update", "scheduled", "restart-idle":
 		var local string
 		if len(os.Args) > 2 {

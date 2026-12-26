@@ -42,3 +42,42 @@ import Testing
     try await f.runtime.pause(scheduled: false)
     #expect(try await f.send(.preview(.exchange(stream, 0, Data())), from: a).error != nil)
 }
+
+@Test func providerInstallationOutlivesItsRequest() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    let npm = f.root.appendingPathComponent("npm")
+    func script(_ body: String) throws {
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: npm)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: npm.path)
+    }
+    func result(_ id: UUID) async throws -> RuntimeInstallation {
+        for _ in 0..<200 {
+            if let item = try await f.send(.status, from: key).status?.installation, item.id == id, item.finished {
+                return item
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw RuntimeFailure("Installation did not finish")
+    }
+    let gate = f.root.appendingPathComponent("gate").path
+    try script("while [ ! -e '\(gate)' ]; do sleep 0.05; done")
+    let first = try #require(try await f.send(.install(.codex), from: key).installation)
+    #expect(!first.finished)
+    #expect(try await f.send(.status, from: key).status?.installation == first)
+    #expect(try await f.send(.install(.claude), from: key).error == "Another installation is active")
+    await #expect(throws: RuntimeFailure.self) { try await f.runtime.pause(scheduled: false) }
+    try Data().write(to: URL(fileURLWithPath: gate))
+    #expect(try await result(first.id).error == nil)
+
+    try script("exit 1")
+    let second = try #require(try await f.send(.install(.claude), from: key).installation)
+    #expect(try await result(second.id).error != nil)
+
+    // A child outlives npm unless the whole group is stopped.
+    try script("sleep 30; true")
+    let third = try await f.runtime.installProvider(.opencode, limit: 0.2)
+    #expect(try await result(third.id).error != nil)
+}

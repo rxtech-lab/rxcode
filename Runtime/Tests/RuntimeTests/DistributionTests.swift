@@ -39,7 +39,7 @@ import Testing
 }
 
 @Test func previewKeyIsScopedToOneRelease() throws {
-    let id = "runtime-preview-0.1.0"
+    var id = "runtime-preview-0.1.0"
     let key = Curve25519.Signing.PrivateKey()
     func verify(_ version: String, _ channel: String) throws -> RuntimeDistribution {
         let tag = "runtime-v" + version
@@ -55,6 +55,11 @@ import Testing
     #expect(try verify("0.1.0", "preview").version == "0.1.0")
     #expect(throws: RuntimeFailure.self) { try verify("0.1.0", "stable") }
     #expect(throws: RuntimeFailure.self) { try verify("0.1.1", "preview") }
+    id = "runtime-preview-0.1.1"
+    #expect(try verify("0.1.1", "preview").version == "0.1.1")
+    #expect(throws: RuntimeFailure.self) { try verify("0.1.0", "preview") }
+    #expect(RuntimeDistribution.trusted["runtime-preview-" + RuntimeDistribution.preview]?.count == 32)
+    #expect(!RuntimeDistribution.hasStableKey)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_DISTRIBUTION"] != nil))

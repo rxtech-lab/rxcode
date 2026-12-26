@@ -167,7 +167,7 @@ fun OnboardingScreen(
         topBar = {
             if (onDismiss != null) {
                 CenterAlignedTopAppBar(
-                    title = { Text("Pair with your Mac") },
+                    title = {},
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -198,21 +198,11 @@ fun OnboardingScreen(
                     Icon(Icons.Outlined.Devices, contentDescription = null, modifier = Modifier.size(48.dp))
                 }
             }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "Pair with your Mac",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "Securely link this device to RxCode in seconds.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                "Pair with your Mac",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
 
             PairingInstructions()
 
@@ -262,9 +252,9 @@ private fun PairingInstructions() {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            StepRow(number = 1, text = "Open RxCode on your Mac.")
-            StepRow(number = 2, text = "Go to Settings > Mobile and tap Pair new device.")
-            StepRow(number = 3, text = "Scan the QR code shown on your Mac with this app.")
+            StepRow(number = 1, text = "On your Mac, open RxCode → Settings → Mobile.")
+            StepRow(number = 2, text = "Click Pair new device and follow the steps.")
+            StepRow(number = 3, text = "Scan the code here, then confirm on your Mac.")
         }
     }
 }
@@ -393,7 +383,7 @@ private fun PairingStatusCard(pairing: PairingStatus, onDismiss: () -> Unit) {
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Pairing in progress", style = MaterialTheme.typography.titleMedium)
+                Text("Click Pair device on your Mac.", style = MaterialTheme.typography.titleMedium)
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
@@ -569,7 +559,7 @@ private fun PairingCameraStatus(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(10.dp))
-                        Text("QR detected. Waiting for your Mac…", style = MaterialTheme.typography.titleMedium)
+                        Text("Click Pair device on your Mac.", style = MaterialTheme.typography.titleMedium)
                     }
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }

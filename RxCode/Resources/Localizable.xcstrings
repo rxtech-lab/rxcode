@@ -810,6 +810,12 @@
     "%@ is now using this Live2D avatar." : {
 
     },
+    "%@ is paired" : {
+
+    },
+    "%@ is paired with this Mac." : {
+
+    },
     "%@ is pushed but has no pull request. Create one with an agent-drafted title and description." : {
 
     },
@@ -1525,6 +1531,9 @@
         }
       }
     },
+    "%lld ms" : {
+
+    },
     "%lld need attention" : {
 
     },
@@ -1978,6 +1987,7 @@
       }
     },
     "• %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -2625,6 +2635,9 @@
     "A project thread finishes its last queued reply or reports an error." : {
 
     },
+    "A relay server passes messages between your Mac and phone. Only your devices can read them." : {
+
+    },
     "A reply is interrupted before it finishes." : {
 
     },
@@ -3041,6 +3054,7 @@
 
     },
     "Add a relay server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3074,6 +3088,7 @@
       }
     },
     "Add a relay server to pair your phone." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3088,6 +3103,9 @@
           }
         }
       }
+    },
+    "Add a relay server…" : {
+
     },
     "Add a reviewer to this plan" : {
 
@@ -3205,6 +3223,9 @@
       }
     },
     "Add an entity, then connect it to others with relationships." : {
+
+    },
+    "Add and connect" : {
 
     },
     "Add another view…" : {
@@ -3578,7 +3599,11 @@
     "Add Relationship From Here…" : {
 
     },
+    "Add relay server" : {
+
+    },
     "Add Relay Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -4506,6 +4531,7 @@
 
     },
     "All sync traffic flows through relay servers, end-to-end encrypted. Add relay servers to connect with your mobile devices remotely." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -5504,6 +5530,9 @@
 
     },
     "Attach files or images (up to 10)" : {
+
+    },
+    "Attachment" : {
 
     },
     "Attachments" : {
@@ -6989,6 +7018,9 @@
 
     },
     "Change Project Access…" : {
+
+    },
+    "Change server" : {
 
     },
     "Change status" : {
@@ -9240,6 +9272,9 @@
     "Confirmed" : {
 
     },
+    "Connect" : {
+
+    },
     "Connect any MCP server to give every agent extra tools. You can also skip this and add servers later in Settings → MCP." : {
       "localizations" : {
         "ko" : {
@@ -9272,6 +9307,9 @@
           }
         }
       }
+    },
+    "Connect directly when nearby" : {
+
     },
     "Connect GitHub" : {
       "extractionState" : "stale",
@@ -9343,6 +9381,7 @@
       }
     },
     "Connect the mobile companion" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -9362,6 +9401,7 @@
 
     },
     "Connect to a relay server before pairing a device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -9378,6 +9418,7 @@
       }
     },
     "Connect to relay servers to sync with your mobile devices remotely. You can add multiple relays and connect to all of them simultaneously." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -9392,6 +9433,12 @@
           }
         }
       }
+    },
+    "Connect your devices" : {
+
+    },
+    "Connect your phone or tablet" : {
+
     },
     "Connect your rxlab account to enable Flowcy." : {
       "localizations" : {
@@ -9908,6 +9955,7 @@
 
     },
     "Could not start pairing. Pick a different relay server or add a new one." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -9933,6 +9981,12 @@
 
     },
     "Couldn’t Complete Action" : {
+
+    },
+    "Couldn’t connect. Check your internet or choose another server." : {
+
+    },
+    "Couldn’t create a code. Try again or choose another server." : {
 
     },
     "Couldn't Create Pull Request" : {
@@ -10003,6 +10057,9 @@
           }
         }
       }
+    },
+    "Couldn’t reach your device. Reconnect and scan again." : {
+
     },
     "Couldn’t read saved logins. Check Apple container in Runtime." : {
 
@@ -12535,6 +12592,9 @@
     "Device" : {
 
     },
+    "Device details" : {
+
+    },
     "Device name" : {
       "localizations" : {
         "ko" : {
@@ -12560,7 +12620,11 @@
     "Digest" : {
 
     },
+    "Direct" : {
+
+    },
     "Direct · LAN%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -12571,6 +12635,7 @@
       }
     },
     "Direct · WAN%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -12581,6 +12646,7 @@
       }
     },
     "Direct peer-to-peer connections" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -12913,6 +12979,9 @@
           }
         }
       }
+    },
+    "Don’t pair" : {
+
     },
     "Don't see your org repos?" : {
       "extractionState" : "stale",
@@ -13710,7 +13779,11 @@
     "Edit Relationship…" : {
 
     },
+    "Edit relay server" : {
+
+    },
     "Edit Relay Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -14317,6 +14390,9 @@
     "Enter a repository with an optional tag or SHA-256 digest, without a URL scheme." : {
 
     },
+    "Enter a server address starting with wss:// or ws://." : {
+
+    },
     "Enter a valid %@ for %@." : {
       "localizations" : {
         "en" : {
@@ -14331,6 +14407,7 @@
 
     },
     "Enter a valid ws:// or wss:// URL." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -14844,6 +14921,7 @@
 
     },
     "Expires in %d:%02d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15750,6 +15828,7 @@
       }
     },
     "Follow active threads, approve permissions, and pick up work from your iPhone, iPad, or Android device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -17123,6 +17202,9 @@
         }
       }
     },
+    "How should your Mac connect?" : {
+
+    },
     "How to read this" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17426,6 +17508,9 @@
         }
       }
     },
+    "In RxCode, tap Scan QR Code." : {
+
+    },
     "In the cloud. Open it in a folder on this Mac to see and run its tasks." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17467,6 +17552,9 @@
 
     },
     "In-App Browser Engine" : {
+
+    },
+    "In-app only" : {
 
     },
     "Inactive" : {
@@ -18251,6 +18339,9 @@
         }
       }
     },
+    "Is this your device?" : {
+
+    },
     "Issues" : {
       "localizations" : {
         "ko" : {
@@ -18430,9 +18521,6 @@
         }
       }
     },
-    "Keep Mac awake for mobile access" : {
-
-    },
     "Keep My YAML" : {
 
     },
@@ -18461,6 +18549,12 @@
           }
         }
       }
+    },
+    "Keep the lid open. Staying awake uses more battery." : {
+
+    },
+    "Keep this Mac awake" : {
+
     },
     "Keep this repo's GitHub Actions up to date automatically" : {
       "localizations" : {
@@ -18496,9 +18590,6 @@
           }
         }
       }
-    },
-    "Keeping your Mac awake on battery uses more power." : {
-
     },
     "Key" : {
       "localizations" : {
@@ -19169,6 +19260,7 @@
 
     },
     "Live channel only" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -20845,6 +20937,7 @@
       }
     },
     "Mobile companion" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -21170,6 +21263,7 @@
 
     },
     "My Relay Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -21447,6 +21541,9 @@
           }
         }
       }
+    },
+    "New code in %@" : {
+
     },
     "New Document" : {
 
@@ -22824,6 +22921,7 @@
 
     },
     "No paired devices yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -22980,6 +23078,7 @@
 
     },
     "No relay server configured" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -24185,6 +24284,12 @@
         }
       }
     },
+    "On iPhone or iPad, go to Agents → %@ → Pair a Mac first." : {
+
+    },
+    "On the same network, your devices can skip the relay server." : {
+
+    },
     "On This Mac" : {
 
     },
@@ -24253,6 +24358,9 @@
 
     },
     "Only link files you trust. Kubeconfigs can run local authentication programs. RxCode keeps the file in place, adds all its contexts and remembers the selection separately from your terminal." : {
+
+    },
+    "Only pair a device you recognize." : {
 
     },
     "Only send when a condition is met" : {
@@ -24737,6 +24845,7 @@
       }
     },
     "Open RxCode on your phone, then tap Pair Device and scan the QR code." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25264,6 +25373,7 @@
       }
     },
     "Pair an iPhone or iPad to review threads, answer approvals, and send messages to your desktop agent." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25280,6 +25390,7 @@
       }
     },
     "Pair an iPhone or iPad to view threads, get notifications, and send messages to your desktop agent." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25294,6 +25405,9 @@
           }
         }
       }
+    },
+    "Pair device" : {
+
     },
     "Pair new device" : {
       "localizations" : {
@@ -25312,6 +25426,7 @@
       }
     },
     "Pair via QR" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -25360,6 +25475,12 @@
       }
     },
     "Paired Devices Only" : {
+
+    },
+    "Pairing QR code" : {
+
+    },
+    "Pairing…" : {
 
     },
     "Panel" : {
@@ -25709,6 +25830,9 @@
 
     },
     "Pet Size" : {
+
+    },
+    "Photo" : {
 
     },
     "Photo expired" : {
@@ -27154,6 +27278,9 @@
     "Read and write" : {
 
     },
+    "Read chats and approve requests from your phone or tablet." : {
+
+    },
     "Read contacts through RxCode." : {
 
     },
@@ -27514,6 +27641,9 @@
         }
       }
     },
+    "Refresh code" : {
+
+    },
     "Refresh Contexts" : {
 
     },
@@ -27738,6 +27868,7 @@
 
     },
     "Relay" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -30357,6 +30488,9 @@
     "Scan Results" : {
 
     },
+    "Scan this code" : {
+
+    },
     "Scan with the RxCode app on your iPhone or iPad." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -31419,6 +31553,7 @@
       }
     },
     "Select relay" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -31800,10 +31935,16 @@
     "Server" : {
 
     },
+    "Server address" : {
+
+    },
     "Server details" : {
 
     },
     "Server disabled" : {
+
+    },
+    "Server name" : {
 
     },
     "Server stopped" : {
@@ -32712,6 +32853,9 @@
 
     },
     "Show Preview" : {
+
+    },
+    "Show QR code" : {
 
     },
     "Show session time by provider and model." : {
@@ -34071,6 +34215,9 @@
       }
     },
     "Steering needs an agent that accepts input mid-response, such as Claude Code or Codex. For other agents, or when the response is about to finish, the message stays queued." : {
+
+    },
+    "Step %lld of 3" : {
 
     },
     "Stop" : {
@@ -36721,6 +36868,9 @@
     "This server has not advertised any tools." : {
 
     },
+    "This server is already saved." : {
+
+    },
     "This service may receive a different URL the next time it runs." : {
 
     },
@@ -37320,6 +37470,9 @@
     "Try a different name or keyword." : {
 
     },
+    "Try again" : {
+
+    },
     "Try Again" : {
 
     },
@@ -37336,6 +37489,9 @@
 
     },
     "Turn off Fast mode" : {
+
+    },
+    "Turn on and connect" : {
 
     },
     "Turn on auto-rotate" : {
@@ -38060,6 +38216,7 @@
 
     },
     "Use hosted relay" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -38081,6 +38238,9 @@
     "Use light appearance" : {
 
     },
+    "Use my own server…" : {
+
+    },
     "Use plan host (%@)" : {
 
     },
@@ -38088,6 +38248,9 @@
 
     },
     "Use planner as host" : {
+
+    },
+    "Use RxCode on your phone" : {
 
     },
     "Use Shared With to add this story to other projects" : {
@@ -39313,6 +39476,7 @@
       }
     },
     "When on the same network, sync connects straight to your device over the LAN (end-to-end encrypted) and falls back to the relay automatically. Turn off to always use relay servers." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -39431,9 +39595,6 @@
           }
         }
       }
-    },
-    "With a paired device and its relay enabled, RxCode can prevent idle sleep while the display is off. Keep the lid open. A sleeping Mac can’t respond to your phone." : {
-
     },
     "Work can't be assigned to this thread. Choose a project thread or a new helper." : {
 
@@ -39791,6 +39952,9 @@
     "You can attach up to 10 files per message." : {
 
     },
+    "You can change these settings later." : {
+
+    },
     "You can continue without installing a CLI." : {
 
     },
@@ -39803,6 +39967,9 @@
           }
         }
       }
+    },
+    "You’re all set" : {
+
     },
     "You're already in this setup chat" : {
       "localizations" : {
@@ -39846,6 +40013,9 @@
 
     },
     "Your Mac transcribes your speech, sends it to this agent’s chat model, and reads its reply aloud." : {
+
+    },
+    "Your phone can only reach this Mac when it’s awake. Keep the lid open." : {
 
     },
     "Your YAML edits, form and entered values for %@ will be removed." : {

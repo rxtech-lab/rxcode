@@ -1,8 +1,67 @@
-import XCTest
+import RxCodeChatKit
 import RxCodeCore
+import SwiftUI
+import XCTest
 @testable import RxCode
 
 extension CodingPlanTests {
+    func testResumedDebateWithTabbedOverviewRemainsAccessible() async throws {
+        var plan = CodingPlan(id: UUID(), goal: "Plan backups", source: "",
+                              configuration: .init(planner: planner, reviewers: [.init(model: reviewer, prompt: "Review")]))
+        let spec: JSONValue = ["root": "tabs", "elements": [
+            "tabs": ["type": "Tabs", "props": ["tabs": ["Setup", "Checks"]], "children": ["a", "b"]],
+            "a": ["type": "Text", "props": ["text": "Save a backup."]],
+            "b": ["type": "Text", "props": ["text": "Verify it."]]
+        ]]
+        plan.finish(.draft, text: "Save a backup.", toolCalls: [.init(id: "overview", name: "ide__show_ui", input: ["spec": spec])])
+        plan.finish(.moderate, text: "Review the backup.")
+        let session = ChatSession(id: plan.id.uuidString, projectId: project.id, threadLabel: ChatSession.codingPlanLabel)
+        state.threadStore.upsert(session.summary)
+        try state.threadStore.saveCodingPlan(plan)
+        let room = try XCTUnwrap(state.codingPlanRoom(for: session.id))
+        let speaker = backend(.acp)
+        await speaker.enqueueScript([
+            .init(delay: 0, event: .textDelta("Verify it.")), .result(sessionId: "review", delay: 0.5)
+        ], forCwd: repo.path)
+        await answer("Save and verify the backup.", using: backend(.codex))
+
+        let host = NSHostingView(rootView: CodingPlanWorkspace(room: room, returnToChat: nil)
+            .environment(state!).environment(window!).environment(ChatBridge()))
+        let panel = NSWindow(contentRect: CGRect(x: -10000, y: -10000, width: 1160, height: 760),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.contentView = host
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+        // Activate SwiftUI accessibility before the first resume-driven layout.
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while (host.accessibilityChildren() ?? []).isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        func hasSegmentedControl(_ view: NSView) -> Bool {
+            view is NSSegmentedControl || view.subviews.contains(where: { hasSegmentedControl($0) })
+        }
+        func checkLayout(width: CGFloat) {
+            panel.setContentSize(CGSize(width: width, height: 760))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertFalse((host.accessibilityChildren() ?? []).isEmpty)
+            XCTAssertFalse(hasSegmentedControl(host), "Native segmented controls can re-enter accessibility during layout at width \(width)")
+        }
+        checkLayout(width: 1160)
+        state.resumeCodingPlan(room, cwd: repo.path)
+        try await waitForText("Verify it.", in: room)
+        XCTAssertNotNil(room.runID)
+        checkLayout(width: 640)
+        checkLayout(width: 1160)
+        await room.task?.value
+        checkLayout(width: 1160)
+        XCTAssertNil(room.plan.lastError)
+        XCTAssertNil(room.plan.nextStep)
+        XCTAssertEqual(room.plan.versions.last?.markdown, "Save and verify the backup.")
+    }
+
     func testSavedAntigravityDebateResolvesAGYToTheInstalledClient() async throws {
         state.acpClients.append(.init(
             id: "antigravity", displayName: "Google Antigravity",

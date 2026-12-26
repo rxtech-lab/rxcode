@@ -19,7 +19,7 @@ extension AppState {
 
     /// Unread assistant message count for a single local agent's conversation.
     func unreadAgentMessageCount(for agentID: UUID) -> Int {
-        max(0, unreadAgentMessageCounts[agentID, default: 0])
+        unreadAgentReplies[agentID]?.count ?? 0
     }
 
     /// Total unread assistant messages across all active local agents.
@@ -30,8 +30,8 @@ extension AppState {
     /// Clears unread message counts for `agentID` and clears any unchecked completion
     /// marker on its primary conversation thread.
     func markAgentMessagesRead(for agentID: UUID) {
-        if unreadAgentMessageCounts[agentID] != nil {
-            unreadAgentMessageCounts.removeValue(forKey: agentID)
+        if unreadAgentReplies[agentID] != nil {
+            unreadAgentReplies.removeValue(forKey: agentID)
         }
         if let agent = agentProfile(id: agentID), let summary = agentConversationSummary(agent) {
             markCompletionRead(for: summary.id)

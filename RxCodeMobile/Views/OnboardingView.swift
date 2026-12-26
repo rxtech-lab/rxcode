@@ -3,7 +3,6 @@ import PhotosUI
 import RxCodeSync
 import RxMobilePairingUI
 import os
-import TipKit
 
 private let onboardingLogger = Logger(subsystem: "com.claudework", category: "Onboarding")
 
@@ -93,8 +92,6 @@ struct OnboardingView: View {
             }
 
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Scan the QR code shown on your Mac, or pick a screenshot from your library.")
         }
         .sheet(isPresented: $showScanner) {
             NavigationStack {
@@ -167,23 +164,17 @@ struct OnboardingView: View {
             }
             .shadow(color: Color.accentColor.opacity(0.25), radius: 18, y: 10)
 
-            VStack(spacing: 6) {
-                Text("Pair with your Mac")
-                    .font(.title.weight(.semibold))
-                Text("Securely link this device to RxCode in seconds.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            Text("Pair with your Mac")
+                .font(.title.weight(.semibold))
         }
         .padding(.top, 12)
     }
 
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 14) {
-            stepRow(number: 1, text: "Open **RxCode** on your Mac.")
-            stepRow(number: 2, text: "Go to **Settings → Mobile** and tap *Pair new device*.")
-            stepRow(number: 3, text: "Scan the QR code shown on your Mac with this app.")
+            stepRow(number: 1, text: "On your Mac, open RxCode → Settings → Mobile.")
+            stepRow(number: 2, text: "Click Pair new device and follow the steps.")
+            stepRow(number: 3, text: "Scan the code here, then confirm on your Mac.")
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -246,7 +237,6 @@ struct OnboardingView: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .tint(.accentColor)
-        .popoverTip(MobileTips.PairingTip(), arrowEdge: .top)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -289,7 +279,7 @@ struct OnboardingView: View {
                 VStack(spacing: 4) {
                     Text("Pairing with your Mac…")
                         .font(.headline)
-                    Text("Make sure RxCode is open on your Mac.")
+                    Text("Click Pair device on your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -324,7 +314,7 @@ struct OnboardingView: View {
             onboardingLogger.info("parsed token expired=\(token.isExpired, privacy: .public)")
             onboardingLogger.info("parsed token relayURL=\(token.relayURL, privacy: .public)")
             guard !token.isExpired else {
-                pairingError = String(localized: "This QR has expired. Generate a new one on your Mac.")
+                pairingError = String(localized: "That code expired. Scan the new one on your Mac.")
                 return
             }
             pairingError = nil
@@ -338,7 +328,7 @@ struct OnboardingView: View {
             }
         } catch {
             onboardingLogger.error("token parse failed: \(error.localizedDescription, privacy: .public)")
-            pairingError = String(localized: "Unrecognized QR. Try scanning the one from the Mac app.")
+            pairingError = String(localized: "Scan the code shown in RxCode on your Mac.")
         }
     }
 

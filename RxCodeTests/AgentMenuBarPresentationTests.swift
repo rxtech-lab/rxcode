@@ -5,6 +5,39 @@ import RxCodeCore
 
 @MainActor
 struct AgentMenuBarPresentationTests {
+    @Test("Unread previews stay with their agent and clear with the badge")
+    func unreadPreviews() {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let first = AgentProfile(name: "Atlas")
+        let second = AgentProfile(name: "Bello")
+        app.agentProfiles = [first, second]
+        app.allSessionSummaries = app.agentProfiles.map { agent in
+            ChatSession.Summary(id: agent.id.uuidString, projectId: agent.id, title: agent.displayName,
+                                createdAt: .now, updatedAt: .now, isPinned: false, agentProvider: .codex)
+        }
+        let firstID = first.id.uuidString
+        let secondID = second.id.uuidString
+        app.updateState(firstID) {
+            $0.messages = [
+                ChatMessage(role: .assistant, content: "First reply\n\nLatest reply"),
+                ChatMessage(role: .user, content: "A later user message")
+            ]
+        }
+        app.updateState(secondID) {
+            var photo = ChatMessage(role: .assistant)
+            photo.attachmentPaths = [AttachmentInfo(name: "Example.png", path: "Example.png", type: "image")]
+            $0.messages = [photo]
+        }
+        app.recordUnreadAgentReplies(sessionID: firstID, startedAt: .distantPast, completedStreamID: UUID())
+        app.recordUnreadAgentReplies(sessionID: secondID, startedAt: .distantPast, completedStreamID: UUID())
+        #expect(app.unreadAgentReplies[first.id]?.preview == "Latest reply")
+        #expect(app.totalUnreadAgentMessageCount == 3)
+        app.markAgentMessagesRead(for: first.id)
+        #expect(app.unreadAgentReplies[first.id] == nil)
+        #expect(app.unreadAgentReplies[second.id]?.preview == String(localized: "Photo"))
+        #expect(app.totalUnreadAgentMessageCount == 1)
+    }
+
     @Test("The agent panel stays anchored, reverses a collapse, and reopens minimized")
     func panelTransitions() async throws {
         let workspaces = WorkspaceManager()
@@ -45,11 +78,45 @@ struct AgentMenuBarPresentationTests {
         try await Task.sleep(for: .milliseconds(350))
         try capture(panel, name: "compact")
 
-        controller.setExpanded(true)
+        let startedAt = Date.now
+        let stream = UUID()
+        let preview = "The **macOS build** passed. I also checked the menu bar animation and the new unread preview."
+        var reply = ChatMessage(role: .assistant, content: "Private tool planning")
+        for body in ["I finished the checks.", preview] {
+            reply.appendToolCall(ToolCall(id: UUID().uuidString, name: "ide__agent_send_text",
+                                          input: ["text": .string(body)], result: "Sent."))
+        }
+        app.updateState(id) { state in
+            state.messages.append(reply)
+            state.messages.append(ChatMessage(role: .assistant, content: "Private summary"))
+        }
+        app.recordUnreadAgentReplies(sessionID: id, startedAt: startedAt, completedStreamID: stream)
+        app.recordUnreadAgentReplies(sessionID: id, startedAt: startedAt, completedStreamID: stream)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(app.unreadAgentReplies[agent.id]?.preview == preview)
+        #expect(app.unreadAgentMessageCount(for: agent.id) == 2)
+        #expect(!app.isViewingChat(id))
+        #expect(panel.frame == initial)
+        try capture(panel, name: "unread")
+
+        // Click the preview itself, between the compact header and the composer.
+        let point = NSPoint(x: initial.width / 2, y: initial.height / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            NSApp.postEvent(event, atStart: false)
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !controller.isExpanded, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(controller.isExpanded)
         let expanded = panel.frame
         #expect(expanded.maxY == initial.maxY)
         #expect(expanded.height == controller.expandedHeight)
         #expect(app.isViewingChat(id))
+        #expect(app.unreadAgentReplies[agent.id] == nil)
         try await Task.sleep(for: .milliseconds(90))
         try capture(panel, name: "expanding")
         try await Task.sleep(for: .milliseconds(360))
@@ -70,6 +137,7 @@ struct AgentMenuBarPresentationTests {
         controller.setExpanded(false)
         try await Task.sleep(for: .milliseconds(450))
         #expect(panel.frame == initial)
+        #expect(app.unreadAgentMessageCount(for: agent.id) == 0)
         try capture(panel, name: "collapsed")
 
         controller.setExpanded(true, animated: false)

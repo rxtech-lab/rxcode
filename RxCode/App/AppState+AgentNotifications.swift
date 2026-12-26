@@ -25,28 +25,30 @@ extension AppState {
 
         let messages = state.messages
         let isBeingRead = isViewingChat(sessionID)
-        var countsByMessageID: [UUID: Int] = [:]
+        var replies: [UUID: [String]] = [:]
         for (messageID, texts) in ChatTranscriptListItem.completedAgentReplies(in: messages, since: startedAt) {
-            countsByMessageID[messageID] = texts.count
+            replies[messageID] = texts
         }
+        // Preserve transcript order and never use private assistant text as a preview.
+        var added = 0
+        var latest: String?
         for message in AgentConversationProjection.visibleMessages(messages)
             where message.role == .assistant && !message.isError && message.timestamp >= startedAt {
-            if countsByMessageID[message.id] == nil,
-               !message.attachmentPaths.isEmpty || message.agentPhoto != nil {
-                countsByMessageID[message.id] = 1
-            }
-        }
-        var added = 0
-        for (messageID, count) in countsByMessageID {
-            let previous = state.countedUnreadAgentBubbles[messageID, default: 0]
+            let texts = replies[message.id] ?? []
+            guard !texts.isEmpty || !message.attachmentPaths.isEmpty || message.agentPhoto != nil else { continue }
+            let count = max(1, texts.count)
+            let previous = state.countedUnreadAgentBubbles[message.id, default: 0]
             guard previous < count else { continue }
-            sessionStates[sessionID]?.countedUnreadAgentBubbles[messageID] = count
+            sessionStates[sessionID]?.countedUnreadAgentBubbles[message.id] = count
             if !isBeingRead {
-                added += (count - previous)
+                added += count - previous
+                let isPhoto = message.agentPhoto != nil || message.attachmentPaths.last?.isImage == true
+                latest = texts.last ?? (isPhoto ? String(localized: "Photo") : String(localized: "Attachment"))
             }
         }
-        if added > 0 {
-            unreadAgentMessageCounts[owner.agent.id, default: 0] += added
+        if let latest {
+            let count = unreadAgentMessageCount(for: owner.agent.id) + added
+            unreadAgentReplies[owner.agent.id] = UnreadAgentReplies(count: count, preview: String(latest.prefix(240)))
         }
     }
 

@@ -377,13 +377,14 @@ final class MobileSyncService: ObservableObject {
     }
 
     /// Accept the pending pair request shown to the user in the pairing sheet.
-    func acceptPendingPairing() async {
-        guard let pending = pendingPairing else { return }
+    func acceptPendingPairing() async throws {
+        guard let pending = pendingPairing, let id = pairingRelayServerID,
+              let pairingClient = additionalClients[id], relayConnectionStates[id] == .connected,
+              let relayURLString = pairingToken?.relayURL else { throw URLError(.notConnectedToInternet) }
 
-        // Get the relay server and client used for this pairing
-        let pairingServer = pairingRelayServerID.flatMap { id in savedRelayServers.first { $0.id == id } }
-        let pairingClient = pairingRelayServerID.flatMap { additionalClients[$0] }
-        let relayURLString = pairingServer?.url ?? pairingToken?.relayURL ?? ""
+        try await pairingClient.addPeer(pending.mobilePubkeyHex)
+        let ack = PairAckPayload(accepted: true, desktopName: localDeviceName)
+        try await pairingClient.send(.pairAck(ack), toHex: pending.mobilePubkeyHex)
 
         var device = PairedDevice(
             pubkeyHex: pending.mobilePubkeyHex,
@@ -405,12 +406,6 @@ final class MobileSyncService: ObservableObject {
         pairedDevices.append(device)
         savePairedDevices()
 
-        if let pairingClient {
-            try? await pairingClient.addPeer(device.pubkeyHex)
-            let ack = PairAckPayload(accepted: true, desktopName: localDeviceName)
-            try? await pairingClient.send(.pairAck(ack), toHex: device.pubkeyHex)
-        }
-
         isPairing = false
         pendingPairing = nil
         pairingToken = nil
@@ -421,13 +416,12 @@ final class MobileSyncService: ObservableObject {
     }
 
     func cancelPairing() {
-        Task {
-            if let pending = pendingPairing {
-                let pairingClient = pairingRelayServerID.flatMap { additionalClients[$0] }
-                if let pairingClient {
-                    let ack = PairAckPayload(accepted: false, desktopName: localDeviceName, reason: "rejected")
-                    try? await pairingClient.addPeer(pending.mobilePubkeyHex)
-                    try? await pairingClient.send(.pairAck(ack), toHex: pending.mobilePubkeyHex)
+        if let pending = pendingPairing, let id = pairingRelayServerID, let pairingClient = additionalClients[id] {
+            Task {
+                let ack = PairAckPayload(accepted: false, desktopName: localDeviceName, reason: "rejected")
+                try? await pairingClient.addPeer(pending.mobilePubkeyHex)
+                try? await pairingClient.send(.pairAck(ack), toHex: pending.mobilePubkeyHex)
+                if !isPairedPeer(pending.mobilePubkeyHex) {
                     await pairingClient.removePeer(pending.mobilePubkeyHex)
                 }
             }

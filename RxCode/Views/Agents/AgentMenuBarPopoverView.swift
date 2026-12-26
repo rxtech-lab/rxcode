@@ -118,6 +118,27 @@ struct AgentMenuBarPopoverView: View {
                     .equatable()
                     .id(sessionID)
                     .transition(.opacity)
+                } else if let unread = appState.unreadAgentReplies[agent.id] {
+                    Button {
+                        controller.setExpanded(true)
+                    } label: {
+                        MarkdownContentView(text: unread.preview.replacingOccurrences(of: "\n", with: " "), style: .rxCodeCompact)
+                            .lineLimit(2)
+                            .allowsHitTesting(false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .clipped()
+                            .padding(.horizontal, 12)
+                            .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(unread.preview)
+                    .accessibilityIdentifier("agent-menubar-unread-preview")
+                    .help("Scroll down or click to expand conversation")
+                    .padding(.horizontal, 12)
+                    // Only the bottom of this fixed-height stack is visible when collapsed.
+                    .padding(.top, controller.expandedHeight - AgentMenuBarController.minimizedHeight + 48)
+                    .transition(.opacity)
                 } else {
                     AgentMenuBarPreview(messages: messages.suffix(20))
                         .equatable()
@@ -145,21 +166,25 @@ struct AgentMenuBarPopoverView: View {
     private func floatingHeader(_ agent: AgentProfile, sessionID: String?) -> some View {
         let activity = appState.agentActivity(agent.id)
         let unreadForCurrent = appState.unreadAgentMessageCount(for: agent.id)
+        let showingPreview = !controller.isExpanded && unreadForCurrent > 0
+        let identityLayout = showingPreview
+            ? AnyLayout(HStackLayout(spacing: 6))
+            : AnyLayout(VStackLayout(spacing: -6))
         let otherAgentsHaveUnread = appState.agentProfiles.contains {
             $0.id != agent.id && appState.unreadAgentMessageCount(for: $0.id) > 0
         }
 
-        return HStack(alignment: .top) {
+        return HStack(alignment: showingPreview ? .center : .top) {
             leadingHeaderControl(unreadCount: unreadForCurrent)
                 .frame(width: 48, alignment: .leading)
 
             Spacer(minLength: 4)
 
-            VStack(spacing: -6) {
+            identityLayout {
                 AgentAvatarView(
                     agent: agent,
                     activity: activity,
-                    size: 44,
+                    size: showingPreview ? 34 : 44,
                     animated: !reduceMotion,
                     showsStatus: false
                 )
@@ -177,7 +202,7 @@ struct AgentMenuBarPopoverView: View {
                 .frame(width: 48, alignment: .trailing)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.top, showingPreview ? 7 : 10)
         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: agent.id)
     }
 

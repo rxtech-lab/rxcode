@@ -312,10 +312,11 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Flowcy Tools"].exists)
         capture("Agents Without Pairing")
         app.buttons["flowcy-remote-menu"].firstMatch.tap()
-        let connect = app.buttons["Connect New Remote"]
+        let connect = app.buttons["Pair a Mac"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         connect.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Pair with your Mac"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Scan QR Code"].exists)
         capture("Flowcy Pairing Sheet")
     }
 

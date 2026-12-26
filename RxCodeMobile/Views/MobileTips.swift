@@ -2,24 +2,6 @@ import SwiftUI
 import TipKit
 
 enum MobileTips {
-    struct PairingTip: Tip {
-        var title: Text {
-            Text("Pair with your Mac")
-        }
-
-        var message: Text? {
-            Text("Scan the QR code from RxCode Settings on your Mac to control threads and approvals from this device.")
-        }
-
-        var image: Image? {
-            Image(systemName: "qrcode.viewfinder")
-        }
-
-        var options: [any TipOption] {
-            Tips.MaxDisplayCount(1)
-        }
-    }
-
     struct BriefingTip: Tip {
         var title: Text {
             Text("Review project briefings")

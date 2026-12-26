@@ -61,11 +61,10 @@ struct CodingPlanWorkspace: View {
                     splitWorkspace(width: geometry.size.width)
                 } else {
                     VStack(spacing: 0) {
-                        Picker("Planning workspace", selection: $compactPane) {
-                            Text("Debate").tag(0)
-                            Text("Plan").tag(1)
-                        }
-                        .pickerStyle(.segmented).labelsHidden().padding(8)
+                        ChatTabPicker(String(localized: "Planning workspace"),
+                                      labels: [String(localized: "Debate"), String(localized: "Plan")],
+                                      selection: $compactPane)
+                            .padding(8)
                         if compactPane == 0 {
                             debatePane()
                         } else {

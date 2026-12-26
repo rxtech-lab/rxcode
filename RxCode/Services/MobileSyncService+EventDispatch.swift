@@ -82,11 +82,8 @@ extension MobileSyncService {
 
     /// Handle inbound messages from a specific relay server.
     private func handleInbound(_ inbound: RelayClient.Inbound, fromServer server: SavedRelayServer) {
-        // Route to standard handler but track which server the message came from
-        // This allows pairing to know which relay was used
-        if case .pairRequest = inbound.payload {
-            pairingRelayServerID = server.id
-        }
+        // Only the server shown in the current QR code can deliver its request.
+        if case .pairRequest = inbound.payload, pairingRelayServerID != server.id { return }
         handleInbound(inbound, viaClient: additionalClients[server.id])
     }
 
@@ -102,6 +99,8 @@ extension MobileSyncService {
         markPeerOnline(inbound.fromHex)
         switch inbound.payload {
         case .pairRequest(let req):
+            guard isPairing, pairingToken?.isExpired == false, pendingPairing == nil,
+                  req.mobilePubkeyHex == inbound.fromHex else { return }
             pendingPairing = req
             Task { try? await activeClient.addPeer(req.mobilePubkeyHex) }
         case .unpair:

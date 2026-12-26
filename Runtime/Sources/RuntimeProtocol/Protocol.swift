@@ -1,0 +1,210 @@
+import Foundation
+
+public enum RuntimePermission: String, CaseIterable, Codable, Sendable {
+    case status, projects, modify, execute, approve, agents, previews, maintenance, devices
+}
+
+public enum RuntimeProvider: String, CaseIterable, Codable, Sendable {
+    case codex, claude, opencode
+    public var name: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        case .opencode: "OpenCode (ACP)"
+        }
+    }
+}
+
+/// Only the portable part of a personal agent. Never transfer local paths,
+/// history, hooks, environment variables or provider credentials implicitly.
+public struct RuntimeAgent: Codable, Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let name: String
+    public let instructions: String
+    public let provider: RuntimeProvider
+    public let model: String?
+    public init(
+        id: UUID, name: String, instructions: String, provider: RuntimeProvider, model: String?
+    ) {
+        self.id = id
+        self.name = name
+        self.instructions = instructions
+        self.provider = provider
+        self.model = model
+    }
+}
+
+public struct RuntimeWorkspace: Codable, Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let path: String
+    public let branch: String?
+    public let revision: String?
+    public let dirty: Bool
+    public init(id: UUID, path: String, branch: String?, revision: String?, dirty: Bool) {
+        self.id = id
+        self.path = path
+        self.branch = branch
+        self.revision = revision
+        self.dirty = dirty
+    }
+}
+
+public struct RuntimeSubmission: Codable, Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let workspace: UUID?
+    public let agent: UUID?
+    public let parent: UUID?
+    public let taskID: UUID?
+    public let provider: RuntimeProvider
+    public let model: String?
+    public let prompt: String
+    public init(
+        id: UUID = UUID(), workspace: UUID? = nil, agent: UUID? = nil, parent: UUID? = nil,
+        provider: RuntimeProvider, model: String? = nil, prompt: String, taskID: UUID? = nil
+    ) {
+        self.id = id
+        self.workspace = workspace
+        self.agent = agent
+        self.parent = parent
+        self.taskID = taskID
+        self.provider = provider
+        self.model = model
+        self.prompt = prompt
+    }
+}
+
+public struct RuntimeApproval: Codable, Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let detail: String
+    public let expires: Date
+    public init(detail: String, expires: Date) {
+        self.id = UUID()
+        self.detail = detail
+        self.expires = expires
+    }
+}
+
+public struct RuntimeRun: Identifiable, Codable, Sendable {
+    public enum Phase: String, Codable, Sendable {
+        case accepted, running, waiting, completed, failed, interrupted
+        public var active: Bool { self == .running || self == .accepted || self == .waiting }
+    }
+    public struct Event: Identifiable, Codable, Sendable {
+        public enum Kind: String, Codable, Sendable { case text, tool, status, decision, changes }
+        public let id: Int
+        public let kind: Kind
+        public let text: String
+        public init(id: Int, kind: Kind, text: String) {
+            self.id = id
+            self.kind = kind
+            self.text = text
+        }
+    }
+    public let id: UUID
+    public let submission: RuntimeSubmission
+    public let created: Date
+    public var phase: Phase = .accepted
+    public var session: String?
+    public var pending: RuntimeApproval?
+    public var events: [Event] = []
+    public init(submission: RuntimeSubmission) {
+        id = UUID()
+        self.submission = submission
+        created = Date()
+    }
+}
+
+public struct RuntimeStatus: Codable, Sendable {
+    public let name: String
+    public let system: String
+    public let architecture: String
+    public let version: String
+    public let cores: Int
+    public let memory: UInt64
+    public let uptime: Double
+    public let availableDisk: UInt64?
+    public let active: Int
+    public let pending: Int
+    public let installed: [RuntimeProvider]
+    public let permissions: Set<RuntimePermission>
+    public let lingers: Bool?
+    public init(
+        name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
+        uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
+        permissions: Set<RuntimePermission>, lingers: Bool?
+    ) {
+        self.name = name
+        self.system = system
+        self.architecture = architecture
+        self.version = version
+        self.cores = cores
+        self.memory = memory
+        self.uptime = uptime
+        self.availableDisk = availableDisk
+        self.active = active
+        self.pending = pending
+        self.installed = installed
+        self.permissions = permissions
+        self.lingers = lingers
+    }
+}
+
+public enum RuntimePreview: Codable, Sendable {
+    case list
+    case open(UUID, UInt16)
+    case exchange(UUID, Int, Data)
+    case close(UUID)
+}
+
+public enum RuntimeCommand: Codable, Sendable {
+    case maintenance
+    case schedule(RuntimeSchedule)
+    case update, restart
+    case preview(RuntimePreview)
+    case join(invitation: UUID, proof: Data)
+    case status, workspaces, agents, runs
+    case saveAgent(RuntimeAgent)
+    case resources
+    case configure(RuntimeResource)
+    case removeResource(UUID)
+    case install(RuntimeProvider)
+    case link(id: UUID, folder: String)
+    case clone(id: UUID, repository: String, folder: String, branch: String?)
+    case list(UUID, path: String)
+    case read(UUID, path: String)
+    case save(UUID, path: String, data: Data, revision: String?)
+    case rename(UUID, path: String, name: String, revision: String)
+    case delete(UUID, path: String, revision: String)
+    case changes(UUID)
+    case submit(RuntimeSubmission)
+    case fetch(UUID, after: Int)
+    case decide(UUID, approval: UUID, allow: Bool)
+    case interrupt(UUID)
+    case devices
+    case revoke(String)
+    case grant(String, Set<RuntimePermission>)
+}
+
+public struct RuntimeReply: Codable, Sendable {
+    public var schedule: RuntimeSchedule?
+    public var managed: Bool?
+    public var ports: [UInt16]?
+    public var resources: [RuntimeResource]?
+    public var error: String?
+    public var code: String?
+    public var status: RuntimeStatus?
+    public var workspaces: [RuntimeWorkspace]?
+    public var agents: [RuntimeAgent]?
+    public var runs: [RuntimeRun]?
+    public var files: [String]?
+    public var data: Data?
+    public var revision: String?
+    public var devices: [String: Set<RuntimePermission>]?
+    public init(error: String? = nil) { self.error = error }
+}
+
+public struct RuntimeFailure: LocalizedError, Sendable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}

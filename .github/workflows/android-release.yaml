@@ -6,12 +6,15 @@ concurrency:
 
 on:
   push:
+    branches: ['**']
+    tags-ignore: ['runtime-*']
   release:
     types:
       - created
 
 jobs:
   build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     name: Build Android App
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:

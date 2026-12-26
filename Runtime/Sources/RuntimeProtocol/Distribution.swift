@@ -1,0 +1,81 @@
+import Foundation
+
+#if canImport(CryptoKit)
+    import CryptoKit
+#else
+    import Crypto
+#endif
+
+public struct RuntimeDistribution: Sendable {
+    public struct Artifact: Codable, Sendable {
+        public let os: String
+        public let architecture: String
+        public let url: URL
+        public let bytes: Int
+        public let sha256: String
+
+        public func validate(_ data: Data) throws {
+            guard bytes == data.count, data.runtimeDigest == sha256 else {
+                throw RuntimeFailure("Runtime archive verification failed")
+            }
+        }
+    }
+
+    private struct Manifest: Decodable {
+        let version: String
+        let keyID: String
+        let channel: String
+        let tag: String
+        let minimumProtocol: Int
+        let artifacts: [Artifact]
+    }
+
+    // Maintain overlapping pins during rotation. Never learn keys from a release.
+    private static let previewID = "runtime-preview-0.1.0"
+    public static let trusted: [String: Data] = [
+        previewID: Data(base64Encoded: "X6Fo+Jb2ArBeQxs5G+MEctFpMygahZDeTMNT/ezkOYA=")!
+    ]
+    public static var hasStableKey: Bool { trusted.keys.contains { $0 != previewID } }
+    public static let releases = "https://github.com/rxtech-lab/rxcode/releases/download/"
+    public let artifact: Artifact
+    public let version: String
+
+    public init(
+        manifest: Data, signature: Data, architecture: String, channel: String, current: String? = nil,
+        failed: Set<String> = [], keys: [String: Data] = Self.trusted
+    ) throws {
+        let invalid = RuntimeFailure("Untrusted or incompatible runtime release")
+        guard manifest.count < 64_000, signature.count == 64 else { throw invalid }
+        let decoded = try JSONDecoder().decode(Manifest.self, from: manifest)
+        if decoded.keyID == Self.previewID {
+            guard channel == "preview", decoded.tag == "runtime-v0.1.0" else { throw invalid }
+        }
+        guard let pin = keys[decoded.keyID],
+            try Curve25519.Signing.PublicKey(rawRepresentation: pin).isValidSignature(
+                signature, for: manifest),
+            decoded.channel == channel, decoded.minimumProtocol == 1, !decoded.keyID.isEmpty,
+            decoded.version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
+            !failed.contains(decoded.version),
+            ["v", "runtime-v"].contains(where: { $0 + decoded.version == decoded.tag }),
+            ["arm64", "x86_64"].contains(architecture)
+        else { throw invalid }
+        if let current {
+            let installed = current.split(separator: ".").compactMap { Int($0) }
+            let candidate = decoded.version.split(separator: ".").compactMap { Int($0) }
+            guard installed.count == 3, candidate.count == 3,
+                installed.lexicographicallyPrecedes(candidate)
+            else { throw invalid }
+        }
+        let expected =
+            Self.releases + decoded.tag + "/rxcode-runtime-" + decoded.version + "-linux-" + architecture
+            + ".tar.gz"
+        guard
+            let match = decoded.artifacts.first(where: {
+                $0.architecture == architecture && $0.os == "linux"
+            }),
+            match.url.absoluteString == expected, match.bytes > 0, match.bytes < 512_000_000
+        else { throw invalid }
+        artifact = match
+        version = decoded.version
+    }
+}

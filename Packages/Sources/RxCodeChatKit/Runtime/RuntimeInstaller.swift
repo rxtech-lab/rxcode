@@ -11,11 +11,12 @@ struct RuntimeInstaller {
     var pause: () async throws -> Void = { try await Task.sleep(for: .seconds(3)) }
     var now: () -> Date = { Date() }
 
-    func install(_ provider: RuntimeProvider) async throws {
+    func install(_ provider: RuntimeProvider, version: String? = nil) async throws {
         var id: UUID?
         do {
             // Runtime 0.1.0 replies after npm exits, without an installation.
-            guard let started = try await request(.install(provider)).installation else { return }
+            let command: RuntimeCommand = version.map { .installRegistry(provider, version: $0) } ?? .install(provider)
+            guard let started = try await request(command).installation else { return }
             id = started.id
         } catch {
             guard Self.uncertain(error) else { throw error }

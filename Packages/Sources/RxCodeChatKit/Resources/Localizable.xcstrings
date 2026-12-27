@@ -790,6 +790,18 @@
     "Access update failed" : {
 
     },
+    "Account" : {
+
+    },
+    "Account name" : {
+
+    },
+    "Account selected" : {
+
+    },
+    "ACP registry" : {
+
+    },
     "ACP usage limits" : {
 
     },
@@ -839,6 +851,12 @@
       }
     },
     "Add a named agent in Agents to get started." : {
+
+    },
+    "Add Account" : {
+
+    },
+    "Add Account…" : {
 
     },
     "Add an option, e.g. billing: payments and refunds" : {
@@ -1173,6 +1191,9 @@
     "An agent assigned this work. It runs as its own turn. Removing it cancels the assignment." : {
 
     },
+    "An agent installs %@." : {
+
+    },
     "An agent on this Mac finds and fixes the problem over SSH." : {
 
     },
@@ -1227,6 +1248,9 @@
 
     },
     "Approve a front view, then let your selected agent refine the layers. Preview eight motions before publishing." : {
+
+    },
+    "Approve access for %@ in your browser. Keep this sheet open until sign-in finishes." : {
 
     },
     "Approve and Run" : {
@@ -1327,6 +1351,9 @@
     "Authentication" : {
 
     },
+    "Authorize Codex" : {
+
+    },
     "Auto" : {
 
     },
@@ -1374,6 +1401,9 @@
 
     },
     "Back" : {
+
+    },
+    "Back to Browser Sign-In" : {
 
     },
     "Back to Sandboxes" : {
@@ -1567,6 +1597,9 @@
 
     },
     "Changes apply to this project's tasks, stories and saved views immediately." : {
+
+    },
+    "Check for Updates" : {
 
     },
     "Choose among %lld options" : {
@@ -1800,6 +1833,9 @@
           }
         }
       }
+    },
+    "Command-line agents" : {
+
     },
     "Commands" : {
       "localizations" : {
@@ -2040,6 +2076,9 @@
 
     },
     "Confirm group change" : {
+
+    },
+    "Confirm with Touch ID…" : {
 
     },
     "Connect" : {
@@ -2421,6 +2460,9 @@
     "Couldn’t Rename Group" : {
 
     },
+    "Couldn’t rename runtime" : {
+
+    },
     "Couldn’t Save Address" : {
 
     },
@@ -2620,6 +2662,9 @@
           }
         }
       }
+    },
+    "Default" : {
+
     },
     "Default (usually 22)" : {
 
@@ -3371,6 +3416,9 @@
     "Engine and setup agent for this studio" : {
 
     },
+    "Enter a Code Instead" : {
+
+    },
     "Enter plan mode" : {
       "localizations" : {
         "en" : {
@@ -3697,6 +3745,9 @@
     "Finished computer use" : {
 
     },
+    "Finishing sign-in…" : {
+
+    },
     "First Page" : {
 
     },
@@ -3731,6 +3782,18 @@
 
     },
     "For example, ubuntu" : {
+
+    },
+    "Forget Password" : {
+
+    },
+    "Forget saved SSH password for %@?" : {
+
+    },
+    "Forget saved SSH password?" : {
+
+    },
+    "Forget…" : {
 
     },
     "Frame Rate (fps)" : {
@@ -3871,6 +3934,9 @@
 
     },
     "Hidden Views" : {
+
+    },
+    "Hostname" : {
 
     },
     "How can I help you?" : {
@@ -4244,6 +4310,28 @@
         }
       }
     },
+    "Install %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ on %2$@?"
+          }
+        }
+      }
+    },
+    "Install a coding agent on %@ to get started." : {
+
+    },
+    "Install Client" : {
+
+    },
+    "Install Client…" : {
+
+    },
+    "Install Developer Tools" : {
+
+    },
     "Install Runtime" : {
 
     },
@@ -4521,6 +4609,15 @@
     "Keep Draft" : {
 
     },
+    "Keep Running After Logout" : {
+
+    },
+    "Keep Running…" : {
+
+    },
+    "Keep this window open. Never share the code." : {
+
+    },
     "Keep your agents running while your Mac is offline." : {
 
     },
@@ -4552,6 +4649,12 @@
 
     },
     "Linux Runtime" : {
+
+    },
+    "Linux stops the runtime when you sign out. Turn on lingering to keep it running and start it at boot." : {
+
+    },
+    "Linux stops this runtime when you sign out of the server. RxCode can keep it running." : {
 
     },
     "List available skills" : {
@@ -4619,6 +4722,9 @@
     "Loading model…" : {
 
     },
+    "Loading registry…" : {
+
+    },
     "Loading Sandbox…" : {
 
     },
@@ -4683,6 +4789,22 @@
     },
     "Logs" : {
 
+    },
+    "Lost the connection to %@. The agent may still be working there." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@과(와)의 연결이 끊겼습니다. 에이전트가 계속 작업 중일 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 %@ 的连接已断开。代理可能仍在那里工作。"
+          }
+        }
+      }
     },
     "Love" : {
 
@@ -4773,6 +4895,9 @@
           }
         }
       }
+    },
+    "Manage clients and accounts on %@." : {
+
     },
     "Manage cloud scheduled tasks" : {
       "localizations" : {
@@ -4910,6 +5035,9 @@
       }
     },
     "Manage Webhook…" : {
+
+    },
+    "Manage…" : {
 
     },
     "Manual refresh" : {
@@ -5288,6 +5416,9 @@
         }
       }
     },
+    "No clients installed" : {
+
+    },
     "No conversations yet" : {
 
     },
@@ -5480,7 +5611,16 @@
     "Only connect to a server you trust. This Mac will have full access to its runtime." : {
 
     },
+    "Only install clients you trust. They can execute commands as your Linux user." : {
+
+    },
     "Open" : {
+
+    },
+    "Open %@" : {
+
+    },
+    "Open %@ on this device ↗" : {
 
     },
     "Open a project or an agent to start working on %@." : {
@@ -5521,6 +5661,9 @@
     "Open SSH Terminal" : {
 
     },
+    "Open Terminal" : {
+
+    },
     "Open the plan to accept or reject" : {
       "localizations" : {
         "ko" : {
@@ -5552,6 +5695,12 @@
           }
         }
       }
+    },
+    "Open the sign-in page on this device and enter the code for %@." : {
+
+    },
+    "Opening SSH terminal…" : {
+
     },
     "Opens a mini app" : {
 
@@ -6120,6 +6269,9 @@
     "Refresh" : {
 
     },
+    "Refresh agents and check for updates" : {
+
+    },
     "Refresh every %lld seconds" : {
 
     },
@@ -6159,6 +6311,9 @@
           }
         }
       }
+    },
+    "Registry unavailable" : {
+
     },
     "Reject" : {
       "localizations" : {
@@ -6263,6 +6418,22 @@
         }
       }
     },
+    "Remote Runtime" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时"
+          }
+        }
+      }
+    },
     "Remove" : {
       "localizations" : {
         "ko" : {
@@ -6317,6 +6488,9 @@
 
     },
     "Rename Group" : {
+
+    },
+    "Rename Runtime" : {
 
     },
     "Rename session" : {
@@ -6838,6 +7012,12 @@
     "Runtime MCP Server" : {
 
     },
+    "Runtime name" : {
+
+    },
+    "Runtime renamed" : {
+
+    },
     "Runtime Skill" : {
 
     },
@@ -6940,10 +7120,34 @@
         }
       }
     },
+    "Save in Keychain (unlock with Touch ID)" : {
+
+    },
+    "Save password in Keychain" : {
+
+    },
     "Save Schedule" : {
 
     },
+    "Saved in Keychain" : {
+
+    },
+    "Saved in Keychain (Touch ID)" : {
+
+    },
+    "Saved in Keychain. Unlock with Touch ID to sign in." : {
+
+    },
+    "Saved in Keychain. Unlock with your Mac password to sign in." : {
+
+    },
+    "Saved password removed" : {
+
+    },
     "Saved SSH hosts" : {
+
+    },
+    "Saved SSH password didn’t work" : {
 
     },
     "Saving %@…" : {
@@ -6968,6 +7172,9 @@
 
     },
     "Scope" : {
+
+    },
+    "Search agents" : {
 
     },
     "Search commands..." : {
@@ -7592,6 +7799,9 @@
     "Show more (%lld more lines)" : {
 
     },
+    "Show Terminal" : {
+
+    },
     "Show View JSON" : {
 
     },
@@ -7629,9 +7839,6 @@
     "Sign In Again…" : {
 
     },
-    "Sign in on %@ using the provider CLI. Credentials stay on that machine." : {
-
-    },
     "Sign in through your browser. Flowcy receives an access token. Sign in again when it expires." : {
 
     },
@@ -7641,7 +7848,25 @@
     "Sign in to Flowcy to manage email" : {
 
     },
+    "Sign in with %@" : {
+
+    },
     "Sign in with SSH" : {
+
+    },
+    "Sign In…" : {
+
+    },
+    "Sign-in complete" : {
+
+    },
+    "Sign-in configured" : {
+
+    },
+    "Sign-in method" : {
+
+    },
+    "Signing in on %@ over your paired connection." : {
 
     },
     "Skill" : {
@@ -7724,6 +7949,9 @@
 
     },
     "SSH" : {
+
+    },
+    "SSH Password" : {
 
     },
     "SSH port" : {
@@ -7855,6 +8083,12 @@
         }
       }
     },
+    "Stored in Keychain on this Mac and protected by Touch ID." : {
+
+    },
+    "Stored in Keychain on this Mac." : {
+
+    },
     "Subagent" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7907,6 +8141,9 @@
 
     },
     "Switch" : {
+
+    },
+    "Switch %@ account" : {
 
     },
     "Switch to horizontal scroll" : {
@@ -8003,6 +8240,38 @@
     "Test Connection" : {
 
     },
+    "The agent on %@ stopped with an error. Check that it is signed in on that runtime, then try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 에이전트가 오류로 중지되었습니다. 해당 런타임에 로그인되어 있는지 확인한 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的代理因错误停止。请确认它已在该运行时上登录，然后重试。"
+          }
+        }
+      }
+    },
+    "The agent was interrupted on %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 에이전트가 중단되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理在 %@ 上被中断。"
+          }
+        }
+      }
+    },
     "The attached image is refined with your message" : {
 
     },
@@ -8038,6 +8307,9 @@
 
     },
     "The model will load again when you send the next message." : {
+
+    },
+    "The password saved in Keychain was rejected by %@. You can sign in manually in Terminal or forget the saved password." : {
 
     },
     "The runtime restarts. Pairing, projects and conversations stay on the server." : {
@@ -8086,6 +8358,9 @@
     "Thinking level" : {
 
     },
+    "This account is configured on %@." : {
+
+    },
     "This app was deleted or has not synced yet." : {
 
     },
@@ -8129,6 +8404,22 @@
     "This Mac" : {
 
     },
+    "This message is too long for a remote runtime. Shorten it and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 메시지는 원격 런타임에 보내기에 너무 깁니다. 줄인 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此消息对远程运行时来说过长。请缩短后重试。"
+          }
+        }
+      }
+    },
     "This message will be removed from the conversation." : {
 
     },
@@ -8166,6 +8457,25 @@
     "This model speaks your message, or transcribes an attached audio file" : {
 
     },
+    "This name appears only on this device." : {
+
+    },
+    "This project isn’t set up on %@ yet. Select the model again to clone or link it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트가 아직 %@에 설정되지 않았습니다. 모델을 다시 선택하여 복제하거나 연결하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此项目尚未在 %@ 上设置。请重新选择模型以克隆或关联项目。"
+          }
+        }
+      }
+    },
     "This removes the prompt and its response from this thread. Generated files will remain on disk. This cannot be undone." : {
 
     },
@@ -8174,6 +8484,32 @@
     },
     "This runtime is no longer paired. Choose another machine in the toolbar." : {
 
+    },
+    "This runtime is no longer paired. Choose another model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 런타임은 더 이상 페어링되어 있지 않습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此运行时已不再配对。请选择其他模型。"
+          }
+        }
+      }
+    },
+    "This selects a separate %@ profile on %@. Choose Sign In after adding it. Existing conversations keep their original account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This selects a separate %1$@ profile on %2$@. Choose Sign In after adding it. Existing conversations keep their original account."
+          }
+        }
+      }
     },
     "This sends the name, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
 
@@ -8567,6 +8903,9 @@
     "Unlock your private key" : {
 
     },
+    "Unlocking saved password…" : {
+
+    },
     "Unpair" : {
 
     },
@@ -8597,13 +8936,29 @@
     "Update %@" : {
 
     },
+    "Update %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update %1$@ on %2$@?"
+          }
+        }
+      }
+    },
     "Update Now…" : {
 
     },
     "Update Runtime" : {
 
     },
+    "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {
+
+    },
     "Update the runtime on %@?" : {
+
+    },
+    "Update to %@" : {
 
     },
     "Update…" : {
@@ -8613,6 +8968,9 @@
 
     },
     "Updating %@…" : {
+
+    },
+    "Updating account…" : {
 
     },
     "Upgrade plan" : {
@@ -8702,7 +9060,16 @@
     "Use Add to create a project value." : {
 
     },
+    "Use Browser Sign-In" : {
+
+    },
     "Use default" : {
+
+    },
+    "Use Default Name" : {
+
+    },
+    "Use Device Code Instead" : {
 
     },
     "Use planner as host" : {
@@ -8900,6 +9267,9 @@
     "Voice (model default when empty)" : {
 
     },
+    "Waiting for %@…" : {
+
+    },
     "Waiting for answer" : {
       "localizations" : {
         "ko" : {
@@ -9072,6 +9442,12 @@
 
     },
     "You: %@" : {
+
+    },
+    "You’ll need to type the password the next time you connect to %@." : {
+
+    },
+    "You’ll need to type your password the next time you connect over SSH." : {
 
     },
     "Your answer" : {

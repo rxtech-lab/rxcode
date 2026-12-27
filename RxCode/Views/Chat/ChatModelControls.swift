@@ -21,6 +21,9 @@ struct ChatModelControls: View {
 
     @State private var isPresented = false
     @State private var choosingModel = false
+    /// The paired runtime shown in the popover. Nil shows this Mac.
+    @State private var machine: String?
+    @State private var checkingMachines = true
     @State private var accountSheet: AgentSettingsSheet?
     @State private var accountError: String?
 
@@ -51,6 +54,7 @@ struct ChatModelControls: View {
 
         Button {
             choosingModel = !hasControls
+            machine = selectedMachine
             isPresented = true
         } label: {
             HStack(spacing: 5) {
@@ -71,14 +75,19 @@ struct ChatModelControls: View {
         .accessibilityIdentifier("provider-model-menu")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 0) {
-                if ComposerAccountSection.supports(provider) {
-                    ComposerAccountSection(provider: provider, model: model) { sheet in
-                        isPresented = false
-                        if let sheet { accountSheet = sheet }
-                    } onError: { message in
-                        isPresented = false
-                        accountError = message
+                ComposerPopoverHeader(provider: provider, model: model, machines: machines, machine: Binding(
+                    get: { machine },
+                    set: { choice in
+                        machine = choice
+                        // The current model runs somewhere else, so ask for one that runs here.
+                        if choice != selectedMachine { choosingModel = true }
                     }
+                )) { sheet in
+                    isPresented = false
+                    if let sheet { accountSheet = sheet }
+                } onError: { message in
+                    isPresented = false
+                    accountError = message
                 }
                 if choosingModel || !hasControls {
                     modelList(provider: provider, model: model, canGoBack: hasControls)
@@ -89,6 +98,12 @@ struct ChatModelControls: View {
                         chooseModel: { choosingModel = true }
                     )
                 }
+            }
+            .task {
+                checkingMachines = true
+                await RemoteAgents.refresh()
+                checkingMachines = false
+                await RemoteAgents.loadModels()
             }
         }
         .agentSettingsSheets(sheet: $accountSheet, onMessage: { _ in }, onError: { accountError = $0 })
@@ -111,13 +126,26 @@ struct ChatModelControls: View {
         }
     }
 
+    private var machines: [RemoteAgents.Machine] {
+        appState.lockedStudioKind(in: windowState) == nil ? RemoteAgents.machines : []
+    }
+
+    private var selectedMachine: String? {
+        let (provider, model) = modelSelection
+        return provider == .remote ? RemoteAgentSelection(model)?.machineID : nil
+    }
+
     private func modelList(provider: AgentProvider, model: String, canGoBack: Bool) -> some View {
         let sections = appState.availableAgentModelSections(in: windowState).map {
             AgentModelSection(id: $0.id, title: $0.title, provider: $0.provider, iconURL: $0.iconURL, models: $0.models)
         }
         return ComposerModelList(
-            sections: sections, selectedKey: AgentModel.key(for: model, provider: provider),
-            goBack: canGoBack ? { choosingModel = false } : nil
+            sections: sections, remote: machines.first { $0.id == machine }, refreshing: checkingMachines,
+            selectedKey: AgentModel.key(for: model, provider: provider),
+            goBack: canGoBack ? {
+                machine = selectedMachine
+                choosingModel = false
+            } : nil
         ) { choice in
             appState.setSessionModel(choice.id, provider: choice.provider, in: windowState)
             choosingModel = false
@@ -130,15 +158,107 @@ struct ChatModelControls: View {
     }
 }
 
-private struct ComposerModelList: View {
+/// The account and the machine a chat runs on, above every page of the model popover.
+struct ComposerPopoverHeader: View {
+    let provider: AgentProvider
+    let model: String
+    let machines: [RemoteAgents.Machine]
+    @Binding var machine: String?
+    let present: (AgentSettingsSheet?) -> Void
+    let onError: (String) -> Void
+
+    private var remote: RemoteAgents.Machine? { machines.first { $0.id == machine } }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            // Accounts here belong to this Mac. A runtime keeps its own.
+            if remote == nil, ComposerAccountSection.supports(provider) {
+                ComposerAccountSection(provider: provider, model: model, present: present, onError: onError)
+                    .layoutPriority(1)
+            }
+            if !machines.isEmpty {
+                Spacer(minLength: 0)
+                // A long account name or warning leaves room for the icon only.
+                ViewThatFits(in: .horizontal) {
+                    machineMenu(showsName: true)
+                    machineMenu(showsName: false)
+                }
+                .padding(.top, 10)
+                .padding(.trailing, 12)
+            }
+        }
+        .frame(width: 278, alignment: .leading)
+    }
+
+    private func machineMenu(showsName: Bool) -> some View {
+        Menu {
+            Picker("Run on", selection: $machine) {
+                Label("This Mac", systemImage: "desktopcomputer").tag(nil as String?)
+                ForEach(machines) { machine in
+                    Label(machine.name, systemImage: "server.rack").tag(Optional(machine.id))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: remote == nil ? "desktopcomputer" : "server.rack")
+                if showsName {
+                    Text(verbatim: remote?.name ?? String(localized: "This Mac"))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: remote == nil ? 110 : 190)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(.primary.opacity(0.07), in: .capsule)
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose where the agent runs")
+        .accessibilityLabel("Run on")
+        .accessibilityValue(remote?.name ?? String(localized: "This Mac"))
+        .accessibilityIdentifier("composer-machine-menu")
+    }
+}
+
+struct ComposerModelList: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorSchemeContrast) private var contrast
-    let sections: [AgentModelSection]
+    private let allSections: [AgentModelSection]
+    /// The paired runtime whose agents are listed. Nil lists this Mac's.
+    private let remote: RemoteAgents.Machine?
+    private let refreshing: Bool
     let selectedKey: String
     let goBack: (() -> Void)?
     let select: (AgentModel) -> Void
     @State private var highlight: String?
     @FocusState private var focused: Bool
+
+    init(sections: [AgentModelSection], remote: RemoteAgents.Machine?, refreshing: Bool, selectedKey: String,
+         goBack: (() -> Void)?, select: @escaping (AgentModel) -> Void) {
+        allSections = sections
+        self.remote = remote
+        self.refreshing = refreshing
+        self.selectedKey = selectedKey
+        self.goBack = goBack
+        self.select = select
+    }
+
+    private var sections: [AgentModelSection] {
+        allSections.filter { section in
+            guard section.provider == .remote else { return remote == nil }
+            return remote != nil && RemoteAgentSelection(section.models.first?.id)?.machineID == remote?.id
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -152,67 +272,95 @@ private struct ComposerModelList: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(sections) { section in
-                            if section.id != sections.first?.id {
-                                Rectangle()
-                                    .fill(Color.primary.opacity(contrast == .increased ? 0.55 : 0.32))
-                                    .frame(height: 1)
-                                    .padding(.horizontal, 10)
-                                    .padding(.top, 8)
-                                    .accessibilityHidden(true)
-                            }
-                            HStack {
-                                if let url = section.iconURL { ACPIconView(url: url, size: 14) }
-                                Text(section.title).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                if section.provider == .flowcy, appState.isSignedIn {
-                                    Button("Reload Flowcy Models", systemImage: "arrow.clockwise") {
-                                        Task { await appState.refreshFlowcyModels() }
-                                    }
-                                    .labelStyle(.iconOnly)
-                                    .buttonStyle(.plain)
-                                    .disabled(appState.flowcyModelRequestID != nil)
-                                    .help(appState.flowcyModelError ?? "Refresh the model list from Flowcy.")
-                                }
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.top, 8)
-
-                            ForEach(section.models, id: \.key) { model in
-                                modelRow(model).id(model.key)
-                            }
-                        }
-                    }
-                }
-                .focusable()
-                .focusEffectDisabled()
-                .focused($focused)
-                .onAppear {
-                    focused = true
-                    proxy.scrollTo(selectedKey, anchor: .center)
-                }
-                .onKeyPress(keys: [.upArrow, .downArrow, .return]) { key in
-                    let models = sections.flatMap(\.models)
-                    guard !models.isEmpty else { return .ignored }
-                    let index = models.firstIndex { $0.key == (highlight ?? selectedKey) } ?? 0
-                    if key.key == .return {
-                        select(models[index])
-                    } else {
-                        let step = key.key == .upArrow ? -1 : 1
-                        let next = models[(index + step + models.count) % models.count].key
-                        highlight = next
-                        proxy.scrollTo(next)
-                    }
-                    return .handled
-                }
+            // Models from an earlier connection stay listed only while it is being checked.
+            if let remote, sections.isEmpty || (!remote.isConnected && !refreshing) {
+                unavailable(remote)
+            } else {
+                modelList.id(remote?.id)
             }
         }
         .padding(8)
         .frame(width: 278, height: 350)
+        .onChange(of: remote?.id) { highlight = nil }
+    }
+
+    @ViewBuilder private func unavailable(_ remote: RemoteAgents.Machine) -> some View {
+        Group {
+            if refreshing && !remote.isConnected {
+                ProgressView("Connecting…")
+            } else if remote.isConnected {
+                ContentUnavailableView("No agents available", systemImage: "server.rack",
+                    description: Text("Install an agent on \(remote.name) in Settings → Mobile, and allow this Mac to run it."))
+            } else {
+                ContentUnavailableView("Can’t reach \(remote.name)", systemImage: "wifi.slash",
+                    description: Text("Check that the runtime is online, then open this list again."))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var modelList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(sections) { section in
+                        if section.id != sections.first?.id {
+                            Rectangle()
+                                .fill(Color.primary.opacity(contrast == .increased ? 0.55 : 0.32))
+                                .frame(height: 1)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 8)
+                                .accessibilityHidden(true)
+                        }
+                        HStack {
+                            if let url = section.iconURL { ACPIconView(url: url, size: 14) }
+                            Text(section.title).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if RemoteAgents.isLoadingModels(for: section.models.first) {
+                                ProgressView().controlSize(.mini).accessibilityLabel("Loading models")
+                            }
+                            if section.provider == .flowcy, appState.isSignedIn {
+                                Button("Reload Flowcy Models", systemImage: "arrow.clockwise") {
+                                    Task { await appState.refreshFlowcyModels() }
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .disabled(appState.flowcyModelRequestID != nil)
+                                .help(appState.flowcyModelError ?? "Refresh the model list from Flowcy.")
+                            }
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 8)
+
+                        ForEach(section.models, id: \.key) { model in
+                            modelRow(model).id(model.key)
+                        }
+                    }
+                }
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onAppear {
+                focused = true
+                proxy.scrollTo(selectedKey, anchor: .center)
+            }
+            .onKeyPress(keys: [.upArrow, .downArrow, .return]) { key in
+                let models = sections.flatMap(\.models)
+                guard !models.isEmpty else { return .ignored }
+                let index = models.firstIndex { $0.key == (highlight ?? selectedKey) } ?? 0
+                if key.key == .return {
+                    select(models[index])
+                } else {
+                    let step = key.key == .upArrow ? -1 : 1
+                    let next = models[(index + step + models.count) % models.count].key
+                    highlight = next
+                    proxy.scrollTo(next)
+                }
+                return .handled
+            }
+        }
     }
 
     private func modelRow(_ model: AgentModel) -> some View {
@@ -240,7 +388,7 @@ private struct ComposerModelList: View {
     }
 }
 
-private struct ThinkingLevelPicker: View {
+struct ThinkingLevelPicker: View {
     let modelTitle: String
     let levels: [ReasoningLevel]
     @Binding var selection: String?

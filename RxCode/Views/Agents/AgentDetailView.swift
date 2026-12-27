@@ -1,4 +1,5 @@
 import AgentManagementUI
+import RxAgentClients
 import RxAgentManagement
 import RxCodeChatKit
 import RxCodeCore
@@ -84,6 +85,16 @@ struct AgentDetailView: View {
         return agent.managedAgent(operations: ops)
     }
 
+    /// Remote runtimes identify ACP clients by registry ID, never the Mac's profile UUID.
+    private var runtimeConfig: TaskAgentConfig {
+        var config = state.resolvedAgentConfig(agent)
+        if config.provider == .acp, let parts = state.acpSelectionParts(for: config.model),
+           let id = state.agentClientManager.profiles.first(where: { $0.id == parts.clientId })?.installation.registryID {
+            config.model = id + "::" + parts.model
+        }
+        return config
+    }
+
     private var header: some View {
         let activity = state.agentActivity(agent.id)
         return DesktopAgentHeader(agent: managed, sidebarVisible: $sidebarVisible,
@@ -95,7 +106,7 @@ struct AgentDetailView: View {
                                       if feature == .events { return state.followedEventCount(agent.id) }
                                       return AgentDetailTab(rawValue: feature.rawValue).flatMap(badge) ?? 0
                                   }) {
-            RuntimeDestinationPicker(agent: agent, config: state.resolvedAgentConfig(agent))
+            RuntimeDestinationPicker(agent: agent, config: runtimeConfig)
             AgentActivityPill(activity: activity)
         }
         .sheet(isPresented: $showsEmail) {

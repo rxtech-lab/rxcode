@@ -163,6 +163,8 @@ extension AppState {
                 }
                 // Client disabled or removed; fall through to the summarization settings.
                 logger.warning("ACP client for PR generation is unavailable; using summarization settings")
+            case .remote:
+                break // No one-shot replies; use the summarization settings.
             case .flowcy, .localAgent:
                 let prompt = OpenAISummarizationService.pullRequestPrompt(briefing: briefing, branch: branch)
                 do {

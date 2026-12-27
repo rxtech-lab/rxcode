@@ -115,12 +115,16 @@ private struct InspectorChatContent: View {
         }, inputAccessory: {
             EmptyView()
         }, aboveInputAccessory: {
-            PermissionQueueBanner()
+            VStack(spacing: 8) {
+                AgentConfirmationBanner()
+                PermissionQueueBanner()
+            }
         }, statusAccessory: {
             EmptyView()
         })
         .environment(\.showsTranscriptMessageSlider, false)
         .modifier(ChatDetailModifiers())
+        .agentPromptUI(scopedToSession: true)
         .environment(session.window)
         .environment(session.bridge)
     }

@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import AgentManagementUI
 import RxAgentClients
 import RxAgentCore
@@ -82,7 +83,6 @@ struct ComposerAccountSection: View {
                             attentionChip(readiness, clientID: clientID)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 10)
                     .padding(.horizontal, 12)
                 }
@@ -195,10 +195,12 @@ struct ComposerAccountSection: View {
                 Text(info.action)
                     .foregroundStyle(info.tint)
                     .lineLimit(1)
+                    .layoutPriority(1)
             }
         }
         .buttonStyle(.plain)
-        .fixedSize()
+        // The title shortens when the machine menu shares the row.
+        .fixedSize(horizontal: false, vertical: true)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(clientName)

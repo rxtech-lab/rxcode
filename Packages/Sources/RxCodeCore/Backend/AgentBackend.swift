@@ -27,6 +27,8 @@ public struct BackendSendRequest: Sendable {
     public var hasFallbackModel = false
     /// Explicit per-turn speed choice. Nil leaves provider configuration untouched.
     public var fastMode: Bool? = nil
+    /// The project a remote runtime resolves to its own working copy.
+    public var projectID: UUID? = nil
     public let images: [Image]
     public let streamId: UUID
     public let prompt: String

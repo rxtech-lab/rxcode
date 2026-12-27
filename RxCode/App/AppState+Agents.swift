@@ -24,6 +24,7 @@ extension AppState {
             return backend
         case .localAgent: return localAgentBackend
         case .flowcy: return flowcyCloudBackend.sdkBackend
+        case .remote: return remoteRuntimeBackend
         }
     }
 

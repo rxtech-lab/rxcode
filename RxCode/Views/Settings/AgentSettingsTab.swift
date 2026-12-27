@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import AgentManagementUI
 import RxAgentClients
 import RxAgentCore

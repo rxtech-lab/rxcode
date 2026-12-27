@@ -351,25 +351,9 @@ struct MainView: View {
                 ScheduledTasksView()
             } else if windowState.selectedProject != nil {
                 VStack(spacing: 0) {
-                    ChatView(leadingInputAccessory: {
-                        ChatModelControls()
-                    }, inputAccessory: {
-                        EmptyView()
-                    }, bottomAccessory: {
-                        PromptSuggestionStrip()
-                    }, aboveInputAccessory: {
-                        VStack(spacing: 8) {
-                            AgentConfirmationBanner()
-                            PermissionQueueBanner()
-                            ComputerUsePreviewBanner()
-                            ThreadComposerBanner()
-                            HookBannerHost(surface: .newProject, position: .aboveInputBox)
-                        }
-                    }, composerFooter: {
-                        ComposerContextFooter()
-                    }, statusAccessory: {
-                        ThreadUsageStatusAccessory()
-                    })
+                    ThreadChatView {
+                        HookBannerHost(surface: .newProject, position: .aboveInputBox)
+                    }
                 }
                 .modifier(ChatDetailModifiers())
                 .task(id: newChatHookKey) {

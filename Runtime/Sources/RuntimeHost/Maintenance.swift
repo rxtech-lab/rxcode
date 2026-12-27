@@ -9,7 +9,7 @@ extension Runtime {
 
     func checkIdle() throws {
         sweep()
-        guard !installing, cloning.isEmpty, streams.isEmpty,
+        guard !installing, logins.isEmpty, cloning.isEmpty, streams.isEmpty,
             (invitation?.expires ?? .distantPast) <= Date(),
             !runs.values.contains(where: { $0.phase.active })
         else { throw RuntimeFailure("Runtime is busy") }

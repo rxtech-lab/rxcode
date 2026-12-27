@@ -91,7 +91,7 @@ public struct ExecutionMachines: View {
             }
         }
         .sheet(item: $selected) { machine in
-            MachineView(machine: machine, terminal: terminal)
+            MachineView(initialMachine: machine, terminal: terminal)
         }
         .sheet(isPresented: $adding) {
             NavigationStack {
@@ -338,7 +338,7 @@ public struct RuntimeDestinationPicker: View {
                 Label("Run on", systemImage: "desktopcomputer")
             }
             .sheet(item: $selected) { machine in
-                MachineView(machine: machine, profile: agent, config: config, project: project, task: task)
+                MachineView(initialMachine: machine, profile: agent, config: config, project: project, task: task)
             }
         }
     }

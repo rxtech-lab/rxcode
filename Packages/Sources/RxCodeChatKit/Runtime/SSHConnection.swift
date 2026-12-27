@@ -85,6 +85,26 @@
         var address: String {
             (user.isEmpty ? "" : user + "@") + host + (port > 0 ? ":\(port)" : "")
         }
+        /// Canonical Keychain account identifier for this SSH destination.
+        static func passwordAccount(host: String, port: Int?, user: String?) -> String? {
+            let normalizedHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !normalizedHost.isEmpty else { return nil }
+            let normalizedUser = (user ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectivePort = (port ?? 0) > 0 ? port! : 22
+            return "\(normalizedUser)@\(normalizedHost):\(effectivePort)"
+        }
+        var passwordAccount: String {
+            Self.passwordAccount(host: host, port: port, user: user)
+                ?? "\(user)@\(host.lowercased()):\(port > 0 ? port : 22)"
+        }
+        /// Arguments for opening an interactive terminal over this signed-in ControlMaster.
+        var terminalArguments: [String] {
+            [
+                "-o", "StrictHostKeyChecking=yes", "-o", "ControlMaster=no",
+                "-o", "ControlPath=\(socket)", "-o", "ForwardAgent=no",
+                "-o", "ClearAllForwardings=yes",
+            ] + (port > 0 ? ["-p", String(port)] : []) + (user.isEmpty ? [] : ["-l", user]) + ["--", host]
+        }
         /// Lets a local agent run commands over this signed-in connection. Once it
         /// closes, the disabled proxy stops SSH from connecting with other credentials.
         var agentCommand: [String] {
@@ -162,13 +182,30 @@
             }
         }
 
+        /// Without lingering, systemd stops the runtime seconds after the last logout
+        /// and doesn't start it at boot. Returns whether it is on.
+        func enableLingering() async -> Bool {
+            (try? await command(Self.lingerScript)) == "on"
+        }
+
+        /// Most systems let users change this for themselves. Otherwise it needs
+        /// sudo, which is only used when it doesn't ask for a password.
+        static let lingerScript = """
+            user=$(id -un)
+            on() { test -e "/var/lib/systemd/linger/$user"; }
+            on || timeout 10 loginctl --no-ask-password enable-linger </dev/null >/dev/null 2>&1 || true
+            on || timeout 10 sudo -n loginctl enable-linger "$user" </dev/null >/dev/null 2>&1 || true
+            if on; then echo on; else echo off; fi
+            """
+
         static func installScript(digest: String) -> String {
             """
             set -eu
             umask 077
             cli="$HOME/.local/bin/rxcode"
             base="$HOME/.local/lib/rxcode"
-            dir=$(mktemp -d)
+            # Some servers don't allow programs to run from /tmp.
+            dir=$(mktemp -d "$HOME/.rxcode-install.XXXXXX")
             paused=
             finish() {
                 if [ -n "$paused" ]; then "$cli" resume >/dev/null 2>&1 || true; fi

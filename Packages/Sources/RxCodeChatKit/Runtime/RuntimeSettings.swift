@@ -97,22 +97,27 @@ struct RemoteConfiguration: View {
             remove: { resource in
                 run(.removeResource(resource.id), activity: "Removing \(resource.name)…", notice: "\(resource.name) removed")
             },
-            install: { provider in
+            account: { provider, action in
+                run(.account(provider, action), activity: "Updating account…", notice: "Account selected")
+            },
+            install: { provider, version in
                 let installer = RuntimeInstaller(
                     machine: machine.name,
                     installed: directory.statuses[machine.id]?.installed.contains(provider) == true,
                     request: { try await directory.request($0, on: machine) })
                 run(activity: "Installing \(provider.name)…", notice: "\(provider.name) is up to date") {
-                    try await installer.install(provider)
+                    try await installer.install(provider, version: version)
                 }
             }
         )
         .disabled(activity != nil)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Reload", systemImage: "arrow.clockwise") { Task { await reload() } }
-                    .help("Reload")
-                    .disabled(phase == .loading || activity != nil)
+                if kind != nil || directory.statuses[machine.id]?.clients == nil {
+                    Button("Reload", systemImage: "arrow.clockwise") { Task { await reload() } }
+                        .help("Reload")
+                        .disabled(phase == .loading || activity != nil)
+                }
                 if let kind {
                     Button(kind == .skill ? "Add Skill…" : "Add MCP Server…", systemImage: "plus", action: add)
                         .help(kind == .skill ? "Add Skill…" : "Add MCP Server…")
@@ -198,7 +203,8 @@ struct RemoteConfigurationContent: View {
     var add: () -> Void = {}
     var edit: (RuntimeResource) -> Void = { _ in }
     var remove: (RuntimeResource) -> Void = { _ in }
-    var install: (RuntimeProvider) -> Void = { _ in }
+    var account: (RuntimeProvider, RuntimeAccountAction) -> Void = { _, _ in }
+    var install: (RuntimeProvider, String?) -> Void = { _, _ in }
     @State private var removing: RuntimeResource?
     @State private var installing: RuntimeProvider?
 
@@ -217,7 +223,7 @@ struct RemoteConfigurationContent: View {
                 isPresented: Binding(get: { installing != nil }, set: { if !$0 { installing = nil } }),
                 titleVisibility: .visible, presenting: installing
             ) { provider in
-                Button("Install") { install(provider) }
+                Button("Install") { install(provider, nil) }
             }
     }
 
@@ -240,7 +246,12 @@ struct RemoteConfigurationContent: View {
             if let kind {
                 if resources.isEmpty { empty(kind) } else { list(kind) }
             } else {
-                providers
+                if let status, let clients = status.clients {
+                    RuntimeClientsView(machine: machine, clients: clients, architecture: status.architecture,
+                        installing: status.installation?.finished == false, reload: retry, account: account, install: install)
+                } else {
+                    providers
+                }
             }
         }
     }
@@ -273,7 +284,7 @@ struct RemoteConfigurationContent: View {
             } header: {
                 Text("Coding Agents")
             } footer: {
-                Text("Sign in on \(machine.name) using the provider CLI. Credentials stay on that machine.")
+                Text("Update the runtime on \(machine.name) to enable paired sign-in, account switching and the ACP registry.")
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -331,7 +342,7 @@ struct RemoteConfigurationContent: View {
 }
 
 /// Uses the app's provider artwork, with a symbol where the app has none.
-private struct ProviderIcon: View {
+struct ProviderIcon: View {
     let provider: RuntimeProvider
 
     var body: some View {
@@ -353,7 +364,7 @@ private struct ProviderIcon: View {
         switch provider {
         case .codex: name = "CodexProvider"
         case .claude: name = "ClaudeProvider"
-        case .opencode: return nil
+        case .opencode, .acp: return nil
         }
         #if os(macOS)
             return NSImage(named: name).map(Image.init(nsImage:))
@@ -374,7 +385,7 @@ private struct ResourceEditor: View {
                 Section(machine.name) {
                     TextField("Name", text: $item.name)
                     Picker("Provider", selection: $item.provider) {
-                        ForEach(RuntimeProvider.allCases, id: \.self) { Text($0.name).tag($0) }
+                        ForEach(RuntimeDirectory.shared.statuses[machine.id]?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { Text($0.name).tag($0) }
                     }
                     Toggle("Enabled", isOn: $item.enabled)
                 }

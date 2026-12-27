@@ -19,6 +19,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../Runtime"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.13.0"),
         .package(url: "https://github.com/rxtech-lab/RxAttachmentField.git", from: "0.1.0"),
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
         .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.9.2"),
@@ -53,6 +54,7 @@ let package = Package(
         .target(
             name: "RxCodeChatKit",
             dependencies: [
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "RxMobilePairing", package: "RxMobileBridge"),
                 .product(name: "RxMobilePairingUI", package: "RxMobileBridge"),
@@ -112,6 +114,7 @@ let package = Package(
                 "RxCodeChatKit",
                 "RxCodeCore",
                 .product(name: "RuntimeProtocol", package: "Runtime"),
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "ViewInspector", package: "ViewInspector"),
             ],
             path: "Tests/RxCodeChatKitTests"

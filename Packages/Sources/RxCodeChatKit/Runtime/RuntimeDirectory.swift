@@ -7,11 +7,44 @@ nonisolated struct ExecutionMachine: Codable, Identifiable, Sendable {
     let id: String
     let direct: URL?
     let relay: URL?
-    var name: String
+    var hostName: String
+    var customName: String?
+    var name: String { customName ?? hostName }
     var lastContact: Date?
     var sshHost: String?
     var sshPort: Int?
     var sshUser: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, direct, relay, hostName = "name", customName, lastContact, sshHost, sshPort, sshUser
+    }
+
+    init(
+        id: String, direct: URL?, relay: URL?, name: String, lastContact: Date? = nil,
+        sshHost: String? = nil, sshPort: Int? = nil, sshUser: String? = nil
+    ) {
+        self.id = id
+        self.direct = direct
+        self.relay = relay
+        hostName = name
+        self.lastContact = lastContact
+        self.sshHost = sshHost
+        self.sshPort = sshPort
+        self.sshUser = sshUser
+    }
+
+    #if os(macOS)
+        var sshPasswordAccount: String? {
+            guard let sshHost else { return nil }
+            return SSHConnection.passwordAccount(host: sshHost, port: sshPort, user: sshUser)
+        }
+    #endif
+}
+
+/// The Git host refused the runtime, so cloning needs a sign-in first.
+nonisolated struct GitAccessRequired: LocalizedError {
+    let access: RuntimeGitAccess
+    var errorDescription: String? { "\(access.host) refused access to this repository." }
 }
 
 /// A separate relay address per runtime prevents a connection from evicting
@@ -57,10 +90,7 @@ private actor RuntimeConnection {
         let requests = pending
         pending.removeAll()
         for callback in requests.values {
-            callback.resume(
-                throwing: URLError(
-                    .networkConnectionLost,
-                    userInfo: [NSLocalizedDescriptionKey: "The connection to \(machine.name) was lost. Try again."]))
+            callback.resume(throwing: URLError(.networkConnectionLost))
         }
     }
 
@@ -100,13 +130,7 @@ private actor RuntimeConnection {
                     return
                 }
                 try? await Task.sleep(for: .seconds(timeout))
-                pending.removeValue(forKey: id)?.resume(
-                    throwing: URLError(
-                        .timedOut,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "\(machine.name) didn't respond in time. Check that it is online, then try again."
-                        ]))
+                pending.removeValue(forKey: id)?.resume(throwing: URLError(.timedOut))
             }
         }
         return (reply, "Encrypted relay")
@@ -122,8 +146,11 @@ final class RuntimeDirectory {
     private(set) var routes: [String: String] = [:]
     @ObservationIgnored private var connections: [String: RuntimeConnection] = [:]
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.storage) {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.storage) {
             machines = (try? JSONDecoder().decode([ExecutionMachine].self, from: data)) ?? []
         }
     }
@@ -145,9 +172,21 @@ final class RuntimeDirectory {
         let route: String
         do { (reply, route) = try await connection.send(command) } catch {
             if !Task.isCancelled { routes[machine.id] = nil }
-            throw error
+            // The cached connection may predate a rename.
+            guard let failure = error as? URLError else { throw error }
+            let name = machines.first { $0.id == machine.id }?.name ?? machine.name
+            let message: String
+            switch failure.code {
+            case .networkConnectionLost:
+                message = "The connection to \(name) was lost. Try again."
+            case .timedOut:
+                message = "\(name) didn't respond in time. Check that it is online, then try again."
+            default: throw error
+            }
+            throw URLError(failure.code, userInfo: [NSLocalizedDescriptionKey: message])
         }
         guard connections[machine.id] === connection else { throw CancellationError() }
+        if let access = reply.gitAccess { throw GitAccessRequired(access: access) }
         if let error = reply.error { throw RuntimeFailure(error) }
         routes[machine.id] = route
         if let status = reply.status { statuses[machine.id] = status }
@@ -157,13 +196,34 @@ final class RuntimeDirectory {
     func refresh(_ machine: ExecutionMachine) async throws {
         let response = try await request(.status, on: machine)
         guard let status = response.status else { throw RuntimeFailure("Missing runtime status") }
+        try recordContact(with: machine, hostName: status.name)
+    }
+
+    func recordContact(with machine: ExecutionMachine, hostName: String) throws {
         var updated = machine
-        updated.name = status.name
+        // A refresh can finish after a rename or reset, even during pairing.
+        updated.customName = machines.first { $0.id == machine.id }?.customName
+        updated.hostName = hostName
         updated.lastContact = Date()
-        machines.removeAll { $0.id == updated.id }
-        machines.append(updated)
-        machines.sort { $0.name < $1.name }
-        UserDefaults.standard.set(try JSONEncoder().encode(machines), forKey: Self.storage)
+        try save(updated)
+    }
+
+    func rename(_ id: String, to name: String) throws {
+        guard var machine = machines.first(where: { $0.id == id }) else {
+            throw RuntimeFailure("This runtime is no longer paired.")
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw RuntimeFailure("Enter a runtime name.") }
+        machine.customName = trimmed == machine.hostName ? nil : trimmed
+        try save(machine)
+    }
+
+    private func save(_ machine: ExecutionMachine) throws {
+        var updated = machines.filter { $0.id != machine.id }
+        updated.append(machine)
+        updated.sort { $0.name < $1.name }
+        defaults.set(try JSONEncoder().encode(updated), forKey: Self.storage)
+        machines = updated
     }
 
     func forget(_ machine: ExecutionMachine) async throws {
@@ -171,8 +231,15 @@ final class RuntimeDirectory {
         _ = try await request(.revoke(key.id), on: machine)
         await connections.removeValue(forKey: machine.id)?.close()
         machines.removeAll { $0.id == machine.id }
+        #if os(macOS)
+            if let account = machine.sshPasswordAccount,
+                !machines.contains(where: { $0.sshPasswordAccount == account })
+            {
+                KeychainSSHPasswordStore.shared.delete(for: account)
+            }
+        #endif
         routes[machine.id] = nil
         statuses[machine.id] = nil
-        UserDefaults.standard.set(try JSONEncoder().encode(machines), forKey: Self.storage)
+        defaults.set(try JSONEncoder().encode(machines), forKey: Self.storage)
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Agent confirmations and interactive views share one sheet presentation.
 struct AgentPromptUIModifier: ViewModifier {
+    var scopedToSession = false
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
 
@@ -21,31 +22,52 @@ struct AgentPromptUIModifier: ViewModifier {
         }
     }
 
+    private var hostsChat: Bool {
+        scopedToSession || (windowState.generalRoute?.hostsChat ?? true)
+    }
+
     private var presentedPrompt: Prompt? {
-        if (windowState.generalRoute?.hostsChat ?? true),
-           let confirmation = appState.agentConfirmations(forSession: windowState.currentSessionId ?? windowState.newSessionKey).first,
+        let sessionKey = appState.resolveCurrentSessionId(windowState.currentSessionId ?? windowState.newSessionKey)
+        if hostsChat,
+           let confirmation = appState.agentConfirmations(forSession: sessionKey).first,
            !confirmation.isMinimized {
             return .confirmation(confirmation)
         }
-        let sessionKey = appState.resolveCurrentSessionId(windowState.currentSessionId ?? windowState.newSessionKey)
-        if (windowState.generalRoute?.hostsChat ?? true),
+        if hostsChat,
            let request = appState.extensionEnablementRequests.first(where: {
                appState.resolveCurrentSessionId($0.sessionKey) == sessionKey
            }) {
             return .enableExtension(request)
         }
-        return appState.agentPrompts.dialogs.first(where: { !$0.isPetPresentation }).map { .dialog($0) }
+        if scopedToSession {
+            return appState.agentPrompts.dialogs.first(where: {
+                !$0.isPetPresentation && appState.resolveCurrentSessionId($0.sessionKey) == sessionKey
+            }).map { .dialog($0) }
+        }
+        return appState.agentPrompts.dialogs.first(where: { dialog in
+            guard !dialog.isPetPresentation else { return false }
+            let dialogSession = appState.resolveCurrentSessionId(dialog.sessionKey)
+            if dialogSession == sessionKey { return true }
+            return !appState.registeredWindows().contains { candidate in
+                candidate !== windowState
+                    && appState.resolveCurrentSessionId(candidate.currentSessionId ?? candidate.newSessionKey) == dialogSession
+            }
+        }).map { .dialog($0) }
     }
 
     func body(content: Content) -> some View {
         let prompt = presentedPrompt
         content
             .jsonUIMiniAppPresentation()
-            .background(WindowAttentionBadge(attention: appState.windowAttention(in: windowState)))
-            .sheet(item: Binding(
-                get: { presentedPrompt },
-                set: { value in
-                    guard value == nil, let prompt else { return }
+            .background {
+                if !scopedToSession {
+                    WindowAttentionBadge(attention: appState.windowAttention(in: windowState))
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { prompt != nil },
+                set: { isPresented in
+                    guard !isPresented, let prompt else { return }
                     switch prompt {
                     case .confirmation(let confirmation):
                         appState.setAgentConfirmationMinimized(id: confirmation.id, minimized: true)
@@ -55,28 +77,35 @@ struct AgentPromptUIModifier: ViewModifier {
                         appState.dismissAgentUIDialog(id: dialog.id)
                     }
                 }
-            )) { prompt in
-                switch prompt {
-                case .confirmation(let confirmation):
-                    AgentConfirmationSheet(confirmation: confirmation)
-                        .environment(windowState)
-                case .enableExtension(let request):
-                    NavigationStack {
-                        SystemExtensionBrowser()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .navigationTitle("Enable \(request.name)")
-                            .toolbar {
-                                Button("Cancel") {
-                                    appState.extensionEnablementRequests.removeAll { $0.id == request.id }
-                                }
-                                .keyboardShortcut(.cancelAction)
+            )) {
+                if let prompt = presentedPrompt {
+                    Group {
+                        switch prompt {
+                        case .confirmation(let confirmation):
+                            AgentConfirmationSheet(confirmation: confirmation)
+                                .environment(appState)
+                                .environment(windowState)
+                        case .enableExtension(let request):
+                            NavigationStack {
+                                SystemExtensionBrowser()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .navigationTitle("Enable \(request.name)")
+                                    .toolbar {
+                                        Button("Cancel") {
+                                            appState.extensionEnablementRequests.removeAll { $0.id == request.id }
+                                        }
+                                        .keyboardShortcut(.cancelAction)
+                                    }
                             }
+                            .environment(appState)
+                            .frame(minWidth: 540, minHeight: 480)
+                        case .dialog(let dialog):
+                            AgentUIDialogSheet(dialog: dialog) {
+                                appState.dismissAgentUIDialog(id: dialog.id)
+                            }
+                        }
                     }
-                    .frame(minWidth: 540, minHeight: 480)
-                case .dialog(let dialog):
-                    AgentUIDialogSheet(dialog: dialog) {
-                        appState.dismissAgentUIDialog(id: dialog.id)
-                    }
+                    .id(prompt.id)
                 }
             }
             .environment(\.openJSONUIDialog) { payload in
@@ -196,5 +225,7 @@ private struct AgentUIDialogSheet: View {
 
 extension View {
     /// Attach the agent confirmation and UI dialog sheets.
-    func agentPromptUI() -> some View { modifier(AgentPromptUIModifier()) }
+    func agentPromptUI(scopedToSession: Bool = false) -> some View {
+        modifier(AgentPromptUIModifier(scopedToSession: scopedToSession))
+    }
 }

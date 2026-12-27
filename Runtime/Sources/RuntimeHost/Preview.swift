@@ -13,6 +13,7 @@ final class PreviewStream {
     let owner: String
     let port: UInt16
     let fd: Int32
+    private var connecting: Bool
     var next = 0
     var buffered = Data()
     var lastUsed = Date()
@@ -44,6 +45,7 @@ final class PreviewStream {
             close(sock)
             throw RuntimeFailure("Preview unavailable")
         }
+        connecting = connected != 0
         fd = sock
     }
     deinit { close(fd) }
@@ -55,6 +57,14 @@ final class PreviewStream {
         next += 1
         lastUsed = .now
         buffered.append(data)
+        if connecting {
+            // A nonblocking connect can still be pending on the first exchange.
+            var event = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            let ready = poll(&event, 1, 0)
+            if ready == 0 || (ready < 0 && errno == EINTR) { return Data() }
+            guard ready > 0, event.revents & Int16(POLLERR | POLLHUP | POLLNVAL) == 0 else { return nil }
+            connecting = false
+        }
         if !buffered.isEmpty {
             let count = buffered.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }
             if count > 0 {
@@ -85,6 +95,9 @@ extension Runtime {
     }
 
     func sweep() {
+        logins = logins.filter { _, login in
+            state.devices[login.owner]?.contains(.agents) == true && login.expires > Date()
+        }
         shares = shares.filter { $0.value > Date() }
         streams = streams.filter { _, stream in
             shares[stream.port] != nil && state.devices[stream.owner]?.contains(.previews) == true

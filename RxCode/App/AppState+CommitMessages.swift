@@ -30,6 +30,8 @@ extension AppState {
             raw = await acp.generatePlainResponse(
                 prompt: prompt, model: selection.model.isEmpty ? nil : selection.model, spec: client, cwd: cwd
             )
+        case .remote:
+            return await generateCommitMessage(diff: diff, stat: stat, fileSummary: fileSummary)
         case .flowcy:
             raw = try await flowcyCloudBackend.reply(model: model.id, prompt: prompt)
         case .localAgent:

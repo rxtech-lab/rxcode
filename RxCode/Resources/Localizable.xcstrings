@@ -4745,6 +4745,9 @@
     "An agent messages you directly, passes on a helper's approval, or can't place a call." : {
 
     },
+    "An agent on this Mac installs them as %@, using sudo if it doesn't need a password. It never sees your password or key, and its access ends when you close the chat window." : {
+
+    },
     "An agent proposed this scheduled task from chat. Review it, then add it or cancel." : {
       "localizations" : {
         "ko" : {
@@ -6756,6 +6759,9 @@
         }
       }
     },
+    "Builds Go projects" : {
+
+    },
     "Built-in" : {
 
     },
@@ -6882,6 +6888,22 @@
     },
     "Call Voice" : {
 
+    },
+    "Can’t reach %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 연결할 수 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接 %@"
+          }
+        }
+      }
     },
     "Can’t read Chrome profiles" : {
 
@@ -7198,6 +7220,22 @@
     "Check out after creating" : {
 
     },
+    "Check that the runtime is online, then open this list again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "런타임이 온라인인지 확인한 후 이 목록을 다시 여세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认运行时在线，然后重新打开此列表。"
+          }
+        }
+      }
+    },
     "Check the scheme and container path." : {
       "localizations" : {
         "ko" : {
@@ -7264,6 +7302,9 @@
 
     },
     "Checking tag…" : {
+
+    },
+    "Checking the tools on %@" : {
 
     },
     "Checking threads…" : {
@@ -7652,6 +7693,22 @@
     },
     "Choose what each agent hears about, such as a task moving to Done." : {
 
+    },
+    "Choose where the agent runs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트를 실행할 위치 선택"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择代理的运行位置"
+          }
+        }
+      }
     },
     "Choose which branches to show briefings for." : {
       "extractionState" : "stale",
@@ -12592,6 +12649,12 @@
         }
       }
     },
+    "Developer Tools" : {
+
+    },
+    "Developer Tools — %@" : {
+
+    },
     "Device" : {
 
     },
@@ -15364,6 +15427,22 @@
         }
       }
     },
+    "Files attached on this Mac can’t be sent to a remote runtime yet. Remove them and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 첨부한 파일은 아직 원격 런타임으로 보낼 수 없습니다. 제거한 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法将此 Mac 上附加的文件发送到远程运行时。请移除后重试。"
+          }
+        }
+      }
+    },
     "Files pasted or dropped into the description are listed here and sent to the agent with the task." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17871,6 +17950,22 @@
         }
       }
     },
+    "Install an agent on %@ in Settings → Mobile, and allow this Mac to run it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 → 모바일에서 %@에 에이전트를 설치하고 이 Mac의 실행을 허용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“设置 → 移动设备”中为 %@ 安装代理，并允许此 Mac 运行它。"
+          }
+        }
+      }
+    },
     "Install an extension from Marketplace or create one in a project chat." : {
 
     },
@@ -17900,6 +17995,9 @@
 
     },
     "Install Client…" : {
+
+    },
+    "Install developer tools on %@" : {
 
     },
     "Install DOCS_UPLOAD_TOKEN secret" : {
@@ -18055,6 +18153,9 @@
     "Installation Failed" : {
 
     },
+    "Installation progress" : {
+
+    },
     "installed" : {
       "localizations" : {
         "ko" : {
@@ -18183,6 +18284,9 @@
           }
         }
       }
+    },
+    "Installing tools on %@" : {
+
     },
     "Installing..." : {
       "localizations" : {
@@ -19821,6 +19925,9 @@
     "Looked up on the next run" : {
 
     },
+    "Looking at the server…" : {
+
+    },
     "Looking for a local HTTP service…" : {
 
     },
@@ -21368,6 +21475,9 @@
     "Namespaces use up to 63 lowercase letters, digits or hyphens." : {
 
     },
+    "Needed to install Codex, Claude Code and OpenCode" : {
+
+    },
     "Needs approval" : {
 
     },
@@ -22112,6 +22222,22 @@
     },
     "No Agents" : {
 
+    },
+    "No agents available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능한 에이전트 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的代理"
+          }
+        }
+      }
     },
     "No agents match “%@”." : {
       "extractionState" : "stale",
@@ -23986,10 +24112,16 @@
     "Not installed in /Applications" : {
 
     },
+    "Not installed on %@" : {
+
+    },
     "Not now" : {
 
     },
     "Not Now" : {
+
+    },
+    "Not ready yet: %@" : {
 
     },
     "Not sent" : {
@@ -24019,6 +24151,9 @@
       }
     },
     "Not specified" : {
+
+    },
+    "Not started" : {
 
     },
     "Not yet managed" : {
@@ -28115,6 +28250,39 @@
     "Remote port" : {
 
     },
+    "Remote Runtime" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时"
+          }
+        }
+      }
+    },
+    "Remote runtimes don’t support Plan mode. Turn it off or choose a model on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임은 계획 모드를 지원하지 않습니다. 계획 모드를 끄거나 이 Mac의 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时不支持计划模式。请关闭计划模式，或选择此 Mac 上的模型。"
+          }
+        }
+      }
+    },
     "Remote target" : {
 
     },
@@ -28776,6 +28944,9 @@
 
     },
     "Reply and Notification Voice" : {
+
+    },
+    "Reply to Agent" : {
 
     },
     "Repo Setup" : {
@@ -29760,6 +29931,22 @@
         }
       }
     },
+    "Run on" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 위치"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行位置"
+          }
+        }
+      }
+    },
     "Run Once" : {
 
     },
@@ -29831,6 +30018,9 @@
           }
         }
       }
+    },
+    "Running each tool on the server…" : {
+
     },
     "Running on %@" : {
 
@@ -29935,6 +30125,12 @@
         }
       }
     },
+    "Runs and builds JavaScript projects" : {
+
+    },
+    "Runs containers. Needs administrator access" : {
+
+    },
     "Runs on this Mac with Apple Intelligence." : {
       "localizations" : {
         "ko" : {
@@ -30017,6 +30213,9 @@
       }
     },
     "Runs open-weight models from Hugging Face on this Mac, with opencode-style tools." : {
+
+    },
+    "Runs scripts and creates environments" : {
 
     },
     "Runs when streaming stops. Its output is shown and saved with the thread. If the command exits non-zero, its output is sent back to the agent to continue (up to 3 times)." : {
@@ -32658,6 +32857,9 @@
         }
       }
     },
+    "Show Conversation" : {
+
+    },
     "Show current project only" : {
       "localizations" : {
         "en" : {
@@ -32868,6 +33070,9 @@
 
     },
     "Show Preview" : {
+
+    },
+    "Show Progress" : {
 
     },
     "Show QR code" : {
@@ -34318,6 +34523,9 @@
     "Stop Forwarding" : {
 
     },
+    "Stop installing?" : {
+
+    },
     "Stop Listening" : {
 
     },
@@ -35398,6 +35606,9 @@
     "That display is not connected." : {
 
     },
+    "The agent couldn't start." : {
+
+    },
     "The agent didn't return a valid branch name. Try again or enter a name manually." : {
 
     },
@@ -35501,7 +35712,7 @@
         }
       }
     },
-    "The agent runs commands as your user on this server. It uses your signed-in connection and never sees your password or key. Access ends when you close this sheet." : {
+    "The agent runs commands as your user on this server. It uses your signed-in connection and never sees your password or key. Access ends when you close the chat window." : {
 
     },
     "The agent runs in this project's folder." : {
@@ -36215,6 +36426,9 @@
     "The site denied access (HTTP %lld). Sign in again." : {
 
     },
+    "The SSH connection may have closed. Close this window and reopen Repair to sign in again." : {
+
+    },
     "The story will be removed. Its tasks will remain on the board." : {
       "localizations" : {
         "zh-Hans" : {
@@ -36300,6 +36514,9 @@
 
     },
     "the thread to be free" : {
+
+    },
+    "The tools couldn't be checked" : {
 
     },
     "The type is cleared from every story and task that uses it." : {
@@ -36540,6 +36757,22 @@
     },
     "This chart version doesn't include a README." : {
 
+    },
+    "This chat uses a worktree on this Mac, which a remote runtime can’t reach. Start a new chat without a worktree." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 원격 런타임이 접근할 수 없는 이 Mac의 워크트리를 사용합니다. 워크트리 없이 새 채팅을 시작하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天使用此 Mac 上的工作树，远程运行时无法访问。请新建不使用工作树的聊天。"
+          }
+        }
+      }
     },
     "This chat will be archived. Archived chats are hidden from the active list and can be restored from Archived." : {
       "localizations" : {
@@ -36875,6 +37108,22 @@
     },
     "This run has no chat thread, or it was deleted." : {
 
+    },
+    "This runtime is no longer paired. Choose another model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 런타임은 더 이상 페어링되어 있지 않습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此运行时已不再配对。请选择其他模型。"
+          }
+        }
+      }
     },
     "This saved memory will be removed from future prompts. Existing conversations may still retain its text. Voice transcript history is managed separately." : {
 
@@ -37348,6 +37597,9 @@
 
     },
     "Tool details" : {
+
+    },
+    "Tools that are already installed stay on %@." : {
 
     },
     "Tools to Expose" : {
@@ -37920,9 +38172,6 @@
 
     },
     "Update Runtime…" : {
-
-    },
-    "Update to %@" : {
 
     },
     "Update to %@…" : {
@@ -40046,6 +40295,9 @@
 
     },
     "Your phone can only reach this Mac when it’s awake. Keep the lid open." : {
+
+    },
+    "Your tools are ready" : {
 
     },
     "Your YAML edits, form and entered values for %@ will be removed." : {

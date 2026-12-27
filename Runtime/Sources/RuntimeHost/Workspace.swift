@@ -31,8 +31,7 @@ enum Workspace {
         while let part = try output.fileHandleForReading.read(upToCount: 65536), !part.isEmpty {
             if data.count < 1_000_000 { data.append(part) }
         }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
+        guard Runtime.wait(for: process) else {
             throw RuntimeFailure("Git operation failed. Check repository access on the runtime.")
         }
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
@@ -60,6 +59,20 @@ enum Workspace {
             throw RuntimeFailure("Invalid workspace")
         }
         return url
+    }
+
+    /// Creates the folder for a clone. An empty one is reused, because earlier
+    /// versions left it behind when cloning failed.
+    static func emptyFolder(_ name: String, under base: URL) throws -> URL {
+        let path = base.appendingPathComponent(name).path
+        guard FileManager.default.fileExists(atPath: path) else {
+            return try folder(name, under: base, create: true)
+        }
+        let existing = try folder(name, under: base, create: false)
+        guard try FileManager.default.contentsOfDirectory(atPath: existing.path).isEmpty else {
+            throw RuntimeFailure("A folder named \(name) already exists on the runtime. Link it or choose another name.")
+        }
+        return existing
     }
 
     // Traverse from an opened directory, refusing symlinks at every level.

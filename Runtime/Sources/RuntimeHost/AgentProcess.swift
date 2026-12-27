@@ -18,6 +18,8 @@ final class AgentProcess {
         case approve(String, Data, Data)
         case end(Bool)
     }
+    var mcpServers: [Object] = []
+    var authenticationMethod: String?
     let process = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -53,6 +55,7 @@ final class AgentProcess {
             if let model = submission.model { args += ["--model", model] }
             if !instructions.isEmpty { args += ["--append-system-prompt", instructions] }
             process.arguments = args
+        case .acp: break
         case .opencode: process.arguments = ["acp"]
         }
     }
@@ -92,7 +95,7 @@ final class AgentProcess {
         }
         switch submission.provider {
         case .codex: try rpc(1, "initialize", ["clientInfo": ["name": "rxcode", "version": "1.0.0"]])
-        case .opencode:
+        case .opencode, .acp:
             try rpc(1, "initialize", ["protocolVersion": 1, "clientCapabilities": Object()])
         case .claude:
             try send(
@@ -117,7 +120,8 @@ final class AgentProcess {
     }
 
     func decode(_ line: Data) throws -> Output? {
-        guard !line.isEmpty, let frame = try JSONSerialization.jsonObject(with: line) as? Object else {
+        // Clients can print log lines between messages.
+        guard !line.isEmpty, let frame = try? JSONSerialization.jsonObject(with: line) as? Object else {
             return nil
         }
         let params = frame["params"] as? Object ?? [:]
@@ -178,21 +182,29 @@ final class AgentProcess {
                 if let model = submission.model { turn["model"] = model }
                 try rpc(3, "turn/start", turn)
                 return .session(thread)
-            case (.opencode, 1):
-                var params: Object = ["cwd": directory.path, "mcpServers": []]
+            case (.acp, 1) where authenticationMethod != nil:
+                try rpc(5, "authenticate", ["methodId": authenticationMethod ?? ""])
+            case (.opencode, 1), (.acp, 1), (.acp, 5):
+                var params: Object = ["cwd": directory.path, "mcpServers": mcpServers]
                 if let resume { params["sessionId"] = resume }
                 try rpc(2, resume == nil ? "session/new" : "session/load", params)
-            case (.opencode, 2):
+            case (.opencode, 2), (.acp, 2):
                 guard let key = result["sessionId"] as? String ?? resume else { return .end(false) }
                 session = key
                 if let model = submission.model {
-                    try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
+                    if let selector = ACPModels(result)?.configID {
+                        try rpc(
+                            3, "session/set_config_option",
+                            ["sessionId": key, "configId": selector, "value": model])
+                    } else {
+                        try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
+                    }
                 } else {
                     try promptACP()
                 }
                 return .session(key)
-            case (.opencode, 3): try promptACP()
-            case (.opencode, 4): return .end(result["stopReason"] as? String == "end_turn")
+            case (.opencode, 3), (.acp, 3): try promptACP()
+            case (.opencode, 4), (.acp, 4): return .end(result["stopReason"] as? String == "end_turn")
             default: break
             }
         }

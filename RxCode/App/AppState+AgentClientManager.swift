@@ -273,6 +273,7 @@ extension AppState {
             }
         case .localAgent: AgentClientID("local")
         case .flowcy: AgentClientID("flowcy")
+        case .remote: AgentClientID("remote")
         }
     }
 
@@ -290,7 +291,7 @@ extension AppState {
                   let account = profile.activeAccount
             else { return nil }
             return agentClientManager.store.accountDirectory(for: account).standardizedFileURL.path
-        case .localAgent, .flowcy:
+        case .localAgent, .flowcy, .remote:
             return nil
         }
     }
@@ -374,6 +375,12 @@ extension AppState {
             }
         case .localAgent:
             canonicalClientID = "local"
+            requiresAuth = false
+            isSignedIn = true
+            isClientAvailable = true
+        case .remote:
+            // Accounts on the server are managed by the runtime.
+            canonicalClientID = "remote"
             requiresAuth = false
             isSignedIn = true
             isClientAvailable = true

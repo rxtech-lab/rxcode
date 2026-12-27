@@ -336,7 +336,7 @@ public enum ComputerUseSupport {
         case .acp, .localAgent:
             guard !name.isEmpty else { return false }
             return capableModelFragments.contains { name.contains($0) }
-        case .flowcy:
+        case .flowcy, .remote:
             return false
         }
     }

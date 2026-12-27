@@ -811,6 +811,7 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var memoryDatabaseRouterInstance: MemoryDatabaseRouter?
     var rxAuth: RxAuthService
     let flowcyCloudBackend: FlowcyCloudBackend
+    let remoteRuntimeBackend: SDKAgentBackend
     var autopilot: AutopilotService
     var secrets: SecretsService
     var ciUpdates: CIUpdateService
@@ -1093,6 +1094,7 @@ final class AppState: IDEToolHandling {
         let rxAuth = RxAuthService(keychainService: active.rxAuthKeychainService)
         self.rxAuth = rxAuth
         self.flowcyCloudBackend = FlowcyCloudBackend(auth: rxAuth, permission: permission)
+        self.remoteRuntimeBackend = RemoteRuntimeBackend.make(permission: permission)
         self.autopilot = AutopilotService(rxAuth: rxAuth)
         self.secrets = SecretsService(rxAuth: rxAuth)
         self.ciUpdates = CIUpdateService(rxAuth: rxAuth)

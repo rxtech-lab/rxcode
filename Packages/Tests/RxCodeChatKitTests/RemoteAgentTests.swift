@@ -1,0 +1,286 @@
+import Foundation
+import RuntimeProtocol
+import RxCodeCore
+import Testing
+@testable import RxCodeChatKit
+
+/// Follows the same run rules as RuntimeHost, without starting an agent.
+@MainActor
+private final class FakeRuntime {
+    var runs: [RuntimeRun] = []
+    var workspaces: Set<UUID> = []
+    var decisions: [Bool] = []
+    var interrupted: [UUID] = []
+    var submitted: [RuntimeSubmission] = []
+    /// Requests that fail before the runtime is reachable again.
+    var outages = 0
+    /// Accept the next submission but lose the reply.
+    var losesAcknowledgement = false
+    /// Advances the active run each time it is fetched.
+    var step: (inout RuntimeRun, Int) -> Void = { run, _ in run.phase = .completed }
+    private var fetches = 0
+
+    func handle(_ command: RuntimeCommand) async throws -> RuntimeReply {
+        if outages > 0 {
+            outages -= 1
+            throw URLError(.timedOut)
+        }
+        var reply = RuntimeReply()
+        switch command {
+        case .runs: reply.runs = runs
+        case .submit(let submission):
+            submitted.append(submission)
+            guard submission.workspace.map(workspaces.contains) == true else { throw RuntimeFailure("Unknown workspace") }
+            if let previous = runs.first(where: { $0.submission.id == submission.id }) {
+                reply.runs = [previous]
+                break
+            }
+            var run = RuntimeRun(submission: submission)
+            run.phase = .running
+            run.session = "native"
+            runs.append(run)
+            fetches = 0
+            if losesAcknowledgement {
+                losesAcknowledgement = false
+                throw URLError(.networkConnectionLost)
+            }
+            reply.runs = [run]
+        case .fetch(let id, let after):
+            let index = try #require(runs.firstIndex { $0.id == id })
+            if runs[index].phase.active {
+                fetches += 1
+                step(&runs[index], fetches)
+            }
+            var run = runs[index]
+            run.events = Array(run.events.dropFirst(after))
+            reply.runs = [run]
+        case .decide(let id, let approval, let allow):
+            let index = try #require(runs.firstIndex { $0.id == id })
+            guard runs[index].pending?.id == approval else { throw RuntimeFailure("Approval expired or already answered") }
+            decisions.append(allow)
+            runs[index].pending = nil
+            runs[index].phase = .running
+        case .interrupt(let id):
+            let index = try #require(runs.firstIndex { $0.id == id })
+            guard runs[index].phase.active else { throw RuntimeFailure("No active run") }
+            interrupted.append(id)
+            runs[index].phase = .interrupted
+        default: Issue.record("Unexpected command")
+        }
+        return reply
+    }
+
+    func turn(
+        _ project: UUID, _ conversation: UUID, client: RuntimeProvider = .codex, patience: Duration = .seconds(5)
+    ) -> RemoteAgentTurn {
+        RemoteAgentTurn(
+            selection: .init(machineID: "server", client: client, model: "m"), project: project,
+            conversation: conversation, machineName: "Build Server", interval: .milliseconds(5), patience: patience
+        ) { try await self.handle($0) }
+    }
+}
+
+private extension RuntimeRun {
+    mutating func add(_ kind: Event.Kind, _ text: String) {
+        events.append(.init(id: events.count + 1, kind: kind, text: text))
+    }
+}
+
+@MainActor
+struct RemoteAgentTests {
+    private let project = UUID()
+    private let conversation = UUID()
+
+    private func runtime() -> FakeRuntime {
+        let runtime = FakeRuntime()
+        runtime.workspaces = [project]
+        return runtime
+    }
+
+    @Test func selectionRoundTrips() {
+        for client in [RuntimeProvider.codex, .claude, .opencode, .acp("gemini")] {
+            for model in [nil, "gpt-5.4", "vendor/model::beta"] {
+                let selection = RemoteAgentSelection(machineID: "server", client: client, model: model)
+                #expect(RemoteAgentSelection(selection.id) == selection)
+            }
+        }
+        #expect(RemoteAgentSelection("gpt-5.4") == nil)
+        #expect(RemoteAgentSelection("client::model") == nil)
+        #expect(RemoteAgentSelection(nil) == nil)
+    }
+
+    @Test func listsInstalledAgentsOfPermittedRuntimes() {
+        func status(_ permissions: Set<RuntimePermission>) -> RuntimeStatus {
+            .init(name: "host", system: "Linux", architecture: "arm64", version: "1", cores: 1, memory: 1, uptime: 1,
+                  availableDisk: nil, active: 0, pending: 0, installed: [.codex, .acp("gemini")], permissions: permissions,
+                  lingers: nil, clients: [.init(id: .acp("gemini"), name: "Gemini CLI", version: nil, path: "/gemini")])
+        }
+        let machines = ["open", "restricted", "offline"].map {
+            ExecutionMachine(id: $0, direct: nil, relay: nil, name: $0.capitalized)
+        }
+        let statuses = ["open": status([.projects, .execute]), "restricted": status([.status])]
+        let sections = RemoteAgents.sections(
+            machines: machines, statuses: statuses,
+            codex: [.init(provider: .codex, id: "gpt-5.4", displayName: "GPT 5.4")], claude: [])
+        #expect(sections.map(\.title) == ["Open · Codex", "Open · Gemini CLI"])
+        #expect(sections[0].models.map(\.id) == ["open::codex::", "open::codex::gpt-5.4"])
+        #expect(sections[1].models.map(\.id) == ["open::acp:gemini::"])
+        #expect(sections.flatMap(\.models).allSatisfy { $0.provider == .remote })
+        let label = RemoteAgents.label(for: "open::acp:gemini::", machines: machines, statuses: statuses) { $1 }
+        #expect(label == "Open · Gemini CLI")
+    }
+
+    @Test func listsModelsReportedByTheRuntime() {
+        let gemini = RuntimeProvider.acp("gemini")
+        let status = RuntimeStatus(
+            name: "host", system: "Linux", architecture: "arm64", version: "1", cores: 1, memory: 1, uptime: 1,
+            availableDisk: nil, active: 0, pending: 0, installed: [.opencode, gemini],
+            permissions: [.projects, .execute], lingers: nil,
+            models: [
+                .init(provider: .opencode, models: [.init(id: "vendor/big", name: "Big")]),
+                .init(provider: gemini, models: [], loading: true),
+            ])
+        let machines = [ExecutionMachine(id: "server", direct: nil, relay: nil, name: "Server")]
+        let sections = RemoteAgents.sections(machines: machines, statuses: ["server": status], codex: [], claude: [])
+        #expect(sections[0].models.map(\.id) == ["server::opencode::", "server::opencode::vendor/big"])
+        #expect(sections[0].models.last?.displayName == "Big")
+        #expect(sections[1].models.map(\.id) == ["server::acp:gemini::"])
+        func label(_ id: String) -> String {
+            RemoteAgents.label(for: id, machines: machines, statuses: ["server": status]) { $1 }
+        }
+        #expect(label("server::opencode::vendor/big") == "Server · Big")
+        #expect(label("server::opencode::vendor/gone") == "Server · vendor/gone")
+    }
+
+    @Test func acceptsShortSSHAddresses() {
+        #expect(RuntimeLink.address(" git@github.com:owner/repo.git\n") == "ssh://git@github.com/owner/repo.git")
+        for address in ["https://github.com/owner/repo", "ssh://git@example.org:2222/owner/repo.git"] {
+            #expect(RuntimeLink.address(address) == address)
+        }
+    }
+
+    @Test func streamsEachEventOnce() async throws {
+        let runtime = runtime()
+        runtime.step = { run, fetch in
+            switch fetch {
+            case 1: run.add(.text, "Hel")
+            case 2:
+                run.add(.text, "lo")
+                run.add(.tool, "Bash")
+                run.add(.status, "hidden")
+            default:
+                run.add(.text, "Done")
+                run.phase = .completed
+            }
+        }
+        var events: [RemoteAgentTurn.Event] = []
+        try await runtime.turn(project, conversation).run(prompt: "Hi") { events.append($0) } approve: { _, _ in false }
+        #expect(events == [.text("Hel"), .text("lo"), .tool("Bash"), .text("Done")])
+        #expect(runtime.submitted.first?.taskID == conversation)
+        #expect(runtime.submitted.first?.workspace == project)
+    }
+
+    @Test func resumesTheConversationOnlyForTheSameClient() async throws {
+        let runtime = runtime()
+        try await runtime.turn(project, conversation).run(prompt: "One") { _ in } approve: { _, _ in false }
+        try await runtime.turn(project, conversation).run(prompt: "Two") { _ in } approve: { _, _ in false }
+        try await runtime.turn(project, UUID()).run(prompt: "Other chat") { _ in } approve: { _, _ in false }
+        try await runtime.turn(project, conversation, client: .claude).run(prompt: "Switched") { _ in } approve: { _, _ in false }
+        #expect(runtime.submitted.map(\.parent) == [nil, runtime.runs[0].id, nil, nil])
+    }
+
+    @Test func replacesARunThatOutlivedTheApp() async throws {
+        let runtime = runtime()
+        var left = RuntimeRun(submission: .init(workspace: project, provider: .codex, prompt: "Old", taskID: conversation))
+        left.phase = .running
+        left.session = "native"
+        runtime.runs = [left]
+        try await runtime.turn(project, conversation).run(prompt: "New") { _ in } approve: { _, _ in false }
+        #expect(runtime.interrupted == [left.id])
+        #expect(runtime.submitted.first?.parent == left.id)
+    }
+
+    @Test(arguments: [true, false]) func sendsTheApprovalAnswer(_ allow: Bool) async throws {
+        let runtime = runtime()
+        let approval = RuntimeApproval(detail: "rm build", expires: .now.addingTimeInterval(60))
+        var asked: [String] = []
+        runtime.step = { run, fetch in
+            if fetch == 1 {
+                run.pending = approval
+                run.phase = .waiting
+            } else if run.pending == nil {
+                run.phase = .completed
+            }
+        }
+        try await runtime.turn(project, conversation).run(prompt: "Hi") { _ in } approve: { _, detail in
+            asked.append(detail)
+            return allow
+        }
+        #expect(asked == ["rm build"])
+        #expect(runtime.decisions == [allow])
+    }
+
+    @Test func withdrawsAnApprovalAnsweredElsewhere() async throws {
+        let runtime = runtime()
+        let approval = RuntimeApproval(detail: "rm build", expires: .now.addingTimeInterval(60))
+        var withdrawn = false
+        runtime.step = { run, fetch in
+            if fetch == 1 { run.pending = approval }
+            if fetch == 4 { run.pending = nil }
+            if fetch == 6 { run.phase = .completed }
+        }
+        try await runtime.turn(project, conversation).run(prompt: "Hi") { _ in } approve: { _, _ in
+            try? await Task.sleep(for: .seconds(30))
+            withdrawn = Task.isCancelled
+            return false
+        }
+        await Task.yield()
+        #expect(withdrawn)
+        #expect(runtime.decisions.isEmpty)
+    }
+
+    @Test func survivesLostRepliesWithoutSubmittingTwice() async throws {
+        let runtime = runtime()
+        runtime.outages = 2
+        runtime.losesAcknowledgement = true
+        try await runtime.turn(project, conversation).run(prompt: "Hi") { _ in } approve: { _, _ in false }
+        #expect(runtime.runs.count == 1)
+        #expect(runtime.submitted.count == 2)
+    }
+
+    @Test func leavesTheAgentRunningWhenTheConnectionIsLost() async throws {
+        let runtime = runtime()
+        runtime.step = { _, _ in runtime.outages = .max }
+        let error = await #expect(throws: RuntimeFailure.self) {
+            try await runtime.turn(project, conversation, patience: .milliseconds(30))
+                .run(prompt: "Hi") { _ in } approve: { _, _ in false }
+        }
+        #expect(error?.message.contains("may still be working") == true)
+        #expect(runtime.interrupted.isEmpty)
+    }
+
+    @Test func cancellingInterruptsTheAgent() async throws {
+        let runtime = runtime()
+        runtime.step = { _, _ in }
+        let turn = runtime.turn(project, conversation)
+        let task = Task { try await turn.run(prompt: "Hi") { _ in } approve: { _, _ in false } }
+        while runtime.runs.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+        _ = await task.result
+        for _ in 0..<200 where runtime.interrupted.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(runtime.interrupted == [runtime.runs[0].id])
+    }
+
+    @Test func explainsAMissingWorkingCopyAndAFailedAgent() async throws {
+        let runtime = runtime()
+        let missing = await #expect(throws: RuntimeFailure.self) {
+            try await runtime.turn(UUID(), conversation).run(prompt: "Hi") { _ in } approve: { _, _ in false }
+        }
+        #expect(missing?.message.contains("isn’t set up on Build Server") == true)
+        runtime.step = { run, _ in run.phase = .failed }
+        let failed = await #expect(throws: RuntimeFailure.self) {
+            try await runtime.turn(project, conversation).run(prompt: "Hi") { _ in } approve: { _, _ in false }
+        }
+        #expect(failed?.message.contains("signed in") == true)
+    }
+}

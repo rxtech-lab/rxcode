@@ -281,7 +281,7 @@ extension PetController {
                 throw VoiceError.unavailable("No enabled ACP client is configured. Add or enable one in Settings → Agent.")
             }
             client = acpClient
-        case .flowcy:
+        case .flowcy, .remote:
             throw VoiceError.unavailable("Choose a tool-capable agent in Pet Settings.")
         case .localAgent:
             if requestedModel == nil || requestedModel?.isEmpty == true {
@@ -389,7 +389,7 @@ extension PetController {
             return hasEnabled
                 ? .ready
                 : .needsSetup("No ACP client is enabled. Enable one in Settings → Agent or pick another custom agent.")
-        case .flowcy:
+        case .flowcy, .remote:
             return .needsSetup("Choose a tool-capable agent in Pet Settings.")
         case .localAgent:
             let hasChatModel = appState.localModels.installed.contains { !$0.studioKind.isStudio }

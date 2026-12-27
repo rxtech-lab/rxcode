@@ -161,6 +161,7 @@ extension AppState {
             )
             if preflight.resolvedModel == model { request.fastMode = fastMode }
             request.hasFallbackModel = canRetry
+            request.projectID = projectId
             let turnBackend = backend(for: agentProvider)
             activeTurnBackends[streamId] = turnBackend
             stream = await turnBackend.send(request)

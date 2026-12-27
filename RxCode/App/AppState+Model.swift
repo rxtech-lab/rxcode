@@ -224,6 +224,10 @@ extension AppState {
     /// studio once a studio thread has started, otherwise everything.
     func availableAgentModelSections(in window: WindowState) -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
         let sections = availableAgentModelSections(includeFlowcy: true, includeAntigravitySetup: true)
+            + RemoteAgents.sections(
+                codex: Self.availableCodexModels(codexModels),
+                claude: claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels
+            ).map { ($0.id, $0.title, $0.provider, $0.iconURL, $0.models) }
         guard let kind = lockedStudioKind(in: window) else { return sections }
         return sections.compactMap { section in
             let models = section.models.filter { localStudioKind($0.id, provider: $0.provider) == kind }
@@ -253,7 +257,8 @@ extension AppState {
     }
 
     func isModelAvailable(_ model: String, provider: AgentProvider) -> Bool {
-        availableAgentModelSections(includeFlowcy: true)
+        if provider == .remote { return RemoteAgents.isPaired(model) }
+        return availableAgentModelSections(includeFlowcy: true)
             .flatMap(\.models)
             .contains { $0.provider == provider && $0.id == model }
     }
@@ -348,8 +353,20 @@ extension AppState {
             state.selectModel(model, provider: resolvedProvider, clientID: acpParts?.clientId)
             if modelChanged { state.setEffort(window.sessionEffort) }
         }
+        if resolvedProvider == .remote { offerRemoteSetup(for: model, in: window) }
         if modelChanged, window.currentSessionId != nil, !mobileSyncObservers.isEmpty {
             broadcastMobileSessionStatus(sessionID: key)
+        }
+    }
+
+    /// Opens project setup when the chosen runtime has no working copy yet. If the
+    /// runtime can't be reached, sending reports the problem instead.
+    private func offerRemoteSetup(for model: String, in window: WindowState) {
+        guard let project = window.selectedProject else { return }
+        Task {
+            guard (try? await RemoteAgents.needsProject(project.id, for: model)) == true,
+                  window.selectedProject?.id == project.id, window.sessionModel == model else { return }
+            window.remoteSetupModel = model
         }
     }
 
@@ -390,7 +407,7 @@ extension AppState {
 
     func modelDisplayName(for model: String, provider: AgentProvider, in window: WindowState) -> String {
         // The local agent reports its raw model id; keep the friendly label instead.
-        if provider != .localAgent && provider != .flowcy, let active = activeModelName(in: window) {
+        if provider != .localAgent && provider != .flowcy && provider != .remote, let active = activeModelName(in: window) {
             return active
         }
         return modelDisplayLabel(model, provider: provider)
@@ -511,6 +528,9 @@ extension AppState {
     /// Human-readable label for a model id, resolving ACP keys (`<clientId>::<model>`)
     /// to the client's display name plus the underlying model id ("Default" when empty).
     func modelDisplayLabel(_ model: String, provider: AgentProvider) -> String {
+        if provider == .remote {
+            return RemoteAgents.label(for: model) { Self.modelDisplayName($1, provider: $0) }
+        }
         if provider == .flowcy {
             if model == AgentModel.flowcyDefaultID { return "Flowcy · Server Default" }
             if let info = currentFlowcyModels?.first(where: { $0.id == model }) { return info.displayName }

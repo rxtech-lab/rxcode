@@ -567,7 +567,7 @@ struct SlashCommandEditView: View {
                     fieldSection("Agent") {
                         Picker("", selection: $agentScope) {
                             Text("All Agents (Global)", bundle: .module).tag(nil as AgentProvider?)
-                            ForEach(AgentProvider.allCases, id: \.self) { provider in
+                            ForEach(AgentProvider.allCases.filter { $0 != .remote }, id: \.self) { provider in
                                 Text(provider.displayName).tag(Optional(provider))
                             }
                         }

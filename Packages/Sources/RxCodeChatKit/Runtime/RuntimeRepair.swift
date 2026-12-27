@@ -54,32 +54,42 @@ struct RuntimeChoice: View {
         public let id = UUID()
         public let machine: String
         public let address: String
-        /// Runs its last argument on the server. Stops working once the sheet closes.
+        /// Runs its last argument on the server. Stops working when the SSH connection closes.
         public let command: [String]
         public let failure: String?
         /// Tests the relay, once the server has been paired.
         public let check: (@MainActor () async throws -> Void)?
+        /// Set when the agent should install tools instead of finding a fault.
+        public let tools: ServerToolSetup?
 
         public init(
             machine: String, address: String, command: [String], failure: String?,
-            check: (@MainActor () async throws -> Void)? = nil
+            check: (@MainActor () async throws -> Void)? = nil, tools: ServerToolSetup? = nil
         ) {
             self.machine = machine
             self.address = address
             self.command = command
             self.failure = failure
             self.check = check
+            self.tools = tools
         }
+    }
+
+    /// Cancel setup, or move the signed-in connection to a standalone agent window.
+    public struct RuntimeRepairActions {
+        public let close: @MainActor () -> Void
+        /// Returns the disconnect action once, while setup still owns this connection.
+        public let takeConnection: @MainActor () -> (@MainActor () -> Void)?
     }
 
     /// Supplied by the app, which owns the terminal and the agent chat.
     public struct RuntimeTools {
         let authenticate: RuntimeSSHSetup.Authentication
-        let repair: (RuntimeRepairRequest, @escaping () -> Void) -> AnyView
+        let repair: (RuntimeRepairRequest, RuntimeRepairActions) -> AnyView
 
         public init(
             authenticate: @escaping RuntimeSSHSetup.Authentication,
-            repair: @escaping (RuntimeRepairRequest, @escaping () -> Void) -> AnyView
+            repair: @escaping (RuntimeRepairRequest, RuntimeRepairActions) -> AnyView
         ) {
             self.authenticate = authenticate
             self.repair = repair
@@ -124,7 +134,7 @@ struct RuntimeChoice: View {
                         machine: .init(
                             id: "preview", direct: nil, relay: nil, name: "home-server", sshHost: "server.example",
                             sshUser: "ubuntu")),
-                    version: "0.1.0")
+                    version: "0.1.0", missing: [.node, .go, .bun, .docker])
             }
             .runtimeTools(.preview)
             .frame(width: 720, height: 660)

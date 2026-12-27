@@ -5,6 +5,45 @@ import XCTest
 
 @MainActor
 final class RuntimeVisualTests: XCTestCase {
+    func testSignInTerminal() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let client = RuntimeClient(id: .opencode, name: "OpenCode (ACP)", version: nil, path: "opencode")
+        let view = RuntimeSignIn(machine: machine, client: client) { _, _ in
+            var prompt = RuntimeLoginPrompt()
+            prompt.interactive = true
+            prompt.output = [
+                "┌  Add credential", "│", "◆  Select provider", "│", "│  Search: ",
+                "│  ● OpenCode (recommended)", "│  ○ OpenAI", "│  ○ GitHub Copilot",
+                "│  ○ Google", "│  ○ Anthropic", "│  ○ OpenRouter", "│  ○ Vercel AI Gateway",
+                "│  …", "│  ↑/↓ to select • Enter: confirm • Type: to search", "└", "\u{1b}[5;12H"
+            ].joined(separator: "\r\n")
+            return prompt
+        }
+        try await capture("Sign-in terminal", delay: .seconds(1), view: view)
+    }
+
+    func testRemoteBrowserLogin() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let client = RuntimeClient(id: .acp("gemini"), name: "Gemini CLI", version: nil, path: "/usr/bin/gemini")
+        try await capture("Gemini sign-in", view: RuntimeSignIn(machine: machine, client: client) { _, _ in
+            var prompt = RuntimeLoginPrompt()
+            prompt.browserURL = URL(string: "https://accounts.google.com/o/oauth2/auth?state=test&redirect_uri=http%3A%2F%2F127.0.0.1%3A52890%2Foauth2callback")
+            return prompt
+        })
+    }
+
+    func testRemoteAntigravityLogin() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let provider = RuntimeProvider.acp("antigravity-acp")
+        let client = RuntimeClient(id: provider, name: provider.name, version: nil, path: "/clients/antigravity")
+        try await capture("Antigravity sign-in", view: RuntimeSignIn(machine: machine, client: client) { _, _ in
+            var prompt = RuntimeLoginPrompt()
+            prompt.interactive = true
+            prompt.browserURL = URL(string: "https://accounts.google.com/o/oauth2/auth?state=test&redirect_uri=http%3A%2F%2Flocalhost%3A45527%2Fauth%2Fcallback")
+            return prompt
+        })
+    }
+
     func testMachines() async throws {
         try await capture("Execution machines", view: Form { Section { ExecutionMachines() } }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline))
@@ -12,6 +51,16 @@ final class RuntimeVisualTests: XCTestCase {
 
     func testPairing() async throws {
         try await capture("Linux pairing", view: RuntimePairing {})
+    }
+
+    func testRuntimeName() async throws {
+        var machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "ubuntu-01")
+        machine.customName = "Home Server"
+        let overview = MachineOverview(machine: machine, status: nil, route: nil)
+        try await capture("Runtime name", view: overview)
+        try await capture("Rename runtime", delay: .milliseconds(1500), view: overview.sheet(isPresented: .constant(true)) {
+            RenameRuntimeSheet(machine: machine) { _ in }
+        })
     }
 
     func testAgent() async throws {
@@ -22,13 +71,13 @@ final class RuntimeVisualTests: XCTestCase {
             workspace: nil, initial: nil))
     }
 
-    private func capture(_ name: String, view: some View) async throws {
+    private func capture(_ name: String, delay: Duration = .milliseconds(500), view: some View) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: NavigationStack { view })
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: delay)
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

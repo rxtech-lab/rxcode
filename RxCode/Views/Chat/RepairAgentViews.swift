@@ -33,7 +33,7 @@ struct RepairModelPicker: View {
     }
 }
 
-/// The agent's chat while it works on a repair inside a sheet.
+/// The agent's chat while it works on a repair.
 struct RepairConversation: View {
     let window: WindowState
     let bridge: ChatBridge
@@ -51,17 +51,35 @@ struct RepairConversation: View {
             }
         }, aboveInputAccessory: {
             VStack(alignment: .leading, spacing: 6) {
-                if bridge.isStreaming, let latest = bridge.messages.reversed().lazy.compactMap({ $0.toolCalls.last }).first {
-                    ChatTransientToolSummaryView(tools: [latest], isStreaming: bridge.isStreaming)
-                        .padding(.horizontal, 16)
-                        .accessibilityIdentifier(latestToolIdentifier)
-                }
+                RepairToolSummary(bridge: bridge, identifier: latestToolIdentifier)
+                AgentConfirmationBanner()
                 PermissionQueueBanner()
             }
         })
         .environment(\.showsTranscriptMessageSlider, false)
-        .modifier(ChatDetailModifiers())
-        .environment(window)
-        .environment(bridge)
+        .repairPrompts(window: window, bridge: bridge)
+    }
+}
+
+struct RepairToolSummary: View {
+    let bridge: ChatBridge
+    let identifier: String
+
+    var body: some View {
+        if bridge.isStreaming, let latest = bridge.messages.reversed().lazy.compactMap({ $0.toolCalls.last }).first {
+            ChatTransientToolSummaryView(tools: [latest], isStreaming: bridge.isStreaming)
+                .padding(.horizontal, 16)
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+extension View {
+    /// Shows the agent's questions, approvals and confirmations over this view.
+    func repairPrompts(window: WindowState, bridge: ChatBridge) -> some View {
+        modifier(ChatDetailModifiers())
+            .agentPromptUI(scopedToSession: true)
+            .environment(window)
+            .environment(bridge)
     }
 }

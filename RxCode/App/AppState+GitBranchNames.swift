@@ -27,7 +27,9 @@ extension AppState {
         Recent unlinked threads:
         \(threadContext)
         """
-        let selected = model.map { (provider: $0.provider, model: $0.id) } ?? defaultModelSelection(for: project)
+        var selected = model.map { (provider: $0.provider, model: $0.id) } ?? defaultModelSelection(for: project)
+        // These changes are on this Mac, so a remote project default can't name them.
+        if selected.provider == .remote { selected = defaultModelSelection(for: nil) }
         let reply: String?
         switch selected.provider {
         case .claudeCode:
@@ -41,6 +43,8 @@ extension AppState {
             reply = await acp.generatePlainResponse(
                 prompt: prompt, model: parts.model.isEmpty ? nil : parts.model, spec: client, cwd: root, textOnly: true
             )
+        case .remote:
+            reply = nil
         case .flowcy:
             reply = try await flowcyCloudBackend.reply(model: selected.model, prompt: prompt)
         case .localAgent:

@@ -4,27 +4,27 @@ Development build. Use a disposable Linux account and test repositories. The Swi
 
 ## Install the preview
 
-Use a Linux account with Git and a compatible RxCode development client. Download the archive for your CPU from [runtime-v0.1.1](https://github.com/rxtech-lab/rxcode/releases/tag/runtime-v0.1.1) along with `SHA256SUMS`. Choose `arm64` for aarch64 or `x86_64` for amd64. In a new directory containing only the checksum file and your archive, run
+Use a Linux account with Git and a compatible RxCode development client. Download the archive for your CPU from [runtime-v0.1.4](https://github.com/rxtech-lab/rxcode/releases/tag/runtime-v0.1.4) along with `SHA256SUMS`. Choose `arm64` for aarch64 or `x86_64` for amd64. In a new directory containing only the checksum file and your archive, run
 
 ```bash
 sha256sum --ignore-missing -c SHA256SUMS &&
-  tar -xzf rxcode-runtime-0.1.1-linux-*.tar.gz &&
+  tar -xzf rxcode-runtime-0.1.4-linux-*.tar.gz &&
   ./rxcode install
 export PATH="$HOME/.local/bin:$PATH"
 rxcode start
 rxcode pair
 ```
 
-If your account has no systemd user session, run `rxcode serve` in one terminal and `rxcode pair` in another. The macOS SSH installer defaults to the signed `0.1.1` preview.
+If your account has no systemd user session, run `rxcode serve` in one terminal and `rxcode pair` in another. The macOS SSH installer defaults to the signed `0.1.4` preview.
 
 ## Build and run
 
 Use Swift 6.2, Go 1.23 or later, Git and a Linux x86_64 or ARM64 host. Build from the repository root. The archive contains the executable, its sibling adapter and a VERSION file. Keep these together.
 
 ```bash
-bash Runtime/ci/package.sh 0.1.1
+bash Runtime/ci/package.sh 0.1.4
 mkdir -p "$HOME/rxcode-test"
-tar -xzf Runtime/dist/rxcode-runtime-0.1.1-linux-*.tar.gz -C "$HOME/rxcode-test"
+tar -xzf Runtime/dist/rxcode-runtime-0.1.4-linux-*.tar.gz -C "$HOME/rxcode-test"
 "$HOME/rxcode-test/rxcode" install
 export PATH="$HOME/.local/bin:$PATH"
 rxcode start
@@ -33,7 +33,7 @@ rxcode doctor
 rxcode pair
 ```
 
-The example assumes a single archive in the output directory. On systems without a systemd user session, run `rxcode serve` under a foreground supervisor instead of `start`. Check `loginctl show-user "$USER" -p Linger` before relying on unattended startup. Installation does not elevate privileges or enable lingering.
+The example assumes a single archive in the output directory. On systems without a systemd user session, run `rxcode serve` under a foreground supervisor instead of `start`. Installation turns on lingering for your account, so the service keeps running after you sign out and starts at boot. If your system reserves this for administrators, `rxcode install` prints the command to run. It never uses sudo. The app's SSH setup tries passwordless sudo for this one command. Archives up to 0.1.2 don't enable lingering when installed from a terminal.
 
 The service reads optional environment variables from `~/.config/rxcode/environment`. Restart it after changes. The default relay is `wss://relaycode.rxlab.app/ws`. Set `RXCODE_RELAY=` to disable it. Direct transport is opt-in. For example, `RXCODE_DIRECT=http://192.168.1.8:38151/runtime` advertises that URL and listens on all interfaces. Use a firewall. A localhost or 127.0.0.1 address binds only to IPv4 loopback. The direct listener speaks HTTP with encrypted message bodies. The relay sees routing metadata. Both endpoints need reasonably synchronized clocks.
 
@@ -42,7 +42,15 @@ The service reads optional environment variables from `~/.config/rxcode/environm
 On macOS, open the machine and choose **Repair…** in the Connection section. The same action appears when the runtime can't be reached or a request fails. Sign in over SSH, then choose one of these.
 
 - **Update Runtime** installs the signed preview, restarts the service and checks its identity. It waits for running agents and restores the previous version if the new one doesn't start. Previews before a stable signing key exists can only be updated this way.
-- **Fix with Agent** starts a coding agent on the Mac. It works through the signed-in SSH connection as your Linux user and never receives your password or key. Closing the sheet ends its access.
+- **Keep Running After Logout** appears when lingering is off. Without it, systemd stops the runtime about 10 seconds after your last logout.
+- **Install Developer Tools** appears when Node.js 18 or later with npm, Python with venv, Go, Bun or Docker is missing. See [Developer tools](#developer-tools).
+- **Fix with Agent** starts a coding agent on the Mac. It works through the signed-in SSH connection as your Linux user and never receives your password or key. The chat opens in a dedicated window. Closing that window ends its access.
+
+### Developer tools
+
+SSH setup on macOS ends by checking the server for Node.js, Python, Go, Bun and Docker. If any are missing, choose the ones you want and a model. A coding agent on the Mac installs them over the signed-in SSH connection and opens a dedicated chat window. Choose **Show Progress** for the checklist and latest status. Closing the window ends SSH access.
+
+The agent uses sudo only when it doesn't need a password. Otherwise it installs what it can in your home folder and gives you the commands for the rest. It asks before adding your user to the `docker` group, which grants full control of the server. When it stops, RxCode runs each tool on the server with the service's PATH, so a tool only counts as installed if the runtime can use it.
 
 `rxcode doctor` checks Node.js, npm and the network path to the relay. `rxcode logs` records why the relay connection failed.
 
@@ -55,18 +63,31 @@ On macOS, choose **Set up over SSH** and enter your Linux server address and use
 An existing installation with a working systemd user session can be paired without a download. The SSH account grants the initiating Mac all permissions. A fresh installation requires a signed preview version and a pinned key. The independent SSH setup check currently uses the hosted relay. Direct addresses can be provided through terminal pairing.
 
 - Use `rxcode devices`, `rxcode grant KEY status,projects,modify,execute,approve,previews` and `rxcode unpair KEY` on Linux. Grant replaces the entire permission set. Additional permissions are `agents`, `devices` and `maintenance`. A paired administrator can edit another device's permissions in machine details.
-- Configure provider credentials on Linux using the provider's CLI. The service searches `~/.local/bin`, `~/.opencode/bin` and system paths. Install and update actions use npm under the Linux account. They run in the background for up to ten minutes and report the result through the runtime status. Runtime 0.1.0 replies only after npm exits, so clients check for the installed provider instead. Profiles, instruction skills and stdio MCP definitions are specific to this runtime. Never enter secrets in the profile or MCP argument fields.
+- With the `agents` permission, open **Settings → Agent** and choose the Linux machine in the toolbar, or open **Coding Agents** on the machine. **Install Client** offers Codex, Claude Code, OpenCode and compatible ACP registry releases. The service uses npm for the three built-ins. Registry clients require curl and the relevant Linux installer (tar, unzip, npm or uv). The server checks the requested release against the official registry before installing it. Only install trusted clients.
+- Choose **Sign In** or **Manage → Sign In** on your paired Mac or iPhone. Open the provider link from the sign-in sheet and approve access in the browser. Keep the sheet open until the provider confirms sign-in. RxCode forwards a matching OAuth state and localhost callback through the encrypted connection. You do not need an SSH tunnel. Sessions expire after ten minutes.
+- Codex defaults to browser sign-in. Choose **Use Device Code Instead** if the local port is busy. Claude Code, OpenCode and other ACP clients retain their terminal prompts for provider selection and manual codes. ACP clients can also advertise agent or environment-variable methods. Automatic callback forwarding requires a state parameter and an HTTP loopback redirect.
+- The runtime also detects Gemini CLI (`gemini --acp`) and Antigravity CLI (`agy acp`) on its PATH. For Gemini, select **Log in with Google**. Antigravity runs `agy login` and offers **Enter a Code Instead** for manual authorization.
+- Use the account menu to **Add Account**, then sign in to that profile. Selecting an account affects new conversations for that client across paired devices. Resuming a conversation keeps its original profile. Default uses the service user's environment. Named accounts use separate home and configuration directories. This separates settings within one Linux user and provides no OS-level isolation. An indicator shows completed setup, and cannot detect later token expiry. Provider files and ACP environment credentials remain on Linux. The latter are stored in owner-only plaintext files under the runtime data directory.
+- The runtime asks OpenCode and other ACP clients which models they offer and reports them to devices with the `execute` permission. It asks again after ten minutes, a client update, a sign-in or an account change. A client that isn't signed in may only show **Default**. Runtime 0.1.3 and earlier don't report models.
+- Client update badges compare installed registry releases or npm package versions with available releases. Externally installed CLIs without npm metadata may have no version badge. Runtime 0.1.1 and earlier require an upgrade for paired sign-in and registry management. Profiles, skills and stdio MCP definitions are specific to this runtime. Never enter secrets in the profile or MCP argument fields.
 - In **Agents**, select **Run on**, choose a paired machine, then confirm **Send Agent**. This copies the name, personality, tone, instructions, supported provider and model. Open the profile under the machine's Agents section for its persistent private working directory. In a linked project, use **Run as** to assign the personal agent to that working copy. Local histories, credentials, hooks, memories and schedules stay on the original device.
-- Link one existing folder under `~/.local/share/rxcode/workspaces` or clone an HTTPS or SSH repository there. Git uses Linux credentials. The client shows the branch, revision and local changes. The other copies remain independent. File editing is limited to UTF-8 files up to 2,000,000 bytes. File operations reject symlinks, multiple hard links, traversal and stale content revisions.
+- Link one existing folder under `~/.local/share/rxcode/workspaces` or clone an HTTPS or SSH repository there. Git uses the Linux account's own credentials first. See [Private repositories](#private-repositories) if the host refuses them. The client shows the branch, revision and local changes. The other copies remain independent. File editing is limited to UTF-8 files up to 2,000,000 bytes. File operations reject symlinks, multiple hard links, traversal and stale content revisions.
 - Reopen remote work from **Conversations** on the machine. The run journal is authoritative. Approval requests expire after ten minutes. A restart marks uncertain work interrupted. Review changes before resuming. A repeated submission with the same ID and contents returns the accepted run.
 - Use `rxcode share 3000` to expose a specific loopback development service to preview-authorized peers for one hour. `rxcode unshare 3000` closes access. Share only services suitable for those users.
 - Inspect `rxcode runs`, `rxcode agents`, `rxcode skills`, `rxcode mcp`, `rxcode logs` and `rxcode status` locally. Output may contain private project material. Do not post it publicly.
+
+### Private repositories
+
+If a Git host refuses a clone, the app opens a sign-in page and tries again after you complete it. Runtime 0.1.3 and earlier need an update first.
+
+- For an HTTPS address, enter a username and an access token. The runtime stores them under `~/.local/share/rxcode/git` in plaintext files with mode 0600, one per project. The clone's Git configuration reads the file, so agents can also fetch and push with that token. Later clones from the same host reuse the newest sign-in. To replace or remove one, edit or delete its file.
+- For an SSH address, the page shows a public key that the runtime created. Add it to your account on the host, then choose **Try Again**. The private key is `~/.local/share/rxcode/git/id_ed25519`. The runtime accepts the host key of a server it has never contacted and refuses one that changed.
 
 Runtime data lives under `~/.local/share/rxcode` in owner-only directories. The identity file is mode 0600. Journals and configuration are plaintext on disk. Use encrypted storage as needed. Provider tools and MCP processes run as the Linux user and can access that account's files and network. Workspace path checks apply to the file API. They do not sandbox code execution. Only grant execution, agent administration or device administration to trusted people.
 
 ## Releases and maintenance
 
-The Linux package pins swift-crypto 3.15.1 and uses CryptoKit on Apple. No local SDK checkouts are required. CI builds static Swift standard-library archives on Ubuntu 22.04 and smoke tests Ubuntu 22.04 and Debian 12. The runtime workflow can attach assets to an application release or create a separate draft and publish a `runtime-vX.Y.Z` prerelease from main. The local release script accepts `./scripts/release.sh runtime-v0.1.1` to dispatch that workflow on main without changing the app version or Sparkle feed. Platform release filters skip runtime-only tags. Coordinated application publication still follows the existing application release process.
+The Linux package pins swift-crypto 3.15.1 and uses CryptoKit on Apple. No local SDK checkouts are required. CI builds static Swift standard-library archives on Ubuntu 22.04 and smoke tests Ubuntu 22.04 and Debian 12. The runtime workflow can attach assets to an application release or create a separate draft and publish a `runtime-vX.Y.Z` prerelease from main. The local release script accepts `./scripts/release.sh runtime-v0.1.4` to dispatch that workflow on main without changing the app version or Sparkle feed. Platform release filters skip runtime-only tags. Coordinated application publication still follows the existing application release process.
 
 The protected GitHub environment `runtime-release` needs `RUNTIME_KEY_ID` and a dedicated Ed25519 PEM secret `RUNTIME_SIGNING_KEY`. Pin the matching raw 32-byte public key under that ID in `RuntimeDistribution.trusted` before building both clients and runtime. Keep both public keys during rotation. The signing job checks the archive pair using the built verifier. Each preview key is used once and is restricted to the `runtime-vX.Y.Z` release in its ID on the preview channel. Future releases and stable updates require a separate signing key and a new public key pin. Never commit a private key. Sparkle keys are separate.
 
@@ -90,4 +111,4 @@ Local validation of 0.1.0 used Swift 6.2.4 in Ubuntu 22.04.5 Docker containers o
 - Both architectures ran as an unprivileged account in Ubuntu 22.04 and Debian 12 with identity persistence across service restarts. The Android JVM protocol tests matched a CLI invitation, read status and rejected reuse on both CPUs. The Android app has no runtime UI yet.
 - A disposable signing key verified both local archives. `Integration/rollback.sh` exercised a signed offline upgrade, a failed service replacement, restoration of identity and permissions, and failed-version suppression on ARM64 using a systemctl test double. Run this only in an isolated container with a writable test copy at /work and the source mounted read-only at /source.
 
-Outstanding acceptance work includes setting up stable release signing, clean SSH onboarding, real systemd boot and recovery, physical phone handoff across networks, production provider authentication, and WebKit navigation, WebSockets and load testing. The remote conversation sheet is separate from local chat. Task cards prefill the remote request without synchronizing board status. Provider catalogs, lifecycle management, large file transfers, background notifications, preview traffic isolation and Android app integration remain incomplete. This build is unsuitable for production deployment.
+Outstanding acceptance work includes setting up stable release signing, clean SSH onboarding, real systemd boot and recovery, physical phone handoff across networks, production provider authentication, and WebKit navigation, WebSockets and load testing. The remote conversation sheet is separate from local chat. Task cards prefill the remote request without synchronizing board status. Provider lifecycle management, large file transfers, background notifications, preview traffic isolation and Android app integration remain incomplete. This build is unsuitable for production deployment.

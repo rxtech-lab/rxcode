@@ -7,7 +7,11 @@ import Testing
 struct Fixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let runtime: Runtime
-    init() throws { runtime = try Runtime(root: root, providerDirectory: root) }
+    init() throws {
+        // As in the rxcode command. A client can exit while the runtime writes to it.
+        signal(SIGPIPE, SIG_IGN)
+        runtime = try Runtime(root: root, providerDirectory: root)
+    }
     func cleanup() { try? FileManager.default.removeItem(at: root) }
     func send(_ command: RuntimeCommand, from key: RuntimeIdentity, at time: Date = .now) async throws
         -> RuntimeReply

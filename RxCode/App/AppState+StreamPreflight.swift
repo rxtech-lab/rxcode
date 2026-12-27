@@ -33,7 +33,7 @@ extension AppState {
     static func taskProgressPromptContext(for provider: AgentProvider, hasIDEBridge: Bool, planMode: Bool) -> String {
         let toolGuidance: String
         switch provider {
-        case .flowcy:
+        case .flowcy, .remote:
             return ""
         case .claudeCode where !hasIDEBridge:
             toolGuidance = "Use Claude Code’s native todo tools, `TaskCreate` and `TaskUpdate` or `TodoWrite`, whichever is available."
@@ -77,6 +77,27 @@ extension AppState {
             )))
             continuation.finish()
         }
+    }
+
+    /// Why a chat can't run on its remote runtime as it stands, or nil when it can.
+    func remoteTurnProblem(
+        sessionKey: String, model: String?, permissionMode: PermissionMode,
+        isPaired: @MainActor (String) -> Bool = { RemoteAgents.isPaired($0) }
+    ) -> String? {
+        guard let model, isPaired(model) else {
+            return String(localized: "This runtime is no longer paired. Choose another model.")
+        }
+        if permissionMode == .plan {
+            return String(localized: "Remote runtimes don’t support Plan mode. Turn it off or choose a model on this Mac.")
+        }
+        let state = sessionStates[sessionKey]
+        if state?.worktreePath ?? allSessionSummaries.first(where: { $0.id == sessionKey })?.worktreePath != nil {
+            return String(localized: "This chat uses a worktree on this Mac, which a remote runtime can’t reach. Start a new chat without a worktree.")
+        }
+        if state?.messages.last(where: { $0.role == .user })?.attachmentPaths.contains(where: { $0.path.hasPrefix("/") }) == true {
+            return String(localized: "Files attached on this Mac can’t be sent to a remote runtime yet. Remove them and try again.")
+        }
+        return nil
     }
 
     static func mcpMentionContext(in prompt: String, names: [String]) -> String {
@@ -159,6 +180,17 @@ extension AppState {
                            acpClientID: acpID, profileID: profile)
         } else {
             managedMCPBindings[sessionKey] = nil
+        }
+        if agentProvider == .remote {
+            // Memory, briefings and custom prompts describe this Mac, so only the message leaves it.
+            var preflight = StreamPreflight(
+                mcpCodexOverrides: [], acpMCPServers: [], resolvedPrompt: prompt, resolvedModel: model,
+                resolvedSendMode: permissionMode, toolPolicy: BackendToolPolicy(role: toolRole)
+            )
+            if let problem = remoteTurnProblem(sessionKey: sessionKey, model: model, permissionMode: permissionMode) {
+                preflight.earlyStream = Self.failedStream(problem, sessionId: cliSessionId)
+            }
+            return preflight
         }
         if agentProvider == .flowcy {
             let context = toolRole == .mainAgent ? agentPromptContext(
@@ -415,7 +447,7 @@ extension AppState {
             mcpCodexOverrides += codexSkillOverrides
             resolvedPrompt = Self.promptWithBackgroundContext(codexAndACPContext, prompt: resolvedPrompt)
             resolvedSendMode = registerMode
-        case .flowcy:
+        case .flowcy, .remote:
             break // Handled before local preflight.
         case .localAgent:
             // The harness renders one system prompt per turn, so background

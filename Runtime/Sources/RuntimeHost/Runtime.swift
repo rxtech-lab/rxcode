@@ -7,6 +7,7 @@ public actor Runtime {
         var schedule: RuntimeSchedule?
         var lastCheck: Date?
         var resources: [UUID: RuntimeResource]?
+        var clients: [String: ClientSettings]?
         var agents: [UUID: RuntimeAgent] = [:]
         var folders: [UUID: String] = [:]
         var setups: [UUID: String] = [:]
@@ -23,6 +24,8 @@ public actor Runtime {
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
+    var logins: [UUID: ProviderLogin] = [:]
+    var catalogs: [RuntimeProvider: ModelCatalog] = [:]
     var installing: Bool { installation?.finished == false }
     var cloning = Set<UUID>()
     var paused = false
@@ -216,15 +219,19 @@ public actor Runtime {
             let linger = info.environment["USER"].map {
                 FileManager.default.fileExists(atPath: "/var/lib/systemd/linger/" + $0)
             }
+            let clients = installedClients()
+            let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
                 uptime: info.systemUptime,
                 availableDisk: disk, active: runs.values.filter { $0.phase.active }.count,
                 pending: decisions.count,
-                installed: RuntimeProvider.allCases.filter { Workspace.executable($0.rawValue) != nil },
-                permissions: device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases),
-                lingers: linger, installation: installation)
+                installed: clients.map(\.id),
+                permissions: permissions,
+                lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil,
+                models: permissions.contains(.execute)
+                    ? modelCatalogs(clients, refresh: device != nil && !paused) : nil)
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
@@ -240,6 +247,12 @@ public actor Runtime {
         case .removeResource(let id):
             next.resources?[id] = nil
             try commit(next)
+        case .login(let operation):
+            guard let device else { throw RuntimeFailure("Paired device required") }
+            reply.login = try login(operation, device: device)
+        case .account(let provider, let action): try account(provider, action)
+        case .installRegistry(let provider, let version):
+            reply.installation = try installRegistry(provider, version: version)
         case .install(let provider): reply.installation = try installProvider(provider)
         case .saveAgent(let profile):
             guard !profile.name.isEmpty, profile.name.count <= 128,
@@ -257,22 +270,15 @@ public actor Runtime {
             let url = try Workspace.folder(name, under: workspaces, create: false)
             try register(id, name)
             reply.workspaces = [Workspace.info(id: id, root: url)]
-        case .clone(let id, let repo, let name, let branch):
-            guard let url = URL(string: repo), ["https", "ssh"].contains(url.scheme), url.host != nil,
-                url.password == nil, url.query == nil, url.fragment == nil,
-                url.scheme != "https" || url.user == nil,
-                state.folders[id] == nil, !cloning.contains(id), branch?.first != "-"
-            else { throw RuntimeFailure("Invalid clone request") }
-            let dir = try Workspace.folder(name, under: workspaces, create: true)
-            cloning.insert(id)
-            defer { cloning.remove(id) }
-            _ = try await Task.detached {
-                try Workspace.git(
-                    dir, ["clone"] + (branch.map { ["--branch", $0] } ?? []) + ["--", repo, "."])
-            }.value
+        case .clone(let id, let repo, let name, let branch, let credential):
+            if let denied = try await clone(
+                id, repository: repo, folder: name, branch: branch, credential: credential)
+            {
+                return denied
+            }
             try authorize(command, device: device)
             try register(id, name)
-            reply.workspaces = [Workspace.info(id: id, root: dir)]
+            reply.workspaces = [Workspace.info(id: id, root: try folder(id))]
         case .list(let id, let path), .read(let id, let path), .save(let id, let path, _, _),
             .rename(let id, let path, _, _), .delete(let id, let path, _):
             reply = try Workspace.files(folder(id), path: path, command: command)
@@ -320,7 +326,7 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
-        case .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
+        case .login(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs,
             .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
@@ -336,7 +342,7 @@ extension RuntimeCommand {
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .configure, .removeResource, .install, .saveAgent: [.agents]
+        case .resources, .configure, .removeResource, .install, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .rename, .delete, .link, .clone: [.projects, .modify]
         case .devices, .revoke, .grant, .join: [.devices]
         }

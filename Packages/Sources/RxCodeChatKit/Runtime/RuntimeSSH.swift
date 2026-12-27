@@ -10,6 +10,7 @@
         private let repairing: RuntimeRepairTarget?
         private let authenticate: Authentication
         private let done: (() -> Void)?
+        private let passwordStore: any SSHPasswordStoring
         @State private var host = ""
         @State private var user = ""
         @State private var port = ""
@@ -26,8 +27,11 @@
         @State private var keyFile: URL?
         @State private var choosingKey = false
         @State private var prompt: SSHSignInPrompt?
-        @State private var reply: CheckedContinuation<String?, Never>?
-        /// Stays signed in while the user chooses a repair or an agent works.
+        @State private var promptNote: String?
+        @State private var reply: CheckedContinuation<SSHPromptReply?, Never>?
+        @State private var hasSavedPassword = false
+        @State private var confirmingForgetPassword = false
+        /// Setup owns the connection until an agent window takes it.
         @State private var connected: SSHConnection?
         @State private var server = ServerInfo()
         @State private var machine: ExecutionMachine?
@@ -39,6 +43,8 @@
             var architecture = ""
             /// Nil when no managed runtime is installed.
             var version: String?
+            var lingers = true
+            var missing: [ServerTool] = []
 
             var outdated: Bool {
                 guard let version else { return true }
@@ -50,15 +56,18 @@
         public init(done: (() -> Void)? = nil, authenticate: @escaping Authentication) {
             self.authenticate = authenticate
             self.done = done
+            self.passwordStore = KeychainSSHPasswordStore.shared
             repairing = nil
         }
 
         init(
             repairing target: RuntimeRepairTarget, done: @escaping () -> Void,
-            authenticate: @escaping Authentication
+            authenticate: @escaping Authentication,
+            passwordStore: any SSHPasswordStoring = KeychainSSHPasswordStore.shared
         ) {
             self.authenticate = authenticate
             self.done = done
+            self.passwordStore = passwordStore
             repairing = target
             let machine = target.machine
             _machine = State(initialValue: machine)
@@ -66,16 +75,24 @@
             _user = State(initialValue: machine.sshUser ?? "")
             _port = State(initialValue: machine.sshPort.map(String.init) ?? "")
             _choosingMethod = State(initialValue: machine.sshHost != nil)
-            // A saved SSH host has no username of its own here.
-            _method = State(initialValue: machine.sshHost != nil && machine.sshUser == nil ? .automatic : .password)
+            let saved = machine.sshPasswordAccount.map { passwordStore.hasPassword(for: $0) } ?? false
+            _hasSavedPassword = State(initialValue: saved)
+            // A saved SSH host has no username of its own here unless a Keychain password exists for it.
+            _method = State(
+                initialValue: machine.sshHost != nil && machine.sshUser == nil && !saved
+                    ? .automatic : .password)
         }
 
         #if DEBUG
             /// Shows the signed-in page when a version is given. Never connects.
-            init(previewing target: RuntimeRepairTarget, version: String?) {
+            init(
+                previewing target: RuntimeRepairTarget, version: String?, lingers: Bool = false,
+                missing: [ServerTool] = []
+            ) {
                 self.init(repairing: target, done: {}, authenticate: { _, _ in AnyView(EmptyView()) })
                 guard let version, let host = target.machine.sshHost else { return }
-                _server = State(initialValue: ServerInfo(architecture: "x86_64", version: version))
+                _server = State(initialValue: ServerInfo(
+                    architecture: "x86_64", version: version, lingers: lingers, missing: missing))
                 _connected = State(
                     initialValue: try? SSHConnection(
                         host: host, port: "", user: target.machine.sshUser ?? "", method: .password, keyFile: nil))
@@ -83,13 +100,13 @@
         #endif
 
         public var body: some View {
-            Group {
+            // Keep the cleanup handler mounted when switching from SSH setup to agent selection.
+            ZStack {
                 if let request, let tools {
-                    tools.repair(request) {
-                        disconnect()
-                        self.request = nil
-                        close()
-                    }
+                    tools.repair(request, RuntimeRepairActions(
+                        close: { finishSetup(for: request)?() },
+                        takeConnection: { finishSetup(for: request) }
+                    ))
                 } else {
                     setup
                 }
@@ -161,8 +178,14 @@
                     ZStack {
                         Color(nsColor: .windowBackgroundColor)
                         if let prompt {
-                            SSHQuestion(host: host, prompt: prompt, answer: respond)
-                                .id(prompt)
+                            SSHQuestion(
+                                host: host,
+                                prompt: prompt,
+                                note: promptNote,
+                                canUseTouchID: passwordStore.canUseTouchID,
+                                answer: respond
+                            )
+                            .id(prompt)
                         } else {
                             VStack(spacing: 16) {
                                 ProgressView()
@@ -174,6 +197,7 @@
                 }
             }
             .task {
+                refreshSavedPassword()
                 configured = await Task.detached {
                     let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
                         ".ssh/config")
@@ -184,6 +208,9 @@
                     }
                     return Set(names.filter(SSHConnection.safe)).sorted()
                 }.value
+            }
+            .onChange(of: choosingMethod) { _, isChoosing in
+                if isChoosing { refreshSavedPassword() }
             }
             .fileImporter(isPresented: $choosingKey, allowedContentTypes: [.data]) { selection in
                 do {
@@ -226,6 +253,21 @@
             } message: {
                 Text("The runtime restarts. Pairing, projects and conversations stay on the server.")
             }
+            .confirmationDialog(
+                "Forget saved SSH password?", isPresented: $confirmingForgetPassword,
+                titleVisibility: .visible
+            ) {
+                Button("Forget Password", role: .destructive) {
+                    if let account = currentPasswordAccount {
+                        passwordStore.delete(for: account)
+                        hasSavedPassword = false
+                    }
+                }
+            } message: {
+                Text(
+                    "You’ll need to type the password the next time you connect to \(user.isEmpty ? host : "\(user)@\(host)")."
+                )
+            }
             .sensoryFeedback(.success, trigger: result) { $1 != nil }
             .sensoryFeedback(.error, trigger: error) { $1 != nil }
             .alert(
@@ -242,176 +284,60 @@
         }
 
         private var repairs: some View {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("How do you want to fix it?").font(.largeTitle.bold())
-                Label(connected?.address ?? host, systemImage: "server.rack")
-                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-                if server.outdated {
-                    Button { confirmingUpdate = true } label: {
-                        if let version = server.version {
-                            RuntimeChoice(
-                                title: "Update Runtime",
-                                subtitle: "Replace \(version) with the signed version \(RuntimeDistribution.preview).",
-                                symbol: "arrow.down.circle")
-                        } else {
-                            RuntimeChoice(
-                                title: "Install Runtime",
-                                subtitle: "Install the signed version \(RuntimeDistribution.preview).",
-                                symbol: "arrow.down.circle")
-                        }
-                    }
-                }
-                if tools != nil {
-                    Button { fix(repairing?.failure) } label: {
-                        RuntimeChoice(
-                            title: "Fix with Agent",
-                            subtitle: "An agent on this Mac finds and fixes the problem over SSH.",
-                            symbol: "wrench.and.screwdriver")
-                    }
-                }
-            }
-            .buttonStyle(.plain)
+            SSHRepairChoicesView(
+                address: connected?.address ?? host,
+                server: server,
+                hasTools: tools != nil,
+                onUpdate: { confirmingUpdate = true },
+                onKeepRunning: { keepRunning() },
+                onInstallTools: { installTools() },
+                onFixWithAgent: { fix(repairing?.failure) }
+            )
         }
 
         private var header: some View {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    ForEach(0..<2) { index in
-                        Capsule().fill(
-                            index == 0 || choosingMethod ? Color.accentColor : Color.secondary.opacity(0.2)
-                        )
-                        .frame(width: 34, height: 4)
-                    }
-                    Text(choosingMethod ? "Step 2 of 2" : "Step 1 of 2").font(.subheadline).foregroundStyle(
-                        .secondary)
-                }
-                Text(choosingMethod ? "How do you sign in?" : "Where’s your Linux server?")
-                    .font(.largeTitle.bold())
-                if choosingMethod {
-                    Label(user.isEmpty ? host : "\(user)@\(host)", systemImage: "server.rack")
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                } else {
-                    Text("Use the address and username from your server provider.")
-                        .foregroundStyle(.secondary)
-                }
-            }
+            SSHSetupHeaderView(choosingMethod: choosingMethod, host: host, user: user)
         }
 
         private var address: some View {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        Text("Server address").font(.headline)
-                        Spacer()
-                        if !configured.isEmpty {
-                            Menu("Saved SSH hosts") {
-                                ForEach(configured, id: \.self) { name in
-                                    Button(name) {
-                                        host = name
-                                        user = ""
-                                        port = ""
-                                        method = .automatic
-                                        keyFile = nil
-                                    }
-                                }
-                            }.fixedSize()
-                        }
-                    }
-                    TextField("Server address", text: $host, prompt: Text("192.0.2.10 or server.example.com"))
-                        .labelsHidden()
-                }
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Username").font(.headline)
-                    TextField("Username", text: $user, prompt: Text("For example, ubuntu"))
-                        .labelsHidden()
-                    Text("Leave blank to use your SSH settings or Mac username.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                DisclosureGroup("Advanced settings") {
-                    Grid(alignment: .leading, verticalSpacing: 8) {
-                        GridRow {
-                            Text("SSH port")
-                            TextField("SSH port", text: $port, prompt: Text("Default (usually 22)"))
-                                .labelsHidden()
-                        }
-                        GridRow {
-                            Text("Runtime version")
-                            TextField("Runtime version", text: $version).labelsHidden()
-                        }
-                    }.padding(.top, 8)
-                }
-                Divider()
-                Label(
-                    "RxCode will use the runtime on your server or install the signed preview if needed.",
-                    systemImage: "arrow.down.circle"
-                )
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SSHServerAddressView(
+                host: $host,
+                user: $user,
+                port: $port,
+                version: $version,
+                configured: configured
+            ) { name in
+                host = name
+                user = ""
+                port = ""
+                method = .automatic
+                keyFile = nil
             }
-            .textFieldStyle(.roundedBorder).controlSize(.large)
         }
 
         private var methods: some View {
-            VStack(alignment: .leading, spacing: 10) {
-                option(.password, "Password", "Enter your server password when prompted.", "lock.fill")
-                option(
-                    .key, "Private key file", "Use a .pem file or an OpenSSH key from this Mac.", "key.fill")
-                option(
-                    .automatic, "SSH settings", "Use your saved SSH configuration or agent in Terminal.",
-                    "terminal.fill")
-                Label(
-                    "Only connect to a server you trust. This Mac will have full access to its runtime.",
-                    systemImage: "shield.lefthalf.filled"
-                )
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-            }
-        }
-
-        private func option(
-            _ value: SSHSignIn, _ name: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: String
-        ) -> some View {
-            let selected = method == value
-            return VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    method = value
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: icon).font(.title2).foregroundStyle(.tint).frame(width: 28)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(name).font(.headline)
-                            Text(detail).foregroundStyle(.secondary).fixedSize(
-                                horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.title2).foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                if selected && value == .key {
-                    HStack {
-                        Button(keyFile == nil ? "Choose File…" : "Change…") { choosingKey = true }
-                        if let keyFile {
-                            Text(keyFile.lastPathComponent).lineLimit(1).truncationMode(.middle).help(
-                                keyFile.path)
-                        }
-                    }.padding(.leading, 42)
-                }
-            }
-            .padding(14)
-            .background(
-                selected ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.035),
-                in: .rect(cornerRadius: 14)
+            SSHSignInMethodsView(
+                method: $method,
+                keyFile: keyFile,
+                hasSavedPassword: hasSavedPassword,
+                canUseTouchID: passwordStore.canUseTouchID,
+                onChooseKey: { choosingKey = true },
+                onForgetPassword: { confirmingForgetPassword = true }
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14).strokeBorder(
-                    selected ? Color.accentColor : Color.secondary.opacity(0.2), lineWidth: selected ? 1.5 : 1
-                ))
         }
 
         private func close() {
             if let done { done() } else { dismiss() }
+        }
+
+        /// Detach before dismissal so onDisappear cannot disconnect a running agent.
+        private func finishSetup(for request: RuntimeRepairRequest) -> (@MainActor () -> Void)? {
+            guard self.request?.id == request.id, let connected else { return nil }
+            self.connected = nil
+            self.request = nil
+            // Keep the last setup instruction visible even after the chat opens.
+            if repairing == nil && !server.lingers { result = lingerHelp(for: connected) } else { close() }
+            return { Task { _ = try? await connected.command("", exit: true) } }
         }
 
         private func disconnect() {
@@ -431,6 +357,42 @@
                 failure: failure, check: check)
         }
 
+        private func installTools() {
+            guard let connected else { return }
+            request = RuntimeRepairRequest(
+                machine: machine?.name ?? host, address: connected.address, command: connected.agentCommand,
+                failure: nil,
+                tools: ServerToolSetup(missing: server.missing) { try await connected.missingTools() })
+        }
+
+        private static let lingerHelp =
+            "Linux still stops the runtime when you sign out. An administrator can fix this on the server with: sudo loginctl enable-linger "
+
+        private func lingerHelp(for connection: SSHConnection) -> String {
+            Self.lingerHelp + (connection.user.isEmpty ? "\"$USER\"" : connection.user)
+        }
+
+        private func keepRunning() {
+            guard let connected else { return }
+            running = true
+            step = "Turning on lingering…"
+            job = Task {
+                defer {
+                    running = false
+                    job = nil
+                }
+                server.lingers = await connected.enableLingering()
+                guard !Task.isCancelled else { return }
+                if server.lingers {
+                    // It may have stopped at the last logout.
+                    _ = try? await connected.command("\"$HOME/.local/bin/rxcode\" start")
+                    result = "The runtime now keeps running after you sign out and starts when the server boots."
+                } else {
+                    error = lingerHelp(for: connected)
+                }
+            }
+        }
+
         private func update() {
             guard let connected else { return }
             running = true
@@ -446,6 +408,7 @@
                     step = "Updating the runtime…"
                     try await connected.install(release, archive: archive)
                     server.version = release.version
+                    server.lingers = await connected.enableLingering()
                     step = "Checking the encrypted connection…"
                     if let machine {
                         // The service needs a moment to return to the relay.
@@ -462,7 +425,9 @@
                             }
                         }
                     }
-                    result = "The runtime is updated to \(release.version) and reachable."
+                    result =
+                        "The runtime is updated to \(release.version) and reachable."
+                        + (server.lingers ? "" : " " + lingerHelp(for: connected))
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
         }
@@ -490,9 +455,10 @@
                 uname -s; uname -m
                 cat "$HOME/.local/lib/rxcode/current/VERSION" 2>/dev/null || echo none
                 timeout 10 "$HOME/.local/bin/rxcode" identity 2>/dev/null || echo none
+                if test -e "/var/lib/systemd/linger/$(id -un)"; then echo on; else echo off; fi
                 """)
             let parts = info.split(separator: "\n").map(String.init)
-            guard parts.count == 4, parts[0] == "Linux", ["x86_64", "aarch64"].contains(parts[1]) else {
+            guard parts.count == 5, parts[0] == "Linux", ["x86_64", "aarch64"].contains(parts[1]) else {
                 throw RuntimeFailure("Unsupported Linux system")
             }
             if parts[3].count == 64, parts[3] != target.machine.id {
@@ -502,6 +468,12 @@
             server.architecture = parts[1] == "aarch64" ? "arm64" : parts[1]
             server.version =
                 parts[2].range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) == nil ? nil : parts[2]
+            server.lingers = parts[4] == "on"
+            if tools != nil {
+                step = "Checking developer tools…"
+                server.missing = (try? await connection.missingTools()) ?? []
+                try Task.checkCancellation()
+            }
             machine?.sshHost = connection.host
             machine?.sshPort = connection.port == 0 ? nil : connection.port
             machine?.sshUser = connection.user.isEmpty ? nil : connection.user
@@ -526,8 +498,21 @@
             } catch { self.error = error.localizedDescription }
         }
 
-        private func respond(_ response: String?) {
+        private var currentPasswordAccount: String? {
+            SSHConnection.passwordAccount(host: host, port: Int(port), user: user)
+        }
+
+        private func refreshSavedPassword() {
+            if let account = currentPasswordAccount {
+                hasSavedPassword = passwordStore.hasPassword(for: account)
+            } else {
+                hasSavedPassword = false
+            }
+        }
+
+        private func respond(_ response: SSHPromptReply?) {
             prompt = nil
+            promptNote = nil
             reply?.resume(returning: response)
             reply = nil
         }
@@ -551,14 +536,25 @@
             }
             do {
                 if server.method != .automatic {
-                    try await server.signIn { question in
-                        guard !Task.isCancelled else { return nil }
-                        return await withCheckedContinuation { continuation in
-                            reply = continuation
-                            prompt = question
+                    try await SSHPasswordAuthenticator.signIn(
+                        server,
+                        store: passwordStore,
+                        onUnlocking: {
+                            step = passwordStore.canUseTouchID
+                                ? "Confirm with Touch ID…"
+                                : "Unlocking saved password…"
+                        },
+                        prompt: { question, note in
+                            guard !Task.isCancelled else { return nil }
+                            return await withCheckedContinuation { continuation in
+                                reply = continuation
+                                promptNote = note
+                                prompt = question
+                            }
                         }
-                    }
+                    )
                     signedIn = true
+                    refreshSavedPassword()
                 }
                 try Task.checkCancellation()
                 if let repairing {
@@ -588,6 +584,9 @@
                     try await server.install(release, archive: archive)
                 }
                 try Task.checkCancellation()
+                step = "Keeping the runtime on after logout…"
+                self.server.lingers = await server.enableLingering()
+                try Task.checkCancellation()
                 step = "Pairing this Mac…"
                 let executable = "\"$HOME/.local/bin/rxcode\""
                 let id = try await server.command(
@@ -613,11 +612,20 @@
                     throw RuntimeFailure(
                         "Installed, not reachable. Check the runtime relay connection and retry.")
                 }
+                if tools != nil {
+                    // Pairing already worked, so a failed check doesn't stop setup.
+                    step = "Checking developer tools…"
+                    self.server.missing = (try? await server.missingTools()) ?? []
+                    try Task.checkCancellation()
+                    if !self.server.missing.isEmpty {
+                        connected = server
+                        installTools()
+                        return
+                    }
+                }
                 _ = try? await server.command("", exit: true)
                 result =
-                    directory.statuses[id]?.lingers == true
-                    ? "You can now run agents on this server."
-                    : "The runtime may stop when you sign out of Linux."
+                    self.server.lingers ? "You can now run agents on this server." : lingerHelp(for: server)
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError
                 // Setup can hand its signed-in connection to an agent after a failure.
@@ -628,61 +636,6 @@
                 }
                 if !cancelled { self.error = error.localizedDescription }
             }
-        }
-    }
-
-    private struct SSHQuestion: View {
-        let host: String
-        let prompt: SSHSignInPrompt
-        let answer: (String?) -> Void
-        @State private var secret = ""
-        @FocusState private var focused: Bool
-
-        private var fieldLabel: LocalizedStringKey {
-            switch prompt {
-            case .passphrase: "Key passphrase"
-            case .password: "Server password"
-            case .challenge, .fingerprint: "Your answer"
-            }
-        }
-
-        var body: some View {
-            VStack(spacing: 18) {
-                Image(systemName: "lock.shield.fill").font(.system(size: 42)).foregroundStyle(.tint)
-                if case .fingerprint(let fingerprint) = prompt {
-                    Text("Trust this server?").font(.title.bold())
-                    Text(
-                        "Ask the owner of \(host) for its fingerprint. Continue only if it matches this one.")
-                    Text(fingerprint).font(.body.monospaced()).textSelection(.enabled)
-                    HStack {
-                        Button("Cancel", role: .cancel) { answer(nil) }
-                        Button("Trust and Continue") { answer("yes") }.buttonStyle(.borderedProminent)
-                    }
-                } else {
-                    Text(prompt == .passphrase ? "Unlock your private key" : "Sign in to \(host)").font(
-                        .title.bold())
-                    if case .challenge(let challenge) = prompt {
-                        Text("The server is asking for more information.").foregroundStyle(.secondary)
-                        Text(verbatim: challenge)
-                    }
-                    SecureField(fieldLabel, text: $secret)
-                        .textFieldStyle(.roundedBorder).focused($focused).frame(maxWidth: 320)
-                    Text("RxCode won’t save this information.").foregroundStyle(.secondary)
-                    HStack {
-                        Button("Cancel", role: .cancel) { answer(nil) }
-                        Button("Continue") {
-                            answer(secret)
-                            secret = ""
-                        }
-                        .disabled(secret.isEmpty)
-                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-            .controlSize(.large)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 440).padding(24)
-            .onAppear { focused = true }
         }
     }
 #endif

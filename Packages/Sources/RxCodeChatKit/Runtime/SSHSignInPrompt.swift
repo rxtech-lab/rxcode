@@ -2,6 +2,11 @@
     import Foundation
     import RuntimeProtocol
 
+    nonisolated struct SSHAuthenticationRejectedError: LocalizedError, Sendable {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
     nonisolated enum SSHSignInPrompt: Hashable, Sendable {
         case fingerprint(String)
         case password
@@ -75,18 +80,24 @@
                     method == .key
                     ? "Check the server address, username and private key, then try again."
                     : "Check the server address, username and password, then try again."
+                var authenticationRejected = false
                 for try await line in diagnostics.fileHandleForReading.bytes.lines {
                     try Task.checkCancellation()
                     if line.contains("Host key verification failed") {
+                        authenticationRejected = false
                         failure =
                             "The server’s identity could not be verified. Check its fingerprint with the server owner."
                     } else if line.contains("UNPROTECTED PRIVATE KEY FILE") {
+                        authenticationRejected = false
                         failure =
                             "Only you should be able to read the key. Restrict access in Finder’s Get Info window."
                     } else if line.contains("Connection refused") || line.contains("Connection timed out")
                         || line.contains("Could not resolve hostname")
                     {
+                        authenticationRejected = false
                         failure = "Couldn’t reach the server. Check the address, port and network connection."
+                    } else if line.contains("Permission denied") || line.contains("Authentication failed") {
+                        authenticationRejected = true
                     }
                     guard line.hasPrefix(token + ":"),
                         let data = Data(base64Encoded: String(line.dropFirst(token.count + 1)))
@@ -101,7 +112,12 @@
                 }
                 process.waitUntilExit()
                 try Task.checkCancellation()
-                guard process.terminationStatus == 0 else { throw RuntimeFailure(failure) }
+                guard process.terminationStatus == 0 else {
+                    if authenticationRejected {
+                        throw SSHAuthenticationRejectedError(message: failure)
+                    }
+                    throw RuntimeFailure(failure)
+                }
             } onCancel: {
                 if process.isRunning { process.terminate() }
             }

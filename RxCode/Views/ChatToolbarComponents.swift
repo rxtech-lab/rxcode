@@ -397,6 +397,14 @@ struct ChatDetailModifiers: ViewModifier {
                     )
                 }
             }
+            .sheet(isPresented: Binding(
+                get: { windowState.remoteSetupModel != nil },
+                set: { if !$0 { windowState.remoteSetupModel = nil } }
+            )) {
+                if let model = windowState.remoteSetupModel {
+                    RemoteProjectSetup(model: model, project: windowState.selectedProject)
+                }
+            }
             .sheet(isPresented: Bindable(windowState).showEffortPicker) {
                 EffortPickerSheet()
                     .environment(appState)

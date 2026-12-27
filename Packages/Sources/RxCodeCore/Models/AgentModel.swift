@@ -8,6 +8,8 @@ public enum AgentProvider: String, Codable, CaseIterable, Sendable, Hashable {
     /// downloaded from Hugging Face.
     case localAgent
     case flowcy
+    /// An agent on a paired Linux runtime. The model ID names the runtime and client.
+    case remote
 
     public var displayName: LocalizedStringResource {
         switch self {
@@ -16,6 +18,7 @@ public enum AgentProvider: String, Codable, CaseIterable, Sendable, Hashable {
         case .acp: return "ACP"
         case .localAgent: return "RxCode Agent"
         case .flowcy: return "Flowcy"
+        case .remote: return "Remote Runtime"
         }
     }
 
@@ -40,7 +43,7 @@ public enum AgentProvider: String, Codable, CaseIterable, Sendable, Hashable {
         case .claudeCode: return .cliBacked
         case .codex: return .codexAppServer
         // These providers use RxCode’s JSON transcript for replay.
-        case .acp, .localAgent, .flowcy: return .acpAgent
+        case .acp, .localAgent, .flowcy, .remote: return .acpAgent
         }
     }
 }

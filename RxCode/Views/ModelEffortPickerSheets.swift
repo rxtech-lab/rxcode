@@ -43,6 +43,9 @@ struct ModelPickerSheet: View {
                                 Text(section.title)
                                     .font(.system(size: ClaudeTheme.size(11), weight: .semibold))
                                     .foregroundStyle(ClaudeTheme.textTertiary)
+                                if RemoteAgents.isLoadingModels(for: section.models.first) {
+                                    ProgressView().controlSize(.mini).accessibilityLabel("Loading models")
+                                }
                             }
                             .padding(.horizontal, 4)
 
@@ -90,6 +93,10 @@ struct ModelPickerSheet: View {
         .focused($isFocused)
         .task(id: appState.rxUser?.id) {
             if appState.isSignedIn { await appState.refreshFlowcyModels() }
+        }
+        .task {
+            await RemoteAgents.refresh()
+            await RemoteAgents.loadModels()
         }
         .onKeyPress(.upArrow) {
             guard !flatModels.isEmpty else { return .ignored }

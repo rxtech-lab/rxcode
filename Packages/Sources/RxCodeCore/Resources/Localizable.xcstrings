@@ -773,6 +773,9 @@
     "Refreshing…" : {
 
     },
+    "Remote Runtime" : {
+
+    },
     "Removed the worktree at “%@”.\n\n%@" : {
       "localizations" : {
         "en" : {

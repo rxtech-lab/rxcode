@@ -7,9 +7,16 @@ import Testing
 struct Fixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let runtime: Runtime
-    init() throws {
+    /// Most tests run their scripted clients directly, so they don't need Docker.
+    init(isolated: Bool = false) throws {
         // As in the rxcode command. A client can exit while the runtime writes to it.
         signal(SIGPIPE, SIG_IGN)
+        if !isolated {
+            var state = Runtime.State()
+            state.isolated = false
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try JSONEncoder().encode(state).write(to: root.appendingPathComponent("config.json"))
+        }
         runtime = try Runtime(root: root, providerDirectory: root)
     }
     func cleanup() { try? FileManager.default.removeItem(at: root) }

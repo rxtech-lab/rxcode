@@ -172,6 +172,12 @@
         }
       }
     },
+    "%@ couldn’t clone this repository. If it is private, update the runtime to sign in to Git from here, or set up Git on the server." : {
+
+    },
+    "%@ doesn’t accept the key yet. Check that you added it to an account that can open this repository." : {
+
+    },
     "%@ groups updates into a digest in your direct chat." : {
 
     },
@@ -198,6 +204,9 @@
 
     },
     "%@ only" : {
+
+    },
+    "%@ refused this sign-in. Check the username, and that the token can read this repository." : {
 
     },
     "%@ removed" : {
@@ -787,6 +796,9 @@
     "Access enabled" : {
 
     },
+    "Access token" : {
+
+    },
     "Access update failed" : {
 
     },
@@ -954,6 +966,19 @@
     },
     "Add Skill…" : {
 
+    },
+    "Add the Key to Your Account…" : {
+
+    },
+    "Add this key to your account on %@, then try again. The private key stays on %@, and agents there can use it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add this key to your account on %1$@, then try again. The private key stays on %2$@, and agents there can use it."
+          }
+        }
+      }
     },
     "Add working directory to session" : {
       "localizations" : {
@@ -2307,6 +2332,9 @@
     "Copy image" : {
 
     },
+    "Copy Key" : {
+
+    },
     "Copy last response to clipboard" : {
       "localizations" : {
         "en" : {
@@ -2501,6 +2529,9 @@
       }
     },
     "Create a Live2D avatar" : {
+
+    },
+    "Create a Token…" : {
 
     },
     "Create an agent to choose the events it follows." : {
@@ -4005,6 +4036,9 @@
 
     },
     "If the primary model is unavailable, the agent and its helpers try these models in order. Each provider may receive your request and recent messages." : {
+
+    },
+    "If the repository is private and %@ can’t open it, you can sign in to Git in the next step." : {
 
     },
     "Image %lld of %lld" : {
@@ -6124,9 +6158,6 @@
     "Private Previews" : {
 
     },
-    "Private repositories use the credentials configured on %@." : {
-
-    },
     "Processor" : {
 
     },
@@ -6149,6 +6180,9 @@
 
     },
     "Provider" : {
+
+    },
+    "Public key of %@" : {
 
     },
     "Pull a web session into this terminal" : {
@@ -7533,6 +7567,16 @@
         }
       }
     },
+    "Set up an SSH key for %@ on %@, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Set up an SSH key for %1$@ on %2$@, then try again."
+          }
+        }
+      }
+    },
     "Set up GitHub Actions app" : {
       "localizations" : {
         "en" : {
@@ -7843,6 +7887,9 @@
 
     },
     "Sign in to %@" : {
+
+    },
+    "Sign In to %@" : {
 
     },
     "Sign in to Flowcy to manage email" : {
@@ -8338,6 +8385,9 @@
 
     },
     "The setup agent reads each prompt and chooses these settings within the ranges below, starting from the values you set." : {
+
+    },
+    "The token is sent encrypted and saved on %@ in a file only its Linux user can read. Agents on that runtime can use it." : {
 
     },
     "The tool returned an empty result." : {
@@ -8952,6 +9002,9 @@
     "Update Runtime" : {
 
     },
+    "Update the Linux runtime on %@ to use Google Antigravity browser sign-in." : {
+
+    },
     "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {
 
     },
@@ -9055,6 +9108,9 @@
 
     },
     "Use a .pem file or an OpenSSH key from this Mac." : {
+
+    },
+    "Use a token that can read this repository. To let agents push, it also needs write access. Most hosts don’t accept your account password here." : {
 
     },
     "Use Add to create a project value." : {

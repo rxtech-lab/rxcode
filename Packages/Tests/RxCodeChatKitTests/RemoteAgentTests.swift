@@ -152,6 +152,34 @@ struct RemoteAgentTests {
         #expect(label("server::opencode::vendor/gone") == "Server · vendor/gone")
     }
 
+    @Test func groupsModelsBySubscription() {
+        let status = RuntimeStatus(
+            name: "host", system: "Linux", architecture: "arm64", version: "1", cores: 1, memory: 1, uptime: 1,
+            availableDisk: nil, active: 0, pending: 0, installed: [.opencode], permissions: [.projects, .execute],
+            lingers: nil,
+            models: [.init(provider: .opencode, models: [
+                .init(id: "opencode/glm-5", name: "OpenCode API / GLM-5"),
+                .init(id: "opencode-go/glm-5", name: "OpenCode Go / GLM-5"),
+                .init(id: "local", name: "Local"),
+                .init(id: "opencode/kimi", name: "OpenCode API / Kimi"),
+                .init(id: "x/sonnet", name: "Sonnet", group: "Anthropic"),
+            ], loading: true)])
+        let machines = [ExecutionMachine(id: "server", direct: nil, relay: nil, name: "Server")]
+        let sections = RemoteAgents.sections(machines: machines, statuses: ["server": status], codex: [], claude: [])
+        let title = "Server · OpenCode (ACP)"
+        #expect(sections.map(\.title) == [
+            title, title + " · OpenCode Zen", title + " · OpenCode Go", title + " · Anthropic",
+        ])
+        #expect(sections.map { $0.models.map(\.displayName) } == [
+            ["Default", "Local"], ["GLM-5", "Kimi"], ["GLM-5"], ["Sonnet"],
+        ])
+        #expect(sections[2].models.map(\.id) == ["server::opencode::opencode-go/glm-5"])
+        #expect(Set(sections.map(\.id)).count == 4)
+        let label = RemoteAgents.label(
+            for: "server::opencode::opencode-go/glm-5", machines: machines, statuses: ["server": status]) { $1 }
+        #expect(label == "Server · OpenCode Go · GLM-5")
+    }
+
     @Test func acceptsShortSSHAddresses() {
         #expect(RuntimeLink.address(" git@github.com:owner/repo.git\n") == "ssh://git@github.com/owner/repo.git")
         for address in ["https://github.com/owner/repo", "ssh://git@example.org:2222/owner/repo.git"] {
@@ -178,6 +206,18 @@ struct RemoteAgentTests {
         #expect(events == [.text("Hel"), .text("lo"), .tool("Bash"), .text("Done")])
         #expect(runtime.submitted.first?.taskID == conversation)
         #expect(runtime.submitted.first?.workspace == project)
+    }
+
+    @Test func showsWhyTheRuntimeRefusedAJob() async throws {
+        let runtime = runtime()
+        runtime.step = { run, _ in
+            run.failure = "Docker isn't installed on this runtime."
+            run.phase = .failed
+        }
+        let error = await #expect(throws: RuntimeFailure.self) {
+            try await runtime.turn(project, conversation).run(prompt: "Hi") { _ in } approve: { _, _ in false }
+        }
+        #expect(error?.message == "Docker isn't installed on this runtime.")
     }
 
     @Test func resumesTheConversationOnlyForTheSameClient() async throws {

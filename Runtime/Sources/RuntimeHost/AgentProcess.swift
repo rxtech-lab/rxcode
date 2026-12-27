@@ -21,6 +21,8 @@ final class AgentProcess {
     var mcpServers: [Object] = []
     var authenticationMethod: String?
     let process = Process()
+    /// Nil when the agent runs directly on the server.
+    private(set) var container: Container?
     private let input = Pipe()
     private let output = Pipe()
     private let submission: RuntimeSubmission
@@ -58,6 +60,12 @@ final class AgentProcess {
         case .acp: break
         case .opencode: process.arguments = ["acp"]
         }
+    }
+
+    /// Call last, after the arguments and environment are complete.
+    func enter(_ container: Container) {
+        self.container = container
+        container.wrap(process)
     }
 
     private func encode(_ object: Object) throws -> Data {
@@ -110,6 +118,7 @@ final class AgentProcess {
         } else if process.isRunning {
             kill(process.processIdentifier, SIGKILL)
         }
+        container?.remove()
     }
 
     private func promptACP() throws {
@@ -166,8 +175,12 @@ final class AgentProcess {
             switch (submission.provider, id) {
             case (.codex, 1):
                 try send(encode(["method": "initialized", "params": Object()]))
+                // Docker blocks the namespaces that Codex's own sandbox needs, so the container
+                // replaces it. Without that sandbox, "on-request" would never ask for approval.
+                let contained = container != nil
                 var thread: Object = [
-                    "cwd": directory.path, "approvalPolicy": "on-request", "sandbox": "workspace-write",
+                    "cwd": directory.path, "approvalPolicy": contained ? "untrusted" : "on-request",
+                    "sandbox": contained ? "danger-full-access" : "workspace-write",
                     "developerInstructions": instructions,
                 ]
                 if let resume { thread["threadId"] = resume }

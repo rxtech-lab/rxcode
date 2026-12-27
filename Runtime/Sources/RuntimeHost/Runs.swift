@@ -63,11 +63,22 @@ extension Runtime {
         let resources = (state.resources ?? [:]).values.filter {
             $0.enabled && $0.provider == submission.provider
         }
+        // Agents see the paths of their container, and only the programs they need.
+        let client = program(executable)
+        var programs = [client.mount]
+        var available = resources
+        if isolation.enabled {
+            available = resources.map { resource in
+                let (contained, mounts) = Self.contained(resource)
+                programs += mounts
+                return contained
+            }
+        }
         let skills = resources.filter { $0.kind == .skill }.map {
             "\nSkill: " + $0.name + "\n" + $0.content
         }.joined()
         let process = AgentProcess(
-            executable: executable, directory: directory, submission: submission,
+            executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: (profile.map { "You are \($0.name).\n\($0.instructions)" } ?? "") + skills,
             resume: resume)
         processes[run.id] = process
@@ -77,12 +88,46 @@ extension Runtime {
                 process.process.arguments = arguments(submission.provider)
                 process.authenticationMethod = config.methods[account?.uuidString ?? "default"]
             }
-            try process.apply(resources, provider: submission.provider)
-            try process.start(runtime: self, id: run.id)
-            run.phase = .running
-            try persist(run)
+            try process.apply(available, provider: submission.provider)
+            if isolation.enabled {
+                Task { await launch(process, run.id, directory: directory, programs: programs) }
+            } else {
+                try process.start(runtime: self, id: run.id)
+                run.phase = .running
+                try persist(run)
+            }
         } catch { try finish(run.id, phase: .failed) }
         return runs[run.id] ?? run
+    }
+
+    /// Starts an accepted run in its own container. The first one can wait for a download,
+    /// so this doesn't hold up the reply to the device.
+    private func launch(
+        _ process: AgentProcess, _ id: UUID, directory: URL, programs: [Container.Mount]
+    ) async {
+        do {
+            let engine = try await engine {
+                guard var run = runs[id], run.phase.active else { return }
+                run.add(.tool, "Download Docker image " + isolation.image)
+                try? persist(run)
+            }
+            // It can be interrupted while Docker gets ready.
+            guard processes[id] === process, var run = runs[id] else { return }
+            let submission = run.submission
+            let container = try container(
+                engine, id: id, provider: submission.provider, account: run.account, directory: directory,
+                key: (submission.workspace ?? submission.agent ?? id).uuidString, workspace: submission.workspace,
+                programs: programs)
+            process.enter(container)
+            try process.start(runtime: self, id: id)
+            run.phase = .running
+            try persist(run)
+        } catch {
+            guard processes[id] === process else { return }
+            try? finish(
+                id, phase: .failed,
+                failure: (error as? RuntimeFailure)?.message ?? "Could not start the agent's Docker container.")
+        }
     }
 
     func receive(_ line: Data, for id: UUID) {
@@ -134,21 +179,28 @@ extension Runtime {
     }
 
     func exited(_ id: UUID) {
-        if runs[id]?.phase.active == true { try? finish(id, phase: .failed) }
+        guard let run = runs[id], run.phase.active else { return }
+        let image = run.session == nil ? processes[id]?.container?.engine.image : nil
+        try? finish(
+            id, phase: .failed,
+            failure: image.map {
+                "The agent stopped before it started a session. Check that it is signed in, and that the Docker image \($0) includes Git and Node.js."
+            })
     }
 
-    func finish(_ id: UUID, phase: RuntimeRun.Phase) throws {
+    func finish(_ id: UUID, phase: RuntimeRun.Phase, failure: String? = nil) throws {
         processes.removeValue(forKey: id)?.stop()
         decisions[id] = nil
         guard var run = runs[id] else { return }
         run.phase = phase
         run.pending = nil
+        run.failure = failure
         if let workspace = run.submission.workspace, let dir = try? folder(workspace),
-            let changes = try? Workspace.git(dir, ["status", "--short"]), !changes.isEmpty
+            let changes = try? Workspace.inspect(dir, [["status", "--short"]]).first, !changes.isEmpty
         {
             run.add(.changes, changes)
         }
-        run.add(.status, phase.rawValue)
+        run.add(.status, failure ?? phase.rawValue)
         try persist(run)
     }
 }

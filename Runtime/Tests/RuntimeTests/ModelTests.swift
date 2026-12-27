@@ -47,7 +47,7 @@ extension Fixture {
     _ = try await f.send(.grant(limited.id, [.status]), from: key)
     #expect(try await f.send(.status, from: limited).status?.models == nil)
 
-    let expected = [RuntimeModel(id: "a/one", name: "One"), RuntimeModel(id: "b/two", name: "b/two")]
+    let expected = [RuntimeModel(id: "a/one", name: "One"), RuntimeModel(id: "b/two", name: "b/two", group: "Group")]
     #expect(try await f.models(.opencode, key) == expected)
     #expect(try await f.models(.opencode, key) == expected)
     let log = f.root.appendingPathComponent("opencode.log")

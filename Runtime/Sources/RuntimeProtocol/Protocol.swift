@@ -95,6 +95,8 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     public var phase: Phase = .accepted
     public var session: String?
     public var account: UUID?
+    /// Why the run failed, when the runtime knows.
+    public var failure: String?
     public var pending: RuntimeApproval?
     public var events: [Event] = []
     public init(submission: RuntimeSubmission) {
@@ -137,11 +139,13 @@ public struct RuntimeStatus: Codable, Sendable {
     public let clients: [RuntimeClient]?
     /// Models of the installed ACP clients. Absent on runtimes that can't list them.
     public let models: [RuntimeModelCatalog]?
+    /// Absent on runtimes that always run agents directly on the server.
+    public let isolation: RuntimeIsolation?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
         permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil,
-        models: [RuntimeModelCatalog]? = nil
+        models: [RuntimeModelCatalog]? = nil, isolation: RuntimeIsolation? = nil
     ) {
         self.name = name
         self.system = system
@@ -159,6 +163,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.installation = installation
         self.clients = clients
         self.models = models
+        self.isolation = isolation
     }
 }
 
@@ -173,6 +178,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case maintenance
     case schedule(RuntimeSchedule)
     case update, restart
+    case isolate(Bool, image: String?)
     case preview(RuntimePreview)
     case join(invitation: UUID, proof: Data)
     case status, workspaces, agents, runs

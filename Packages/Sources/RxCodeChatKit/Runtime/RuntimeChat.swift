@@ -300,10 +300,14 @@ struct RuntimeChat: View {
                                 Text(status?.clients?.first(where: { $0.id == option })?.name ?? option.name).tag(option).disabled(status?.installed.contains(option) != true)
                             }
                         }
-                        if let models = status?.catalog(provider)?.models, !models.isEmpty {
+                        if let groups = status?.catalog(provider)?.groups, !groups.isEmpty {
                             Picker("Model", selection: $model) {
                                 Text("Default").tag("")
-                                ForEach(models) { Text(verbatim: $0.name).tag($0.id) }
+                                ForEach(groups) { group in
+                                    Section(group.title ?? "") {
+                                        ForEach(group.models) { Text(verbatim: $0.shortName).tag($0.id) }
+                                    }
+                                }
                             }
                         } else {
                             TextField("Model ID (optional)", text: $model)

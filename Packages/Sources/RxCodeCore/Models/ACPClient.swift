@@ -408,6 +408,36 @@ public struct ACPModelOption: Codable, Hashable, Sendable {
         self.groupId = groupId
         self.groupName = groupName
     }
+
+    /// The provider that bills for this model, so subscriptions stay distinguishable.
+    /// Clients often leave out the group but put the provider in the name or ID.
+    public var providerGroup: (id: String, title: String)? {
+        if let groupId, !groupId.isEmpty {
+            return (groupId, groupName.flatMap { $0.isEmpty ? nil : $0 } ?? groupId)
+        }
+        if let groupName, !groupName.isEmpty { return (groupName, groupName) }
+        let components = value.split(separator: "/", maxSplits: 1)
+        if components.count == 2 {
+            switch components[0] {
+            case "opencode-go": return ("opencode-go", "OpenCode Go")
+            case "opencode": return ("opencode", "OpenCode Zen")
+            default: break
+            }
+        }
+        if name != value, let slash = name.firstIndex(of: "/") {
+            let prefix = name[..<slash].trimmingCharacters(in: .whitespaces)
+            if !prefix.isEmpty { return (prefix, prefix) }
+        }
+        return nil
+    }
+
+    /// The name without its leading `<provider>/`, for places that already show the group.
+    /// Example: `"OpenCode Go / GLM-5.4"` becomes `"GLM-5.4"`.
+    public var shortName: String {
+        guard let slash = name.lastIndex(of: "/") else { return name }
+        let tail = name[name.index(after: slash)...].trimmingCharacters(in: .whitespaces)
+        return tail.isEmpty ? name : tail
+    }
 }
 
 /// Model selector discovered from an agent's `session/new` response — a

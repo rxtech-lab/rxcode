@@ -62,6 +62,7 @@ struct GitCloner: Sendable {
             if case .unknownHost = failure { failure = try attempt(["core.sshCommand=" + trust]) }
             if case .denied = failure, publicKey() != nil {
                 failure = try attempt(["core.sshCommand=\(trust) -i \(Self.quoted(key.path))"])
+                if failure == nil { try Data().write(to: Self.marker(id, in: store)) }
             }
             return outcome(failure)
         }
@@ -112,6 +113,12 @@ struct GitCloner: Sendable {
                 ?? .distantPast
         }
         return files?.max { date($0) < date($1) }
+    }
+
+    /// Exists when a project was cloned with this runtime's key. The project's own Git
+    /// configuration says so too, but agents can edit that.
+    static func marker(_ id: UUID, in store: URL) -> URL {
+        store.appendingPathComponent(id.uuidString + ".ssh")
     }
 
     private var key: URL { store.appendingPathComponent("id_ed25519") }

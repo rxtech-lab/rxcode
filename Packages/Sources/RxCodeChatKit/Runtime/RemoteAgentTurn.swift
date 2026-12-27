@@ -112,6 +112,7 @@ public final class RemoteAgentTurn {
             switch run.phase {
             case .completed: return
             case .failed:
+                if let failure = run.failure { throw RuntimeFailure(failure) }
                 throw RuntimeFailure(String(localized: "The agent on \(machineName) stopped with an error. Check that it is signed in on that runtime, then try again.", bundle: .module))
             case .interrupted:
                 throw RuntimeFailure(String(localized: "The agent was interrupted on \(machineName).", bundle: .module))

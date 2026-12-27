@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The areas of a runtime that open on their own page.
 enum MachinePage: Hashable {
-    case agents, projects, conversations, previews, providers, maintenance, devices
+    case agents, projects, conversations, previews, providers, isolation, maintenance, devices
 }
 
 struct MachineView: View {
@@ -153,6 +153,8 @@ struct MachineView: View {
             MachinePreviews(machine: machine, ports: ports).toolbar { done }
         case .providers:
             RemoteConfiguration(machine: machine, kind: nil).navigationTitle("Coding Agents").toolbar { done }
+        case .isolation:
+            RuntimeIsolationView(machine: machine).toolbar { done }
         case .maintenance:
             RuntimeMaintenance(machine: machine)
         case .devices:
@@ -420,6 +422,7 @@ struct MachineOverview: View {
                 if let status { metrics(status) }
             }
             if status?.lingers == false { Section { lingerWarning } }
+            if let isolation = status?.isolation, isolation.blocksJobs { Section { dockerWarning(isolation) } }
             if let sending { Section { sendRow(sending) } }
             Section("Workspace") {
                 pageRow("Agents", "person.crop.circle", .agents, count: agents, needs: .projects)
@@ -486,6 +489,14 @@ struct MachineOverview: View {
                     }
                     .disabled(!online || !allows(.agents))
                 }
+                if let isolation = status?.isolation {
+                    NavigationLink(value: MachinePage.isolation) {
+                        RuntimeRow(symbol: "cube.transparent", title: "Job Isolation") {
+                            Text(isolation.enabled ? "Docker" : "Off")
+                        }
+                    }
+                    .disabled(!online || !allows(.maintenance))
+                }
                 if allows(.maintenance) {
                     NavigationLink(value: MachinePage.maintenance) {
                         RuntimeRow(symbol: "arrow.triangle.2.circlepath", title: "Runtime Version and Updates") {
@@ -543,6 +554,25 @@ struct MachineOverview: View {
             value.font(.title3.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func dockerWarning(_ isolation: RuntimeIsolation) -> some View {
+        NavigationLink(value: MachinePage.isolation) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(ClaudeTheme.statusWarning)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("New jobs can’t start").fontWeight(.medium)
+                    Text(
+                        isolation.docker == .missing
+                            ? "Jobs run in Docker, but it isn’t installed on this server. Set it up or turn off isolation."
+                            : "Jobs run in Docker, but this runtime can’t reach it. Start Docker, give the Linux user access, or turn off isolation.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .disabled(!online || !allows(.maintenance))
     }
 
     private var lingerWarning: some View {

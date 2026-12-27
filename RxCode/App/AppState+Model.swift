@@ -173,12 +173,12 @@ extension AppState {
 
         var groups: [(id: String?, title: String, models: [AgentModel])] = []
         for option in options {
-            let group = Self.acpModelGroup(option)
+            let group = option.providerGroup
             let title = group.map { "\(clientTitle) · \($0.title)" } ?? clientTitle
             let model = AgentModel(
                 provider: .acp,
                 id: "\(client.id)::\(option.value)",
-                displayName: option.name.isEmpty ? option.value : Self.stripACPProviderPrefix(option.name),
+                displayName: option.name.isEmpty ? option.value : option.shortName,
                 description: option.description ?? title
             )
             if let index = groups.firstIndex(where: { $0.id == group?.id }) {
@@ -477,46 +477,13 @@ extension AppState {
         if let option = client.modelOptions?.first(where: { $0.value == model }),
            !option.name.isEmpty
         {
-            let name = Self.stripACPProviderPrefix(option.name)
-            if let group = Self.acpModelGroup(option) {
+            let name = option.shortName
+            if let group = option.providerGroup {
                 return "\(group.title) · \(name)"
             }
             return name
         }
         return model
-    }
-
-    /// Older saved options lack group metadata but often retain provider-prefixed names.
-    static func acpModelGroup(_ option: ACPModelOption) -> (id: String, title: String)? {
-        if let id = option.groupId, !id.isEmpty {
-            let name = option.groupName.flatMap { $0.isEmpty ? nil : $0 } ?? id
-            return (id, name)
-        }
-        if let name = option.groupName, !name.isEmpty { return (name, name) }
-        // OpenCode IDs identify the billing provider even in older cached lists.
-        let components = option.value.split(separator: "/", maxSplits: 1)
-        if components.count == 2 {
-            switch components[0] {
-            case "opencode-go": return ("opencode-go", "OpenCode Go")
-            case "opencode": return ("opencode", "OpenCode Zen")
-            default: break
-            }
-        }
-        if option.name != option.value, let slash = option.name.firstIndex(of: "/") {
-            let prefix = option.name[..<slash].trimmingCharacters(in: .whitespaces)
-            if !prefix.isEmpty { return (prefix, prefix) }
-        }
-        return nil
-    }
-
-    /// Drops the leading `<provider>/` segment from an ACP model option name
-    /// when the picker already shows the provider group. Example:
-    /// `"OpenCode Zen/MiniMax M2.5 Free"` → `"MiniMax M2.5 Free"`. Names
-    /// without a `/` are returned unchanged.
-    static func stripACPProviderPrefix(_ name: String) -> String {
-        guard let slash = name.lastIndex(of: "/") else { return name }
-        let tail = name[name.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        return tail.isEmpty ? name : String(tail)
     }
 
     func linkedThreadLabel(for summary: ChatSession.Summary) -> String? {

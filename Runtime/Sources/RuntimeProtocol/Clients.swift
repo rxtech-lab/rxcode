@@ -92,9 +92,12 @@ public struct RuntimeClient: Codable, Sendable, Identifiable {
 public struct RuntimeModel: Codable, Sendable, Identifiable, Equatable {
   public let id: String
   public let name: String
-  public init(id: String, name: String) {
+  /// The provider or subscription the client lists this model under, if it says so.
+  public let group: String?
+  public init(id: String, name: String, group: String? = nil) {
     self.id = id
     self.name = name
+    self.group = group
   }
 }
 

@@ -61,27 +61,39 @@ public enum RemoteAgents {
         machines.flatMap { machine -> [AgentModelSection] in
             guard let status = statuses[machine.id],
                   status.permissions.isSuperset(of: [.projects, .execute]) else { return [] }
-            return status.installed.map { client in
+            return status.installed.flatMap { client -> [AgentModelSection] in
+                let groups = status.catalog(client)?.groups ?? []
                 let known = switch client {
                 case .codex: codex
                 case .claude: claude.filter { $0.id != "default" }
                 case .opencode, .acp:
-                    status.catalog(client)?.models.map {
-                        AgentModel(provider: .remote, id: $0.id, displayName: $0.name)
-                    } ?? []
+                    groups.filter { $0.title == nil }.flatMap(\.models).map {
+                        AgentModel(provider: .remote, id: $0.id, displayName: $0.shortName)
+                    }
                 }
                 let title = "\(machine.name) · \(clientName(client, status: status))"
+                let section = "remote:\(machine.id):\(client.rawValue)"
                 let standard = AgentModel(
                     provider: .remote, id: RemoteAgentSelection(machineID: machine.id, client: client).id,
                     displayName: String(localized: "Default", bundle: .module), description: title)
-                return AgentModelSection(
-                    id: "remote:\(machine.id):\(client.rawValue)", title: title, provider: .remote,
+                return [AgentModelSection(
+                    id: section, title: title, provider: .remote,
                     models: [standard] + known.map {
                         AgentModel(
                             provider: .remote,
                             id: RemoteAgentSelection(machineID: machine.id, client: client, model: $0.id).id,
                             displayName: $0.displayName, description: $0.description)
-                    })
+                    })] + groups.compactMap { group in
+                        guard let name = group.title else { return nil }
+                        return AgentModelSection(
+                            id: "\(section):group:\(group.id)", title: "\(title) · \(name)", provider: .remote,
+                            models: group.models.map {
+                                AgentModel(
+                                    provider: .remote,
+                                    id: RemoteAgentSelection(machineID: machine.id, client: client, model: $0.id).id,
+                                    displayName: $0.shortName, description: "\(title) · \(name)")
+                            })
+                    }
             }
         }
     }
@@ -103,7 +115,9 @@ public enum RemoteAgents {
             case .codex: modelName(.codex, model)
             case .claude: modelName(.claudeCode, model)
             case .opencode, .acp:
-                statuses[selection.machineID]?.catalog(selection.client)?.models.first { $0.id == model }?.name ?? model
+                statuses[selection.machineID]?.catalog(selection.client)?.models.first { $0.id == model }.map {
+                    [$0.option.providerGroup?.title, $0.shortName].compactMap(\.self).joined(separator: " · ")
+                } ?? model
             }
         }
         return "\(machine) · \(model ?? clientName(selection.client, status: statuses[selection.machineID]))"
@@ -128,9 +142,11 @@ public enum RemoteAgents {
         }
     }
 
-    /// Whether the runtime is still asking the client behind this choice for its models.
+    /// Whether the runtime is still asking a client for its models. Only the client's
+    /// default choice says so, because its other sections follow the same request.
     public static func isLoadingModels(for choice: AgentModel?) -> Bool {
-        guard let choice, choice.provider == .remote, let selection = RemoteAgentSelection(choice.id) else { return false }
+        guard let choice, choice.provider == .remote, let selection = RemoteAgentSelection(choice.id),
+              selection.model == nil else { return false }
         return RuntimeDirectory.shared.statuses[selection.machineID]?.catalog(selection.client)?.loading == true
     }
 
@@ -173,6 +189,32 @@ public enum RemoteAgents {
 extension RuntimeStatus {
     func catalog(_ client: RuntimeProvider) -> RuntimeModelCatalog? {
         models?.first { $0.provider == client }
+    }
+}
+
+extension RuntimeModel {
+    var option: ACPModelOption { .init(value: id, name: name, groupName: group) }
+    var shortName: String { option.shortName }
+}
+
+extension RuntimeModelCatalog {
+    struct Group: Identifiable {
+        let id: String
+        /// Nil for the models of no particular provider.
+        let title: String?
+        var models: [RuntimeModel]
+    }
+
+    /// The models by provider or subscription, in the order the client lists them.
+    var groups: [Group] {
+        models.reduce(into: []) { groups, model in
+            let group = model.option.providerGroup
+            if let index = groups.firstIndex(where: { $0.id == group?.id ?? "" }) {
+                groups[index].models.append(model)
+            } else {
+                groups.append(Group(id: group?.id ?? "", title: group?.title, models: [model]))
+            }
+        }
     }
 }
 

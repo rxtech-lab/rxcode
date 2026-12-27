@@ -601,10 +601,10 @@ final class AppStateTests: XCTestCase {
     }
 
     func testACPModelGroupsRecoverOlderCachedProviderNamesAndOpenCodeIDs() {
-        XCTAssertEqual(AppState.acpModelGroup(ACPModelOption(value: "opencode-go/glm-5", name: "OpenCode Go/GLM-5"))?.title, "OpenCode Go")
-        XCTAssertEqual(AppState.acpModelGroup(ACPModelOption(value: "opencode/glm-5", name: "GLM-5"))?.title, "OpenCode Zen")
-        XCTAssertEqual(AppState.acpModelGroup(ACPModelOption(value: "opencode-go/glm-5", name: "GLM-5"))?.title, "OpenCode Go")
-        XCTAssertNil(AppState.acpModelGroup(ACPModelOption(value: "pro", name: "Gemini Pro")))
+        XCTAssertEqual(ACPModelOption(value: "opencode-go/glm-5", name: "OpenCode Go/GLM-5").providerGroup?.title, "OpenCode Go")
+        XCTAssertEqual(ACPModelOption(value: "opencode/glm-5", name: "GLM-5").providerGroup?.title, "OpenCode Zen")
+        XCTAssertEqual(ACPModelOption(value: "opencode-go/glm-5", name: "GLM-5").providerGroup?.title, "OpenCode Go")
+        XCTAssertNil(ACPModelOption(value: "pro", name: "Gemini Pro").providerGroup)
     }
 
     func testACPExactVersionUsesPackageInsteadOfCurrentRegistryBinary() async throws {

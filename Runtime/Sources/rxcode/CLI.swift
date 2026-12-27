@@ -74,8 +74,7 @@ private actor Worker {
                     reply.value = await runtime.pending(id) ?? ""
                 case "confirm" where args.count == 3:
                     guard let id = UUID(uuidString: args[1]) else { throw invalid }
-                    try await runtime.confirm(
-                        id, code: args[2], permissions: [.status, .projects, .modify, .execute, .approve])
+                    try await runtime.confirm(id, code: args[2], permissions: RuntimePermission.invited)
                     reply.value = "Paired"
                 default: throw invalid
                 }
@@ -141,7 +140,14 @@ private actor Worker {
         case "worker":
             guard args.count == 2 else { throw RuntimeFailure("Missing data directory") }
             let worker = try Worker(Runtime(root: URL(fileURLWithPath: args[1]), version: version))
-            Task { await worker.runtime.removeLeftovers() }
+            Task {
+                await worker.runtime.removeLeftovers()
+                while !Task.isCancelled {
+                    do { try await worker.runtime.runAutomations() }
+                    catch { FileHandle.standardError.write(Data("Could not persist agent automation state.\n".utf8)) }
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
             Task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(Int.random(in: 60...300)))

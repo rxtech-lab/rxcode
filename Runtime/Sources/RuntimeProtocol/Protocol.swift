@@ -2,6 +2,9 @@ import Foundation
 
 public enum RuntimePermission: String, CaseIterable, Codable, Sendable {
     case status, projects, modify, execute, approve, agents, previews, maintenance, devices
+
+    /// What a device paired by invitation can do until someone changes it.
+    public static let invited: Set<Self> = [.status, .projects, .modify, .execute, .approve]
 }
 
 /// Only the portable part of a personal agent. Never transfer local paths,
@@ -9,6 +12,11 @@ public enum RuntimePermission: String, CaseIterable, Codable, Sendable {
 public struct RuntimeAgent: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
     public let name: String
+    public var symbol: String?
+    public var colorHex: String?
+    public var personality: String?
+    public var tone: String?
+    public var memory: String?
     public let instructions: String
     public let provider: RuntimeProvider
     public let model: String?
@@ -92,6 +100,9 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     public let id: UUID
     public let submission: RuntimeSubmission
     public let created: Date
+    /// Assigned exclusively by the host so clients cannot impersonate background work.
+    public var automationID: UUID?
+    public var trigger: AgentAutomation.Trigger?
     public var phase: Phase = .accepted
     public var session: String?
     public var account: UUID?
@@ -142,11 +153,15 @@ public struct RuntimeStatus: Codable, Sendable {
     public let models: [RuntimeModelCatalog]?
     /// Absent on runtimes that always run agents directly on the server.
     public let isolation: RuntimeIsolation?
+    /// Whether a paired device can invite others. Absent on runtimes that only
+    /// invite from the terminal, which can't decode `RuntimeCommand.invite`.
+    public var agentAutomation: Bool?
+    public let invites: Bool?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
         permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil,
-        models: [RuntimeModelCatalog]? = nil, isolation: RuntimeIsolation? = nil
+        models: [RuntimeModelCatalog]? = nil, isolation: RuntimeIsolation? = nil, invites: Bool? = nil
     ) {
         self.name = name
         self.system = system
@@ -165,6 +180,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.clients = clients
         self.models = models
         self.isolation = isolation
+        self.invites = invites
     }
 }
 
@@ -175,6 +191,17 @@ public enum RuntimePreview: Codable, Sendable {
     case close(UUID)
 }
 
+/// Lets a device that manages access pair another one, as `rxcode pair` does.
+public enum RuntimeInvite: Codable, Sendable {
+    /// The caller passes the addresses it reaches the runtime at. Replaces its
+    /// previous invitation.
+    case open(direct: URL?, relay: URL?)
+    /// Returns the confirmation code once a device has used the invitation.
+    case poll(UUID)
+    case confirm(UUID, code: String)
+    case cancel(UUID)
+}
+
 public enum RuntimeCommand: Codable, Sendable {
     case maintenance
     case schedule(RuntimeSchedule)
@@ -182,8 +209,13 @@ public enum RuntimeCommand: Codable, Sendable {
     case isolate(Bool, image: String?)
     case preview(RuntimePreview)
     case join(invitation: UUID, proof: Data)
+    case invite(RuntimeInvite)
     case status, workspaces, agents, runs
     case saveAgent(RuntimeAgent)
+    case removeAgent(UUID)
+    case automations(UUID)
+    case saveAutomation(AgentAutomation)
+    case removeAutomation(UUID)
     case resources
     case configure(RuntimeResource)
     case removeResource(UUID)
@@ -210,6 +242,7 @@ public enum RuntimeCommand: Codable, Sendable {
 }
 
 public struct RuntimeReply: Codable, Sendable {
+    public var invitation: RuntimeInvitation?
     public var login: RuntimeLoginPrompt?
     public var schedule: RuntimeSchedule?
     public var managed: Bool?
@@ -223,6 +256,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var installation: RuntimeInstallation?
     public var workspaces: [RuntimeWorkspace]?
     public var agents: [RuntimeAgent]?
+    public var automations: [AgentAutomation]?
     public var runs: [RuntimeRun]?
     public var files: [String]?
     public var data: Data?

@@ -8,7 +8,7 @@ extension Runtime {
         runs[run.id] = run
     }
 
-    func submit(_ submission: RuntimeSubmission) throws -> RuntimeRun {
+    func submit(_ submission: RuntimeSubmission, automation: AgentAutomation? = nil) throws -> RuntimeRun {
         if let previous = runs.values.first(where: { $0.submission.id == submission.id }) {
             guard previous.submission == submission else {
                 throw RuntimeFailure("Submission ID already in use")
@@ -58,6 +58,8 @@ extension Runtime {
             resume = session
         }
         var run = RuntimeRun(submission: submission)
+        run.automationID = automation?.id
+        run.trigger = automation?.trigger
         run.account = account
         try persist(run)
         let resources = (state.resources ?? [:]).values.filter {
@@ -79,7 +81,7 @@ extension Runtime {
         }.joined()
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
-            instructions: (profile.map { "You are \($0.name).\n\($0.instructions)" } ?? "") + skills,
+            instructions: (profile?.prompt ?? "") + skills,
             resume: resume)
         processes[run.id] = process
         do {
@@ -202,6 +204,7 @@ extension Runtime {
         }
         run.add(.status, failure ?? phase.rawValue)
         try persist(run)
+        try enqueueHooks(for: run)
     }
 }
 

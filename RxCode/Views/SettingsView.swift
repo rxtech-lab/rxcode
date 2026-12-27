@@ -41,6 +41,7 @@ struct SettingsView: View {
                 .navigationTitle("Settings")
         }
         .frame(minWidth: 820, idealWidth: 940, minHeight: 620, idealHeight: 680)
+        .desktopRemoteAgentViews()
         .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
         .background(ClaudeTheme.background)
         .onAppear {

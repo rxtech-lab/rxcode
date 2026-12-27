@@ -180,6 +180,102 @@ struct RemoteAgentTests {
         #expect(label == "Server · OpenCode Go · GLM-5")
     }
 
+    private func withProfilePicker(
+        catalogs: [RuntimeModelCatalog]?,
+        permissions: Set<RuntimePermission> = [.projects, .agents, .execute],
+        check: (AgentRuntimeSelection, ExecutionMachine, RuntimeStatus) throws -> Void
+    ) throws {
+        let suite = "RemoteAgentTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let machine = ExecutionMachine(id: "build", direct: nil, relay: nil, name: "Build Server")
+        let status = RuntimeStatus(
+            name: machine.name, system: "Linux", architecture: "arm64", version: "1", cores: 1, memory: 1,
+            uptime: 1, availableDisk: nil, active: 0, pending: 0, installed: [.codex, .claude, .acp("review")],
+            permissions: permissions, lingers: nil,
+            clients: [.init(id: .acp("review"), name: "Review CLI", version: nil, path: "/review")],
+            models: catalogs)
+        try directory.recordContact(with: machine, hostName: machine.name)
+        directory.updateStatus(status, on: machine, route: "Direct")
+        try check(AgentRuntimeSelection(directory: directory, machineID: machine.id), machine, status)
+    }
+
+    @Test func profileAndProjectPickersPreferServerModelsAndKeepACPGroupIDs() throws {
+        try withProfilePicker(catalogs: [
+            .init(provider: .codex, models: [.init(id: "shared", name: "Server Codex")]),
+            .init(provider: .claude, models: [.init(id: "shared", name: "Server Claude")]),
+            .init(provider: .acp("review"), models: [.init(id: "vendor/a::high", name: "A", group: "Team")]),
+        ]) { selection, machine, status in
+            let sections = selection.modelSections(fallback: [])
+            #expect(sections.map(\.title) == ["Codex", "Claude Code", "Review CLI", "Review CLI · Team"])
+            let models = sections.flatMap(\.models)
+            #expect(models.map(\.id) == [
+                "build::codex::", "build::codex::shared", "build::claude::", "build::claude::shared",
+                "build::acp:review::", "build::acp:review::vendor/a::high",
+            ])
+            #expect(Set(models.map(\.key)).count == models.count)
+            let projects = RemoteAgents.sections(machines: [machine], statuses: [machine.id: status],
+                codex: [.init(provider: .codex, id: "mac-only", displayName: "Mac")], claude: [])
+            #expect(projects.flatMap(\.models).map(\.key) == models.map(\.key))
+            let label = RemoteAgents.label(for: "build::claude::shared", machines: [machine],
+                statuses: [machine.id: status]) { _, _ in "Local name" }
+            #expect(label == "Build Server · Server Claude")
+
+            let profile = AgentProfile(name: "Scout")
+            for model in models.reversed() {
+                selection.modelKey = model.key
+                let expected = try #require(RemoteAgentSelection(model.id))
+                let draft = selection.draft(profile)
+                #expect(draft.provider == expected.client)
+                #expect(draft.model == expected.model)
+                #expect(selection.modelKey == model.key)
+            }
+        }
+    }
+
+    @Test func profilePickerUsesLocalNativeCatalogsOnlyWhenMissingOnTheHost() throws {
+        let fallback = [
+            AgentModelSection(id: "codex", title: "Codex", provider: .codex, models: [
+                .init(provider: .codex, id: "native", displayName: "Native"),
+            ]),
+            AgentModelSection(id: "claude", title: "Claude Code", provider: .claudeCode, models: [
+                .init(provider: .claudeCode, id: "default", displayName: "Default"),
+                .init(provider: .claudeCode, id: "opus", displayName: "Opus"),
+            ]),
+            AgentModelSection(id: "review", title: "Review CLI", provider: .acp, models: [
+                .init(provider: .acp, id: "local-client::model", displayName: "Local ACP"),
+            ]),
+        ]
+        try withProfilePicker(catalogs: nil, permissions: [.projects, .agents]) { selection, machine, status in
+            #expect(selection.canSave)
+            #expect(RemoteAgents.sections(machines: [machine], statuses: [machine.id: status],
+                codex: [], claude: []).isEmpty)
+            let sections = selection.modelSections(fallback: fallback)
+            #expect(sections.flatMap(\.models).map(\.id) == [
+                "build::codex::", "build::codex::native", "build::claude::", "build::claude::opus", "build::acp:review::",
+            ])
+        }
+        try withProfilePicker(catalogs: [
+            .init(provider: .codex, models: [], loading: true),
+            .init(provider: .claude, models: []),
+        ]) { selection, _, _ in
+            let models = selection.modelSections(fallback: fallback).flatMap(\.models)
+            #expect(models.map(\.id) == ["build::codex::", "build::claude::", "build::acp:review::"])
+        }
+    }
+
+    @Test func profilePickerRejectsStaleHostAndClientSelections() throws {
+        try withProfilePicker(catalogs: nil) { selection, _, _ in
+            selection.model = "custom::variant"
+            let initialKey = selection.modelKey
+            for key in ["remote:other::claude::opus", "remote:build::acp:removed::one", "claudeCode:opus", ""] {
+                selection.modelKey = key
+                #expect(selection.modelKey == initialKey)
+            }
+        }
+    }
+
     @Test func acceptsShortSSHAddresses() {
         #expect(RuntimeLink.address(" git@github.com:owner/repo.git\n") == "ssh://git@github.com/owner/repo.git")
         for address in ["https://github.com/owner/repo", "ssh://git@example.org:2222/owner/repo.git"] {

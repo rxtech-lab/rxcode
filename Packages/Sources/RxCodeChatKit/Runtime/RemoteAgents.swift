@@ -48,8 +48,8 @@ public enum RemoteAgents {
         }
     }
 
-    /// One section for each agent installed on each paired runtime. The runtime lists the models
-    /// of its ACP clients. Codex and Claude Code offer the ones known on this device.
+    /// One section for each agent installed on each paired runtime. Older servers only
+    /// report ACP catalogs, so keep the local native catalogs available for those servers.
     public static func sections(codex: [AgentModel], claude: [AgentModel]) -> [AgentModelSection] {
         let directory = RuntimeDirectory.shared
         return sections(machines: directory.machines, statuses: directory.statuses, codex: codex, claude: claude)
@@ -60,40 +60,47 @@ public enum RemoteAgents {
     ) -> [AgentModelSection] {
         machines.flatMap { machine -> [AgentModelSection] in
             guard let status = statuses[machine.id], status.canRunProjects else { return [] }
-            return status.installed.flatMap { client -> [AgentModelSection] in
-                let groups = status.catalog(client)?.groups ?? []
-                let known = switch client {
-                case .codex: codex
-                case .claude: claude.filter { $0.id != "default" }
-                case .opencode, .acp:
-                    groups.filter { $0.title == nil }.flatMap(\.models).map {
-                        AgentModel(provider: .remote, id: $0.id, displayName: $0.shortName)
-                    }
-                }
-                let title = "\(machine.name) · \(clientName(client, status: status))"
-                let section = "remote:\(machine.id):\(client.rawValue)"
-                let standard = AgentModel(
-                    provider: .remote, id: RemoteAgentSelection(machineID: machine.id, client: client).id,
-                    displayName: String(localized: "Default", bundle: .module), description: title)
-                return [AgentModelSection(
-                    id: section, title: title, provider: .remote,
-                    models: [standard] + known.map {
-                        AgentModel(
-                            provider: .remote,
-                            id: RemoteAgentSelection(machineID: machine.id, client: client, model: $0.id).id,
-                            displayName: $0.displayName, description: $0.description)
-                    })] + groups.compactMap { group in
-                        guard let name = group.title else { return nil }
-                        return AgentModelSection(
-                            id: "\(section):group:\(group.id)", title: "\(title) · \(name)", provider: .remote,
-                            models: group.models.map {
-                                AgentModel(
-                                    provider: .remote,
-                                    id: RemoteAgentSelection(machineID: machine.id, client: client, model: $0.id).id,
-                                    displayName: $0.shortName, description: "\(title) · \(name)")
-                            })
-                    }
+            return sections(on: machine, status: status, codex: codex, claude: claude, includeHost: true)
+        }
+    }
+
+    /// Editing a personal agent only requires agent management access, even if this
+    /// device cannot start a project. Never substitute a local ACP client identifier.
+    static func sections(
+        on machine: ExecutionMachine, status: RuntimeStatus, codex: [AgentModel], claude: [AgentModel],
+        includeHost: Bool = false
+    ) -> [AgentModelSection] {
+        status.installed.flatMap { client -> [AgentModelSection] in
+            let name = clientName(client, status: status)
+            let title = includeHost ? "\(machine.name) · \(name)" : name
+            let section = "remote:\(machine.id):\(client.rawValue)"
+            func choice(_ id: String?, _ label: String, detail: String = "") -> AgentModel {
+                AgentModel(provider: .remote,
+                    id: RemoteAgentSelection(machineID: machine.id, client: client, model: id).id,
+                    displayName: label, description: detail.isEmpty ? title : detail)
             }
+            let standard = choice(nil, includeHost ? String(localized: "Default", bundle: .module)
+                                  : String(localized: "\(name) Default", bundle: .module))
+            let catalog = status.catalog(client)
+            let groups = catalog?.groups ?? []
+            var models = groups.filter { $0.title == nil }.flatMap(\.models).map { choice($0.id, $0.shortName) }
+            if catalog == nil {
+                let fallback: [AgentModel] = switch client {
+                case .codex: codex
+                case .claude: claude
+                case .opencode, .acp: []
+                }
+                models = fallback.filter { !$0.id.isEmpty && $0.id != "default" }.map {
+                    choice($0.id, $0.displayName, detail: $0.description)
+                }
+            }
+            return [AgentModelSection(id: section, title: title, provider: .remote, models: [standard] + models)]
+                + groups.compactMap { group in
+                    guard let name = group.title else { return nil }
+                    let groupTitle = "\(title) · \(name)"
+                    return AgentModelSection(id: "\(section):group:\(group.id)", title: groupTitle, provider: .remote,
+                        models: group.models.map { choice($0.id, $0.shortName, detail: groupTitle) })
+                }
         }
     }
 
@@ -110,13 +117,13 @@ public enum RemoteAgents {
         let machine = machines.first { $0.id == selection.machineID }?.name
             ?? String(localized: "Remote Runtime", bundle: .module)
         let model = selection.model.map { model in
-            switch selection.client {
+            if let item = statuses[selection.machineID]?.catalog(selection.client)?.models.first(where: { $0.id == model }) {
+                return [item.option.providerGroup?.title, item.shortName].compactMap(\.self).joined(separator: " · ")
+            }
+            return switch selection.client {
             case .codex: modelName(.codex, model)
             case .claude: modelName(.claudeCode, model)
-            case .opencode, .acp:
-                statuses[selection.machineID]?.catalog(selection.client)?.models.first { $0.id == model }.map {
-                    [$0.option.providerGroup?.title, $0.shortName].compactMap(\.self).joined(separator: " · ")
-                } ?? model
+            case .opencode, .acp: model
             }
         }
         return "\(machine) · \(model ?? clientName(selection.client, status: statuses[selection.machineID]))"
@@ -154,18 +161,19 @@ public enum RemoteAgents {
     public static func loadModels() async {
         await withTaskGroup(of: Void.self) { group in
             for machine in RuntimeDirectory.shared.machines {
-                group.addTask { await loadModels(on: machine) }
+                group.addTask { try? await loadModels(on: machine) }
             }
         }
     }
 
-    static func loadModels(on machine: ExecutionMachine, directory: RuntimeDirectory = .shared) async {
+    static func loadModels(on machine: ExecutionMachine, directory: RuntimeDirectory = .shared) async throws {
         for _ in 0..<35 {
             guard directory.statuses[machine.id]?.models?.contains(where: \.loading) == true else { return }
-            do {
-                try await Task.sleep(for: .seconds(1))
-                try await directory.refresh(machine)
-            } catch { return }
+            try await Task.sleep(for: .seconds(1))
+            try await directory.refresh(machine)
+        }
+        if directory.statuses[machine.id]?.models?.contains(where: \.loading) == true {
+            throw RuntimeFailure(String(localized: "Model discovery timed out on \(machine.name).", bundle: .module))
         }
     }
 

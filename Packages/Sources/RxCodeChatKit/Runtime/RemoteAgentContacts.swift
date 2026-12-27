@@ -18,6 +18,14 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
         let detail = isConnected ? agent.provider.name : String(localized: "Offline", bundle: .module)
         return "\(machineName) · \(detail)"
     }
+    @MainActor public var modelLine: String {
+        let client = status?.clients?.first { $0.id == agent.provider }?.name ?? agent.provider.name
+        let model = agent.model.flatMap { id in
+            status?.catalog(agent.provider)?.models.first { $0.id == id }?.shortName ?? id
+        }
+        return [machineName, model ?? client, agent.tone.flatMap(AgentTone.init(rawValue:))?.displayNameText]
+            .compactMap(\.self).joined(separator: " · ")
+    }
     public var canChat: Bool { isConnected && status?.allows(.conversations) == true }
     public var canEdit: Bool { isConnected && status?.allows(.manageAgents) == true }
     public var colorHex: String { agent.colorHex ?? AgentProfile.palette[0] }
@@ -73,91 +81,115 @@ extension View {
     public func runtimeAgentUpdates() -> some View { modifier(RuntimeAgentUpdates()) }
 }
 
+extension EnvironmentValues {
+    @Entry var remoteProfileEditor: (@MainActor (RemoteAgentContact) -> AnyView)?
+    @Entry var remoteAvatarSource: (@MainActor (RemoteAgentContact) -> any AgentAvatar)?
+}
+
+extension View {
+    public func remoteAgentEditor<Editor: View>(
+        @ViewBuilder _ editor: @escaping @MainActor (RemoteAgentContact) -> Editor
+    ) -> some View {
+        environment(\.remoteProfileEditor, { AnyView(editor($0)) })
+    }
+
+    public func remoteAgentAvatar(_ source: @escaping @MainActor (RemoteAgentContact) -> any AgentAvatar) -> some View {
+        environment(\.remoteAvatarSource, source)
+    }
+}
+
 public struct RemoteAgentAvatar: View {
+    @Environment(\.remoteAvatarSource) private var source
     let contact: RemoteAgentContact
     let size: CGFloat
+    let activity: AgentActivity
 
-    public init(contact: RemoteAgentContact, size: CGFloat = 36) {
+    public init(contact: RemoteAgentContact, size: CGFloat = 36, activity: AgentActivity = .idle) {
+        self.activity = activity
         self.contact = contact
         self.size = size
     }
 
     public var body: some View {
-        AgentManagementUI.AgentAvatarView(avatar: contact.avatar, size: size, tint: contact.tint, animated: false)
-    }
-}
-
-public struct RemoteAgentEditor: View {
-    let contact: RemoteAgentContact
-    public init(contact: RemoteAgentContact) { self.contact = contact }
-
-    public var body: some View {
-        RuntimeProfileEditor(machine: contact.machine, original: contact.agent) { _ in }
+        AgentManagementUI.AgentAvatarView(avatar: source?(contact) ?? contact.avatar,
+            activity: AvatarPose(rawValue: activity.rawValue) ?? .idle, size: size, tint: contact.tint)
     }
 }
 
 /// The agent tab owns navigation. Only editing and secondary actions present sheets.
 public struct RemoteAgentConversation: View {
+    @Environment(\.remoteProfileEditor) private var editor
     private let contact: RemoteAgentContact
     @State private var initial: RuntimeRun?
-    @State private var loaded = false
+    @State private var loadedConversation: String?
     @State private var failure: String?
     @State private var editing = false
     @State private var retry = 0
 
-    public init(contact: RemoteAgentContact) { self.contact = contact }
+    private let header: ((RemoteAgentChatActions?) -> AnyView)?
 
-    private var hasDesktopHeader: Bool {
-        #if os(macOS)
-            true
-        #else
-            false
-        #endif
+    public init(contact: RemoteAgentContact) {
+        self.contact = contact
+        self.header = nil
+    }
+
+    public init<Header: View>(contact: RemoteAgentContact,
+                              @ViewBuilder header: @escaping (RemoteAgentChatActions?) -> Header) {
+        self.contact = contact
+        self.header = { AnyView(header($0)) }
+    }
+
+    private var conversationID: String {
+        RemoteAgentSelection(machineID: contact.machineID, client: contact.agent.provider,
+                             model: contact.agent.model).id + ":" + contact.id
     }
 
     public var body: some View {
-        Group {
-            if !contact.isConnected || failure != nil {
-                ContentUnavailableView {
-                    Label("Unable to connect", systemImage: "network.slash")
-                } description: {
-                    Text(failure ?? contact.machineName)
-                } actions: {
-                    Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
-                }
-            } else if !contact.canChat {
-                ContentUnavailableView("Chat unavailable", systemImage: "lock",
-                    description: Text("This device needs access to run conversations on \(contact.machineName)."))
-            } else if loaded {
+        VStack(spacing: 0) {
+            if loadedConversation == conversationID && contact.status?.allows(.conversations) == true {
                 RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: initial,
-                            showsMachineHeader: !hasDesktopHeader)
+                            agentHeader: header)
             } else {
-                ProgressView()
+                header?(nil)
+                if !contact.isConnected || failure != nil {
+                    ContentUnavailableView {
+                        Label("Unable to connect", systemImage: "network.slash")
+                    } description: {
+                        Text(failure ?? contact.machineName)
+                    } actions: {
+                        Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !contact.canChat {
+                    ContentUnavailableView("Chat unavailable", systemImage: "lock",
+                        description: Text("This device needs access to run conversations on \(contact.machineName)."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(contact.name)
         .toolbar {
-            if !hasDesktopHeader && contact.canEdit {
+            if header == nil && contact.canEdit && editor != nil {
                 ToolbarItem {
                     Button("Edit Agent", systemImage: "pencil") { editing = true }
                 }
             }
         }
-        .sheet(isPresented: $editing) { RemoteAgentEditor(contact: contact) }
+        .sheet(isPresented: $editing) { editor?(contact) }
         .sensoryFeedback(.selection, trigger: editing) { $1 }
-        .task(id: [contact.id, contact.agent.provider.rawValue, contact.agent.model ?? "",
-                   String(contact.canChat), String(retry)]) {
+        .task(id: [conversationID, String(contact.canChat), String(retry)]) {
             let directory = RuntimeDirectory.shared
             do {
                 if !contact.isConnected && retry > 0 { try await directory.refreshAgents(contact.machine) }
-                guard contact.canChat else { return }
+                guard contact.canChat, loadedConversation != conversationID else { return }
                 failure = nil
-                loaded = false
                 let runs = try await directory.request(.runs, on: contact.machine).runs ?? []
                 try Task.checkCancellation()
                 initial = MachineAgents.latest(contact.agent, runs: runs)
-                loaded = true
+                loadedConversation = conversationID
             } catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
     }

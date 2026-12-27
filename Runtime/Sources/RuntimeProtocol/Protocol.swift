@@ -14,6 +14,8 @@ public struct RuntimeAgent: Codable, Identifiable, Sendable, Equatable {
     public let name: String
     public var symbol: String?
     public var colorHex: String?
+    /// References an installed appearance. Artwork and local paths stay on the device.
+    public var petLookId: String?
     public var personality: String?
     public var tone: String?
     public var memory: String?
@@ -149,7 +151,7 @@ public struct RuntimeStatus: Codable, Sendable {
     /// Absent on runtimes that finish an installation before replying.
     public let installation: RuntimeInstallation?
     public let clients: [RuntimeClient]?
-    /// Models of the installed ACP clients. Absent on runtimes that can't list them.
+    /// Models offered by installed clients. Older runtimes may report only ACP clients or omit this field.
     public let models: [RuntimeModelCatalog]?
     /// Absent on runtimes that always run agents directly on the server.
     public let isolation: RuntimeIsolation?

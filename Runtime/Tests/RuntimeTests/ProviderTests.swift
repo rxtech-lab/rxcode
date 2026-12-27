@@ -71,10 +71,22 @@ func installedProvider(_ provider: RuntimeProvider) async throws {
 func installedOpenCodeModels() async throws {
     let file = try #require(Workspace.executable("opencode"))
     let probe = ModelProbe(
-        executable: file, arguments: ["acp"], environment: ProcessInfo.processInfo.environment,
+        provider: .opencode, executable: file, arguments: [], environment: ProcessInfo.processInfo.environment,
         directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
     let models = try #require(probe.run())
     print(models.map(\.id))
+    #expect(!models.isEmpty)
+}
+
+@Test(
+    .enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_NATIVE_MODELS"] == "1"),
+    arguments: [RuntimeProvider.codex, .claude])
+func installedNativeModels(_ provider: RuntimeProvider) throws {
+    let file = try #require(Workspace.executable(provider.rawValue))
+    let probe = ModelProbe(
+        provider: provider, executable: file, arguments: [], environment: ProcessInfo.processInfo.environment,
+        directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
+    let models = try #require(probe.run())
     #expect(!models.isEmpty)
 }
 

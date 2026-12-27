@@ -7,6 +7,23 @@ import RuntimeProtocol
     import Darwin
 #endif
 
+private typealias Object = [String: Any]
+
+/// Keep the order clients advertise, omitting duplicates and IDs a submission would refuse.
+private struct ModelOptions {
+    private var seen = Set<String>()
+    private(set) var models: [RuntimeModel] = []
+
+    mutating func append(id: Any?, name: Any?, group: Any? = nil) {
+        guard models.count < 1000, let id = id as? String, !id.isEmpty, !id.hasPrefix("-"),
+            id.count <= 256, seen.insert(id).inserted else { return }
+        let title = name as? String ?? ""
+        models.append(RuntimeModel(
+            id: id, name: title.isEmpty ? id : String(title.prefix(256)),
+            group: (group as? String).map { String($0.prefix(256)) }))
+    }
+}
+
 /// The model selector an ACP session advertises: `configOptions` in current
 /// clients, `models` in older ones.
 struct ACPModels {
@@ -15,53 +32,46 @@ struct ACPModels {
     let options: [RuntimeModel]
 
     init?(_ session: [String: Any]) {
-        typealias Object = [String: Any]
         let legacy = (session["models"] as? Object)?["availableModels"] as? [Object]
         let selector = (session["configOptions"] as? [Object] ?? []).first {
-            $0["category"] as? String == "model" && $0["type"] as? String == "select" && $0["id"] is String
+            ($0["category"] as? String ?? $0["id"] as? String) == "model"
+                && $0["type"] as? String == "select" && $0["id"] is String
         }
-        let found: [Object]
-        let key: String
-        // An empty config selector must not hide a populated legacy list.
-        if let selector, !(selector["options"] as? [Object] ?? []).isEmpty || (legacy ?? []).isEmpty {
-            configID = selector["id"] as? String
-            key = "value"
-            // Options can be grouped, for example by provider.
-            found = (selector["options"] as? [Object] ?? []).flatMap { option -> [Object] in
-                guard let members = option["options"] as? [Object] else { return [option] }
+        var list = ModelOptions()
+        for option in selector?["options"] as? [Object] ?? [] {
+            if let members = option["options"] as? [Object] {
                 let name = [option["name"], option["group"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty }
-                return members.map { $0.merging(["group": name as Any]) { _, group in group } }
+                for item in members {
+                    list.append(id: item["value"], name: item["name"], group: name)
+                }
+            } else {
+                list.append(id: option["value"], name: option["name"], group: option["group"])
             }
+        }
+        // Empty groups must not hide a populated legacy list.
+        if let selector, !list.models.isEmpty || (legacy ?? []).isEmpty {
+            configID = selector["id"] as? String
         } else if let models = legacy {
             configID = nil
-            key = "modelId"
-            found = models
+            for item in models {
+                list.append(id: item["modelId"], name: item["name"], group: item["group"])
+            }
         } else {
             return nil
         }
-        var seen = Set<String>()
-        options = Array(
-            found.compactMap { option -> RuntimeModel? in
-                // Skip names that a submission would refuse.
-                guard let id = option[key] as? String, !id.isEmpty, !id.hasPrefix("-"), id.count <= 256,
-                    seen.insert(id).inserted
-                else { return nil }
-                return RuntimeModel(
-                    id: id, name: String((option["name"] as? String ?? id).prefix(256)),
-                    group: (option["group"] as? String).map { String($0.prefix(256)) })
-            }.prefix(1000))
+        options = list.models
     }
 }
 
-/// Opens a short ACP session to read the models a client offers.
+/// Reads a client's model catalog without sending a prompt.
 struct ModelProbe: Sendable {
+    let provider: RuntimeProvider
     let executable: URL
     let arguments: [String]
     let environment: [String: String]
     let directory: URL
     let authenticationMethod: String?
     var container: Container?
-    var isAntigravity = false
 
     // The native list includes effort-specific IDs which the ACP config selector
     // collapses into one option per family. Older releases only support ACP.
@@ -90,7 +100,7 @@ struct ModelProbe: Sendable {
     /// Nil if discovery failed. Blocks, so never call it on an actor.
     func run(limit: TimeInterval = 30) -> [RuntimeModel]? {
         let deadline = Date().addingTimeInterval(limit)
-        if isAntigravity {
+        if provider.isAntigravity {
             let models = antigravityModels(limit: limit / 2)
             if !models.isEmpty { return models }
         }
@@ -98,7 +108,16 @@ struct ModelProbe: Sendable {
         let input = Pipe()
         let output = Pipe()
         process.executableURL = executable
-        process.arguments = arguments
+        switch provider {
+        case .codex: process.arguments = ["app-server", "--listen", "stdio://"]
+        case .claude:
+            process.arguments = [
+                "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                "--no-session-persistence", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#,
+            ]
+        case .opencode: process.arguments = ["acp"]
+        case .acp: process.arguments = arguments
+        }
         process.environment = environment
         process.currentDirectoryURL = directory
         process.standardInput = input
@@ -112,53 +131,13 @@ struct ModelProbe: Sendable {
             let pid = process.processIdentifier
             if process.isRunning, pid > 1 { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
         }
-        func send(_ frame: [String: Any]) throws {
-            let frame = frame.merging(["jsonrpc": "2.0"]) { value, _ in value }
-            try input.fileHandleForWriting.write(
-                contentsOf: JSONSerialization.data(withJSONObject: frame) + Data([10]))
+        var connection = ModelConnection(
+            input: input.fileHandleForWriting, output: output.fileHandleForReading, deadline: deadline)
+        switch provider {
+        case .codex: return try? connection.codex()
+        case .claude: return try? connection.claude()
+        case .opencode, .acp: return try? connection.acp(directory: directory.path, method: authenticationMethod)
         }
-        func open(_ id: Int) throws {
-            try send([
-                "id": id, "method": "session/new",
-                "params": ["cwd": directory.path, "mcpServers": [Any]()] as [String: Any],
-            ])
-        }
-        do {
-            try send([
-                "id": 1, "method": "initialize",
-                "params": ["protocolVersion": 1, "clientCapabilities": [String: Any]()] as [String: Any],
-            ])
-            let descriptor = output.fileHandleForReading.fileDescriptor
-            var buffer = Data()
-            while let chunk = Self.read(descriptor, until: deadline) {
-                buffer.append(chunk)
-                guard buffer.count <= 4_194_304 else { return nil }
-                while let end = buffer.firstIndex(of: 10) {
-                    let line = Data(buffer[..<end])
-                    buffer.removeSubrange(...end)
-                    guard let frame = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                        let id = frame["id"]
-                    else { continue }
-                    if frame["method"] != nil {
-                        try send(["id": id, "error": ["code": -32601, "message": "Unsupported request"]])
-                        continue
-                    }
-                    let error = frame["error"] as? [String: Any]
-                    switch id as? Int {
-                    case 1 where error == nil: try open(2)
-                    case 2 where error?["code"] as? Int == -32000:
-                        // Some clients need the chosen sign-in method in every new process.
-                        guard let authenticationMethod else { return nil }
-                        try send(["id": 3, "method": "authenticate", "params": ["methodId": authenticationMethod]])
-                    case 3 where error == nil: try open(4)
-                    case 2 where error == nil, 4 where error == nil:
-                        return ACPModels(frame["result"] as? [String: Any] ?? [:])?.options ?? []
-                    default: return nil
-                    }
-                }
-            }
-        } catch {}
-        return nil
     }
 
     /// Nil at the deadline or at the end of the output.
@@ -182,6 +161,98 @@ struct ModelProbe: Sendable {
     }
 }
 
+/// Sequential requests over newline-delimited JSON with a single deadline for all pages.
+private struct ModelConnection {
+    let input: FileHandle
+    let output: FileHandle
+    let deadline: Date
+    var buffer = Data()
+
+    private func send(_ frame: Object) throws {
+        try input.write(contentsOf: JSONSerialization.data(withJSONObject: frame) + Data([10]))
+    }
+
+    private mutating func next() throws -> Object {
+        while Date() < deadline {
+            if let end = buffer.firstIndex(of: 10) {
+                let line = Data(buffer[..<end])
+                buffer.removeSubrange(...end)
+                if let frame = try? JSONSerialization.jsonObject(with: line) as? Object { return frame }
+                continue
+            }
+            guard let chunk = ModelProbe.read(output.fileDescriptor, until: deadline),
+                buffer.count + chunk.count <= 4_194_304 else { break }
+            buffer.append(chunk)
+        }
+        throw RuntimeFailure("The client did not return its models.")
+    }
+
+    private mutating func rpc(_ id: Int, _ method: String, _ params: Object) throws -> Object {
+        try send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+        while true {
+            let frame = try next()
+            guard let key = frame["id"] else { continue }
+            if frame["method"] != nil {
+                try send(["jsonrpc": "2.0", "id": key, "error": ["code": -32601, "message": "Unsupported request"]])
+            } else if key as? Int == id || key as? String == String(id) {
+                return frame
+            }
+        }
+    }
+
+    mutating func codex() throws -> [RuntimeModel]? {
+        let start = try rpc(1, "initialize", ["clientInfo": ["name": "rxcode", "version": "1.0.0"]])
+        guard start["error"] == nil else { return nil }
+        try send(["jsonrpc": "2.0", "method": "initialized", "params": Object()])
+        var list = ModelOptions()
+        var cursors = Set<String>()
+        var params = Object()
+        for page in 0..<20 {
+            let frame = try rpc(2 + page, "model/list", params)
+            guard let result = frame["result"] as? Object, let entries = result["data"] as? [Object] else { return nil }
+            for entry in entries where entry["hidden"] as? Bool != true && entry["visibility"] as? String != "hidden" {
+                list.append(id: entry["id"] ?? entry["model"], name: entry["displayName"])
+            }
+            guard let cursor = result["nextCursor"] as? String, !cursor.isEmpty, cursor.utf8.count <= 1024,
+                cursors.insert(cursor).inserted, list.models.count < 1000 else { break }
+            params["cursor"] = cursor
+        }
+        return list.models
+    }
+
+    mutating func claude() throws -> [RuntimeModel]? {
+        let id = "rxcode-models"
+        try send(["type": "control_request", "request_id": id, "request": ["subtype": "initialize"]])
+        while true {
+            let frame = try next()
+            guard frame["type"] as? String == "control_response",
+                let reply = frame["response"] as? Object, reply["request_id"] as? String == id else { continue }
+            guard let payload = reply["response"] as? Object, let entries = payload["models"] as? [Object] else { return nil }
+            var list = ModelOptions()
+            // The picker represents the default by omitting the model argument.
+            for entry in entries where entry["value"] as? String != "default" {
+                list.append(id: entry["value"], name: entry["displayName"])
+            }
+            return list.models
+        }
+    }
+
+    mutating func acp(directory: String, method: String?) throws -> [RuntimeModel]? {
+        let start = try rpc(1, "initialize", ["protocolVersion": 1, "clientCapabilities": Object()])
+        guard start["error"] == nil else { return nil }
+        let params: Object = ["cwd": directory, "mcpServers": [Any]()]
+        var session = try rpc(2, "session/new", params)
+        if (session["error"] as? Object)?["code"] as? Int == -32000, let method {
+            // Some clients need the chosen sign-in method in every new process.
+            let auth = try rpc(3, "authenticate", ["methodId": method])
+            guard auth["error"] == nil else { return nil }
+            session = try rpc(4, "session/new", params)
+        }
+        guard let result = session["result"] as? Object else { return nil }
+        return ACPModels(result)?.options ?? []
+    }
+}
+
 struct ModelCatalog {
     /// The client version and account these models belong to.
     let source: String
@@ -194,11 +265,7 @@ extension Runtime {
     /// Returns what is known now. With `refresh`, missing or old lists load in the
     /// background and clients follow them through the runtime status.
     func modelCatalogs(_ clients: [RuntimeClient], refresh: Bool) -> [RuntimeModelCatalog] {
-        clients.compactMap { client in
-            switch client.id {
-            case .codex, .claude: return nil
-            case .opencode, .acp: break
-            }
+        clients.map { client in
             let source = [client.active?.uuidString, client.version, client.path].map { $0 ?? "" }
                 .joined(separator: "\n")
             if catalogs[client.id]?.source != source { catalogs[client.id] = ModelCatalog(source: source) }
@@ -213,7 +280,10 @@ extension Runtime {
 
     private func loadModels(_ client: RuntimeClient) {
         let provider = client.id
-        let directory = root.appendingPathComponent("models", isDirectory: true)
+        // The working folder is writable in the container. Keep client configuration
+        // left there by a probe separate from other clients and accounts.
+        let account = client.active?.uuidString ?? "default"
+        let directory = root.appendingPathComponent("model-probes/\(provider.rawValue)/\(account)", isDirectory: true)
         guard let environment = try? environment(provider, client.active),
             (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
         else { return }
@@ -221,11 +291,11 @@ extension Runtime {
         let isolated = isolation.enabled
         let program = program(executable)
         var probe = ModelProbe(
+            provider: provider,
             executable: isolated ? URL(fileURLWithPath: program.path) : executable,
-            arguments: provider == .opencode ? ["acp"] : arguments(provider), environment: environment,
+            arguments: arguments(provider), environment: environment,
             directory: directory,
-            authenticationMethod: settings(provider).methods[client.active?.uuidString ?? "default"],
-            isAntigravity: provider.isAntigravity)
+            authenticationMethod: settings(provider).methods[account])
         let id = UUID()
         catalogs[provider]?.probe = id
         Task {

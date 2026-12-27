@@ -23,17 +23,23 @@ final class PetLookCreationSession: Identifiable {
     private var approvedExtras: [String]?
     private var pendingPack: PetLook?
     private var designURL: URL?
-    private static var studios: [UUID: PetLookCreationSession] = [:]
+    private struct StudioKey: Hashable {
+        let agent: UUID
+        let runtime: String?
+    }
+    private static var studios: [StudioKey: PetLookCreationSession] = [:]
+    private let runtimeID: String?
 
-    static func studio(for profile: AgentProfile, base: PetLook?) -> PetLookCreationSession {
-        if let existing = studios[profile.id] { return existing }
-        return PetLookCreationSession(base: base)
+    static func studio(for profile: AgentProfile, base: PetLook?, runtimeID: String? = nil) -> PetLookCreationSession {
+        let key = StudioKey(agent: profile.id, runtime: runtimeID)
+        return studios[key] ?? PetLookCreationSession(base: base, runtimeID: runtimeID)
     }
 
-    func retainStudio(for id: UUID) { Self.studios[id] = self }
+    func retainStudio(for id: UUID) { Self.studios[StudioKey(agent: id, runtime: runtimeID)] = self }
 
     func releaseStudio(for id: UUID) {
-        if Self.studios[id] === self { Self.studios[id] = nil }
+        let key = StudioKey(agent: id, runtime: runtimeID)
+        if Self.studios[key] === self { Self.studios[key] = nil }
     }
 
     func editDesign() {
@@ -296,7 +302,10 @@ final class PetLookCreationSession: Identifiable {
     @ObservationIgnored private let outputDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PetLookCreation/\(UUID().uuidString)")
 
-    init(base: PetLook? = nil) { draft = base }
+    init(base: PetLook? = nil, runtimeID: String? = nil) {
+        self.runtimeID = runtimeID
+        draft = base
+    }
 
     func send(_ prompt: String, attachments: [Attachment] = [], controller: PetController) async {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)

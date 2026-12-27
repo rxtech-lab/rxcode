@@ -10,6 +10,7 @@ import Testing
     _ = try await fixture.runtime.bootstrap(phone.id, setup: UUID())
     let admin = try #require(try await fixture.send(.status, from: phone).status)
     #expect(admin.capabilities != nil)
+    #expect(admin.allows(.agentAvatars))
     #expect(admin.allows(.agentAutomation))
     #expect(admin.allows(.maintenance) == (await fixture.runtime.canUpdate))
     #expect(admin.invites == true && admin.agentAutomation == true)
@@ -30,6 +31,7 @@ import Testing
     let legacy = try roundTrip()
     #expect(legacy.allows(.agents) && legacy.allows(.manageAgents))
     #expect(!legacy.allows(.agentProfiles) && !legacy.allows(.invites))
+    #expect(!legacy.supports(.agentAvatars))
     status.agentAutomation = true
     #expect(try roundTrip().allows(.deleteAgents))
     status.capabilities = ["agents", "futureFeature"]
@@ -38,4 +40,23 @@ import Testing
     #expect(!limited.allows(.manageAgents) && !limited.allows(.deleteAgents))
     status.capabilities = []
     #expect(try !roundTrip().allows(.agents))
+}
+
+@Test func agentAvatarStoresOnlyAnAppearanceID() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanup() }
+    var agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review", provider: .codex, model: nil)
+    let originalPrompt = agent.prompt
+    agent.petLookId = "cat-buddy"
+    #expect(agent.prompt == originalPrompt)
+    _ = try await fixture.runtime.execute(.saveAgent(agent))
+    let restarted = try Runtime(root: fixture.root)
+    #expect(try await restarted.execute(.agents).agents == [agent])
+    agent.petLookId = "/local/path"
+    await #expect(throws: RuntimeFailure.self) {
+        _ = try await restarted.execute(.saveAgent(agent))
+    }
+    agent.petLookId = nil
+    _ = try await restarted.execute(.saveAgent(agent))
+    #expect(try await restarted.execute(.agents).agents == [agent])
 }

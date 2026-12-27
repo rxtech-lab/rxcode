@@ -1,5 +1,6 @@
 import AgentManagementUI
 import RxAgentManagement
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -171,6 +172,13 @@ struct MobileAgentAvatar: View {
         key = AgentKey(provider: "paired", account: state.pairedDesktopPubkey, id: profile.id.uuidString)
     }
 
+    /// A runtime can share a profile ID with a paired Mac. Only use the selected
+    /// built-in look here, never a different host's private avatar or reaction.
+    init(preset profile: AgentProfile, key: AgentKey? = nil, size: CGFloat) {
+        self.init(symbol: profile.symbol, colorHex: profile.colorHex, picture: nil,
+                  lookID: profile.petLookId, size: size, key: key)
+    }
+
     var source: AgentAvatarSource { source(previewRow: nil) }
 
     func source(previewRow: Int?) -> AgentAvatarSource {
@@ -205,6 +213,12 @@ struct MobileAgentAvatar: View {
             let pose = AvatarPose(rawValue: activity.current(at: max(tick.date, Date())).rawValue) ?? .idle
             AgentManagementUI.AgentAvatarView(avatar: source, activity: pose, size: size, tint: Color(hex: colorHex))
         }
+    }
+}
+
+extension RemoteAgentContact {
+    @MainActor var mobileAvatar: AgentAvatarSource {
+        MobileAgentAvatar(preset: profile, key: avatar.cacheKey, size: 44).source
     }
 }
 

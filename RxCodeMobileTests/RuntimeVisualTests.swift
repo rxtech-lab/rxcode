@@ -1,4 +1,5 @@
 import RuntimeProtocol
+import RxAgentManagement
 import RxCodeCore
 import RxCodeSync
 @testable import RxCodeMobile
@@ -118,7 +119,11 @@ final class RuntimeVisualTests: XCTestCase {
         RuntimeStatus(name: "Build Server", system: "Linux", architecture: "arm64", version: "0.1.8",
             cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0,
             installed: [.codex, .claude, .acp("gemini")], permissions: Set(RuntimePermission.allCases),
-            lingers: true, capabilities: Set(RuntimeCapability.allCases))
+            lingers: true, models: [
+                .init(provider: .codex, models: [.init(id: "gpt-5.4", name: "GPT-5.4")]),
+                .init(provider: .claude, models: [.init(id: "sonnet", name: "Sonnet")]),
+                .init(provider: .acp("gemini"), models: [.init(id: "gemini-pro", name: "Gemini Pro")])
+            ], capabilities: Set(RuntimeCapability.allCases))
     }
 
     func testUnifiedAgentDirectory() async throws {
@@ -128,6 +133,7 @@ final class RuntimeVisualTests: XCTestCase {
         var reviewer = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "", provider: .codex, model: nil)
         reviewer.symbol = "hammer.fill"
         reviewer.colorHex = AgentProfile.palette[2]
+        reviewer.petLookId = MobilePetPreset.cat.rawValue
         let remote = RemoteAgentContact(machine: machine, agent: reviewer, status: agentHost, isConnected: true)
         var destination: FlowcyAgentView.Destination?
         let row = FlowcyAgentView.RemoteAgentRow(contact: remote) { destination = $0 }
@@ -142,7 +148,33 @@ final class RuntimeVisualTests: XCTestCase {
             macAgents: [.init(agent: local, state: state)], remoteAgents: [remote], desktopName: "Mac Studio",
             onSelectMac: { _ in }, onNewAgent: {}, onOpen: { _ in }
         )
-        try await capture("Unified agent directory", view: directory.environmentObject(state).environment(cloud))
+        try await capture("Unified agent directory", view: directory.mobileRuntimeAgentViews()
+            .environmentObject(state).environment(cloud))
+    }
+
+    func testRemoteAgentUsesAnimatedPresetsAndFallsBackToItsSymbol() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: agentHost.name)
+        var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "", provider: .codex, model: nil)
+        agent.symbol = "hammer.fill"
+        for preset in MobilePetPreset.allCases {
+            agent.petLookId = preset.rawValue
+            let contact = RemoteAgentContact(machine: machine, agent: agent, status: agentHost, isConnected: true)
+            let avatar = contact.mobileAvatar
+            XCTAssertEqual(avatar.cacheKey, AgentKey(provider: "runtime", account: machine.id, id: agent.id.uuidString))
+            guard case .atlas(_, _, _, let idleRow, let frames, _) = try await avatar.asset(for: .idle),
+                  case .atlas(_, _, _, let workingRow, _, _) = try await avatar.asset(for: .working) else {
+                return XCTFail("Missing animation for \(preset.rawValue)")
+            }
+            XCTAssertGreaterThan(frames, 1)
+            XCTAssertNotEqual(idleRow, workingRow)
+        }
+        agent.petLookId = "mac-only-look"
+        let contact = RemoteAgentContact(machine: machine, agent: agent, status: agentHost, isConnected: true)
+        let avatar = contact.mobileAvatar
+        let asset = try await avatar.asset(for: .idle)
+        XCTAssertNil(asset)
+        guard case .symbol("hammer.fill") = avatar.fallback else { return XCTFail("Missing symbol fallback") }
+        XCTAssertEqual(contact.profile.petLookId, "mac-only-look")
     }
 
     func testRuntimeAgentCreationWithoutMac() async throws {
@@ -156,7 +188,7 @@ final class RuntimeVisualTests: XCTestCase {
         let selection = AgentRuntimeSelection(directory: directory, machineID: nil)
         let state = MobileAppState()
         state.isPaired = false
-        let draft = MobileAgentEditorDraft(profile: .init(name: "Reviewer"), isNew: true)
+        let draft = MobileAgentEditorDraft(profile: .init(name: "Reviewer", petLookId: MobilePetPreset.cat.rawValue), isNew: true)
         try await capture("New agent on runtime", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
             MobileAgentEditorSheet(draft: draft, runtime: selection) { _ in }
                 .environmentObject(state)
@@ -164,6 +196,25 @@ final class RuntimeVisualTests: XCTestCase {
         })
         XCTAssertEqual(selection.machineID, machine.id)
         XCTAssertTrue(selection.canSave)
+        XCTAssertEqual(selection.draft(draft.profile).petLookId, MobilePetPreset.cat.rawValue)
+
+        var saved = RuntimeAgent(id: draft.id, name: draft.profile.name, instructions: "Review changes.",
+                                 provider: .acp("gemini"), model: "gemini-pro")
+        saved.petLookId = MobilePetPreset.dog.rawValue
+        saved.memory = "Focus on Swift."
+        directory.updateAgents([saved], on: machine)
+        let contact = try XCTUnwrap(directory.contacts.first)
+        let edit = AgentRuntimeSelection(directory: directory, editing: contact)
+        try await capture("Edit agent on runtime", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            MobileAgentEditorSheet(draft: .init(profile: contact.profile, isNew: false), runtime: edit) { _ in }
+                .environmentObject(state)
+                .environment(FlowcyAgentState())
+        })
+        XCTAssertTrue(edit.canSave)
+        XCTAssertTrue(edit.canDelete)
+        XCTAssertEqual(edit.draft(contact.profile).provider, .acp("gemini"))
+        XCTAssertEqual(edit.draft(contact.profile).model, "gemini-pro")
+        XCTAssertEqual(edit.draft(contact.profile).memory, saved.memory)
     }
 
     func testRuntimePersonalAgent() async throws {
@@ -176,11 +227,40 @@ final class RuntimeVisualTests: XCTestCase {
     }
 
     func testAgent() async throws {
+        let suite = "RuntimeAgentChat.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
-        try await capture("Personal agent", view: RuntimeChat(
-            machine: machine, agent: .init(id: UUID(), name: "Reviewer", instructions: "Review changes.",
-                                         provider: .codex, model: nil),
-            workspace: nil, initial: nil))
+        directory.updateStatus(agentHost, on: machine, route: "Direct")
+        var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review changes.", provider: .codex, model: nil)
+        agent.petLookId = MobilePetPreset.cat.rawValue
+        let intro = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil, directory: directory)
+        try await capture("Remote agent introduction", view: intro
+            .mobileRuntimeAgentViews()
+            .environment(MobileCloudState())
+            .environmentObject(MobileAppState()))
+        var turn = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "What should I check before merging?"))
+        turn.phase = .completed
+        turn.session = "fixture"
+        let events: [RuntimeRun.Event] = [
+            .init(id: 1, kind: .status, text: "userMessage"),
+            .init(id: 2, kind: .text, text: "Try the **model picker**. "),
+            .init(id: 3, kind: .text, text: "Switch clients, save the agent, then reopen it to check the selection."),
+            .init(id: 4, kind: .status, text: "completed")
+        ]
+        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { command, _ in
+            guard case .fetch(let id, let offset) = command, id == turn.id else { throw RuntimeFailure("Unexpected command") }
+            var reply = RuntimeReply()
+            var update = turn
+            update.events = Array(events.dropFirst(offset))
+            reply.runs = [update]
+            return reply
+        }, directory: directory)
+        try await capture("Personal agent", delay: .milliseconds(900), view: chat
+            .mobileRuntimeAgentViews()
+            .environment(MobileCloudState())
+            .environmentObject(MobileAppState()))
     }
 
     private func capture(_ name: String, delay: Duration = .milliseconds(500), view: some View) async throws {

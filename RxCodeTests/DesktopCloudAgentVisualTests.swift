@@ -22,18 +22,24 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
             name: machine.name, system: "Linux", architecture: "arm64", version: "test", cores: 8, memory: 0,
             uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [.codex, .claude, .acp("gemini-cli")],
             permissions: [.status, .projects, .execute, .agents], lingers: nil,
-            capabilities: [.agents, .manageAgents, .agentProfiles, .conversations]
+            capabilities: [.agents, .manageAgents, .agentProfiles, .agentAvatars, .conversations]
         )
         try directory.recordContact(with: machine, hostName: machine.name)
         directory.updateStatus(status, on: machine, route: "Direct")
         let runtime = AgentRuntimeSelection(directory: directory, machineID: machine.id)
-        let agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review builds.", provider: .codex, model: nil)
+        var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review builds.", provider: .codex, model: nil)
+        agent.petLookId = "cat-buddy"
         directory.updateAgents([agent], on: machine)
         let contact = try XCTUnwrap(directory.contacts.first)
         let presentation = DesktopCloudAgentSheetState()
         var didEdit = false
         let remote = DesktopRemoteAgent(contact: contact, select: { presentation.page = .remoteAgent(contact.id) },
                                         edit: { didEdit = true })
+        if case .frames(let frames, _)? = try await remote.avatar.asset(for: .working) {
+            XCTAssertGreaterThan(frames.count, 1)
+        } else {
+            XCTFail("Expected the remote agent’s working animation")
+        }
         remote.openChat()
         XCTAssertEqual(presentation.page, .remoteAgent(contact.id))
         remote.editAgent()
@@ -80,7 +86,7 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         .frame(width: 1240, height: 750)
         .background(ClaudeTheme.background)
         .sheet(isPresented: Bindable(presentation).isPresented) {
-            AgentProfileEditor(profile: AgentProfile(name: "Scout"), runtime: runtime)
+            AgentProfileEditor(profile: AgentProfile(name: "Scout", petLookId: "cat-buddy"), runtime: runtime)
         }
         .environment(state)
         .environment(WindowState())
@@ -97,6 +103,74 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         try await checkSheet(in: window, presentation: presentation, named: "macOS New Remote Agent",
                              minimumSize: NSSize(width: 820, height: 600))
         XCTAssertTrue(runtime.canSave)
+    }
+
+    func testRemotePersonalChat() async throws {
+        captureScreenshots = true
+        let suite = "test.runtime.chat.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        try directory.recordContact(with: machine, hostName: machine.name)
+        let status = RuntimeStatus(
+            name: machine.name, system: "Linux", architecture: "arm64", version: "test", cores: 8, memory: 0,
+            uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [.codex, .claude, .acp("gemini-cli")],
+            permissions: Set(RuntimePermission.allCases), lingers: nil,
+            models: [.init(provider: .codex, models: [.init(id: "review", name: "Review")]),
+                     .init(provider: .claude, models: [.init(id: "sonnet", name: "Sonnet")]),
+                     .init(provider: .acp("gemini-cli"), models: [.init(id: "gemini-pro", name: "Gemini Pro")])],
+            capabilities: Set(RuntimeCapability.allCases))
+        directory.updateStatus(status, on: machine, route: "Direct")
+        var agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes.",
+                                 provider: .acp("gemini-cli"), model: "gemini-pro")
+        agent.petLookId = "cat-buddy"
+        agent.tone = AgentTone.friendly.rawValue
+        directory.updateAgents([agent], on: machine)
+        let contact = try XCTUnwrap(directory.contacts.first)
+        let presentation = DesktopCloudAgentSheetState()
+        let remote = DesktopRemoteAgent(contact: contact, select: {}, edit: { presentation.isPresented = true })
+        var turn = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model,
+                                                prompt: "What should I check before merging?"))
+        turn.session = "fixture"
+        turn.phase = .completed
+        turn.events = [.init(id: 1, kind: .status, text: "userMessage"),
+                       .init(id: 2, kind: .text, text: "Try the **model picker**. "),
+                       .init(id: 3, kind: .text, text: "Switch clients, save the agent, then reopen it to check the selection."),
+                       .init(id: 4, kind: .status, text: "completed")]
+        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn,
+            agentHeader: { AnyView(remote.header(sidebarVisible: .constant(true), actions: $0)) },
+            request: { command, _ in
+                guard case .fetch(let id, let offset) = command, id == turn.id else {
+                    throw RuntimeFailure("Unexpected command")
+                }
+                var update = turn
+                update.events = Array(turn.events.dropFirst(offset))
+                var reply = RuntimeReply()
+                reply.runs = [update]
+                return reply
+            }, directory: directory)
+        let selection = AgentRuntimeSelection(directory: directory, editing: contact)
+        let content = chat.frame(width: 1120, height: 690)
+            .background(ClaudeTheme.background)
+            .sheet(isPresented: Bindable(presentation).isPresented) {
+                AgentProfileEditor(profile: contact.profile, selectedPane: .models, runtime: selection)
+            }
+            .environment(AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false))
+            .environment(WindowState())
+        let host = NSHostingController(rootView: content)
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        try attachScreenshot(of: host.view, named: "macOS Remote Chat")
+        try await checkSheet(in: window, presentation: presentation, named: "macOS Remote Models",
+                             minimumSize: NSSize(width: 820, height: 600))
+        XCTAssertEqual(selection.draft(contact.profile).model, agent.model)
     }
 
     func testSharedAgentComposerAndLocalMailbox() async throws {

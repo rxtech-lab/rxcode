@@ -1,5 +1,6 @@
 import AgentManagementUI
 import RxAgentManagement
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -18,19 +19,29 @@ extension AgentActivity {
 }
 
 @MainActor
+extension RemoteAgentContact {
+    var desktopAvatar: any AgentAvatar { profile.desktopAvatar(runtimeID: machineID) }
+}
+
+@MainActor
 extension AgentProfile {
     func managedAgent(operations: AgentOperations? = nil) -> LocalAgent {
+        LocalAgent(name: displayName, avatar: desktopAvatar(), operations: operations ?? .init())
+    }
+
+    func desktopAvatar(runtimeID: String? = nil) -> AgentAvatarSource {
         let look = PetController.shared.looks.looks.first { $0.id == petLookId }
         let character = look?.character
-        let reaction = look.flatMap { PetController.shared.reaction(for: self, look: $0)?.pose }
+        // A copy on the runtime can have the same UUID as a local agent.
+        let reaction = runtimeID == nil ? look.flatMap { PetController.shared.reaction(for: self, look: $0)?.pose } : nil
         let names = AvatarPoseDecision.available(extras: look?.customPoses)
-        let key = AgentKey(provider: "local", account: "mac", id: id.uuidString)
+        let key = AgentKey(provider: runtimeID == nil ? "local" : "runtime", account: runtimeID ?? "mac", id: id.uuidString)
         let appearance = AvatarAppearance(
             hue: character?.lookHue ?? 0, saturation: character?.lookSaturation ?? 1,
             accessory: character.flatMap { $0.lookAccessory == "none" ? nil : $0.lookAccessory + ".fill" }
         )
-        let source = AgentAvatarSource(key: key, revision: (character?.id ?? symbol) + "|" + (reaction ?? ""),
-                                       fallback: .symbol(symbol), appearance: appearance) { pose in
+        return AgentAvatarSource(key: key, revision: (character?.id ?? symbol) + "|" + (reaction ?? ""),
+                                 fallback: .symbol(symbol), appearance: appearance) { pose in
             guard let character else { return nil }
             if let folder = look?.live2DFolder,
                let preview = try? await Task.detached(operation: {
@@ -49,7 +60,6 @@ extension AgentProfile {
                   !frames.isEmpty else { return nil }
             return .frames(frames, interval: character.spriteFrameDuration ?? (pose == .idle ? 0.24 : 0.12))
         }
-        return LocalAgent(name: displayName, avatar: source, operations: operations ?? .init())
     }
 
     func editableAgent(_ edit: @escaping () -> Void) -> LocalAgent {

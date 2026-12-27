@@ -1,7 +1,7 @@
 /// Features implemented by a runtime. A feature never grants access on its own:
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
-    case agents, manageAgents, agentProfiles, deleteAgents, agentAutomation
+    case agents, manageAgents, agentProfiles, agentAvatars, deleteAgents, agentAutomation
     case projects, modifyProjects, conversations, approvals, previews
     case clients, resources, marketplaceResources, isolation, maintenance, devices, invites
 
@@ -10,7 +10,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         case .agents, .projects: [.projects]
         case .modifyProjects: [.projects, .modify]
         case .conversations: [.projects, .execute]
-        case .manageAgents, .agentProfiles, .deleteAgents, .clients, .resources, .marketplaceResources: [.agents]
+        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources: [.agents]
         case .agentAutomation: [.projects, .agents, .execute]
         case .approvals: [.approve]
         case .previews: [.previews]
@@ -28,7 +28,7 @@ extension RuntimeStatus {
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .isolation: return isolation != nil
         case .invites: return invites == true
-        case .marketplaceResources: return false
+        case .agentAvatars, .marketplaceResources: return false
         default: return true
         }
     }

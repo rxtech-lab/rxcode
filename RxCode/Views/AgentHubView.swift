@@ -124,6 +124,7 @@ struct AgentHubView: View {
         }
         .clipped()
         .runtimeAgentUpdates()
+        .desktopRemoteAgentViews()
         .onAppear {
             if window.agentHubEntryRequested {
                 restoreEntryPage()
@@ -173,7 +174,9 @@ struct AgentHubView: View {
         .sheet(item: $draft) { profile in
             AgentProfileEditor(profile: profile, onRemoteCreated: { selectPage(.remoteAgent($0.id)) })
         }
-        .sheet(item: $editingRemote) { contact in RemoteAgentEditor(contact: contact) }
+        .sheet(item: $editingRemote) { contact in
+            AgentProfileEditor(profile: contact.profile, runtime: AgentRuntimeSelection(editing: contact))
+        }
         .sheet(isPresented: $showsRemoteAccess) { AgentRemoteAccessView() }
         .sheet(item: $projectGroupSheet) { target in
             ProjectGroupView(projectID: target.projectID, projects: state.projects,
@@ -233,13 +236,8 @@ struct AgentHubView: View {
             )
         case .remoteAgent(let id):
             if let agent = remoteAgents.first(where: { $0.contact.id == id }) {
-                VStack(spacing: 0) {
-                    DesktopAgentHeader(agent: agent, sidebarVisible: $showsSidebar, subtitle: agent.contact.subtitle,
-                                       pose: .idle, tint: agent.contact.tint) {
-                        DesktopRemoteTag()
-                    }
-                    ClaudeThemeDivider()
-                    NavigationStack { RemoteAgentConversation(contact: agent.contact) }
+                RemoteAgentConversation(contact: agent.contact) { actions in
+                    agent.header(sidebarVisible: $showsSidebar, actions: actions)
                 }
                 .id(id)
             } else {
@@ -536,11 +534,11 @@ enum AgentHubPage: Hashable {
 struct DesktopRemoteAgent: AgentInterface {
     let contact: RemoteAgentContact
     let select: AgentOperations.Handler
-    let operations: AgentOperations
+    private(set) var operations: AgentOperations
     var id: AgentKey { avatar.cacheKey }
-    var avatar: any AgentAvatar { contact.avatar }
+    var avatar: any AgentAvatar { contact.desktopAvatar }
     var name: String { contact.name }
-    var capacities: [AgentCapacity] { [.chat, .editAgent].filter { operations.supports($0) } }
+    var capacities: [AgentCapacity] { AgentCapacity.allCases.filter { operations.supports($0) } }
 
     init(contact: RemoteAgentContact, select: @escaping AgentOperations.Handler, edit: @escaping AgentOperations.Handler) {
         self.contact = contact
@@ -549,6 +547,37 @@ struct DesktopRemoteAgent: AgentInterface {
         if contact.canChat { actions.register(.chat, perform: select) }
         if contact.canEdit { actions.register(.editAgent, perform: edit) }
         operations = actions
+    }
+    /// Runtime actions operate on the displayed conversation, including its
+    /// current turn and any approvals. Only advertise actions the host supports.
+    private func withActions(_ actions: RemoteAgentChatActions?) -> Self {
+        guard let actions, contact.canChat else { return self }
+        var agent = self
+        agent.operations.register(.voiceChat, enabled: actions.canCall, perform: actions.call)
+        agent.operations.register(.activity, perform: actions.history)
+        if let schedules = actions.schedules { agent.operations.register(.schedules, perform: schedules) }
+        return agent
+    }
+
+    @ViewBuilder
+    func header(sidebarVisible: Binding<Bool>, actions: RemoteAgentChatActions?) -> some View {
+        let activity = actions?.activity ?? .idle
+        DesktopAgentHeader(agent: withActions(actions), sidebarVisible: sidebarVisible,
+                           subtitle: contact.modelLine, pose: activity.avatarPose, tint: contact.tint,
+                           status: activity.avatarStatus, reconnecting: !contact.isConnected,
+                           additionalActions: actions.map { controls in
+                               AnyView(Group {
+                                   Button("New Conversation", systemImage: "square.and.pencil",
+                                          action: controls.newConversation).disabled(!controls.canStart)
+                                   if let hooks = controls.hooks {
+                                       Button("Hooks", systemImage: "bolt", action: hooks)
+                                   }
+                               })
+                           }) {
+            DesktopRemoteTag()
+            if contact.isConnected { AgentActivityPill(activity: activity) }
+        }
+        ClaudeThemeDivider()
     }
 }
 
@@ -603,5 +632,14 @@ extension AppState {
             guard await MainActor.run(body: { auth.isAuthenticated && auth.user?.id == accountID }) else { return nil }
             return token
         }
+    }
+}
+
+extension View {
+    func desktopRemoteAgentViews() -> some View {
+        remoteAgentAvatar { $0.desktopAvatar }
+            .remoteAgentEditor { contact in
+                AgentProfileEditor(profile: contact.profile, runtime: AgentRuntimeSelection(editing: contact))
+            }
     }
 }

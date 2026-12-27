@@ -3,11 +3,31 @@ import AVFoundation
 import Foundation
 import RxAgentVoice
 import RxAgentCore
+import RxAgentManagement
 import Testing
 @testable import RxCode
 import RxCodeCore
 
 struct PetLookTests {
+    @Test("Copied agents keep separate avatar drafts and animation keys on each runtime")
+    @MainActor
+    func runtimeAvatarDrafts() {
+        let profile = AgentProfile(name: "Scout", petLookId: "cat-buddy")
+        let local = PetLookCreationSession.studio(for: profile, base: nil)
+        local.retainStudio(for: profile.id)
+        defer { local.releaseStudio(for: profile.id) }
+        let remote = PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "build")
+        remote.retainStudio(for: profile.id)
+        defer { remote.releaseStudio(for: profile.id) }
+        #expect(remote !== local)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil) === local)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "build") === remote)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "lab") !== remote)
+        let remoteKey = profile.desktopAvatar(runtimeID: "build").cacheKey
+        #expect(remoteKey != profile.desktopAvatar().cacheKey)
+        #expect(remoteKey != profile.desktopAvatar(runtimeID: "lab").cacheKey)
+    }
+
     @Test("Single-pose refinement preserves the other rows and both speech variants")
     @MainActor
     func studioCustomPose() throws {

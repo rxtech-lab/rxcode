@@ -15,6 +15,7 @@ struct DesktopAgentHeader<Badge: View>: View {
     var selection: AgentCapacity? = .chat
     var showsMemorySettings = false
     var reconnecting = false
+    var additionalActions: AnyView? = nil
     var count: (AgentCapacity) -> Int = { _ in 0 }
     @ViewBuilder let badge: () -> Badge
 
@@ -71,9 +72,10 @@ struct DesktopAgentHeader<Badge: View>: View {
                         .disabled(!agent.enabled(.stop))
                 }
                 let sections: [AgentSection] = [.agent, .resources, .conversation, .management]
-                if sections.contains(where: { !agent.actions(in: $0).isEmpty }) {
+                if additionalActions != nil || sections.contains(where: { !agent.actions(in: $0).isEmpty }) {
                     Menu {
                         AgentActionList(agent, sections: [.agent])
+                        additionalActions
                         if showsMemorySettings && agent.supports(.memory) { AgentMemorySettingsLink() }
                         AgentActionList(agent, sections: [.resources, .conversation, .management])
                     } label: { Image(systemName: "ellipsis.circle") }

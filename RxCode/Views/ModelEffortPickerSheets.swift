@@ -30,7 +30,7 @@ struct ModelPickerSheet: View {
                 .font(.headline)
                 .foregroundStyle(ClaudeTheme.textPrimary)
 
-            RuntimeDestinationPicker(project: windowState.selectedProject)
+            RuntimeDestinationPicker(project: windowState.selectedProject).desktopRemoteAgentViews()
 
             ScrollView {
                 VStack(spacing: 8) {

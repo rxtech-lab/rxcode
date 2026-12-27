@@ -36,11 +36,27 @@ public struct AgentProfileModelPickers: View {
                 profile.agent = choice ?? TaskAgentConfig()
             }
         })
-        return Picker(title, selection: selection) {
+        return AgentModelPicker(title: title, selection: selection, sections: sections, missingLabel: config?.model) {
             Text("Workspace Default").tag("")
             if isHelper { Text("Follow Agent").tag("follow") }
-            if let currentKey, let model = config?.model, !models.contains(where: { $0.key == currentKey }) {
-                Text(model).tag(currentKey)
+        }
+    }
+}
+
+/// Local and remote profiles share section layout, saved selections and platform navigation.
+struct AgentModelPicker<Defaults: View>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: String
+    let sections: [AgentModelSection]
+    let missingLabel: String?
+    @ViewBuilder var defaults: () -> Defaults
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            defaults()
+            if let missingLabel, !selection.isEmpty, selection != "follow",
+               !sections.contains(where: { $0.models.contains { $0.key == selection } }) {
+                Text(missingLabel).tag(selection)
             }
             ForEach(sections) { section in
                 Section(section.title) {
@@ -50,7 +66,7 @@ public struct AgentProfileModelPickers: View {
         }
         #if os(iOS)
         .pickerStyle(.navigationLink)
-        .sensoryFeedback(.selection, trigger: selection.wrappedValue)
+        .sensoryFeedback(.selection, trigger: selection)
         #endif
     }
 }

@@ -241,7 +241,7 @@ public actor Runtime {
             if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
-                .agents, .manageAgents, .agentProfiles, .deleteAgents, .agentAutomation,
+                .agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .agentAutomation,
                 .projects, .modifyProjects, .conversations, .approvals, .previews,
                 .clients, .resources, .marketplaceResources, .isolation, .devices, .invites,
             ]
@@ -302,6 +302,7 @@ public actor Runtime {
         case .saveAgent(let profile):
             guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, profile.name.count <= 128,
                 (profile.symbol?.count ?? 0) <= 128, (profile.colorHex?.count ?? 0) <= 10,
+                profile.petLookId.map({ $0.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }) ?? true,
                 profile.model.map({ !$0.hasPrefix("-") && $0.count <= 256 }) ?? true,
                 profile.prompt.utf8.count <= 65_000
             else {

@@ -17,6 +17,59 @@ extension Fixture {
     }
 }
 
+@Test func codexListsAllPagesForTheActiveAccount() async throws {
+    let f = try Fixture(isolated: true)
+    defer { f.cleanup() }
+    try f.docker()
+    _ = try f.client(
+        "codex",
+        #"""
+        test "$*" = "app-server --listen stdio://" || exit 2
+        read -r init
+        case "$init" in *initialize*clientInfo*|*clientInfo*initialize*) ;; *) exit 3 ;; esac
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        case "$ready" in *initialized*) ;; *) exit 4 ;; esac
+        read -r first
+        case "$first" in *model*list*) ;; *) exit 5 ;; esac
+        echo '{"method":"account/updated"}'
+        echo '{"id":2,"result":{"data":[{"id":"terra","displayName":"Terra"},{"id":"internal","hidden":true},{"id":"-invalid"}],"nextCursor":"page-2"}}'
+        read -r second
+        case "$second" in *page-2*) ;; *) exit 6 ;; esac
+        echo '{"id":3,"result":{"data":[{"id":"terra"},{"id":"mini"}],"nextCursor":null}}'
+        """#)
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    _ = try await f.send(.account(.codex, .add("Work")), from: key)
+    let expected = [RuntimeModel(id: "terra", name: "Terra"), RuntimeModel(id: "mini", name: "mini")]
+    #expect(try await f.models(.codex, key) == expected)
+    #expect(try await f.models(.codex, key) == expected)
+    let commands = f.dockerLog().filter { $0.hasPrefix("run ") }
+    #expect(commands.count == 1)
+    #expect(commands.first?.contains("accounts/codex/") == true)
+    #expect(commands.first?.contains("model-probes/codex/") == true)
+}
+
+@Test func claudeListsModelsFromInitializeWithoutAPrompt() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    _ = try f.client(
+        "claude",
+        #"""
+        case "$*" in *--input-format*stream-json*--output-format*stream-json*--strict-mcp-config*) ;; *) exit 2 ;; esac
+        read -r init
+        case "$init" in *control_request*) ;; *) exit 3 ;; esac
+        case "$init" in *initialize*) ;; *) exit 4 ;; esac
+        case "$init" in *rxcode-models*) ;; *) exit 5 ;; esac
+        echo '{"type":"control_response","response":{"request_id":"other","response":{"models":[]}}}'
+        echo '{"type":"control_response","response":{"request_id":"rxcode-models","response":{"models":[{"value":"default"},{"value":"opus","displayName":"Opus"},{"value":"opus"},{"value":"sonnet"},{"value":"--bad"}]}}}'
+        """#)
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    let expected = [RuntimeModel(id: "opus", name: "Opus"), RuntimeModel(id: "sonnet", name: "sonnet")]
+    #expect(try await f.models(.claude, key) == expected)
+}
+
 @Test func listsAndSelectsConfigOptionModels() async throws {
     let f = try Fixture()
     defer { f.cleanup() }
@@ -100,7 +153,7 @@ extension Fixture {
 @Test func probeStopsAtItsDeadline() throws {
     let started = Date()
     let probe = ModelProbe(
-        executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["20"], environment: [:],
+        provider: .acp("test"), executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["20"], environment: [:],
         directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
     #expect(probe.run(limit: 0.3) == nil)
     #expect(Date().timeIntervalSince(started) < 10)
@@ -152,16 +205,27 @@ func antigravityListsAndSelectsEffortVariants(native: Bool) async throws {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_AGY_MODELS"] != nil))
 func installedAntigravityModels() throws {
     let path = try #require(ProcessInfo.processInfo.environment["RXCODE_TEST_AGY_MODELS"])
-    let probe = ModelProbe(executable: URL(fileURLWithPath: path), arguments: ["acp", "--process-per-session"],
+    let probe = ModelProbe(
+        provider: .acp("antigravity"), executable: URL(fileURLWithPath: path), arguments: ["acp", "--process-per-session"],
         environment: ProcessInfo.processInfo.environment, directory: FileManager.default.temporaryDirectory,
-        authenticationMethod: nil, isAntigravity: true)
+        authenticationMethod: nil)
     let models = try #require(probe.run())
     #expect(!models.isEmpty)
 }
 
-@Test func emptyModelSelectorFallsBackToAdvertisedModels() throws {
+@Test func unclassifiedModelSelectorUsesItsID() throws {
     let selector = try #require(ACPModels([
-        "configOptions": [["category": "model", "type": "select", "id": "model", "options": []] as [String: Any]],
+        "configOptions": [["id": "model", "type": "select", "options": [["value": "fast"]]] as [String: Any]]
+    ]))
+    #expect(selector.configID == "model")
+    #expect(selector.options == [RuntimeModel(id: "fast", name: "fast")])
+}
+
+@Test(arguments: [true, false])
+func emptyModelSelectorFallsBackToAdvertisedModels(grouped: Bool) throws {
+    let options: [[String: Any]] = grouped ? [["name": "Empty", "options": []]] : []
+    let selector = try #require(ACPModels([
+        "configOptions": [["category": "model", "type": "select", "id": "model", "options": options] as [String: Any]],
         "models": ["availableModels": [["modelId": "neon-high", "name": "Neon (High)"]]]
     ]))
     #expect(selector.configID == nil)

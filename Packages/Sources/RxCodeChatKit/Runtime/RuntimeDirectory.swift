@@ -174,7 +174,7 @@ final class RuntimeDirectory {
         let revision = agentRevisions[machine.id, default: 0]
         let reply: RuntimeReply
         let route: String
-        do { (reply, route) = try await connection.send(command) } catch {
+        do { (reply, route) = try await connection.send(transportCommand(command, on: machine)) } catch {
             if !Task.isCancelled { routes[machine.id] = nil }
             // The cached connection may predate a rename.
             guard let failure = error as? URLError else { throw error }
@@ -203,9 +203,11 @@ final class RuntimeDirectory {
         case .agents where revision == agentRevisions[machine.id, default: 0]:
             updateAgents(reply.agents ?? [], on: machine)
         case .saveAgent(let agent):
+            rememberAvatar(agent.petLookId, for: agent.id, on: machine)
             let others = (agents[machine.id] ?? []).filter { $0.id != agent.id }
             updateAgents(others + [agent], on: machine)
         case .removeAgent(let id):
+            rememberAvatar(nil, for: id, on: machine)
             updateAgents((agents[machine.id] ?? []).filter { $0.id != id }, on: machine)
         default: break
         }
@@ -238,10 +240,39 @@ final class RuntimeDirectory {
         if !status.allows(.agents) { clearAgents(on: machine) }
     }
 
+    // Older servers discard avatar IDs. Keep the choice on this device only after
+    // the server accepts the edit, scoped to the host even for copied profiles.
+    private func avatarKey(_ machine: ExecutionMachine) -> String {
+        "rxcode.runtimeAgentLooks.\(machine.id)"
+    }
+
+    func transportCommand(_ command: RuntimeCommand, on machine: ExecutionMachine) -> RuntimeCommand {
+        guard case .saveAgent(var agent) = command, statuses[machine.id]?.allows(.agentAvatars) != true else {
+            return command
+        }
+        agent.petLookId = nil
+        return .saveAgent(agent)
+    }
+
+    func rememberAvatar(_ look: String?, for agent: UUID, on machine: ExecutionMachine) {
+        guard statuses[machine.id]?.supports(.agentAvatars) != true else { return }
+        let key = avatarKey(machine)
+        var looks = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+        looks[agent.uuidString] = look
+        defaults.set(looks, forKey: key)
+    }
+
     func updateAgents(_ values: [RuntimeAgent], on machine: ExecutionMachine) {
         guard statuses[machine.id]?.allows(.agents) == true else { return }
         agentRevisions[machine.id, default: 0] += 1
-        agents[machine.id] = values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var updated = values
+        if statuses[machine.id]?.supports(.agentAvatars) != true,
+           let looks = defaults.dictionary(forKey: avatarKey(machine)) as? [String: String] {
+            for index in updated.indices {
+                updated[index].petLookId = looks[updated[index].id.uuidString]
+            }
+        }
+        agents[machine.id] = updated.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     func refreshAgents(_ machine: ExecutionMachine) async throws {
@@ -300,6 +331,7 @@ final class RuntimeDirectory {
         statusErrors[machine.id] = nil
         agents[machine.id] = nil
         agentRevisions[machine.id] = nil
+        defaults.removeObject(forKey: avatarKey(machine))
         defaults.set(try JSONEncoder().encode(machines), forKey: Self.storage)
     }
 }

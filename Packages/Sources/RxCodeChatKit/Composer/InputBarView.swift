@@ -163,6 +163,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
                     .mobileSheetPresentation()
             }
             .onDrop(of: [.fileURL, .image], isTargeted: $isDragOver) { providers in
+                guard !chatBridge.acceptsOnlyText else { return false }
                 processItemProviders(providers)
                 return true
             }
@@ -318,7 +319,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             }
         }
         .desktopVoiceInput(session: voice, text: Bindable(windowState).inputText,
-                           canSend: !needsVideoStartImage, onSend: sendMessage) {
+                           canSend: chatBridge.canSubmit && !needsVideoStartImage, onSend: sendMessage) {
             inputFocusTrigger = UUID()
         }
         .disabled(awaitingPlanDecision)
@@ -346,6 +347,8 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     private var composerActionRow: some View {
         HStack(spacing: leadingAccessory == nil ? 10 : 6) {
             attachButton
+                .disabled(chatBridge.acceptsOnlyText)
+                .help(chatBridge.acceptsOnlyText ? "This runtime accepts text messages only." : "Add")
 
             if chatBridge.studioKind.isStudio {
                 studioControls
@@ -405,7 +408,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
             } else {
                 if !showSlashPopup {
                     ClaudeSendButton(
-                        isEnabled: hasComposerContent && !needsVideoStartImage,
+                        isEnabled: chatBridge.canSubmit && hasComposerContent && !needsVideoStartImage,
                         action: sendMessage
                     )
                     .keyboardShortcut(.return, modifiers: .command)
@@ -609,7 +612,7 @@ struct InputBarView<Accessory: View, TopAccessory: View>: View {
     }
 
     private func sendMessage() {
-        guard !awaitingPlanDecision, !needsVideoStartImage else { return }
+        guard chatBridge.canSubmit, !awaitingPlanDecision, !needsVideoStartImage else { return }
         guard !windowState.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !windowState.attachments.isEmpty else { return }
         guard !requestMissingFolder() else { return }

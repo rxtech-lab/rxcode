@@ -155,7 +155,13 @@ struct RuntimeAgentSelectionTests {
             #expect(draft.tone == "concise" && draft.memory == selection.memory)
             #expect(draft.personality == profile.personality && draft.symbol == profile.symbol)
             #expect(draft.colorHex == profile.colorHex)
-            let data = try JSONEncoder().encode(draft)
+            #expect(draft.petLookId == "custom")
+            let command = directory.transportCommand(.saveAgent(draft), on: build)
+            guard case .saveAgent(let sent) = command else {
+                Issue.record("Expected an agent save")
+                return
+            }
+            let data = try JSONEncoder().encode(sent)
             let payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             #expect(Set(payload.keys) == ["id", "name", "instructions", "provider", "model",
                                           "symbol", "colorHex", "tone", "personality", "memory"])
@@ -173,6 +179,58 @@ struct RuntimeAgentSelectionTests {
             legacy.capabilities = ["agents", "manageAgents"]
             directory.updateStatus(legacy, on: build, route: "Direct")
             #expect(selection.draft(profile) == basic)
+        }
+    }
+
+    @Test func editingRemoteProfileKeepsHostClientLookAndMemory() throws {
+        try withDirectory { directory in
+            let features: Set<RuntimeCapability> = [.agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents]
+            directory.updateStatus(status(build, installed: [.codex, .acp("gemini")], capabilities: features),
+                                   on: build, route: "Direct")
+            var saved = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Check releases.",
+                                     provider: .acp("gemini"), model: "gemini/example")
+            saved.symbol = "hammer.fill"
+            saved.colorHex = "#123456"
+            saved.petLookId = "cat-buddy"
+            saved.personality = "Curious"
+            saved.memory = "Short dates"
+            saved.tone = "concise"
+            directory.updateAgents([saved], on: build)
+            let contact = try #require(directory.contacts.first)
+            let edit = AgentRuntimeSelection(directory: directory, editing: contact)
+            #expect(edit.isEditing && edit.canSave && edit.canDelete && edit.sharesAvatar)
+            #expect(edit.machineID == build.id)
+            #expect(edit.draft(contact.profile) == saved)
+            let command = directory.transportCommand(.saveAgent(edit.draft(contact.profile)), on: build)
+            guard case .saveAgent(let sent) = command else {
+                Issue.record("Expected an agent save")
+                return
+            }
+            #expect(sent == saved)
+            directory.updateStatus(status(build, capabilities: features), on: build, route: "Direct")
+            #expect(!edit.canSave && edit.canDelete)
+            directory.updateStatus(status(build, permissions: [.projects], capabilities: features),
+                                   on: build, route: "Direct")
+            #expect(!edit.canDelete)
+        }
+    }
+
+    @Test func legacyLookChoiceIsScopedToRuntimeAndCanBeCleared() throws {
+        try withDirectory { directory in
+            let saved = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+            for host in [build, lab] {
+                directory.updateStatus(status(host), on: host, route: "Direct")
+                directory.rememberAvatar(host.id == build.id ? "cat-buddy" : "dog-buddy", for: saved.id, on: host)
+                directory.updateAgents([saved], on: host)
+            }
+            #expect(directory.agents[build.id]?.first?.petLookId == "cat-buddy")
+            directory.rememberAvatar(nil, for: saved.id, on: build)
+            directory.updateAgents([saved], on: build)
+            #expect(directory.agents[build.id]?.first?.petLookId == nil)
+            #expect(directory.agents[lab.id]?.first?.petLookId == "dog-buddy")
+            directory.updateStatus(status(lab, capabilities: [.agents, .agentAvatars]), on: lab, route: "Direct")
+            directory.updateAgents([saved], on: lab)
+            #expect(directory.agents[lab.id]?.first?.petLookId == nil)
         }
     }
 }

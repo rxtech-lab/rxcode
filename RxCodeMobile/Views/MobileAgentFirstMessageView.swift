@@ -3,6 +3,37 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
+struct MobileAgentIntroduction<Avatar: View>: View {
+    let profile: AgentProfile
+    let modelLabel: String
+    let greeting: LocalizedStringKey
+    @ViewBuilder let avatar: () -> Avatar
+
+    var body: some View {
+        VStack(spacing: 14) {
+            avatar()
+            Text(profile.displayName).font(.title2.bold())
+            Group {
+                if profile.roleSummary.isEmpty {
+                    Text(greeting)
+                } else {
+                    MarkdownContentView(text: profile.roleSummary, style: .rxCodeCompact, expandsHorizontally: false)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 420)
+            if !modelLabel.isEmpty {
+                Label(modelLabel, systemImage: "cpu")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+    }
+}
+
 struct MobileAgentFirstMessageView: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(MobileCloudState.self) private var cloud
@@ -54,23 +85,12 @@ struct MobileAgentFirstMessageView: View {
     }
 
     private var introduction: some View {
-        VStack(spacing: 14) {
+        MobileAgentIntroduction(
+            profile: agent.profile, modelLabel: agent.modelLabel,
+            greeting: "Say hello to start the conversation. It carries on between your Mac and this phone."
+        ) {
             MobileAgentAvatar(profile: agent.profile, agent: agent, state: state, size: 72)
-            Text(agent.profile.displayName).font(.title2.bold())
-            Text(agent.profile.roleSummary.isEmpty
-                 ? String(localized: "Say hello to start the conversation. It carries on between your Mac and this phone.")
-                 : agent.profile.roleSummary)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            if !agent.modelLabel.isEmpty {
-                Label(agent.modelLabel, systemImage: "cpu")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding()
     }
 
     private var composer: some View {

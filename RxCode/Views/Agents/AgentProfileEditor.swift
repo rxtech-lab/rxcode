@@ -114,23 +114,25 @@ struct AgentProfileEditor: View {
     @State var selectedPane = AgentSettingsPane.profile
     @State var runtime = AgentRuntimeSelection()
     var onRemoteCreated: ((RemoteAgentContact) -> Void)?
-    @State private var saving = false
+    @State private var activity: String?
+    @State private var confirmingDelete = false
     @State private var saveError: String?
     @State private var avatarSession: PetLookCreationSession?
 
-    private var isNew: Bool { state.agentProfile(id: profile.id) == nil }
+    private var isNew: Bool { !runtime.isEditing && state.agentProfile(id: profile.id) == nil }
+    private var supportsProfile: Bool { !runtime.isRemote || runtime.supportsProfile }
     @State private var email: String?
     private var accountID: String? { state.isSignedIn ? state.rxUser?.id : nil }
     private var looks: [PetLook] { PetController.shared.looks.looks }
 
     private let commonPanes: [AgentSettingsPane] = [.profile, .models, .behavior]
     private var panes: [AgentSettingsPane] {
-        if runtime.isRemote { return commonPanes }
+        if runtime.isRemote { return commonPanes + (runtime.canDelete ? [.manage] : []) }
         return commonPanes + [.voice, .capabilities] + (isNew ? [] : [.servers])
     }
 
     private var canSave: Bool {
-        !saving && !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        activity == nil && !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!runtime.isRemote || runtime.canSave)
     }
 
@@ -138,42 +140,60 @@ struct AgentProfileEditor: View {
         AgentProfileSettingsSheet(
             isNew: isNew, panes: panes, selection: $selectedPane, canSave: canSave, save: save
         ) {
-            if isNew && commonPanes.contains(selectedPane) {
+            if (isNew || runtime.isEditing) && commonPanes.contains(selectedPane) {
                 AgentRuntimePicker(selection: runtime, localName: String(localized: "This Mac"))
             }
             switch selectedPane {
-            case .profile where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .profile)
-            case .models where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .models)
-            case .behavior where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .behavior)
             case .profile:
-                profileSettings
+                AgentIdentitySection(name: $profile.name, avatar: profile.desktopAvatar(runtimeID: runtime.machineID),
+                                     tint: Color(hex: profile.colorHex), previewsMotion: supportsProfile, email: email)
+                if supportsProfile { appearanceSettings }
             case .models:
                 let sections = state.codingModelSections
                 Section {
-                    AgentProfileModelPickers(profile: $profile, sections: sections)
+                    if runtime.isRemote {
+                        RuntimeAgentModelPicker(selection: runtime, sections: sections)
+                    } else {
+                        AgentProfileModelPickers(profile: $profile, sections: sections)
+                    }
                 } header: {
                     Text("Model Selection")
                 } footer: {
-                    Text("Workspace Default uses \(state.taskAgentLabel(state.defaultTaskAgent())) from Settings → Tasks. Follow Agent uses the current conversation model for new subagents. Existing threads keep their model.")
+                    if !runtime.isRemote {
+                        Text("Workspace Default uses \(state.taskAgentLabel(state.defaultTaskAgent())) from Settings → Tasks. Follow Agent uses the current conversation model for new subagents. Existing threads keep their model.")
+                    }
                 }
-                Section {
-                    AgentFallbackSettings(profile: $profile, sections: sections)
+                if !runtime.isRemote {
+                    Section { AgentFallbackSettings(profile: $profile, sections: sections) }
                 }
             case .behavior:
                 Section {
-                    Picker("Tone", selection: $profile.tone) {
-                        ForEach(AgentTone.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                    if supportsProfile {
+                        Picker("Tone", selection: $profile.tone) {
+                            ForEach(AgentTone.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        }
                     }
                     TextField("Role and standing instructions", text: $profile.instructions, prompt: Text("What this agent is for and how it should work"), axis: .vertical)
                         .lineLimit(3...8)
-                    TextField("Personality", text: $profile.personality, prompt: Text("How it talks and behaves"), axis: .vertical)
-                        .lineLimit(2...6)
+                    if supportsProfile {
+                        TextField("Personality", text: $profile.personality, prompt: Text("How it talks and behaves"), axis: .vertical)
+                            .lineLimit(2...6)
+                    }
                 } header: {
                     Text("Behavior")
                 } footer: {
-                    Text("The first line of the instructions tells teammates what this agent is good at, so they know when to ask it for help.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if !runtime.isRemote {
+                        Text("The first line of the instructions tells teammates what this agent is good at, so they know when to ask it for help.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if runtime.isRemote && supportsProfile {
+                    Section {
+                        TextField("Facts and preferences", text: $runtime.memory, axis: .vertical).lineLimit(3...10)
+                    } header: { Text("Memory") } footer: {
+                        Text("Shared with this agent on every run. Keep credentials out of these notes.")
+                    }
                 }
 
             case .voice:
@@ -213,22 +233,33 @@ struct AgentProfileEditor: View {
             case .servers:
                 AgentMCPServersSection(agentID: AppState.mcpAgentID(provider: .localAgent, profileID: profile.id))
             case .manage:
-                EmptyView()
+                if runtime.canDelete {
+                    Section {
+                        Button("Delete Agent…", role: .destructive) { confirmingDelete = true }
+                    }
+                }
             }
         }
-        .disabled(saving)
-        .interactiveDismissDisabled(saving)
+        .disabled(activity != nil)
+        .interactiveDismissDisabled(activity != nil)
         .overlay {
-            if saving { PetActionStatusOverlay(message: String(localized: "Saving agent…")) }
+            if let activity { PetActionStatusOverlay(message: activity) }
         }
-        .alert("Could Not Save Agent", isPresented: Binding(
+        .confirmationDialog("Delete \(profile.displayName)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Agent", role: .destructive) {
+                perform(String(localized: "Deleting agent…")) { try await runtime.delete() }
+            }
+        } message: {
+            Text("This removes the profile, schedules and hooks. Files and conversation history remain on Linux.")
+        }
+        .alert("Could Not Update Agent", isPresented: Binding(
             get: { saveError != nil }, set: { if !$0 { saveError = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: { Text(saveError ?? "") }
         .task(id: accountID) {
             email = nil
-            guard !isNew, let accountID else { return }
+            guard !isNew, !runtime.isRemote, let accountID else { return }
             let api = state.makeCloudAPI(accountID: accountID)
             let info = try? await api.localMailbox(agentID: profile.id)
             if !Task.isCancelled { email = info?.mailbox?.address }
@@ -245,12 +276,18 @@ struct AgentProfileEditor: View {
             dismiss()
             return
         }
-        saving = true
+        perform(String(localized: "Saving agent…")) {
+            let contact = try await runtime.save(profile)
+            onRemoteCreated?(contact)
+        }
+    }
+
+    private func perform(_ message: String, operation: @escaping @MainActor () async throws -> Void) {
+        activity = message
         Task {
-            defer { saving = false }
+            defer { activity = nil }
             do {
-                let contact = try await runtime.save(profile)
-                onRemoteCreated?(contact)
+                try await operation()
                 dismiss()
             } catch { saveError = error.localizedDescription }
         }
@@ -261,10 +298,7 @@ struct AgentProfileEditor: View {
         profile.petLookId = look.id
     }
 
-    @ViewBuilder private var profileSettings: some View {
-        AgentIdentitySection(name: $profile.name, avatar: profile.managedAgent().avatar,
-                             tint: Color(hex: profile.colorHex), previewsMotion: true, email: email)
-
+    private var appearanceSettings: some View {
         Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 10)], spacing: 10) {
                 ForEach(looks) { look in
@@ -328,9 +362,16 @@ struct AgentProfileEditor: View {
                 Text("Appearance")
                 Spacer()
                 Button("Avatar Studio…", systemImage: "person.crop.square") {
-                    avatarSession = PetLookCreationSession.studio(for: profile, base: looks.first { $0.id == profile.petLookId })
+                    avatarSession = PetLookCreationSession.studio(for: profile, base: looks.first { $0.id == profile.petLookId },
+                                                                  runtimeID: runtime.machineID)
                 }
                 .buttonStyle(.borderless)
+            }
+        } footer: {
+            if runtime.isRemote && !runtime.sharesAvatar {
+                Text("This runtime saves the avatar choice on this Mac only.")
+            } else if runtime.isRemote, let id = profile.petLookId, !PetLook.builtins.contains(where: { $0.id == id }) {
+                Text("Other devices show the symbol unless they have this custom look installed.")
             }
         }
     }

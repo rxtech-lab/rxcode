@@ -67,8 +67,15 @@ import RxMobileVoice
     status.agentAutomation = true
     let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes and flag release risks.",
         provider: .acp("antigravity"), model: nil)
-    try await capture(RuntimeProfileEditor(machine: machine, original: agent, status: status) { _ in },
-        size: CGSize(width: 620, height: 700), name: "runtime-profile")
+    let suite = "RuntimePicker.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let directory = RuntimeDirectory(defaults: defaults)
+    try directory.recordContact(with: machine, hostName: machine.name)
+    directory.updateStatus(status, on: machine, route: "Direct")
+    let selection = AgentRuntimeSelection(directory: directory, machineID: machine.id)
+    try await capture(Form { RuntimeAgentModelPicker(selection: selection, sections: []) }.formStyle(.grouped),
+        size: CGSize(width: 620, height: 360), name: "runtime-models")
     try await capture(RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
         rule: .init(agent: agent.id, trigger: .daily, prompt: "Summarize open issues and prioritize blockers.")) { _ in },
         size: CGSize(width: 620, height: 640), name: "runtime-schedule")

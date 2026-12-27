@@ -408,6 +408,7 @@ struct MachineView: View {
             agent.personality = profile.personality
             agent.symbol = profile.symbol
             agent.colorHex = profile.colorHex
+            agent.petLookId = profile.petLookId
             agent.memory = agents.first { $0.id == profile.id }?.memory
         }
         activity = "Sending \(profile.displayName)…"

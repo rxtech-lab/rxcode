@@ -94,6 +94,10 @@ public final class ChatBridge {
     public var mcpMentionNamesHandler: ((String?) async -> [String])?
     public var threadMentionCandidatesHandler: (() -> [ChatSession.Summary])?
     public var projectMentionCandidatesHandler: (() -> [ProjectMentionCandidate])?
+    /// A personal runtime accepts one text prompt at a time. Keep its composer
+    /// available for drafting while the previous turn finishes.
+    var acceptsOnlyText = false
+    var canSubmit = true
     public var sendHandler: (() async -> Void)?
     /// Attaches transcript text the user selected to a composer. `nil` hides
     /// the selection actions.

@@ -49,6 +49,8 @@ extension Runtime {
       }
       return Workspace.executable(command)
     }
+    let local = npmPrefix.appendingPathComponent("bin/" + provider.rawValue)
+    if FileManager.default.isExecutableFile(atPath: local.path) { return local }
     return providerDirectory?.appendingPathComponent(provider.rawValue)
       ?? Workspace.executable(provider.rawValue)
   }
@@ -62,12 +64,40 @@ extension Runtime {
       else { return nil }
       let config = settings(provider)
       let key = config.active?.uuidString ?? "default"
+      let version = config.release?.version ?? npmVersion(file, provider)
       return RuntimeClient(
         id: provider, name: config.release?.name ?? provider.name,
-        version: config.release?.version ?? npmVersion(file, provider), path: file.path,
+        version: version, path: file.path,
         accounts: config.accounts, active: config.active,
-        configured: config.configured.contains(key))
+        configured: config.configured.contains(key),
+        canUninstall: config.release.map { releaseFolder($0) != nil }
+          ?? (version != nil && isLocalPackage(file, provider)))
     }
+  }
+
+  var npmPrefix: URL {
+    (providerDirectory ?? FileManager.default.homeDirectoryForCurrentUser).appendingPathComponent(".local")
+  }
+
+  private func isLocalPackage(_ file: URL, _ provider: RuntimeProvider) -> Bool {
+    guard let name = provider.npmPackage,
+      file.path == npmPrefix.appendingPathComponent("bin/" + provider.rawValue).path
+    else { return false }
+    let prefix = npmPrefix.resolvingSymlinksInPath().path
+    return file.resolvingSymlinksInPath().path.hasPrefix(prefix + "/lib/node_modules/" + name + "/")
+  }
+
+  /// Only the UUID directory created by installRegistry may be removed.
+  func releaseFolder(_ release: ClientRelease) -> URL? {
+    let base = root.resolvingSymlinksInPath().appendingPathComponent("clients")
+    let prefix = base.path + "/"
+    let path = release.executable.resolvingSymlinksInPath().path
+    guard path.hasPrefix(prefix),
+      let name = path.dropFirst(prefix.count).split(separator: "/").first,
+      let id = UUID(uuidString: String(name)), id.uuidString == name
+    else { return nil }
+    let folder = base.appendingPathComponent(id.uuidString)
+    return folder.resolvingSymlinksInPath().path == folder.path ? folder : nil
   }
 
   private func npmVersion(_ file: URL, _ provider: RuntimeProvider) -> String? {

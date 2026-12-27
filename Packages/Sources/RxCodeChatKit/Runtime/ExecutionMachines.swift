@@ -236,7 +236,7 @@ struct RuntimePairing: View {
         Form {
             Section("Pair with Linux") {
                 Text(
-                    "Run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust."
+                    "On a paired Mac, open the machine and choose Show QR Code, or run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust."
                 )
                 SecureField("Pairing link", text: $link).disabled(working)
                 #if os(iOS)
@@ -257,7 +257,7 @@ struct RuntimePairing: View {
                 Button("Connect") { attempt = UUID() }.disabled(working || link.isEmpty)
             }
             if let code {
-                Section("Approve in the terminal only if both codes match") {
+                Section("Approve on your Mac or in the terminal only if both codes match") {
                     Text(code).font(.largeTitle.monospacedDigit()).textSelection(.enabled)
                 }
             }

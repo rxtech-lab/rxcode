@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// Identifies where a thread runs independently of its progress and read state.
+public struct RemoteRuntimeIcon: View {
+    public init() {}
+
+    public var body: some View {
+        Image(systemName: "server.rack")
+            .font(.system(size: ClaudeTheme.size(11), weight: .medium))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityLabel("Remote Runtime")
+            .help("Remote Runtime")
+    }
+}
+
 /// Shared sidebar row used by the macOS history list and the iOS / iPadOS
 /// threads list. Pure presentation: callers supply a value-typed model.
 public struct SessionSidebarRow: View {
@@ -7,6 +21,7 @@ public struct SessionSidebarRow: View {
     public let projectName: String?
     public let updatedAt: Date
     public let isPinned: Bool
+    public let isRemote: Bool
     public let isBackgroundStreaming: Bool
 
     public init(
@@ -14,24 +29,29 @@ public struct SessionSidebarRow: View {
         projectName: String? = nil,
         updatedAt: Date,
         isPinned: Bool = false,
+        isRemote: Bool = false,
         isBackgroundStreaming: Bool = false
     ) {
         self.title = title
         self.projectName = projectName
         self.updatedAt = updatedAt
         self.isPinned = isPinned
+        self.isRemote = isRemote
         self.isBackgroundStreaming = isBackgroundStreaming
     }
 
     public var body: some View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 3) {
-                TypewriterTitleText(title: title.prefix(1).uppercased() + title.dropFirst())
-                    .font(.system(size: ClaudeTheme.size(13)))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.25), value: title)
+                HStack(spacing: 5) {
+                    if isRemote { RemoteRuntimeIcon() }
+                    TypewriterTitleText(title: title.prefix(1).uppercased() + title.dropFirst())
+                        .font(.system(size: ClaudeTheme.size(13)))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.25), value: title)
+                }
 
                 HStack(spacing: 4) {
                     if let projectName {

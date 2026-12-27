@@ -848,9 +848,6 @@
         }
       }
     },
-    "Active computer" : {
-
-    },
     "Activity" : {
 
     },
@@ -1419,9 +1416,6 @@
     "Animation frame" : {
 
     },
-    "Another call is already in progress on your Mac." : {
-
-    },
     "another device" : {
 
     },
@@ -1758,12 +1752,6 @@
           }
         }
       }
-    },
-    "Audio" : {
-
-    },
-    "Audio route" : {
-
     },
     "Auto" : {
 
@@ -2600,6 +2588,12 @@
     "Clear Filter" : {
 
     },
+    "Click Pair device on your Mac." : {
+
+    },
+    "Click Pair new device and follow the steps." : {
+
+    },
     "Close" : {
       "localizations" : {
         "en" : {
@@ -2873,9 +2867,6 @@
     "Completed" : {
 
     },
-    "Computer name" : {
-
-    },
     "Computer Status" : {
       "localizations" : {
         "en" : {
@@ -3059,9 +3050,6 @@
         }
       }
     },
-    "Connect New Remote" : {
-
-    },
     "Connect Notifications" : {
 
     },
@@ -3137,21 +3125,6 @@
     "Connected Chats: %lld" : {
 
     },
-    "Connected directly over the internet." : {
-
-    },
-    "Connected directly over your local network." : {
-
-    },
-    "Connected through the relay server %@. Messages stay end-to-end encrypted." : {
-
-    },
-    "Connected through the relay server. Messages stay end-to-end encrypted." : {
-
-    },
-    "Connecting" : {
-
-    },
     "Connecting to %@" : {
       "localizations" : {
         "en" : {
@@ -3177,10 +3150,8 @@
     "Connecting to Mac…" : {
 
     },
-    "Connecting to your Mac…" : {
-
-    },
     "Connecting…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3246,9 +3217,6 @@
           }
         }
       }
-    },
-    "Connection: %@" : {
-
     },
     "Connections (%lld)" : {
 
@@ -4887,9 +4855,6 @@
           }
         }
       }
-    },
-    "Direct" : {
-
     },
     "Direct · LAN%@" : {
       "extractionState" : "stale",
@@ -6574,6 +6539,7 @@
       }
     },
     "Go to **Settings → Mobile** and tap *Pair new device*." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6608,9 +6574,6 @@
 
     },
     "Group name" : {
-
-    },
-    "Hang Up" : {
 
     },
     "Has its own task board" : {
@@ -7145,12 +7108,6 @@
       }
     },
     "Labels" : {
-
-    },
-    "LAN" : {
-
-    },
-    "Language Settings" : {
 
     },
     "Laptop" : {
@@ -7750,6 +7707,7 @@
       }
     },
     "Make sure RxCode is open on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7814,9 +7772,6 @@
           }
         }
       }
-    },
-    "Manage Computer" : {
-
     },
     "Manage end-to-end encrypted secrets, CI auto-update scans, indexed docs, and release workflows." : {
       "localizations" : {
@@ -8108,12 +8063,6 @@
         }
       }
     },
-    "Minimize" : {
-
-    },
-    "Minimize call" : {
-
-    },
     "Mints a DOCS_UPLOAD_TOKEN and installs it as the repo's GitHub Actions secret so CI can publish docs automatically." : {
       "localizations" : {
         "ko" : {
@@ -8205,9 +8154,6 @@
           }
         }
       }
-    },
-    "Mute" : {
-
     },
     "Name" : {
       "localizations" : {
@@ -8468,6 +8414,9 @@
 
     },
     "No %@ animation yet." : {
+
+    },
+    "No Active Display" : {
 
     },
     "No Activity Yet" : {
@@ -8959,9 +8908,6 @@
           }
         }
       }
-    },
-    "No Paired Computers" : {
-
     },
     "No Project Cards" : {
 
@@ -9743,9 +9689,6 @@
         }
       }
     },
-    "Offline" : {
-
-    },
     "OK" : {
       "localizations" : {
         "en" : {
@@ -9790,6 +9733,9 @@
         }
       }
     },
+    "On your Mac, open RxCode → Settings → Mobile." : {
+
+    },
     "Only" : {
 
     },
@@ -9816,6 +9762,7 @@
       }
     },
     "Open **RxCode** on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9962,9 +9909,6 @@
       }
     },
     "Open RxCode on your Mac to sync this Swift filter view." : {
-
-    },
-    "Open Settings" : {
 
     },
     "Open System Notification Settings" : {
@@ -10128,6 +10072,9 @@
         }
       }
     },
+    "Pair a Mac" : {
+
+    },
     "Pair New Mac" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10204,9 +10151,6 @@
           }
         }
       }
-    },
-    "Paired Computers" : {
-
     },
     "Paired Macs" : {
       "localizations" : {
@@ -10814,9 +10758,6 @@
     "Recent Runs" : {
 
     },
-    "Recognition Language" : {
-
-    },
     "Reconnecting in %llds" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10872,9 +10813,6 @@
 
     },
     "Relationships (%lld)" : {
-
-    },
-    "Relay" : {
 
     },
     "Release" : {
@@ -11111,10 +11049,8 @@
         }
       }
     },
-    "Remove Pairing" : {
-
-    },
     "Remove pairing?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11204,9 +11140,6 @@
           }
         }
       }
-    },
-    "Rename Computer" : {
-
     },
     "Rename Entity…" : {
 
@@ -11610,9 +11543,6 @@
     "Role and standing instructions" : {
 
     },
-    "Round trip %lld ms." : {
-
-    },
     "Run" : {
       "localizations" : {
         "zh-Hans" : {
@@ -12002,7 +11932,14 @@
         }
       }
     },
+    "Scan the code here, then confirm on your Mac." : {
+
+    },
+    "Scan the code shown in RxCode on your Mac." : {
+
+    },
     "Scan the QR code from RxCode Settings on your Mac to control threads and approvals from this device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12025,6 +11962,7 @@
       }
     },
     "Scan the QR code shown on your Mac with this app." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12047,6 +11985,7 @@
       }
     },
     "Scan the QR code shown on your Mac, or pick a screenshot from your library." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12174,6 +12113,9 @@
           }
         }
       }
+    },
+    "Screen Sharing" : {
+
     },
     "Screen Sharing Ended" : {
 
@@ -12392,6 +12334,7 @@
       }
     },
     "Securely link this device to RxCode in seconds." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12818,9 +12761,6 @@
     "Show Sidebar" : {
 
     },
-    "Shows how this device reaches your Mac" : {
-
-    },
     "Shows the full request" : {
 
     },
@@ -13109,9 +13049,6 @@
           }
         }
       }
-    },
-    "Speaker" : {
-
     },
     "SSE" : {
       "localizations" : {
@@ -13674,6 +13611,9 @@
     "Tap a workflow to view its file. Long-press for more options." : {
 
     },
+    "Tap Wake Screen to turn on the Mac’s display." : {
+
+    },
     "Target" : {
       "localizations" : {
         "en" : {
@@ -13804,6 +13744,9 @@
           }
         }
       }
+    },
+    "That code expired. Scan the new one on your Mac." : {
+
     },
     "The agent is working on this task; it moves on when the turn finishes." : {
       "localizations" : {
@@ -14316,6 +14259,7 @@
 
     },
     "This QR has expired. Generate a new one on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14422,9 +14366,6 @@
           }
         }
       }
-    },
-    "This removes the computer from this device. You can pair it again later." : {
-
     },
     "This removes the repository and its indexed documents from docs search." : {
       "localizations" : {
@@ -15029,9 +14970,6 @@
     "Unmark as Release Workflow" : {
 
     },
-    "Unmute" : {
-
-    },
     "Unrecognized pairing link. Generate a new QR code on your Mac." : {
       "localizations" : {
         "en" : {
@@ -15055,6 +14993,7 @@
       }
     },
     "Unrecognized QR. Try scanning the one from the Mac app." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15314,9 +15253,6 @@
     "Use AI to remove incompatible updates when dependency CI fails" : {
 
     },
-    "Use Connect New Remote to pair a Mac." : {
-
-    },
     "Use Draft" : {
 
     },
@@ -15362,9 +15298,6 @@
       }
     },
     "Use Text" : {
-
-    },
-    "Use This Computer" : {
 
     },
     "Use Workspace" : {
@@ -15583,12 +15516,6 @@
     "Voice Chat" : {
 
     },
-    "Voice Input" : {
-
-    },
-    "Voice Input Unavailable" : {
-
-    },
     "Voice mode" : {
 
     },
@@ -15608,6 +15535,9 @@
 
     },
     "Waiting for your answer" : {
+
+    },
+    "Wake Screen" : {
 
     },
     "Watch" : {

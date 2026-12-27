@@ -54,6 +54,20 @@ struct RuntimeInstallerTests {
         #expect(script.polls == 3)
     }
 
+    @Test func uninstallFollowsOnlyRemovalJobs() async throws {
+        var removal = RuntimeInstallation(provider: .codex)
+        removal.uninstalling = true
+        var completed = removal
+        completed.finished = true
+        let script = Script([timeout, status([.codex], removal), status([], completed)])
+        try await script.installer(installed: true).uninstall(.codex)
+        #expect(script.replies.count == 1)
+
+        let previous = RuntimeInstallation(provider: .codex, finished: true)
+        let stale = Script([timeout, status([.codex], previous)])
+        await #expect(throws: RuntimeFailure.self) { try await stale.installer(installed: true).uninstall(.codex) }
+    }
+
     @Test func reportsAFailedInstallation() async {
         var item = RuntimeInstallation(provider: .codex)
         let running = item

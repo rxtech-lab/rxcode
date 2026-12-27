@@ -1,6 +1,131 @@
 import RxCodeCore
 import SwiftUI
 
+public struct AgentSettingsHeader<Install: View>: View {
+    let subtitle: Text
+    let refreshing: Bool
+    let refresh: () -> Void
+    let install: Install
+
+    public init(subtitle: Text, refreshing: Bool, refresh: @escaping () -> Void, @ViewBuilder install: () -> Install) {
+        self.subtitle = subtitle
+        self.refreshing = refreshing
+        self.refresh = refresh
+        self.install = install()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Agent").font(.system(size: ClaudeTheme.size(15), weight: .semibold))
+                    #if os(macOS)
+                    subtitle.font(.system(size: ClaudeTheme.size(11))).foregroundStyle(.secondary)
+                    #endif
+                }
+                Spacer()
+                Button(action: refresh) {
+                    Group {
+                        if refreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }.frame(width: 16, height: 16)
+                }
+                .disabled(refreshing)
+                .help("Refresh agents and check for updates")
+                .accessibilityLabel("Check for Updates")
+                install
+            }
+            #if os(iOS)
+            subtitle.font(.subheadline).foregroundStyle(.secondary)
+            #endif
+        }
+    }
+}
+
+#if os(macOS)
+/// Rounded icon tile used by agent rows and install sheets.
+public struct AgentClientIconTile: View {
+    public enum Glyph {
+        case asset(String)
+        case remote(String?)
+        case symbol(String, Color)
+    }
+
+    let glyph: Glyph
+    var size: CGFloat = 32
+
+    public init(glyph: Glyph, size: CGFloat = 32) {
+        self.glyph = glyph
+        self.size = size
+    }
+
+    public var body: some View {
+        Group {
+            switch glyph {
+            case .asset(let name):
+                if let image = NSImage(named: name) {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                        .padding(size * 0.19)
+                } else {
+                    Image(systemName: "terminal").foregroundStyle(.secondary)
+                }
+            case .remote(let url):
+                ACPIconView(url: url, size: size * 0.56)
+            case .symbol(let name, let color):
+                Image(systemName: name)
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(color)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: size * 0.26))
+        .overlay(
+            RoundedRectangle(cornerRadius: size * 0.26)
+                .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
+        )
+        .accessibilityHidden(true)
+    }
+}
+#endif
+
+public struct AgentClientTitle: View {
+    let name: String
+    let version: String?
+    let tags: [String]
+
+    public init(_ name: String, version: String?, tags: [String]) {
+        self.name = name
+        self.version = version
+        self.tags = tags
+    }
+
+    public var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: name)
+                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
+                .lineLimit(1)
+            if let version, !version.isEmpty {
+                AgentClientTag(text: version.hasPrefix("v") ? version : "v\(version)", monospaced: true).lineLimit(1)
+            }
+            ForEach(tags, id: \.self) { AgentClientTag(text: $0).lineLimit(1) }
+        }
+    }
+}
+
+public struct AgentClientPath: View {
+    let path: String
+    public init(_ path: String) { self.path = path }
+
+    public var body: some View {
+        Text(verbatim: path)
+            .font(.system(size: ClaudeTheme.size(10), design: .monospaced))
+            .foregroundStyle(ClaudeTheme.textTertiary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+    }
+}
+
 // MARK: - Card Chrome
 
 /// Shared row chrome for every agent in Settings → Agent, so the RxCode Agent,

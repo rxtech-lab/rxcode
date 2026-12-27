@@ -108,6 +108,13 @@ struct RemoteConfiguration: View {
                 run(activity: "Installing \(provider.name)…", notice: "\(provider.name) is up to date") {
                     try await installer.install(provider, version: version)
                 }
+            },
+            uninstall: { client in
+                let installer = RuntimeInstaller(machine: machine.name, installed: true,
+                    request: { try await directory.request($0, on: machine) })
+                run(activity: "Uninstalling \(client.name)…", notice: "\(client.name) uninstalled") {
+                    try await installer.uninstall(client.id)
+                }
             }
         )
         .disabled(activity != nil)
@@ -205,6 +212,7 @@ struct RemoteConfigurationContent: View {
     var remove: (RuntimeResource) -> Void = { _ in }
     var account: (RuntimeProvider, RuntimeAccountAction) -> Void = { _, _ in }
     var install: (RuntimeProvider, String?) -> Void = { _, _ in }
+    var uninstall: (RuntimeClient) -> Void = { _ in }
     @State private var removing: RuntimeResource?
     @State private var installing: RuntimeProvider?
 
@@ -248,7 +256,8 @@ struct RemoteConfigurationContent: View {
             } else {
                 if let status, let clients = status.clients {
                     RuntimeClientsView(machine: machine, clients: clients, architecture: status.architecture,
-                        installing: status.installation?.finished == false, reload: retry, account: account, install: install)
+                        installing: status.installation?.finished == false, reload: retry, account: account, install: install,
+                        uninstall: uninstall)
                 } else {
                     providers
                 }
@@ -344,8 +353,16 @@ struct RemoteConfigurationContent: View {
 /// Uses the app's provider artwork, with a symbol where the app has none.
 struct ProviderIcon: View {
     let provider: RuntimeProvider
+    var iconURL: String?
 
     var body: some View {
+        #if os(macOS)
+        switch provider {
+        case .codex: AgentClientIconTile(glyph: .asset("CodexProvider"))
+        case .claude: AgentClientIconTile(glyph: .asset("ClaudeProvider"))
+        case .opencode, .acp: AgentClientIconTile(glyph: .remote(iconURL))
+        }
+        #else
         if let artwork {
             artwork.resizable()
                 // The Codex mark is plain white, so draw it in the text color.
@@ -357,8 +374,10 @@ struct ProviderIcon: View {
         } else {
             RuntimeIcon(symbol: provider == .opencode ? "terminal" : "chevron.left.forwardslash.chevron.right")
         }
+        #endif
     }
 
+    #if os(iOS)
     private var artwork: Image? {
         let name: String
         switch provider {
@@ -366,12 +385,9 @@ struct ProviderIcon: View {
         case .claude: name = "ClaudeProvider"
         case .opencode, .acp: return nil
         }
-        #if os(macOS)
-            return NSImage(named: name).map(Image.init(nsImage:))
-        #else
-            return UIImage(named: name).map(Image.init(uiImage:))
-        #endif
+        return UIImage(named: name).map(Image.init(uiImage:))
     }
+    #endif
 }
 
 private struct ResourceEditor: View {

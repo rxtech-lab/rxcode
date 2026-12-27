@@ -1,10 +1,44 @@
 import RuntimeProtocol
+import RxCodeCore
+import RxCodeSync
+@testable import RxCodeMobile
+import ViewInspector
 @testable import RxCodeChatKit
 import SwiftUI
 import XCTest
 
 @MainActor
 final class RuntimeVisualTests: XCTestCase {
+    func testRemoteThreadIcon() async throws {
+        let project = UUID()
+        func card(_ provider: AgentProvider, _ title: String) -> MobileThreadCard {
+            let session = SessionSummary(id: provider.rawValue, projectId: project, title: title, updatedAt: Date(),
+                isPinned: false, isArchived: false, chatModel: .init(provider: provider, model: "default"))
+            return MobileThreadCard(session: session, isSelected: false)
+        }
+        let remote = card(.remote, "Run the Linux test suite")
+        let local = card(.codex, "Review sidebar spacing")
+        XCTAssertEqual(try remote.inspect().findAll(RemoteRuntimeIcon.self).count, 1)
+        XCTAssertTrue(try local.inspect().findAll(RemoteRuntimeIcon.self).isEmpty)
+        try await capture("Remote thread icon", view: VStack {
+            remote
+            local
+            Spacer()
+        }.padding().navigationTitle("Threads"))
+    }
+
+    func testRemoteClientManagement() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let view = RuntimeClientsView(machine: machine, clients: [
+            .init(id: .acp("antigravity-acp"), name: "Google Antigravity", version: "1.6.2",
+                  path: "/home/dev/.local/share/rxcode/clients/antigravity", configured: true, canUninstall: true),
+            .init(id: .acp("opencode"), name: "OpenCode 2", version: "2.6.7",
+                  path: "/home/dev/.local/share/rxcode/clients/opencode", canUninstall: true)
+        ], architecture: "arm64", installing: false, reload: {}, account: { _, _ in }, install: { _, _ in },
+           uninstall: { _ in }, fetchCatalog: { _ in RuntimeCatalog() })
+        try await capture("Remote client management", view: view)
+    }
+
     func testSignInTerminal() async throws {
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
         let client = RuntimeClient(id: .opencode, name: "OpenCode (ACP)", version: nil, path: "opencode")

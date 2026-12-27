@@ -48,3 +48,21 @@ func TestPublicEndpointCannotIssueAdminCommands(t *testing.T) {
 		t.Fatal(data.String(), out.Code)
 	}
 }
+
+func TestRegistryDownloadGuards(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "release")
+	for _, location := range []string{"http://example.org/release", "file:///release", "/release"} {
+		if downloadClient(location, target) == nil {
+			t.Fatal("accepted non-HTTPS download")
+		}
+	}
+	if err := writeDownload(strings.NewReader("release"), target, 7); err != nil {
+		t.Fatal(err)
+	}
+	if writeDownload(strings.NewReader("replace"), target, 7) == nil {
+		t.Fatal("replaced an existing file")
+	}
+	if writeDownload(strings.NewReader("oversized"), target+"2", 7) == nil {
+		t.Fatal("accepted an oversized release")
+	}
+}

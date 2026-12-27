@@ -1,5 +1,5 @@
 {
-  "originHash" : "fd00ac2ecaaa3ae4d55a1071d86291f824598e777c864f06c9b20bb43d04451f",
+  "originHash" : "04d3260c0e0757d17f32a77ed04997777ca87cd0e0f6fbbcdb0c7b39c035e8e0",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -177,8 +177,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxAttachmentField.git",
       "state" : {
-        "revision" : "0aae1212435a17537431f6bf3fdf95dfdf3784ac",
-        "version" : "0.1.0"
+        "revision" : "ffddf10eba1a8c7295bcfbf8dcd03588aac666ba",
+        "version" : "0.1.1"
       }
     },
     {

@@ -40,9 +40,9 @@ import SwiftUI
         name: machine.hostName, system: "Ubuntu 26.04", architecture: "arm64", version: "0.1.2",
         cores: 4, memory: 8_326_000_000, uptime: 86400, availableDisk: 100_820_000_000, active: 0,
         pending: 0, installed: [], permissions: Set(RuntimePermission.allCases), lingers: true,
-        isolation: .init(docker: .missing))
+        isolation: .init(docker: .missing), invites: true)
     let overview = NavigationStack {
-        MachineOverview(machine: machine, status: status, route: "Encrypted relay", agents: 1, projects: 2, conversations: 3)
+        MachineOverview(machine: machine, status: status, route: "Encrypted relay", agents: 1, projects: 2, conversations: 3, invite: {})
     }
     try await capture(overview, size: CGSize(width: 620, height: 640), name: "overview")
     try await capture(RenameRuntimeSheet(machine: machine) { _ in }, size: CGSize(width: 460, height: 250), name: "rename")

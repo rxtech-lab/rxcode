@@ -10,32 +10,107 @@ import Testing
     #expect(!RuntimeCatalog.compatible(entry, architecture: "x86_64"))
 }
 
+@Test func runtimeCatalogOffersCurrentOpenCodeAndUpdatesLegacyID() {
+    let linux = ACPDistribution(binary: ["linux-x86_64": .init(archive: "https://example.org/opencode.tar.gz", cmd: "./opencode")])
+    let registry = ACPRegistry(version: "1", agents: [
+        .init(id: "opencode-v2", name: "Legacy", version: "2.0.0", description: "", distribution: linux),
+        .init(id: "opencode", name: "OpenCode", version: "2.6.7", description: "", icon: "https://example.org/icon.svg", distribution: linux)
+    ])
+    var catalog = RuntimeCatalog()
+    catalog.load(registry, architecture: "x86_64")
+    #expect(catalog.icon(for: .opencode) == "https://example.org/icon.svg")
+    #expect(catalog.icon(for: .acp("opencode-v2")) == catalog.icon(for: .acp("opencode")))
+    #expect(catalog.entries.map(\.id) == ["opencode"])
+    #expect(catalog.versions[.acp("opencode-v2")] == "2.6.7")
+    #expect(catalog.versions[.acp("opencode")] == "2.6.7")
+}
+
 #if os(macOS)
 import SwiftUI
 import AppKit
+import ViewInspector
+
+@MainActor @Test func runtimeClientManageMenu() throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+    for managed in [true, false] {
+        let client = RuntimeClient(id: .codex, name: "Codex", version: "0.180.0", path: "/bin/codex",
+                                   configured: true, canUninstall: managed)
+        let view = RuntimeClientsView(machine: machine, clients: [client], architecture: "arm64",
+            installing: false, reload: {}, account: { _, _ in }, install: { _, _ in }, uninstall: { _ in })
+        let menus = try view.inspect().findAll(ViewType.Menu.self)
+        let menu = try #require(menus.first { (try? $0.labelView().text().string()) == "Manage…" })
+        let actions = menu.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
+        #expect(actions == ["Install Latest Version…", "Check for Updates", "Sign In Again…", "Add Account…",
+                            "Manage Accounts…"] + (managed ? ["Remove…"] : []))
+    }
+}
+
+@MainActor @Test func runtimeThreadRows() async throws {
+    let remote = SessionSidebarRow(title: "Run the Linux test suite", projectName: "RxCode",
+        updatedAt: Date().addingTimeInterval(-120), isPinned: true, isRemote: true)
+    let local = SessionSidebarRow(title: "Review sidebar spacing", projectName: "RxCode",
+        updatedAt: Date().addingTimeInterval(-540))
+    #expect(try remote.inspect().findAll(RemoteRuntimeIcon.self).count == 1)
+    #expect(try local.inspect().findAll(RemoteRuntimeIcon.self).isEmpty)
+    guard let path = ProcessInfo.processInfo.environment["RXCODE_CLIENT_CAPTURE"] else { return }
+    let rows = VStack(spacing: 10) {
+        remote
+        local
+    }
+    .padding()
+    .frame(width: 300)
+    .background(ClaudeTheme.sidebarBackground)
+    let url = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("threads.png")
+    try await captureRuntimeView(rows, to: url)
+}
+
+@MainActor private func captureRuntimeView(_ view: some View, to url: URL) async throws {
+    let host = NSHostingView(rootView: view.environment(\.appearsActive, true))
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(300))
+    host.layoutSubtreeIfNeeded()
+    let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: rep)
+    try rep.representation(using: .png, properties: [:])?.write(to: url)
+}
 
 @MainActor @Test func runtimeClientCards() async throws {
     let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
     let account = RuntimeAccount(name: "Work")
     let view = RuntimeClientsView(machine: machine, clients: [
-        .init(id: .claude, name: "Claude Code", version: "2.1.358", path: "/home/dev/.local/bin/claude"),
+        .init(id: .claude, name: "Claude Code", version: "2.1.358", path: "/home/dev/.local/bin/claude", canUninstall: true),
         .init(id: .codex, name: "Codex", version: "0.180.0", path: "/home/dev/.local/bin/codex",
-              accounts: [account], active: account.id, configured: true),
-        .init(id: .opencode, name: "OpenCode", version: "2.6.6", path: "/home/dev/.local/bin/opencode"),
+              accounts: [account], active: account.id, configured: true, canUninstall: true),
+        .init(id: .opencode, name: "OpenCode", version: "2.6.6", path: "/home/dev/.local/bin/opencode", canUninstall: true),
         .init(id: .acp("gemini"), name: "Gemini CLI", version: "0.74.1", path: "/home/dev/.local/share/rxcode/clients/gemini", configured: true)
-    ], architecture: "arm64", installing: false, reload: {}, account: { _, _ in }, install: { _, _ in },
+    ], architecture: "arm64", installing: false, reload: {}, account: { _, _ in }, install: { _, _ in }, uninstall: { _ in },
        fetchCatalog: { _ in .init(versions: [.opencode: "2.6.7"]) })
-    let host = NSHostingView(rootView: view.frame(width: 685, height: 455).background(.background))
-    host.frame = NSRect(x: 0, y: 0, width: 685, height: 455)
-    try await Task.sleep(for: .milliseconds(100))
-    host.layoutSubtreeIfNeeded()
-    #expect(host.fittingSize.width <= 685)
-    if let path = ProcessInfo.processInfo.environment["RXCODE_CLIENT_CAPTURE"] {
-        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    let content = view.frame(width: 636, height: 455)
+    let host = NSHostingView(rootView: content)
+    #expect(host.fittingSize.width <= 636)
+    guard let path = ProcessInfo.processInfo.environment["RXCODE_CLIENT_CAPTURE"] else { return }
+    let previousTheme = ThemeStore.shared.current
+    ThemeStore.shared.current = .claude
+    defer { ThemeStore.shared.current = previousTheme }
+    // SwiftPM runs without the app's asset catalog.
+    let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../../RxCode/Assets.xcassets")
+    let artwork = ["ClaudeProvider": "claude", "CodexProvider": "codex"].compactMap { name, file -> NSImage? in
+        guard NSImage(named: name) == nil,
+              let image = NSImage(contentsOf: assets.appendingPathComponent("\(name).imageset/\(file).svg")) else { return nil }
+        image.setName(name)
+        return image
     }
+    defer { for image in artwork { image.setName(nil) } }
+    try await captureRuntimeView(content.background(ClaudeTheme.background).tint(ClaudeTheme.accent),
+                                 to: URL(fileURLWithPath: path))
 }
+
 @MainActor @Test(arguments: ["browser", "login", "antigravity"]) func runtimeSignInSheet(flow: String) async throws {
     let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
     let provider: RuntimeProvider = flow == "antigravity" ? .acp("antigravity-acp") : .codex

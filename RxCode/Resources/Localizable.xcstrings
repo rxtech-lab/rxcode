@@ -27766,9 +27766,6 @@
         }
       }
     },
-    "Refresh agents and check for updates" : {
-
-    },
     "Refresh branches" : {
 
     },
@@ -28254,7 +28251,6 @@
 
     },
     "Remote Runtime" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {

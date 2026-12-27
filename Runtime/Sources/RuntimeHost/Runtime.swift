@@ -12,6 +12,7 @@ public actor Runtime {
         var isolated: Bool?
         var image: String?
         var agents: [UUID: RuntimeAgent] = [:]
+        var automations: [UUID: AutomationState]?
         var folders: [UUID: String] = [:]
         var setups: [UUID: String] = [:]
         var replay: [UUID: Date] = [:]
@@ -37,7 +38,11 @@ public actor Runtime {
     var leftovers: Task<Void, Never>?
     var paused = false
     var invitation: RuntimeInvitation?
-    private var candidate: String?
+    var candidate: String?
+    /// The paired device that opened the invitation. Nil for the terminal.
+    var inviter: String?
+    /// The last confirmed invitation, so a retry after a lost reply succeeds.
+    var accepted: UUID?
     private let version: String
     let providerDirectory: URL?
 
@@ -103,6 +108,7 @@ public actor Runtime {
         let token = RuntimeInvitation(runtime: identity.id, direct: direct, relay: relay, now: now)
         invitation = token
         candidate = nil
+        inviter = nil
         return token
     }
 
@@ -124,6 +130,7 @@ public actor Runtime {
         try commit(next)
         invitation = nil
         self.candidate = nil
+        accepted = id
     }
 
     /// Only available through the local account's administrative socket.
@@ -214,6 +221,9 @@ public actor Runtime {
             guard let device else { throw RuntimeFailure("Device required") }
             return try preview(operation, device: device)
         case .join: throw RuntimeFailure("Encrypted invitation required")
+        case .invite(let action):
+            guard let device else { throw RuntimeFailure("Paired device required") }
+            reply = try invite(action, from: device)
         case .status:
             let info = ProcessInfo.processInfo
             #if arch(arm64)
@@ -241,14 +251,17 @@ public actor Runtime {
                 lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil,
                 models: permissions.contains(.execute)
                     ? modelCatalogs(clients, refresh: device != nil && !paused) : nil,
-                isolation: isolation)
+                isolation: isolation, invites: true)
+            reply.status?.agentAutomation = true
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
             next.devices[key] = permissions
+            if !permissions.isSuperset(of: Self.automationAccess) { next.disableRules(of: key) }
             try commit(next)
         case .revoke(let key):
             next.devices.removeValue(forKey: key)
+            next.disableRules(of: key)
             try commit(next)
         case .agents: reply.agents = state.agents.values.sorted { $0.name < $1.name }
         case .resources:
@@ -263,10 +276,28 @@ public actor Runtime {
         case .account(let provider, let action): try account(provider, action)
         case .installRegistry(let provider, let version):
             reply.installation = try installRegistry(provider, version: version)
+        case .uninstall(let provider): reply.installation = try uninstall(provider)
         case .install(let provider): reply.installation = try installProvider(provider)
+        case .automations(let agent):
+            reply.automations = state.automations?.values.map(\.rule).filter { $0.agent == agent }
+                .sorted { $0.id.uuidString < $1.id.uuidString } ?? []
+        case .saveAutomation(let rule):
+            try saveAutomation(rule, owner: device)
+        case .removeAutomation(let id):
+            next.automations?[id] = nil
+            try commit(next)
+        case .removeAgent(let id):
+            guard !runs.values.contains(where: { $0.submission.agent == id && $0.phase.active }) else {
+                throw RuntimeFailure("Finish this agent’s active runs before deleting it.")
+            }
+            next.agents[id] = nil
+            next.automations = next.automations?.filter { $0.value.rule.agent != id }
+            try commit(next)
         case .saveAgent(let profile):
-            guard !profile.name.isEmpty, profile.name.count <= 128,
-                profile.instructions.utf8.count <= 64_000
+            guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, profile.name.count <= 128,
+                (profile.symbol?.count ?? 0) <= 128, (profile.colorHex?.count ?? 0) <= 10,
+                profile.model.map({ !$0.hasPrefix("-") && $0.count <= 256 }) ?? true,
+                profile.prompt.utf8.count <= 65_000
             else {
                 throw RuntimeFailure("Invalid agent profile")
             }
@@ -337,15 +368,17 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
-        case .login(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
+        case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs,
-            .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
+            .automations, .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
         default: true
         }
     }
     var permissions: Set<RuntimePermission> {
         switch self {
+        case .automations, .saveAutomation, .removeAutomation: Runtime.automationAccess
+        case .removeAgent: [.agents]
         case .preview: [.previews]
         case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
         case .status: [.status]
@@ -353,9 +386,9 @@ extension RuntimeCommand {
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .configure, .removeResource, .install, .installRegistry, .account, .login, .saveAgent: [.agents]
+        case .resources, .configure, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .rename, .delete, .link, .clone: [.projects, .modify]
-        case .devices, .revoke, .grant, .join: [.devices]
+        case .devices, .revoke, .grant, .join, .invite: [.devices]
         }
     }
 }

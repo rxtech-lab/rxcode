@@ -362,7 +362,7 @@ extension Runtime {
     let key: UUID
     switch operation {
     case .start(let id, let provider, let account, let manual):
-      guard logins.count < 16, logins[id] == nil,
+      guard !removing(provider), logins.count < 16, logins[id] == nil,
         !logins.values.contains(where: { $0.provider == provider && $0.account == account }),
         let file = executable(provider), settings(provider).active == account
       else {

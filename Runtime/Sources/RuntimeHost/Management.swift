@@ -31,27 +31,60 @@ extension Runtime {
         try commit(next)
     }
 
+    func uninstall(_ provider: RuntimeProvider) throws -> RuntimeInstallation {
+        guard !installing else { throw RuntimeFailure("Another installation is active") }
+        guard !runs.values.contains(where: { $0.submission.provider == provider && $0.phase.active }),
+            !logins.values.contains(where: { $0.provider == provider && !$0.prompt.finished })
+        else { throw RuntimeFailure("Finish active jobs and sign-ins before uninstalling this agent.") }
+        guard installedClients().contains(where: { $0.id == provider && $0.canUninstall == true })
+        else { throw RuntimeFailure("This client must be removed on the server with its original installer.") }
+        var config = settings(provider)
+        if let release = config.release, let folder = releaseFolder(release) {
+            // Retain accounts, credentials, profiles and conversation history for reinstall.
+            config.release = nil
+            try save(config, for: provider)
+            do {
+                try FileManager.default.removeItem(at: folder)
+            } catch {
+                config.release = release
+                try save(config, for: provider)
+                throw RuntimeFailure("Could not remove the installed client directory.")
+            }
+            catalogs[provider] = nil
+            var job = RuntimeInstallation(provider: provider, finished: true)
+            job.uninstalling = true
+            installation = job
+            return job
+        }
+        return try installProvider(provider, uninstalling: true)
+    }
+
+    func removing(_ provider: RuntimeProvider) -> Bool {
+        installing && installation?.uninstalling == true && installation?.provider == provider
+    }
+
     /// Returns once npm has started. A download can outlast any single request,
     /// so clients follow the result through the runtime status.
-    func installProvider(_ provider: RuntimeProvider, limit: TimeInterval = 600) throws -> RuntimeInstallation {
+    func installProvider(_ provider: RuntimeProvider, uninstalling: Bool = false, limit: TimeInterval = 600) throws -> RuntimeInstallation {
         guard !installing else { throw RuntimeFailure("Another installation is active") }
         guard let npm = providerDirectory?.appendingPathComponent("npm") ?? Workspace.executable("npm") else {
             throw RuntimeFailure("Install Node.js with npm on the runtime first")
         }
         guard let package = provider.npmPackage else { throw RuntimeFailure("Select a registry release") }
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let home = providerDirectory ?? FileManager.default.homeDirectoryForCurrentUser
         let process = Process()
         process.executableURL = npm
         process.currentDirectoryURL = home
         process.arguments = [
-            "install", "--global", "--prefix", home.appendingPathComponent(".local").path,
-            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", package + "@latest",
+            uninstalling ? "uninstall" : "install", "--global", "--prefix", npmPrefix.path,
+            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", uninstalling ? package : package + "@latest",
         ]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { throw RuntimeFailure("Could not start npm on the runtime") }
-        let started = RuntimeInstallation(provider: provider)
+        var started = RuntimeInstallation(provider: provider)
+        started.uninstalling = uninstalling
         installation = started
         Task { await follow(process, for: started.id, limit: limit) }
         return started
@@ -72,7 +105,12 @@ extension Runtime {
         }
         guard installation?.id == id else { return }
         installation?.finished = true
-        if success != true {
+        if let provider = installation?.provider { catalogs[provider] = nil }
+        if installation?.uninstalling == true {
+            if success != true {
+                installation?.error = "Could not uninstall the client. Check npm and file permissions on the server."
+            }
+        } else if success != true {
             installation?.error = "Provider installation failed. Check Node version and npm access."
         }
     }

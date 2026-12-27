@@ -43,6 +43,10 @@ func stageFile(location, target string, limit int64) error {
 		input = f
 		defer f.Close()
 	}
+	return writeDownload(input, target, limit)
+}
+
+func writeDownload(input io.Reader, target string, limit int64) error {
 	dest, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

@@ -97,15 +97,19 @@ struct RecentChatsSuggestionList: View {
     }
 
     private func suggestionCard(_ summary: ChatSession.Summary) -> some View {
-        Button {
+        let isRemote = appState.usesRemoteRuntime(summary)
+        return Button {
             appState.selectSession(id: summary.id, in: windowState)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: summary.isPinned ? "pin.fill" : "text.bubble")
-                        .font(.system(size: ClaudeTheme.size(10), weight: .semibold))
-                        .foregroundStyle(summary.isPinned ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
-                        .help(summary.isPinned ? String(localized: "Pinned") : "")
+                    if summary.isPinned || !isRemote {
+                        Image(systemName: summary.isPinned ? "pin.fill" : "text.bubble")
+                            .font(.system(size: ClaudeTheme.size(10), weight: .semibold))
+                            .foregroundStyle(summary.isPinned ? ClaudeTheme.accent : ClaudeTheme.textTertiary)
+                            .help(summary.isPinned ? String(localized: "Pinned") : "")
+                    }
+                    if isRemote { RemoteRuntimeIcon() }
 
                     if let branch = summary.worktreeBranch, !branch.isEmpty {
                         Label(branch, systemImage: "arrow.triangle.branch")
@@ -143,6 +147,7 @@ struct RecentChatsSuggestionList: View {
         .buttonStyle(.plain)
         .threadCardStyle()
         .accessibilityLabel(summary.title)
+        .accessibilityValue(isRemote ? Text("Remote Runtime") : Text(""))
         .threadContextMenu(for: summary.id) {
             let chatSession = summary.makeSession()
 

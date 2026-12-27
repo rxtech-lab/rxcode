@@ -43,7 +43,7 @@ struct Container: Sendable {
     static let label = "app.rxlab.rxcode.runtime"
 
     let engine: Engine
-    let name: String
+    var name: String
     let runtime: String
     let home: String
     let mounts: [Mount]
@@ -165,9 +165,13 @@ struct Container: Sendable {
     /// The output of a successful command. Blocks, so never call it on an actor.
     static func run(_ docker: URL, _ arguments: [String], limit: TimeInterval) -> String? {
         let process = Process()
-        let output = Pipe()
         process.executableURL = docker
         process.arguments = arguments
+        return run(process, limit: limit)
+    }
+
+    static func run(_ process: Process, limit: TimeInterval) -> String? {
+        let output = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

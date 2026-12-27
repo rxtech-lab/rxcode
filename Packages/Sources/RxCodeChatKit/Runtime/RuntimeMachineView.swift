@@ -26,6 +26,7 @@ struct MachineView: View {
     @State private var error: String?
     @State private var linking = false
     @State private var renaming = false
+    @State private var inviting = false
     @State private var shellSession: ShellSession?
     @State private var shellAuthFailed = false
     @State private var hasSavedSSHPassword = false
@@ -67,6 +68,9 @@ struct MachineView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: renaming) { $1 }
+        #if os(macOS)
+            .sheet(isPresented: $inviting) { RuntimeInviteSheet(machine: machine) }
+        #endif
         .sheet(isPresented: $linking, onDismiss: { Task { await load() } }) {
             RuntimeLink(machine: machine, project: project)
         }
@@ -132,9 +136,18 @@ struct MachineView: View {
             canUseTouchID: canUseTouchID,
             forgetSavedPassword: hasSavedSSHPassword ? { forgetSavedSSHPassword() } : nil,
             repair: canRepair ? { repair = .init(machine: machine, failure: error) } : nil,
+            invite: invite,
             unpair: { Task { await unpair() } }
         )
         .toolbar { done }
+    }
+
+    private var invite: (() -> Void)? {
+        #if os(macOS)
+            { inviting = true }
+        #else
+            nil
+        #endif
     }
 
     @ViewBuilder private func page(_ page: MachinePage) -> some View {
@@ -406,6 +419,7 @@ struct MachineOverview: View {
     var canUseTouchID = false
     var forgetSavedPassword: (() -> Void)?
     var repair: (() -> Void)?
+    var invite: (() -> Void)?
     var unpair: () -> Void = {}
     @State private var confirmingSend = false
     @State private var confirmingUnpair = false
@@ -506,6 +520,17 @@ struct MachineOverview: View {
                 } else if let status {
                     RuntimeRow(symbol: "arrow.triangle.2.circlepath", title: "Runtime Version") {
                         Text(verbatim: status.version)
+                    }
+                }
+                if let invite, allows(.devices) {
+                    let supported = status?.invites == true
+                    RuntimeRow(
+                        symbol: "qrcode", title: "Pair a Phone or Tablet",
+                        detail: supported
+                            ? String(localized: "Works even when this Mac is off", bundle: .module)
+                            : String(localized: "Update the runtime to pair from this Mac", bundle: .module)
+                    ) {
+                        if supported { glassButton("Show QR Code…", action: invite).disabled(!online) }
                     }
                 }
                 if allows(.devices) {

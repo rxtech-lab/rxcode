@@ -24,6 +24,7 @@ struct SidebarRun: Identifiable {
     let id: String
     let project: Project
     let title: String
+    let isRemote: Bool
     let status: Status
     let progress: ChatTodoProgress?
 }
@@ -74,6 +75,7 @@ extension AppState {
             let title = ChatSession.stripAttachmentMarkers(from: task?.title ?? summary.title)
             return SidebarRun(
                 id: summary.id, project: project, title: title.isEmpty ? ChatSession.defaultTitle : title,
+                isRemote: usesRemoteRuntime(summary),
                 status: isCheck && status == .running ? .verifying : status,
                 progress: todoProgress(forSessionId: summary.id)
             )
@@ -215,6 +217,7 @@ private struct SidebarRunButton: View {
                         .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
                         .foregroundStyle(ClaudeTheme.textPrimary)
                     HStack(spacing: 4) {
+                        if run.isRemote { RemoteRuntimeIcon() }
                         Text(run.project.name)
                         Text("·")
                         Text(run.status.title)

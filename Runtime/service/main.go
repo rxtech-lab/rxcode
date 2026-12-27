@@ -315,6 +315,32 @@ func run(name string, args ...string) {
 	c.Stderr = os.Stderr
 	must(c.Run())
 }
+
+// Registry downloads also work on minimal hosts without the curl CLI.
+func downloadClient(location, target string) error {
+	if !strings.HasPrefix(location, "https://") {
+		return errors.New("Expected HTTPS registry URL")
+	}
+	client := http.Client{
+		Timeout: 210 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if req.URL.Scheme != "https" || len(via) >= 10 {
+				return errors.New("Invalid registry redirect")
+			}
+			return nil
+		},
+	}
+	resp, err := client.Get(location)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Registry download failed (HTTP %d)", resp.StatusCode)
+	}
+	return writeDownload(resp.Body, target, 1<<30)
+}
+
 func main() {
 	syscall.Umask(0077)
 	home, err := os.UserHomeDir()
@@ -333,6 +359,11 @@ func main() {
 		must(errors.New("Missing command"))
 	}
 	switch os.Args[1] {
+	case "download-client":
+		if len(os.Args) != 4 {
+			log.Fatal("Expected a registry URL and destination")
+		}
+		must(downloadClient(os.Args[2], os.Args[3]))
 	case "serve":
 		serve()
 	case "pair":

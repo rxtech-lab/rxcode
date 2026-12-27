@@ -251,6 +251,7 @@ struct ProjectChatRow: View {
             // The title takes every point the accessories don't use, so it only
             // truncates against what is actually on screen.
             HStack(spacing: 6) {
+                if appState.usesRemoteRuntime(summary) { RemoteRuntimeIcon() }
                 Text(title)
                     .font(.system(size: ClaudeTheme.size(13), weight: isCurrent ? .medium : .regular))
                     .foregroundStyle(isCurrent ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)

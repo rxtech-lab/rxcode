@@ -5,40 +5,7 @@ import RxAgentCore
 import RxCodeCore
 import SwiftUI
 
-/// Rounded icon tile used by agent rows and install sheets.
-struct AgentClientIconTile: View {
-    enum Glyph {
-        case asset(String)
-        case remote(String?)
-        case symbol(String, Color)
-    }
-
-    let glyph: Glyph
-    var size: CGFloat = 32
-
-    var body: some View {
-        Group {
-            switch glyph {
-            case .asset(let name):
-                Image(name).resizable().interpolation(.high).scaledToFit()
-                    .padding(size * 0.19)
-            case .remote(let url):
-                ACPIconView(url: url, size: size * 0.56)
-            case .symbol(let name, let color):
-                Image(systemName: name)
-                    .font(.system(size: size * 0.46, weight: .semibold))
-                    .foregroundStyle(color)
-            }
-        }
-        .frame(width: size, height: size)
-        .background(ClaudeTheme.surfaceSecondary, in: RoundedRectangle(cornerRadius: size * 0.26))
-        .overlay(
-            RoundedRectangle(cornerRadius: size * 0.26)
-                .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 1)
-        )
-        .accessibilityHidden(true)
-    }
-
+extension AgentClientIconTile {
     static func glyph(for clientID: AgentClientID, iconURL: String? = nil) -> Glyph {
         switch clientID {
         case .claudeCode: .asset("ClaudeProvider")

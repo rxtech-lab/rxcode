@@ -12,11 +12,25 @@ struct RuntimeInstaller {
     var now: () -> Date = { Date() }
 
     func install(_ provider: RuntimeProvider, version: String? = nil) async throws {
+        try await perform(version.map { .installRegistry(provider, version: $0) } ?? .install(provider), provider)
+    }
+
+    func uninstall(_ provider: RuntimeProvider) async throws {
+        try await perform(.uninstall(provider), provider, uninstalling: true)
+    }
+
+    private func perform(_ command: RuntimeCommand, _ provider: RuntimeProvider, uninstalling: Bool = false) async throws {
         var id: UUID?
         do {
             // Runtime 0.1.0 replies after npm exits, without an installation.
-            let command: RuntimeCommand = version.map { .installRegistry(provider, version: $0) } ?? .install(provider)
-            guard let started = try await request(command).installation else { return }
+            guard let started = try await request(command).installation else {
+                if uninstalling { throw RuntimeFailure("Update the runtime to uninstall agents.") }
+                return
+            }
+            if started.finished {
+                if let error = started.error { throw RuntimeFailure(error) }
+                return
+            }
             id = started.id
         } catch {
             guard Self.uncertain(error) else { throw error }
@@ -33,14 +47,18 @@ struct RuntimeInstaller {
                 guard Self.uncertain(error) else { throw error }
                 continue
             }
-            if let current = status.installation, current.id == id || (id == nil && current.provider == provider) {
+            if let current = status.installation, current.id == id || (id == nil && current.provider == provider && (current.uninstalling == true) == uninstalling) {
                 id = current.id
                 guard current.finished else { continue }
                 if let error = current.error { throw RuntimeFailure(error) }
                 return
             }
             if id != nil {
-                throw RuntimeFailure("The runtime restarted during the installation. Try again.")
+                throw RuntimeFailure("The runtime restarted during the operation. Try again.")
+            }
+            if uninstalling {
+                if !status.installed.contains(provider) { return }
+                throw RuntimeFailure("Uninstall could not be confirmed. Refresh the agent list and try again.")
             }
             if installed {
                 throw RuntimeFailure(
@@ -49,6 +67,7 @@ struct RuntimeInstaller {
             }
             if status.installed.contains(provider) { return }
         }
+        if uninstalling { throw RuntimeFailure("Uninstall timed out. Check the agent list on the server.") }
         throw RuntimeFailure(
             "\(provider.name) didn't finish installing on \(machine). Check Node.js, npm and network access there, then try again."
         )

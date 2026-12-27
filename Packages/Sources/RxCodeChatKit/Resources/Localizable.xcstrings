@@ -43,6 +43,66 @@
         }
       }
     },
+    "Approve on your Mac or in the terminal only if both codes match" : {
+
+    },
+    "Couldn’t pair a device" : {
+
+    },
+    "Creating a code…" : {
+
+    },
+    "Device paired" : {
+
+    },
+    "Does this code match?" : {
+
+    },
+    "Don’t Pair" : {
+
+    },
+    "In RxCode on your phone or tablet, choose Add Runtime → Pair Existing Runtime, then scan this code." : {
+
+    },
+    "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
+
+    },
+    "New code in %@" : {
+
+    },
+    "On a paired Mac, open the machine and choose Show QR Code, or run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust." : {
+
+    },
+    "Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on %@." : {
+
+    },
+    "Pair a Phone or Tablet" : {
+
+    },
+    "Pair Device" : {
+
+    },
+    "Pair with %@" : {
+
+    },
+    "Pairing QR code" : {
+
+    },
+    "Pairing…" : {
+
+    },
+    "Refresh code" : {
+
+    },
+    "Show QR Code…" : {
+
+    },
+    "Update the runtime to pair from this Mac" : {
+
+    },
+    "Works even when this Mac is off" : {
+
+    },
     "·" : {
       "localizations" : {
         "ko" : {
@@ -203,6 +263,9 @@
     "%@ Model Settings" : {
 
     },
+    "%@ on %@" : {
+
+    },
     "%@ only" : {
 
     },
@@ -216,6 +279,9 @@
 
     },
     "%@ tokens" : {
+
+    },
+    "%@ uninstalled" : {
 
     },
     "%@ will be permanently deleted. This cannot be undone. The prompt will remain in this thread." : {
@@ -811,6 +877,9 @@
     "Account selected" : {
 
     },
+    "Accounts, settings and conversations will stay on the server." : {
+
+    },
     "ACP registry" : {
 
     },
@@ -1097,6 +1166,9 @@
     "Agents" : {
 
     },
+    "Agents will be able to use every file and program of the Linux account." : {
+
+    },
     "All" : {
 
     },
@@ -1266,6 +1338,9 @@
     "App Unavailable" : {
 
     },
+    "Applies to new jobs" : {
+
+    },
     "Approve" : {
 
     },
@@ -1279,9 +1354,6 @@
 
     },
     "Approve and Run" : {
-
-    },
-    "Approve in the terminal only if both codes match" : {
 
     },
     "Apps" : {
@@ -1624,10 +1696,22 @@
     "Changes apply to this project's tasks, stories and saved views immediately." : {
 
     },
+    "Check Again" : {
+
+    },
     "Check for Updates" : {
 
     },
+    "Checking Docker…" : {
+
+    },
+    "Checking…" : {
+
+    },
     "Choose among %lld options" : {
+
+    },
+    "Choose an image with the tools your projects need. It must include Git and Node.js, and can’t be based on Alpine Linux. The next job downloads it." : {
 
     },
     "Choose File…" : {
@@ -3017,6 +3101,12 @@
     "Dismiss status" : {
 
     },
+    "Docker" : {
+
+    },
+    "Docker Image" : {
+
+    },
     "Documentation" : {
 
     },
@@ -3110,6 +3200,9 @@
           }
         }
       }
+    },
+    "Each job gets its own container with the project, the coding agent and its sign-in. Other projects and files on the server stay out of reach. Containers can use the network." : {
+
     },
     "Each shortcut supports these properties:" : {
       "localizations" : {
@@ -4041,6 +4134,9 @@
     "If the repository is private and %@ can’t open it, you can sign in to Git in the next step." : {
 
     },
+    "Image" : {
+
+    },
     "Image %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -4366,6 +4462,9 @@
     "Install Developer Tools" : {
 
     },
+    "Install Latest Version…" : {
+
+    },
     "Install Runtime" : {
 
     },
@@ -4618,6 +4717,18 @@
         }
       }
     },
+    "Job Isolation" : {
+
+    },
+    "Job isolation on %@" : {
+
+    },
+    "Jobs run in Docker, but it isn’t installed on this server. Set it up or turn off isolation." : {
+
+    },
+    "Jobs run in Docker, but this runtime can’t reach it. Start Docker, give the Linux user access, or turn off isolation." : {
+
+    },
     "json" : {
       "localizations" : {
         "ko" : {
@@ -4683,6 +4794,9 @@
 
     },
     "Linux Runtime" : {
+
+    },
+    "Linux runtimes" : {
 
     },
     "Linux stops the runtime when you sign out. Turn on lingering to keep it running and start it at boot." : {
@@ -4884,6 +4998,12 @@
 
     },
     "Manage" : {
+
+    },
+    "Manage Accounts" : {
+
+    },
+    "Manage Accounts…" : {
 
     },
     "Manage agent configuration" : {
@@ -5366,6 +5486,9 @@
     "New Group" : {
 
     },
+    "New jobs can’t start" : {
+
+    },
     "New Shortcut" : {
       "localizations" : {
         "en" : {
@@ -5582,10 +5705,19 @@
     "Not installed" : {
 
     },
+    "Not installed. New jobs won’t start while isolation is on." : {
+
+    },
+    "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
+
+    },
     "Nothing was generated" : {
 
     },
     "OAuth settings" : {
+
+    },
+    "Off" : {
 
     },
     "Offline" : {
@@ -5745,6 +5877,9 @@
     "Opens the image" : {
 
     },
+    "Opens the repair options for this server" : {
+
+    },
     "Optional longer description shown in command details" : {
       "localizations" : {
         "en" : {
@@ -5855,6 +5990,9 @@
         }
       }
     },
+    "Pair a server to keep working while your Mac is offline." : {
+
+    },
     "Pair Existing Runtime" : {
 
     },
@@ -5862,6 +6000,9 @@
 
     },
     "Paired Devices and Permissions" : {
+
+    },
+    "Paired Mac" : {
 
     },
     "Paired with %@" : {
@@ -6255,6 +6396,9 @@
 
     },
     "Reading the model card…" : {
+
+    },
+    "Ready" : {
 
     },
     "Reassign" : {
@@ -7006,10 +7150,13 @@
     "Run generated code on %@?" : {
 
     },
-    "Run on" : {
+    "Run jobs directly on %@?" : {
 
     },
-    "Run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust." : {
+    "Run jobs in Docker" : {
+
+    },
+    "Run on" : {
 
     },
     "Running" : {
@@ -7205,6 +7352,9 @@
     "Scale to zero enabled" : {
 
     },
+    "Scan QR Code" : {
+
+    },
     "Scope" : {
 
     },
@@ -7278,6 +7428,9 @@
 
     },
     "Seen %@" : {
+
+    },
+    "Select an account for new conversations. Existing conversations keep their original account." : {
 
     },
     "Select Messages" : {
@@ -7577,6 +7730,9 @@
         }
       }
     },
+    "Set Up Docker" : {
+
+    },
     "Set up GitHub Actions app" : {
       "localizations" : {
         "en" : {
@@ -7600,6 +7756,9 @@
       }
     },
     "Set up over SSH" : {
+
+    },
+    "Set Up…" : {
 
     },
     "Setting Up…" : {
@@ -8573,6 +8732,9 @@
     "This tool was called without arguments." : {
 
     },
+    "This version of the runtime on %@ can’t run jobs in Docker." : {
+
+    },
     "This view could not be displayed." : {
 
     },
@@ -8857,6 +9019,9 @@
     "Try Again" : {
 
     },
+    "Turn Off Isolation" : {
+
+    },
     "Turn off plan mode" : {
       "localizations" : {
         "en" : {
@@ -8950,6 +9115,22 @@
     "Unable to Save" : {
 
     },
+    "Uninstall" : {
+
+    },
+    "Uninstall %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uninstall %1$@ from %2$@?"
+          }
+        }
+      }
+    },
+    "Uninstalling %@…" : {
+
+    },
     "Unlock your private key" : {
 
     },
@@ -9005,6 +9186,9 @@
     "Update the Linux runtime on %@ to use Google Antigravity browser sign-in." : {
 
     },
+    "Update the runtime" : {
+
+    },
     "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {
 
     },
@@ -9012,6 +9196,9 @@
 
     },
     "Update to %@" : {
+
+    },
+    "Update to %@…" : {
 
     },
     "Update…" : {
@@ -9120,6 +9307,9 @@
 
     },
     "Use default" : {
+
+    },
+    "Use Default Image" : {
 
     },
     "Use Default Name" : {

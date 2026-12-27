@@ -8,6 +8,24 @@ import XCTest
 
 @MainActor
 final class WorkspaceSidebarTests: XCTestCase {
+    func testRemoteIndicatorFollowsTheLiveProviderAndFallsBackToSavedThreads() {
+        let app = AppState(startBackgroundServices: false)
+        let project = Project(name: "Atlas", path: "/atlas")
+        let thread = ChatSession(id: "server", projectId: project.id, agentProvider: .remote).summary
+        app.projects = [project]
+        app.allSessionSummaries = [thread]
+        XCTAssertTrue(app.usesRemoteRuntime(thread))
+
+        app.updateState(thread.id) {
+            $0.isStreaming = true
+            $0.agentProvider = .codex
+        }
+        XCTAssertFalse(app.usesRemoteRuntime(thread))
+        app.updateState(thread.id) { $0.agentProvider = .remote }
+        XCTAssertTrue(app.usesRemoteRuntime(thread))
+        XCTAssertEqual(app.sidebarRuns(in: WindowState()).first?.isRemote, true)
+    }
+
     func testProjectAndThreadRowsFollowTheVisibleDestination() {
         let window = WindowState()
         let project = Project(name: "Atlas", path: "/atlas")

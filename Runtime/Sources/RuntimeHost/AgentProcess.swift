@@ -78,8 +78,7 @@ final class AgentProcess {
 
     func start(runtime: Runtime, id: UUID) throws {
         try process.run()
-        let pid = process.processIdentifier
-        if getpgid(pid) == pid { group = pid }
+        findGroup()
         let reader = output.fileHandleForReading
         DispatchQueue.global(qos: .utility).async {
             var buffer = Data()
@@ -111,7 +110,15 @@ final class AgentProcess {
         }
     }
 
+    /// The process can need a moment after it starts to lead its own group, so check again later.
+    /// The group outlives it if it exits before the programs it started.
+    private func findGroup() {
+        let pid = process.processIdentifier
+        if group == nil, getpgid(pid) == pid { group = pid }
+    }
+
     func stop() {
+        findGroup()
         try? input.fileHandleForWriting.close()
         if let group, group > 1, group != getpgrp() {
             kill(-group, SIGKILL)
@@ -129,6 +136,7 @@ final class AgentProcess {
     }
 
     func decode(_ line: Data) throws -> Output? {
+        findGroup()
         // Clients can print log lines between messages.
         guard !line.isEmpty, let frame = try? JSONSerialization.jsonObject(with: line) as? Object else {
             return nil
@@ -205,10 +213,15 @@ final class AgentProcess {
                 guard let key = result["sessionId"] as? String ?? resume else { return .end(false) }
                 session = key
                 if let model = submission.model {
-                    if let selector = ACPModels(result)?.configID {
+                    let selector = ACPModels(result)
+                    // Antigravity's native list includes effort variants in availableModels.
+                    // Only base IDs belong to its config option.
+                    if let selector, let configID = selector.configID,
+                        !submission.provider.isAntigravity || selector.options.contains(where: { $0.id == model })
+                    {
                         try rpc(
                             3, "session/set_config_option",
-                            ["sessionId": key, "configId": selector, "value": model])
+                            ["sessionId": key, "configId": configID, "value": model])
                     } else {
                         try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
                     }

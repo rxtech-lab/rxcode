@@ -66,6 +66,66 @@ struct Fixture {
     #expect(try await f.send(.status, from: key).error != nil)
 }
 
+@Test func pairedDeviceInvites() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    let mac = RuntimeIdentity()
+    let viewer = RuntimeIdentity()
+    let phone = RuntimeIdentity()
+    let stranger = RuntimeIdentity()
+    let relay = URL(string: "wss://relay.example/ws")
+    _ = try await f.runtime.bootstrap(mac.id, setup: UUID())
+    _ = try await f.runtime.bootstrap(viewer.id, setup: UUID())
+    _ = try await f.runtime.execute(.grant(viewer.id, RuntimePermission.invited))
+    #expect(try await f.send(.status, from: mac).status?.invites == true)
+    let open = RuntimeCommand.invite(.open(direct: nil, relay: relay))
+
+    // Only a device that manages access can invite, and only to a usable address.
+    #expect(try await f.send(open, from: viewer).error != nil)
+    #expect(try await f.send(open, from: stranger).error != nil)
+    #expect(try await f.send(.invite(.open(direct: nil, relay: nil)), from: mac).error != nil)
+    let insecure = URL(string: "ws://relay.example/ws")
+    #expect(try await f.send(.invite(.open(direct: nil, relay: insecure)), from: mac).error != nil)
+
+    // Refreshing the code replaces the device's own invitation.
+    let first = try #require(try await f.send(open, from: mac).invitation)
+    let token = try RuntimeInvitation.parse(
+        #require(try await f.send(open, from: mac).invitation).link())
+    #expect(token.runtime == f.runtime.identity.id)
+    #expect(token.relay == relay)
+    #expect(try await f.send(.invite(.poll(first.id)), from: mac).error != nil)
+    #expect(
+        try await f.send(.join(invitation: first.id, proof: first.proof(for: phone.id)), from: phone).error
+            != nil)
+
+    let waiting = try await f.send(.invite(.poll(token.id)), from: mac)
+    #expect(waiting.error == nil && waiting.code == nil)
+    let code = try #require(
+        try await f.send(.join(invitation: token.id, proof: token.proof(for: phone.id)), from: phone).code)
+    #expect(try await f.send(.invite(.poll(token.id)), from: mac).code == code)
+    #expect(try await f.send(.status, from: phone).status == nil)
+    #expect(try await f.send(.invite(.confirm(token.id, code: "wrong")), from: mac).error != nil)
+    #expect(try await f.send(.invite(.confirm(token.id, code: code)), from: phone).error != nil)
+
+    // Another administrator can neither approve nor cancel it.
+    _ = try await f.runtime.execute(.grant(viewer.id, Set(RuntimePermission.allCases)))
+    #expect(try await f.send(open, from: viewer).error != nil)
+    #expect(try await f.send(.invite(.confirm(token.id, code: code)), from: viewer).error != nil)
+    _ = try await f.send(.invite(.cancel(token.id)), from: viewer)
+
+    #expect(try await f.send(.invite(.confirm(token.id, code: code)), from: mac).error == nil)
+    #expect(try await f.send(.invite(.confirm(token.id, code: code)), from: mac).error == nil)
+    #expect(try await f.send(.status, from: phone).status?.permissions == RuntimePermission.invited)
+
+    // Closing the sheet frees the runtime for an invitation from the terminal.
+    let last = try #require(try await f.send(open, from: mac).invitation)
+    await #expect(throws: RuntimeFailure.self) { _ = try await f.runtime.invite(direct: nil, relay: relay) }
+    _ = try await f.send(.invite(.cancel(last.id)), from: mac)
+    let terminal = try await f.runtime.invite(direct: nil, relay: relay)
+    #expect(try await f.send(open, from: mac).error != nil)
+    #expect(try await f.send(.invite(.poll(terminal.id)), from: mac).error != nil)
+}
+
 @Test func workspaceIsolation() async throws {
     let f = try Fixture()
     defer { f.cleanup() }

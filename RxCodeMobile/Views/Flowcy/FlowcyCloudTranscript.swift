@@ -5,8 +5,10 @@ import RxCodeCore
 import RxCodeChatKit
 import SwiftUI
 
-struct FlowcyCloudTranscript<AccessoryContent: View>: View {
+struct MobileAgentTranscript<AccessoryContent: View>: View {
     let items: [ChatTranscriptListItem]
+    var isStreaming = false
+    let accessibilityIdentifier: String
     var messageImages: ((ChatMessage, String) -> AnyView)? = nil
     @ViewBuilder var accessoryContent: (ChatTranscriptAccessory) -> AccessoryContent
     @State private var scrollToLatest = true
@@ -16,13 +18,16 @@ struct FlowcyCloudTranscript<AccessoryContent: View>: View {
         MobileTranscriptList(
             items: [.accessory(.init(id: "mobile-top-padding", kind: .topPadding))] + items
                 + [.accessory(.init(id: "mobile-bottom-spacer", kind: .custom))],
+            isStreaming: isStreaming,
             shouldScrollToBottom: scrollToLatest,
             isAtBottom: $isFollowingLatestTurn,
-            accessibilityIdentifier: "flowcy-agent-transcript",
+            accessibilityIdentifier: accessibilityIdentifier,
             messageImages: messageImages
         ) { accessory in
             if accessory.id == "mobile-bottom-spacer" {
                 Color.clear.frame(height: MobileTranscriptLayout.agentTail)
+            } else if accessory.kind == .streamingIndicator && accessory.id == ChatTranscriptListItem.agentTypingAccessoryID {
+                AgentTypingBubble()
             } else {
                 accessoryContent(accessory)
             }

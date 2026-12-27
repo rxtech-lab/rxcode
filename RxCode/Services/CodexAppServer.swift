@@ -101,6 +101,13 @@ actor CodexAppServer {
         return nil
     }
 
+    /// Summaries and artwork reviews receive their inputs directly and have no IDE bridge.
+    func makeToolFreeClient() async throws -> CodexClient {
+        guard let binary = await findCodexBinary() else { throw CodexError.binaryNotFound }
+        return CodexClient(binaryPath: binary, sandbox: .readOnly,
+                           mcpVerification: CodexMCPVerificationPolicy(requiredBridgeName: nil))
+    }
+
     func checkVersion() async throws -> String {
         guard let binary = await findCodexBinary() else { throw CodexError.binaryNotFound }
         let output = try await runShellCommand(binary, arguments: ["--version"])

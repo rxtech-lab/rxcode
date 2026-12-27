@@ -124,16 +124,12 @@ struct MobileAssistantView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     RuntimeDestinationPicker(agent: selectedAgent.profile, config: selectedAgent.profile.agent)
                 }
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileAgentBackButton { selection = "" }
-                }
-                ToolbarItem(placement: .topBarLeading) {
+                MobileAgentToolbar(onBack: { selection = "" }) {
                     MobileAssistantPicker(item: .init(agent: selectedAgent, state: state)) {
                         showingAgentActions = true
                     }
                     .equatable()
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
         .navigationDestination(item: chatPresentation) { chat in

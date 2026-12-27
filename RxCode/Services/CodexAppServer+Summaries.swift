@@ -77,12 +77,7 @@ extension CodexAppServer {
     func generateCodexPlainSummary(
         prompt: String, model: String?, readOnly: Bool = false
     ) async -> String? {
-        guard let binary = await findCodexBinary() else { return nil }
-        let policy = CodexMCPVerificationPolicy(
-            requiredBridgeName: nil, allowsComputerUsePlugin: false, disableRemoteFeatures: true,
-            computerUsePluginOnly: false
-        )
-        let client = CodexClient(binaryPath: binary, mcpVerification: policy)
+        guard let client = try? await makeToolFreeClient() else { return nil }
         return await SDKTextResponse.run(client, prompt: prompt, model: model, timeout: readOnly ? 30 : 90)
     }
 

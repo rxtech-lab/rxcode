@@ -18,6 +18,7 @@ import Testing
     let paired = try #require(try await fixture.send(.status, from: phone).status)
     #expect(paired.capabilities == admin.capabilities)
     #expect(paired.allows(.agents) && paired.allows(.conversations))
+    #expect(paired.allows(.taskBoards) && paired.allows(.modifyTaskBoards))
     #expect(!paired.allows(.manageAgents) && !paired.allows(.agentAutomation) && !paired.allows(.invites))
 }
 
@@ -32,6 +33,7 @@ import Testing
     #expect(legacy.allows(.agents) && legacy.allows(.manageAgents))
     #expect(!legacy.allows(.agentProfiles) && !legacy.allows(.invites))
     #expect(!legacy.supports(.agentAvatars))
+    #expect(!legacy.supports(.taskBoards) && !legacy.supports(.modifyTaskBoards))
     status.agentAutomation = true
     #expect(try roundTrip().allows(.deleteAgents))
     status.capabilities = ["agents", "futureFeature"]

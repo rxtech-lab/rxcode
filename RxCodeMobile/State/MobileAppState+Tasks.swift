@@ -1,5 +1,7 @@
 import RxAuthSwift
 import Foundation
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 
@@ -54,12 +56,14 @@ extension MobileAppState {
     }
 
     func canEditCard(_ task: ProjectTask) -> Bool {
+        if runtimeSession != nil { return canModifyTaskBoard }
         let board = taskBoard(for: task.projectId)
         return board.canEditCard(assigneeIds: (board.tasks.first { $0.id == task.id } ?? task).assigneeIds,
                                  userID: usesCloudTasks ? taskCloud?.accountID : board.cloudSync?.currentUserId)
     }
 
     func canEditCard(_ story: ProjectStory) -> Bool {
+        if runtimeSession != nil { return canModifyTaskBoard }
         let board = taskBoard(for: story.projectId)
         return board.canEditCard(assigneeIds: (board.story(id: story.id) ?? story).assigneeIds,
                                  userID: usesCloudTasks ? taskCloud?.accountID : board.cloudSync?.currentUserId)
@@ -70,6 +74,7 @@ extension MobileAppState {
     /// only need to handle errors.
     @discardableResult
     func taskBoardCall(_ payload: TaskBoardRequestPayload) async throws -> TaskBoardResultPayload {
+        if let runtimeSession { return try await runtimeTaskBoardCall(payload, on: runtimeSession) }
         let board = taskBoard(for: payload.projectID)
         let taskID = payload.taskID ?? payload.task?.id
         let storyID = payload.storyID ?? payload.story?.id
@@ -192,6 +197,9 @@ extension MobileAppState {
     /// Whether task-board requests can reach the desktop: paired, connected,
     /// and past the first snapshot (which delivers the project list).
     var isTaskSyncReady: Bool {
+        if let runtimeSession {
+            return runtimeSession.isOnline && runtimeSession.status?.allows(.taskBoards) == true
+        }
         if usesCloudTasks { return taskCloud?.isSignedIn == true }
         return isDesktopTaskSyncReady
     }
@@ -219,12 +227,20 @@ extension MobileAppState {
 
     /// The chat thread a task was dispatched into, if it still exists.
     func taskSessionID(_ task: ProjectTask) -> String? {
-        taskSnapshots[task.projectId]?.sessionID(for: task.id)
+        if runtimeSession != nil { return runtimeTaskRuns(task).last?.id.uuidString }
+        return taskSnapshots[task.projectId]?.sessionID(for: task.id)
     }
 
     /// Connected chats remain available after a task leaves its run column.
     /// Cloud cards use the Mac's IDs recorded when this phone dispatched them.
     func taskLinkedSessions(_ task: ProjectTask) -> [MobileTaskLinkedSession] {
+        if runtimeSession != nil {
+            let runs = runtimeTaskRuns(task)
+            let parents = Set(runs.compactMap { $0.submission.parent })
+            return runs.reversed().filter { !parents.contains($0.id) }.map {
+                MobileTaskLinkedSession(id: $0.id.uuidString, title: $0.submission.prompt, kind: .run)
+            }
+        }
         if let links = taskSnapshots[task.projectId]?.taskLinkedSessions[task.id.uuidString] {
             return links
         }
@@ -255,6 +271,7 @@ extension MobileAppState {
 
     /// True while the task's linked thread is mid-turn.
     func isTaskAgentRunning(_ task: ProjectTask) -> Bool {
+        if runtimeSession != nil { return runtimeTaskRuns(task).contains { $0.phase.active } }
         guard let sessionID = taskSessionID(task) else { return false }
         return sessionListIndex.streamingSessionIDs.contains(sessionID)
     }
@@ -268,7 +285,7 @@ extension MobileAppState {
     /// and the desktop's default agent.
     func newTaskDraft(projectID: UUID, story: ProjectStory?) -> ProjectTask {
         var agent = taskSnapshots[projectID]?.defaultAgent ?? TaskAgentConfig()
-        if !usesCloudTasks, let selection = MobileModelPreferences.selection(in: desktopSettings),
+        if runtimeSession == nil, !usesCloudTasks, let selection = MobileModelPreferences.selection(in: desktopSettings),
            selection.provider != .flowcy {
             agent.provider = selection.provider
             agent.model = selection.model
@@ -337,6 +354,13 @@ extension MobileAppState {
     /// snapshots are held back until every move has replied; see
     /// `storeTaskBoardSnapshot`.
     func moveTask(_ task: ProjectTask, to status: TaskStatus, sortIndex: Double? = nil, runAgent: TaskAgentConfig? = nil) async throws {
+        // Each runtime mutation must start from the last acknowledged board.
+        if runtimeSession != nil {
+            try await taskBoardCall(TaskBoardRequestPayload(
+                projectID: task.projectId, operation: .moveTask, taskID: task.id, status: status, sortIndex: sortIndex
+            ))
+            return
+        }
         guard canEditCard(task) else { throw AutopilotRemoteError.server("Only project owners and card assignees can change this card.") }
         let projectID = task.projectId
         beginTaskMove(in: projectID)

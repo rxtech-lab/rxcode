@@ -197,8 +197,18 @@ enum Workspace {
             guard revision == reply.revision else { throw RuntimeFailure("File changed. Reload before deleting.") }
             guard unlinkat(fd, name, 0) == 0 else { throw invalid }
             return RuntimeReply()
-        case .save(_, _, let bytes, let revision):
-            guard bytes.count <= 2_000_000, revision == reply.revision else {
+        case .taskBoard:
+            return reply
+        case .save(_, _, let bytes, let revision), .saveTaskBoard(_, let bytes, let revision):
+            if case .saveTaskBoard = command {
+                guard revision == reply.revision else {
+                    throw RuntimeFailure("Task board changed. Reload before saving.")
+                }
+                guard bytes.count <= 2_000_000 else { throw RuntimeFailure("Task boards can be up to 2 MB.") }
+                guard (try? JSONSerialization.jsonObject(with: bytes)) is [String: Any] else {
+                    throw RuntimeFailure("Invalid task board. Expected a JSON object.")
+                }
+            } else if bytes.count > 2_000_000 || revision != reply.revision {
                 throw RuntimeFailure("File changed or too large. Reload before saving.")
             }
             let temporary = ".rxcode-" + UUID().uuidString

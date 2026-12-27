@@ -7044,7 +7044,7 @@
         }
       }
     },
-    "Change task model" : {
+    "Change task model (%@)" : {
 
     },
     "Change this agent’s model in Edit Agent." : {
@@ -7440,6 +7440,9 @@
       }
     },
     "Choose a remote and push options" : {
+
+    },
+    "Choose a runtime for this task" : {
 
     },
     "Choose a setup agent in the studio's Engine & Setup settings first. RxCode's local agent can't read model cards." : {
@@ -9997,9 +10000,6 @@
     "Could not restore this conversation" : {
 
     },
-    "Could Not Save Agent" : {
-
-    },
     "Could not save card" : {
 
     },
@@ -10019,6 +10019,9 @@
           }
         }
       }
+    },
+    "Could Not Update Agent" : {
+
     },
     "Could not update integration" : {
 
@@ -11685,7 +11688,13 @@
         }
       }
     },
+    "Delete Agent" : {
+
+    },
     "Delete agent and its schedules, memory, and jobs?" : {
+
+    },
+    "Delete Agent…" : {
 
     },
     "Delete All" : {
@@ -12266,6 +12275,9 @@
 
     },
     "Deleting a remote branch removes it for everyone using that remote." : {
+
+    },
+    "Deleting agent…" : {
 
     },
     "Deleting branch…" : {
@@ -15164,6 +15176,9 @@
           }
         }
       }
+    },
+    "Facts and preferences" : {
+
     },
     "failed" : {
 
@@ -21635,6 +21650,9 @@
     "New code in %@" : {
 
     },
+    "New Conversation" : {
+
+    },
     "New Document" : {
 
     },
@@ -25280,6 +25298,9 @@
           }
         }
       }
+    },
+    "Other devices show the symbol unless they have this custom look installed." : {
+
     },
     "Other README Settings" : {
 
@@ -32525,6 +32546,9 @@
         }
       }
     },
+    "Shared with this agent on every run. Keep credentials out of these notes." : {
+
+    },
     "Shares the executable name and resource readings with your configured agent. Arguments, paths and chat content stay private." : {
 
     },
@@ -37019,6 +37043,9 @@
     "This removes the key and its value from this plan’s cache." : {
 
     },
+    "This removes the profile, schedules and hooks. Files and conversation history remain on Linux." : {
+
+    },
     "This removes the saved login from Apple container for all apps on this Mac using your account." : {
 
     },
@@ -37068,6 +37095,9 @@
           }
         }
       }
+    },
+    "This runtime saves the avatar choice on this Mac only." : {
+
     },
     "This saved memory will be removed from future prompts. Existing conversations may still retain its text. Voice transcript history is managed separately." : {
 

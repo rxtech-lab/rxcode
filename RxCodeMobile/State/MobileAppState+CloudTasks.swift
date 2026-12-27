@@ -4,6 +4,7 @@ import RxCodeSync
 
 extension MobileAppState {
     var taskProjects: [Project] {
+        if runtimeSession != nil { return projects }
         if usesCloudTasks { return cloudTaskProjects }
         return hasReceivedInitialSnapshot ? projects : cachedDesktopTaskProjects
     }

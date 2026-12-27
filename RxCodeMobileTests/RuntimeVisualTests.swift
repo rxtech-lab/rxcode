@@ -236,11 +236,15 @@ final class RuntimeVisualTests: XCTestCase {
         var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review changes.", provider: .codex, model: nil)
         agent.petLookId = MobilePetPreset.cat.rawValue
         let intro = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil, directory: directory)
-        try await capture("Remote agent introduction", view: intro
-            .mobileRuntimeAgentViews()
-            .environment(MobileCloudState())
-            .environmentObject(MobileAppState()))
+        try await captureAgent("Remote agent introduction", chat: intro)
         var turn = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "What should I check before merging?"))
+        turn.phase = .running
+        let working = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { [turn] _, _ in
+            var reply = RuntimeReply()
+            reply.runs = [turn]
+            return reply
+        }, directory: directory)
+        try await captureAgent("Remote agent working", chat: working)
         turn.phase = .completed
         turn.session = "fixture"
         let events: [RuntimeRun.Event] = [
@@ -257,13 +261,37 @@ final class RuntimeVisualTests: XCTestCase {
             reply.runs = [update]
             return reply
         }, directory: directory)
-        try await capture("Personal agent", delay: .milliseconds(900), view: chat
-            .mobileRuntimeAgentViews()
-            .environment(MobileCloudState())
-            .environmentObject(MobileAppState()))
+        try await captureAgent("Personal agent", chat: chat)
     }
 
-    private func capture(_ name: String, delay: Duration = .milliseconds(500), view: some View) async throws {
+    private func captureAgent(_ name: String, chat: RuntimeChat) async throws {
+        try await capture(name, delay: .milliseconds(900), view: chat
+            .mobileRuntimeAgentViews()
+            .environment(MobileCloudState())
+            .environmentObject(MobileAppState())) { window in
+            let bar = try XCTUnwrap(self.firstSubview(UINavigationBar.self, in: window))
+            let item = try XCTUnwrap(bar.topItem)
+            XCTAssertTrue(item.title?.isEmpty ?? true, "Unexpected navigation title in \(name)")
+            // SwiftUI can install toolbar groups instead of individual UIKit buttons.
+            XCTAssertTrue(!item.leadingItemGroups.isEmpty || item.leftBarButtonItems?.isEmpty == false,
+                          "Missing agent controls in \(name)")
+            if chat.initial != nil {
+                let list = try XCTUnwrap(self.firstSubview(UICollectionView.self, in: window))
+                // A second runtime header pushes the transcript below the navigation bar.
+                let top = list.convert(list.bounds, to: window).minY
+                XCTAssertLessThanOrEqual(top, bar.convert(bar.bounds, to: window).maxY + 1, name)
+                XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: 0), 4, name)
+            }
+        }
+    }
+
+    private func firstSubview<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
+        if let match = view as? T { return match }
+        return view.subviews.lazy.compactMap { self.firstSubview(type, in: $0) }.first
+    }
+
+    private func capture(_ name: String, delay: Duration = .milliseconds(500), view: some View,
+                         verify: @MainActor (UIWindow) throws -> Void = { _ in }) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: NavigationStack { view })
@@ -277,5 +305,6 @@ final class RuntimeVisualTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        try verify(window)
     }
 }

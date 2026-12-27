@@ -63,6 +63,21 @@ struct MobileAssistantPicker: View, Equatable {
     }
 }
 
+/// Every personal chat uses the same leading controls, whether selected in
+/// place or pushed onto a navigation stack.
+struct MobileAgentToolbar<Title: View>: ToolbarContent {
+    let onBack: () -> Void
+    @ViewBuilder let title: () -> Title
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            MobileAgentBackButton(onBack: onBack)
+        }
+        ToolbarItem(placement: .topBarLeading) { title() }
+            .sharedBackgroundVisibility(.hidden)
+    }
+}
+
 struct MobileAgentBackButton: View {
     let onBack: () -> Void
 

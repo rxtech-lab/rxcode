@@ -52,31 +52,34 @@ extension RuntimeRun {
 }
 
 #if os(iOS)
+/// The mobile app owns the entire conversation layout, including navigation
+/// while the initial history is loading or unavailable.
+public enum RemoteAgentChatContent {
+    case placeholder(AnyView, isLoading: Bool)
+    case conversation(RemoteAgentInput)
+}
+
 public struct RemoteAgentInput {
+    public let actions: RemoteAgentChatActions
+    public let messages: [ChatMessage]
+    public let controls: AnyView
     public let text: Binding<String>
+    public let replyQuote: Binding<String?>
     public let isStreaming: Bool
     public let canSend: Bool
     public let send: (String) -> Void
     public let stop: () -> Void
-    public let history: () -> [String]
 }
 
 extension EnvironmentValues {
-    @Entry var runtimeIntroduction: (@MainActor (RemoteAgentContact) -> AnyView)?
-    @Entry var runtimeComposer: (@MainActor (RemoteAgentInput) -> AnyView)?
+    @Entry var runtimeAgentChat: (@MainActor (RemoteAgentContact, RemoteAgentChatContent) -> AnyView)?
 }
 
 extension View {
-    public func remoteAgentIntroduction<Introduction: View>(
-        @ViewBuilder _ introduction: @escaping @MainActor (RemoteAgentContact) -> Introduction
+    public func remoteAgentChat<Chat: View>(
+        @ViewBuilder _ chat: @escaping @MainActor (RemoteAgentContact, RemoteAgentChatContent) -> Chat
     ) -> some View {
-        environment(\.runtimeIntroduction, { AnyView(introduction($0)) })
-    }
-
-    public func remoteAgentComposer<Composer: View>(
-        @ViewBuilder _ composer: @escaping @MainActor (RemoteAgentInput) -> Composer
-    ) -> some View {
-        environment(\.runtimeComposer, { AnyView(composer($0)) })
+        environment(\.runtimeAgentChat, { AnyView(chat($0, $1)) })
     }
 }
 #endif
@@ -85,6 +88,7 @@ extension View {
 /// No window selection, attachments or draft from an open project can leak here.
 struct RuntimePersonalChat<Accessory: View>: View {
     let contact: RemoteAgentContact
+    let actions: RemoteAgentChatActions
     let messages: [ChatMessage]
     let isStreaming: Bool
     let canSend: Bool
@@ -146,27 +150,24 @@ struct RuntimePersonalChat<Accessory: View>: View {
             .onChange(of: messages.isEmpty) { if messages.isEmpty { window.agentReplyQuote = nil } }
     }
     #else
-    @Environment(\.runtimeIntroduction) private var introduction
-    @Environment(\.runtimeComposer) private var composer
+    @Environment(\.runtimeAgentChat) private var chat
     @State private var draft = ""
     @State private var replyQuote: String?
     @State private var followingLatest = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            if messages.isEmpty, let introduction {
-                introduction(contact).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            if let chat {
+                chat(contact, .conversation(RemoteAgentInput(
+                    actions: actions, messages: messages, controls: AnyView(controls),
+                    text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
+                    canSend: canSend && retryPrompt == nil, send: submit, stop: stop
+                )))
             } else {
                 ChatTranscriptList(items: ChatTranscriptListItem.items(for: messages, agentConversation: true),
                     isStreaming: isStreaming, isAtBottom: $followingLatest) { _ in EmptyView() }
+                controls
             }
-            controls
-            if let quote = replyQuote {
-                AgentReplyComposerPreview(quote: quote) { replyQuote = nil }
-                    .padding(.horizontal, 16)
-            }
-            composer?(RemoteAgentInput(text: $draft, isStreaming: isStreaming, canSend: canSend && retryPrompt == nil,
-                send: submit, stop: stop, history: { ComposerMessageHistory.agentMessages(in: messages) }))
         }
         .environment(\.isAgentConversation, true)
         .environment(\.showsTranscriptMessageSlider, false)

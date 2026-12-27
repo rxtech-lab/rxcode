@@ -26,7 +26,7 @@ struct MobileTaskFormView: View {
     private var isStatusLocked: Bool { !isNew && board.isStatusLocked(task) }
 
     private var canSave: Bool {
-        !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        state.canModifyTaskBoard && !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!task.agent.planMode || task.agent.hasPlanParticipants)
             && !isSaving && (!state.usesCloudTasks || task.parentTaskIds.count <= 1)
     }
@@ -67,15 +67,17 @@ struct MobileTaskFormView: View {
                     Text("The agent is working on this task; it moves on when the turn finishes.")
                 } else if state.usesCloudTasks && task.parentTaskIds.count > 1 {
                     Text("Flowcy currently syncs one Starts after task per cloud task. Select one to save this task.")
-                } else if !state.usesCloudTasks, board.column(for: task.status).triggersChat, task.agent.isAssigned {
+                } else if state.runtimeSession == nil, !state.usesCloudTasks, board.column(for: task.status).triggersChat, task.agent.isAssigned {
                     Text("Saving in this column runs the assigned agent on your Mac.")
                 }
             }
 
-            Section {
-                CardAssigneePicker(ids: $task.assigneeIds, profiles: $task.assigneeProfiles,
-                                   members: state.cardAssigneeMembers(projectID: task.projectId))
-                    .disabled(!isNew && !state.canEditCard(task))
+            if state.runtimeSession == nil {
+                Section {
+                    CardAssigneePicker(ids: $task.assigneeIds, profiles: $task.assigneeProfiles,
+                                       members: state.cardAssigneeMembers(projectID: task.projectId))
+                        .disabled(!isNew && !state.canEditCard(task))
+                }
             }
 
             MobileTaskClassificationSection(
@@ -107,7 +109,7 @@ struct MobileTaskFormView: View {
                     .accessibilityIdentifier("task-assigned-mac")
                     if let error = cloud.deviceError { Text(error).foregroundStyle(.red) }
                 }
-            } else {
+            } else if state.runtimeSession == nil {
                 agentSection
             }
         }
@@ -337,7 +339,7 @@ struct MobileStoryFormView: View {
     private var board: TaskBoard { state.taskBoard(for: story.projectId) }
 
     private var canSave: Bool {
-        !story.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving
+        state.canModifyTaskBoard && !story.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving
     }
 
     var body: some View {
@@ -350,10 +352,12 @@ struct MobileStoryFormView: View {
                     .lineLimit(3...10)
             }
 
-            Section {
-                CardAssigneePicker(ids: $story.assigneeIds, profiles: $story.assigneeProfiles,
-                                   members: state.cardAssigneeMembers(projectID: story.projectId))
-                    .disabled(!isNew && !state.canEditCard(story))
+            if state.runtimeSession == nil {
+                Section {
+                    CardAssigneePicker(ids: $story.assigneeIds, profiles: $story.assigneeProfiles,
+                                       members: state.cardAssigneeMembers(projectID: story.projectId))
+                        .disabled(!isNew && !state.canEditCard(story))
+                }
             }
 
             MobileTaskClassificationSection(

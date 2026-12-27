@@ -218,6 +218,10 @@ public enum RuntimeCommand: Codable, Sendable {
     case join(invitation: UUID, proof: Data)
     case invite(RuntimeInvite)
     case status, workspaces, agents, runs
+    /// A workspace without a saved board returns nil data and revision.
+    case taskBoard(UUID)
+    /// Pass the previous revision, or nil to create. Returns the new revision.
+    case saveTaskBoard(UUID, data: Data, revision: String?)
     case saveAgent(RuntimeAgent)
     case removeAgent(UUID)
     case automations(UUID)

@@ -3,6 +3,16 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
+extension RemoteAgentContact {
+    @MainActor var mobileEditor: some View {
+        MobileAgentEditorSheet(
+            draft: .init(profile: profile, isNew: false),
+            runtime: AgentRuntimeSelection(editing: self)
+        ) { _ in }
+        .mobileSheetPresentation([.large])
+    }
+}
+
 struct MobileAgentEditorDraft: Identifiable {
     var profile: AgentProfile
     let isNew: Bool

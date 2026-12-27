@@ -6,7 +6,7 @@ import SwiftUI
 /// A project's task board: tasks grouped by column, and stories with their
 /// rolled-up progress. Board layouts show horizontally scrolling Kanban columns
 /// on both iPhone and iPad. The same board UI supports
-/// desktop-backed and direct cloud projects. Agent runs require a connected Mac.
+/// paired Mac, Linux runtime and direct cloud projects.
 struct MobileTaskBoardView: View {
     @EnvironmentObject var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
@@ -50,7 +50,8 @@ struct MobileTaskBoardView: View {
     // Column arrangement is a mobile presentation preference, scoped to the
     // account (or paired Mac) and project. Board status semantics stay intact.
     private var columnOrderScope: String {
-        let owner = state.usesCloudTasks ? state.taskCloud?.accountID ?? "cloud" : state.pairedDesktopPubkey
+        let owner = state.runtimeSession?.machine.id
+            ?? (state.usesCloudTasks ? state.taskCloud?.accountID ?? "cloud" : state.pairedDesktopPubkey)
         return "\(owner)|\(project?.cloudId ?? projectID.uuidString)"
     }
 
@@ -88,6 +89,7 @@ struct MobileTaskBoardView: View {
             view.columnSorts[column.id.rawValue] = sort
             try await state.saveView(view, projectID: projectID)
         }
+        .disabled(!state.canModifyTaskBoard)
     }
 
     private var project: Project? {
@@ -175,7 +177,7 @@ struct MobileTaskBoardView: View {
             await state.restoreCloudTaskCacheIfNeeded()
             guard state.isTaskSyncReady, scenePhase == .active else { return }
             await load()
-            while state.usesCloudTasks && !Task.isCancelled && errorMessage == nil {
+            while (state.usesCloudTasks || state.runtimeSession != nil) && !Task.isCancelled && errorMessage == nil {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard !Task.isCancelled else { return }
                 if editingView == nil && !isSavingView { await load() }
@@ -370,7 +372,7 @@ struct MobileTaskBoardView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             MobileTaskViewPicker(views: views, currentView: currentView, defaultViewID: board.defaultView.id,
-                canReorderColumns: visibleColumns.count > 1,
+                canReorderColumns: visibleColumns.count > 1, canModify: state.canModifyTaskBoard,
                 onSelect: { selectedViewID = $0 },
                 onShowHidden: { showingHiddenViews = true },
                 onHide: { setHidden(true, view: currentView) },
@@ -388,19 +390,21 @@ struct MobileTaskBoardView: View {
                 } label: {
                     Label("New Task", systemImage: "square.and.pencil")
                 }
-                Button {
-                    MobileHaptics.buttonTap()
-                    aiCreationMode = .tasks
-                } label: {
-                    Label("New Task with AI", systemImage: "sparkles")
+                if state.runtimeSession == nil {
+                    Button {
+                        MobileHaptics.buttonTap()
+                        aiCreationMode = .tasks
+                    } label: {
+                        Label("New Task with AI", systemImage: "sparkles")
+                    }
+                    .accessibilityIdentifier("task-board-new-task-ai")
                 }
-                .accessibilityIdentifier("task-board-new-task-ai")
-                if !state.usesCloudTasks {
-                Button {
-                    showingQuickAdd = true
-                } label: {
-                    Label("Quick Add Task", systemImage: "sparkles")
-                }
+                if state.runtimeSession == nil, !state.usesCloudTasks {
+                    Button {
+                        showingQuickAdd = true
+                    } label: {
+                        Label("Quick Add Task", systemImage: "sparkles")
+                    }
                 }
                 Divider()
                 Button {
@@ -408,18 +412,20 @@ struct MobileTaskBoardView: View {
                 } label: {
                     Label("New Story", systemImage: "rectangle.stack.badge.plus")
                 }
-                Button {
-                    MobileHaptics.buttonTap()
-                    aiCreationMode = .stories
-                } label: {
-                    Label("New Story with AI", systemImage: "sparkles")
+                if state.runtimeSession == nil {
+                    Button {
+                        MobileHaptics.buttonTap()
+                        aiCreationMode = .stories
+                    } label: {
+                        Label("New Story with AI", systemImage: "sparkles")
+                    }
+                    .accessibilityIdentifier("task-board-new-story-ai")
                 }
-                .accessibilityIdentifier("task-board-new-story-ai")
             } label: {
                 Image(systemName: "plus")
             }
-            .stableMenu(for: projectID, currentView, state.usesCloudTasks)
-            .disabled(!hasLoaded || currentView.hasFilterScript)
+            .stableMenu(for: projectID, currentView, state.usesCloudTasks, state.runtimeSession != nil)
+            .disabled(!hasLoaded || currentView.hasFilterScript || !state.canModifyTaskBoard)
             .accessibilityIdentifier("task-board-add")
         }
     }
@@ -590,7 +596,7 @@ struct MobileTaskBoardView: View {
         guard isManual || sources.allSatisfy({ id in
             board.tasks.first { $0.id == id }.map { board.resolvedStatus(of: $0) != status } ?? false
         }) else { return }
-        guard !sources.isEmpty,
+        guard state.canModifyTaskBoard, !sources.isEmpty,
               board.effectiveColumns.contains(where: { $0.id == status }),
               !isManual || target == nil || destination.map({ board.resolvedStatus(of: $0) == status }) == true,
               !sources.contains(where: { $0 == target }),
@@ -631,7 +637,7 @@ struct MobileTaskBoardView: View {
     /// Handles a task card dropped on a row (placed before it) or a column
     /// header (appended to the column).
     func drop(_ items: [String], before target: ProjectTask?, in status: TaskStatus) -> Bool {
-        guard !currentView.hasFilterScript else { return false }
+        guard !currentView.hasFilterScript, state.canModifyTaskBoard else { return false }
         guard let taskID = items.first.flatMap(UUID.init(uuidString:)),
               let task = board.tasks.first(where: { $0.id == taskID })
         else { return false }

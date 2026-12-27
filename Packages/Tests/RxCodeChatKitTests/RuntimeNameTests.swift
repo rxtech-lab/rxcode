@@ -140,6 +140,23 @@ import RxMobileVoice
     }
 }
 
+@MainActor @Test func runtimeSSHSetupViews() async throws {
+    let progress = SSHSetupProgress(.setup, checkTools: true)
+    func show(_ name: String, result: String? = nil) async throws {
+        let sheet = NavigationStack {
+            SSHSetupStatusView(host: "studio.example.com", progress: progress, result: result, action: {})
+                .navigationTitle("Set up over SSH")
+        }
+        try await capture(sheet, size: CGSize(width: 560, height: 580), name: name)
+    }
+    progress.report(.uploading, bytes: 0, total: 42_000_000)
+    progress.report(.uploading, bytes: 27_500_000, total: 42_000_000)
+    try await show("ssh-upload")
+    progress.advance(to: .starting)
+    try await show("ssh-install")
+    try await show("ssh-connected", result: "You can now run agents on this server.")
+}
+
 @MainActor private func capture(_ view: some View, size: CGSize, name: String, delay: Duration = .milliseconds(450)) async throws {
     let host = NSHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
         view.frame(width: size.width, height: size.height)

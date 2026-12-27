@@ -129,7 +129,7 @@ struct RootView: View {
         }
         .fullScreenCover(item: $selectedRuntime, onDismiss: {
             if pairingURL != nil { showingPairing = true }
-        }) { RemoteRuntimeWorkspace($0) }
+        }) { MobileRuntimeWorkspace($0) }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: {
             state.usesCloudTasks = true
             if pairingURL != nil { showingPairing = true }
@@ -241,32 +241,11 @@ struct RootView: View {
 extension View {
     /// The Agents tab and the runtime workspace both present these same app views.
     func mobileRuntimeAgentViews() -> some View {
-        remoteAgentEditor { contact in
-            MobileAgentEditorSheet(
-                draft: .init(profile: contact.profile, isNew: false),
-                runtime: AgentRuntimeSelection(editing: contact)
-            ) { _ in }
-            .mobileSheetPresentation([.large])
-        }
-        .remoteAgentAvatar { $0.mobileAvatar }
-        .remoteAgentIntroduction { contact in
-            MobileAgentIntroduction(profile: contact.profile, modelLabel: contact.modelLine,
-                                    greeting: "Say hello to start the conversation.") {
-                RemoteAgentAvatar(contact: contact, size: 72)
+        remoteAgentEditor { $0.mobileEditor }
+            .remoteAgentAvatar { $0.mobileAvatar }
+            .remoteAgentChat { contact, content in
+                MobileRemoteAgentConversation(contact: contact, content: content)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
-        }
-        .remoteAgentComposer { input in
-            MobileInputBar(
-                text: input.text, isStreaming: input.isStreaming, onSend: input.send, onStop: input.stop,
-                prompt: String(localized: "Message…"), clearsTextOnSend: false,
-                messageHistory: input.history, sendEnabled: input.canSend
-            )
-        }
     }
 }
 

@@ -18,12 +18,13 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
         let detail = isConnected ? agent.provider.name : String(localized: "Offline", bundle: .module)
         return "\(machineName) · \(detail)"
     }
-    @MainActor public var modelLine: String {
+    @MainActor public var modelLine: String { "\(machineName) · \(modelLabel)" }
+    @MainActor public var modelLabel: String {
         let client = status?.clients?.first { $0.id == agent.provider }?.name ?? agent.provider.name
         let model = agent.model.flatMap { id in
             status?.catalog(agent.provider)?.models.first { $0.id == id }?.shortName ?? id
         }
-        return [machineName, model ?? client, agent.tone.flatMap(AgentTone.init(rawValue:))?.displayNameText]
+        return [model ?? client, agent.tone.flatMap(AgentTone.init(rawValue:))?.displayNameText]
             .compactMap(\.self).joined(separator: " · ")
     }
     public var canChat: Bool { isConnected && status?.allows(.conversations) == true }
@@ -118,6 +119,9 @@ public struct RemoteAgentAvatar: View {
 
 /// The agent tab owns navigation. Only editing and secondary actions present sheets.
 public struct RemoteAgentConversation: View {
+    #if os(iOS)
+    @Environment(\.runtimeAgentChat) private var chat
+    #endif
     @Environment(\.remoteProfileEditor) private var editor
     private let contact: RemoteAgentContact
     @State private var initial: RuntimeRun?
@@ -144,6 +148,23 @@ public struct RemoteAgentConversation: View {
                              model: contact.agent.model).id + ":" + contact.id
     }
 
+    @ViewBuilder private var placeholder: some View {
+        if !contact.isConnected || failure != nil {
+            ContentUnavailableView {
+                Label("Unable to connect", systemImage: "network.slash")
+            } description: {
+                Text(failure ?? contact.machineName)
+            } actions: {
+                Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
+            }
+        } else if !contact.canChat {
+            ContentUnavailableView("Chat unavailable", systemImage: "lock",
+                description: Text("This device needs access to run conversations on \(contact.machineName)."))
+        } else {
+            ProgressView()
+        }
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             if loadedConversation == conversationID && contact.status?.allows(.conversations) == true {
@@ -151,25 +172,20 @@ public struct RemoteAgentConversation: View {
                             agentHeader: header)
             } else {
                 header?(nil)
-                if !contact.isConnected || failure != nil {
-                    ContentUnavailableView {
-                        Label("Unable to connect", systemImage: "network.slash")
-                    } description: {
-                        Text(failure ?? contact.machineName)
-                    } actions: {
-                        Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !contact.canChat {
-                    ContentUnavailableView("Chat unavailable", systemImage: "lock",
-                        description: Text("This device needs access to run conversations on \(contact.machineName)."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                let content = placeholder.frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if os(iOS)
+                if let chat {
+                    chat(contact, .placeholder(AnyView(content), isLoading: contact.canChat && failure == nil))
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    content
                 }
+                #else
+                content
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(macOS)
         .navigationTitle(contact.name)
         .toolbar {
             if header == nil && contact.canEdit && editor != nil {
@@ -180,6 +196,7 @@ public struct RemoteAgentConversation: View {
         }
         .sheet(isPresented: $editing) { editor?(contact) }
         .sensoryFeedback(.selection, trigger: editing) { $1 }
+        #endif
         .task(id: [conversationID, String(contact.canChat), String(retry)]) {
             let directory = RuntimeDirectory.shared
             do {

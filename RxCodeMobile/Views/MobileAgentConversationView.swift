@@ -111,6 +111,129 @@ struct MobileAgentConversationView: View {
     }
 }
 
+/// Adapt the runtime's conversation and permissions to the mobile agent views.
+/// A profile can also exist on the Mac, so never use its Mac session or outbox.
+struct MobileRemoteAgentConversation: View {
+    @Environment(\.dismiss) private var dismiss
+    let contact: RemoteAgentContact
+    let content: RemoteAgentChatContent
+    @State private var showingActions = false
+    @State private var editing = false
+    @State private var pendingAction: (() -> Void)?
+
+    private var actions: RemoteAgentChatActions? {
+        guard case .conversation(let input) = content else { return nil }
+        return input.actions
+    }
+
+    private var canOpenActions: Bool {
+        switch content {
+        case .placeholder(_, let isLoading): contact.canEdit && !isLoading
+        case .conversation: contact.canEdit || contact.canChat
+        }
+    }
+
+    private func transcriptItems(_ input: RemoteAgentInput) -> [ChatTranscriptListItem] {
+        var items = ChatTranscriptListItem.items(for: input.messages, agentConversation: true)
+        if contact.canChat, input.actions.activity == .working, input.messages.last?.role == .user {
+            items.append(.accessory(.init(id: ChatTranscriptListItem.agentTypingAccessoryID, kind: .streamingIndicator)))
+        }
+        return items
+    }
+
+    private var managed: LocalAgent {
+        var ops = AgentOperations()
+        if contact.canEdit { ops.register(.editAgent) { perform { editing = true } } }
+        if let actions, contact.canChat {
+            ops.register(.activity) { perform(actions.history) }
+            if let schedules = actions.schedules { ops.register(.schedules) { perform(schedules) } }
+            if let hooks = actions.hooks { ops.register(.events) { perform(hooks) } }
+        }
+        return LocalAgent(name: contact.name, avatar: contact.mobileAvatar, operations: ops)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            switch content {
+            case .placeholder(let placeholder, _):
+                placeholder
+            case .conversation(let input):
+                if input.messages.isEmpty {
+                    MobileAgentIntroduction(profile: contact.profile, modelLabel: contact.modelLabel,
+                                            greeting: "Say hello to start the conversation.") {
+                        RemoteAgentAvatar(contact: contact, size: 72)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                } else {
+                    MobileAgentTranscript(
+                        items: transcriptItems(input),
+                        isStreaming: input.isStreaming, accessibilityIdentifier: "chat-message-list"
+                    ) { _ in EmptyView() }
+                }
+                input.controls
+                MobileAgentComposer(quote: input.replyQuote.wrappedValue, clearQuote: { input.replyQuote.wrappedValue = nil }) {
+                    MobileInputBar(
+                        text: input.text, isStreaming: input.isStreaming, onSend: input.send, onStop: input.stop,
+                        prompt: String(localized: "Message…"), clearsTextOnSend: false,
+                        messageHistory: { ComposerMessageHistory.agentMessages(in: input.messages) },
+                        sendEnabled: input.canSend
+                    )
+                }
+            }
+        }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            MobileAgentToolbar(onBack: {
+                MobileHaptics.buttonTap()
+                dismiss()
+            }) {
+                MobileAgentTitleButton(name: contact.name, onOpen: { showingActions = true }) {
+                    RemoteAgentAvatar(contact: contact, size: 40, activity: actions?.activity ?? .idle)
+                        .clipShape(Circle())
+                }
+                .disabled(!canOpenActions)
+            }
+            if let actions, contact.canChat {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Voice Chat", systemImage: "phone") {
+                        MobileHaptics.buttonTap()
+                        actions.call()
+                    }
+                    .disabled(!actions.canCall)
+                }
+            }
+        }
+        .sheet(isPresented: $showingActions, onDismiss: {
+            pendingAction?()
+            pendingAction = nil
+        }) {
+            AgentActionsSheet(agent: managed, path: .constant([]), close: { showingActions = false }) {
+                if let actions, contact.canChat {
+                    Section {
+                        Button("New Conversation", systemImage: "square.and.pencil") {
+                            MobileHaptics.buttonTap()
+                            perform(actions.newConversation)
+                        }
+                        .disabled(!actions.canStart)
+                    }
+                }
+            } destination: { _ in EmptyView() }
+        }
+        .sheet(isPresented: $editing) { contact.mobileEditor }
+    }
+
+    private func perform(_ action: @escaping () -> Void) {
+        pendingAction = action
+        showingActions = false
+    }
+}
+
 /// Actions from the agent actions sheet that leave it; pages push inside it.
 enum MobileAgentAction: Equatable {
     case edit, viewScreen, liveBrowser, pairedComputers, clearMessages, delete

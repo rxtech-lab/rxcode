@@ -3,6 +3,27 @@ import RxCodeChatKit
 import RxCodeSync
 import SwiftUI
 
+struct MobileAgentComposer<Content: View>: View {
+    let quote: String?
+    let clearQuote: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let quote {
+                AgentReplyComposerPreview(quote: quote) {
+                    MobileHaptics.buttonTap()
+                    withAnimation(.snappy(duration: 0.2)) { clearQuote() }
+                }
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            content()
+        }
+        .animation(.snappy(duration: 0.2), value: quote)
+    }
+}
+
 /// Keep draft edits local so typing does not rebuild the transcript or refresh
 /// its collection view cells. MobileInputBar clears the draft before sending.
 struct MobileChatComposer: View {
@@ -27,15 +48,7 @@ struct MobileChatComposer: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            if isAgentConversation, let quote = replyQuote {
-                AgentReplyComposerPreview(quote: quote) {
-                    MobileHaptics.buttonTap()
-                    withAnimation(.snappy(duration: 0.2)) { replyQuote = nil }
-                }
-                .padding(.horizontal, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        MobileAgentComposer(quote: isAgentConversation ? replyQuote : nil, clearQuote: { replyQuote = nil }) {
             MobileInputBar(text: $text, isStreaming: isStreaming, onSend: { message in
                 let quote = isAgentConversation ? replyQuote : nil
                 let reconciled = ProjectMentionMatcher.reconcileSelections(selectedProjectMentions, in: message)
@@ -71,7 +84,6 @@ struct MobileChatComposer: View {
                } : nil)
         }
         .mobileAttachmentFeedback(attachment)
-        .animation(.snappy(duration: 0.2), value: replyQuote)
         .alert("Could Not Send Message", isPresented: $deliveryFailed) {
             Button("OK", role: .cancel) {}
         } message: {

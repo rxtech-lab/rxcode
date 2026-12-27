@@ -9,6 +9,7 @@ struct MobileModelPickerSnapshot: Identifiable {
     let sections: [AgentModelSection]
     let selectedProvider: AgentProvider?
     let selectedModelID: String?
+    var showsRuntimePicker = true
 }
 
 struct MobileModelPicker: View {
@@ -36,7 +37,7 @@ struct MobileModelPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                RuntimeDestinationPicker()
+                if snapshot.showsRuntimePicker { RuntimeDestinationPicker() }
                 ForEach(filteredSections) { section in
                     Section(section.title) {
                         ForEach(section.models, id: \.key) { model in

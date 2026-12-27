@@ -153,6 +153,17 @@ struct RuntimeChat: View {
     @State private var initialized = false
     private var current: RuntimeRun? { timeline.last }
     private var status: RuntimeStatus? { directory.statuses[machine.id] }
+    private var personalAgent: RuntimeAgent? {
+        workspace == nil && initial?.submission.workspace == nil ? agent : nil
+    }
+
+    private var usesMobileAgentUI: Bool {
+        #if os(iOS)
+        personalAgent != nil
+        #else
+        false
+        #endif
+    }
 
     private var canStart: Bool {
         initialized && !busy && !offline && current?.phase.active != true && submitting == nil
@@ -179,10 +190,10 @@ struct RuntimeChat: View {
 
     var body: some View {
         conversation
-            .navigationTitle(actingAgent?.name ?? workspace?.path ?? machine.name)
+            .navigationTitle(usesMobileAgentUI ? "" : actingAgent?.name ?? workspace?.path ?? machine.name)
             .sensoryFeedback(.success, trigger: current?.id)
             .toolbar {
-                if let agent, agentHeader == nil {
+                if let agent, agentHeader == nil, !usesMobileAgentUI {
                     let controls = actions(for: agent)
                     ToolbarItem {
                         Button("Voice Chat", systemImage: "phone", action: controls.call)
@@ -210,13 +221,14 @@ struct RuntimeChat: View {
                 if let agent { RuntimeAgentPage(machine: machine, agent: agent, page: item) }
             }
             .task {
-                provider =
-                    initial?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
-                model = initial?.submission.model ?? agent?.model ?? ""
-                if let initial, !initialized { timeline = [initial] }
-                initialized = true
-                if let task, timeline.isEmpty, draft.isEmpty {
-                    draft = [task.title, task.details].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                if !initialized {
+                    provider = initial?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
+                    model = initial?.submission.model ?? agent?.model ?? ""
+                    if let initial { timeline = [initial] }
+                    if let task, timeline.isEmpty, draft.isEmpty {
+                        draft = [task.title, task.details].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                    }
+                    initialized = true
                 }
                 while !Task.isCancelled {
                     if let turn = current {
@@ -269,23 +281,11 @@ struct RuntimeChat: View {
             }
     }
 
-    #if os(iOS)
-    @Environment(\.runtimeIntroduction) private var introduction
-    #endif
-
-    private var showsMachineHeader: Bool {
-        #if os(iOS)
-        if agent != nil, workspace == nil, initial?.submission.workspace == nil,
-           timeline.isEmpty, introduction != nil { return false }
-        #endif
-        return true
-    }
-
     private var conversation: some View {
         VStack(spacing: 0) {
             if let agentHeader, let agent {
                 agentHeader(actions(for: agent))
-            } else if showsMachineHeader {
+            } else if !usesMobileAgentUI {
                 HStack {
                     if let agent {
                         RuntimeAvatar(agent: agent, machine: machine, size: 30, activity: current?.agentActivity ?? .idle)
@@ -309,9 +309,10 @@ struct RuntimeChat: View {
                 }.padding()
                 Divider()
             }
-            if let agent, workspace == nil, initial?.submission.workspace == nil {
-                let contact = RemoteAgentContact(machine: machine, agent: agent, status: status, isConnected: !offline)
-                RuntimePersonalChat(contact: contact, messages: timeline.flatMap(\.agentMessages),
+            if let agent = personalAgent {
+                let contact = RemoteAgentContact(machine: machine, agent: agent, status: status,
+                                                 isConnected: !offline && directory.routes[machine.id] != nil)
+                RuntimePersonalChat(contact: contact, actions: actions(for: agent), messages: timeline.flatMap(\.agentMessages),
                     isStreaming: current?.phase.active == true, canSend: canSubmit,
                     retryPrompt: submitting?.prompt, send: send, stop: interrupt) {
                     approvalControls

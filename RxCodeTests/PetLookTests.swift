@@ -457,6 +457,35 @@ struct PetSpeechFrameTests {
 
 extension PetLookTests {
     @MainActor
+    @Test("Live2D review keeps the selected designer and portrait without the design turn's tools")
+    func isolatedLayerReview() async throws {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let session = PetLookCreationSession()
+        session.chatAgent = TaskAgentConfig(provider: .claudeCode, model: "vision", effort: "high")
+        let portrait = Data("portrait".utf8)
+        let setup = try await session.prepareLayerReview(instruction: "Inspect", reference: portrait, images: [], state: app)
+        let request = setup.sendRequest
+        #expect(request.prompt == "Inspect")
+        #expect(request.model == "vision")
+        #expect(request.effort == "high")
+        #expect(request.attachments.map(\.kind) == [.image(portrait, mimeType: "image/jpeg")])
+        #expect(request.resumeSessionID == nil)
+        #expect(request.allowedTools == [])
+        #expect(request.mcpServers.isEmpty)
+        #expect(request.permissions is DenyAllPermissions)
+        #expect(request.permissionMode == .default)
+        #expect(app.managedMCPBindings[setup.sessionKey] == nil)
+    }
+
+    @Test("Avatar Studio reports the agent failure without dumping process logs")
+    func avatarFailureDetails() {
+        let exit = AgentError.processExited(code: -1, stderr: "Warning\nError: invalid transport\nDebug log")
+        #expect(PetLookCreationSession.failureMessage(exit) == "The agent stopped. Error: invalid transport")
+        #expect(PetLookCreationSession.failureMessage(AgentError.agentReported("Model unavailable")) == "Model unavailable")
+        #expect(PetLookCreationSession.failureMessage(IDEToolError.handlerFailed("Missing layer")) == "Missing layer")
+    }
+
+    @MainActor
     @Test("A local Live2D retry preserves finished layers and asks the designer to repair only rejected artwork")
     func resumeLocalLive2D() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

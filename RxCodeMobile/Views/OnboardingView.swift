@@ -101,7 +101,7 @@ struct OnboardingView: View {
             .id(link.id)
             .navigationBarTitleDisplayMode(.inline)
         }
-        .fullScreenCover(item: $selectedRuntime) { RemoteRuntimeWorkspace($0) }
+        .fullScreenCover(item: $selectedRuntime) { MobileRuntimeWorkspace($0) }
         .confirmationDialog(
             "Pair Runtime",
             isPresented: $showScanOptions,

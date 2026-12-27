@@ -2,13 +2,13 @@
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
     case agents, manageAgents, agentProfiles, agentAvatars, deleteAgents, agentAutomation
-    case projects, modifyProjects, conversations, approvals, previews
+    case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
     case clients, resources, marketplaceResources, isolation, maintenance, devices, invites
 
     var permissions: Set<RuntimePermission> {
         switch self {
-        case .agents, .projects: [.projects]
-        case .modifyProjects: [.projects, .modify]
+        case .agents, .projects, .taskBoards: [.projects]
+        case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
         case .conversations: [.projects, .execute]
         case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources: [.agents]
         case .agentAutomation: [.projects, .agents, .execute]
@@ -28,7 +28,7 @@ extension RuntimeStatus {
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .isolation: return isolation != nil
         case .invites: return invites == true
-        case .agentAvatars, .marketplaceResources: return false
+        case .agentAvatars, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
         default: return true
         }
     }

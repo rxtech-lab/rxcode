@@ -6,6 +6,33 @@
         case password, key, automatic
     }
 
+    nonisolated enum SSHInstallProgress: Sendable, Equatable {
+        case uploading(sent: Int, total: Int)
+        case unpacking, installing, starting
+    }
+
+    /// Read only complete, expected markers from the bounded SSH output buffer.
+    nonisolated struct SSHInstallProgressReader {
+        private static let markers: [(String, SSHInstallProgress)] = [
+            ("rxcode:unpacking", .unpacking),
+            ("rxcode:installing", .installing),
+            ("rxcode:starting", .starting),
+        ]
+        private var offset = 0
+        private var next = 0
+
+        mutating func read(_ output: Data, progress: (SSHInstallProgress) -> Void) {
+            while next < Self.markers.count, let end = output[offset...].firstIndex(of: 10) {
+                let (marker, phase) = Self.markers[next]
+                if output[offset..<end].elementsEqual(marker.utf8) {
+                    next += 1
+                    progress(phase)
+                }
+                offset = end + 1
+            }
+        }
+    }
+
     /// Keeps the exit status, so a script can tell the app why it stopped.
     nonisolated struct SSHCommandFailure: LocalizedError {
         let status: Int32
@@ -123,7 +150,10 @@
             ]
                 + arguments + ["--", host, "true"]
         }
-        func command(_ operation: String, input: Data? = nil, exit: Bool = false) async throws -> String {
+        func command(
+            _ operation: String, input: Data? = nil, exit: Bool = false,
+            progress: @escaping @Sendable (SSHInstallProgress) -> Void = { _ in }
+        ) async throws -> String {
             try await Task.detached {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -146,19 +176,21 @@
                 // Never interpret remote text as a command or display it as setup guidance.
                 if let input {
                     DispatchQueue.global().async {
-                        try? upload.fileHandleForWriting.write(contentsOf: input)
+                        try? Self.writeArchive(input, to: upload.fileHandleForWriting, progress: progress)
                         try? upload.fileHandleForWriting.close()
                     }
                 } else {
                     try upload.fileHandleForWriting.close()
                 }
                 var output = Data()
+                var reader = SSHInstallProgressReader()
                 while let chunk = try pipe.fileHandleForReading.read(upToCount: 4096), !chunk.isEmpty {
                     guard output.count + chunk.count < 16_384 else {
                         process.terminate()
                         throw RuntimeFailure("Unexpected SSH response")
                     }
                     output.append(chunk)
+                    if input != nil { reader.read(output, progress: progress) }
                 }
                 process.waitUntilExit()
                 guard process.terminationStatus == 0 else {
@@ -169,28 +201,47 @@
             }.value
         }
 
+        static func writeArchive(_ data: Data, to handle: FileHandle, progress: (SSHInstallProgress) -> Void) throws {
+            progress(.uploading(sent: 0, total: data.count))
+            var start = data.startIndex
+            while start < data.endIndex {
+                let end = min(start + 512 * 1024, data.endIndex)
+                try handle.write(contentsOf: data[start..<end])
+                progress(.uploading(sent: end - data.startIndex, total: data.count))
+                start = end
+            }
+        }
+
         /// Installs or updates the runtime. Running agents block an update, and a
         /// version that doesn't start is replaced by the previous one.
-        func install(_ distribution: RuntimeDistribution, archive: Data) async throws {
+        func install(
+            _ distribution: RuntimeDistribution, archive: Data,
+            progress: @escaping @Sendable (SSHInstallProgress) -> Void = { _ in }
+        ) async throws {
             try distribution.artifact.validate(archive)
-            try await upload(archive, script: Self.installScript(digest: distribution.artifact.sha256))
+            try await upload(archive, script: Self.installScript(digest: distribution.artifact.sha256), progress: progress)
         }
 
         /// Only an explicitly selected test build can take this path. A local version
         /// must never occupy a signed release's directory on the server.
-        func installLocal(_ archive: LocalRuntimeArchive, architecture: String, identity: String) async throws {
+        func installLocal(
+            _ archive: LocalRuntimeArchive, architecture: String, identity: String,
+            progress: @escaping @Sendable (SSHInstallProgress) -> Void = { _ in }
+        ) async throws {
             try archive.validate(for: architecture)
             guard identity.utf8.count == 64, identity.allSatisfy(\.isHexDigit) else {
                 throw RuntimeFailure("Unexpected runtime identity")
             }
             let script = Self.installScript(digest: archive.digest, localVersion: archive.version, identity: identity)
-            try await upload(archive.data, script: script)
+            try await upload(archive.data, script: script, progress: progress)
         }
 
-        private func upload(_ archive: Data, script: String) async throws {
+        private func upload(
+            _ archive: Data, script: String, progress: @escaping @Sendable (SSHInstallProgress) -> Void
+        ) async throws {
             try Task.checkCancellation()
             do {
-                _ = try await command(script, input: archive)
+                _ = try await command(script, input: archive, progress: progress)
             } catch let error as SSHCommandFailure {
                 switch error.status {
                 case 75:
@@ -244,6 +295,7 @@
             }
             trap finish EXIT
             ready() {
+                echo rxcode:starting || true
                 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
                     if id=$(timeout 5 "$cli" identity 2>/dev/null); then
                         [ -n "$local_version" ] || return 0
@@ -256,6 +308,7 @@
             }
             cd "$dir"
             cat > runtime.tar.gz
+            echo rxcode:unpacking || true
             printf '%s  runtime.tar.gz\\n' '\(digest)' | sha256sum -c - >/dev/null || exit 79
             tar -xzf runtime.tar.gz -- VERSION rxcode rxcode-service || exit 79
             if [ -n "$local_version" ]; then
@@ -275,6 +328,7 @@
             elif [ -n "$local_version" ]; then
                 exit 80
             fi
+            echo rxcode:installing || true
             if ! ./rxcode install >/dev/null; then
                 [ "$(readlink "$base/current" 2>/dev/null || true)" != "$old" ] || exit 1
             elif "$cli" restart >/dev/null && ready; then

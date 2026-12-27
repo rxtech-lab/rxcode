@@ -334,6 +334,10 @@ final class MobileAppState: ObservableObject {
     /// letting the user act on outdated state.
     var isResumingFromBackground = false
     var usesCloudTasks = false
+    /// A runtime workspace has its own state and never starts a Mac relay.
+    let runtimeSession: PairedRuntimeSession?
+    @ObservationIgnored var runtimeTaskRevisions: [UUID: String] = [:]
+    @ObservationIgnored var runtimeTaskCalls: [UUID: (id: UUID, task: Task<TaskBoardResultPayload, Error>)] = [:]
     var cloudTaskProjects: [Project] = []
     var cloudActivityReads: [UUID: (id: UUID, account: String?, recipient: String, project: String, task: Task<Void, Error>)] = [:]
     var cloudTaskActivityByProject: [UUID: [String: CloudTaskActivity]] = [:]
@@ -343,7 +347,7 @@ final class MobileAppState: ObservableObject {
     var taskCloud: MobileCloudState?
     /// Which paired Mac each task was last run on, and its session there;
     /// keyed by `taskRunLinkKey(for:)`. Persisted across launches.
-    var taskRunLinks: [String: MobileTaskRunLink] = MobileTaskRunLink.loadAll()
+    var taskRunLinks: [String: MobileTaskRunLink] = [:]
 
     var taskBoardsByProject: [UUID: MobileTaskBoardSnapshot] = [:]
     /// The active Mac's projects from the on-device task cache, listed on the
@@ -487,11 +491,21 @@ final class MobileAppState: ObservableObject {
         #endif
     }
 
-    init(agentHistoryCache: MobileAgentHistoryCache = MobileAgentHistoryCache()) {
+    init(agentHistoryCache: MobileAgentHistoryCache = MobileAgentHistoryCache(), runtimeSession: PairedRuntimeSession? = nil) {
+        self.runtimeSession = runtimeSession
+        self.agentHistoryCache = agentHistoryCache
+        if runtimeSession != nil {
+            let url = URL(string: Self.defaultRelayURLString)!
+            let identity = DeviceIdentity(privateKey: Curve25519.KeyAgreement.PrivateKey())
+            self.relayURL = url
+            self.identity = identity
+            self.client = SyncClient(identity: identity, relayURL: url, directPathsEnabled: false)
+            return
+        }
         // UI-test seam: rewrites the relay URL and clears stale pairing before
         // the reads below. No-op outside Debug builds / UI-test launches.
         UITestSupport.applyDefaultsOverrides()
-        self.agentHistoryCache = agentHistoryCache
+        taskRunLinks = MobileTaskRunLink.loadAll()
         let stored = UserDefaults.standard.string(forKey: "mobileSync.relayURL")
         let initial = URL(string: stored ?? Self.defaultRelayURLString)
             ?? URL(string: Self.defaultRelayURLString)!

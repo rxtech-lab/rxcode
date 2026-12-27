@@ -199,8 +199,7 @@ struct MachineView: View {
     }
 
     private var conversations: [RuntimeRun] {
-        let parents = Set(runs.compactMap { $0.submission.parent })
-        return runs.reversed().filter { !parents.contains($0.id) }
+        runs.conversationHeads
     }
 
     private func load(announce: Bool = false) async {

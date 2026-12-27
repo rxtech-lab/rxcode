@@ -175,6 +175,9 @@
     "%@ couldn’t clone this repository. If it is private, update the runtime to sign in to Git from here, or set up Git on the server." : {
 
     },
+    "%@ Default" : {
+
+    },
     "%@ doesn’t accept the key yet. Check that you added it to an account that can open this repository." : {
 
     },
@@ -208,6 +211,16 @@
     },
     "%@ Model Settings" : {
 
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
     },
     "%@ on %@" : {
 
@@ -255,6 +268,9 @@
           }
         }
       }
+    },
+    "%@/s" : {
+
     },
     "%@%@" : {
       "localizations" : {
@@ -1097,12 +1113,6 @@
     "Agent Availability" : {
 
     },
-    "Agent deleted" : {
-
-    },
-    "Agent editing is unavailable on this runtime." : {
-
-    },
     "Agent Events" : {
 
     },
@@ -1110,9 +1120,6 @@
 
     },
     "Agent model" : {
-
-    },
-    "Agent saved" : {
 
     },
     "Agent sent" : {
@@ -1517,9 +1524,6 @@
         }
       }
     },
-    "Behavior" : {
-
-    },
     "Benchmark Mode…" : {
 
     },
@@ -1718,6 +1722,9 @@
     "Check the runtime, name and coding client." : {
 
     },
+    "Check your project and conversation access on %@." : {
+
+    },
     "Checking Docker…" : {
 
     },
@@ -1737,6 +1744,9 @@
 
     },
     "Choose among %lld options" : {
+
+    },
+    "Choose an available project and coding client on this runtime." : {
 
     },
     "Choose an image with the tools your projects need. It must include Git and Node.js, and can’t be based on Alpine Linux. The next job downloads it." : {
@@ -1782,6 +1792,9 @@
 
     },
     "Client" : {
+
+    },
+    "Client default" : {
 
     },
     "Client ID" : {
@@ -2748,6 +2761,9 @@
         }
       }
     },
+    "Custom model ID" : {
+
+    },
     "Daily" : {
 
     },
@@ -2896,16 +2912,7 @@
         }
       }
     },
-    "Delete %@?" : {
-
-    },
     "Delete %lld Messages?" : {
-
-    },
-    "Delete Agent" : {
-
-    },
-    "Delete Agent…" : {
 
     },
     "Delete App" : {
@@ -2953,6 +2960,9 @@
     "Deleting Messages…" : {
 
     },
+    "Deleting this agent is unavailable." : {
+
+    },
     "Deleting…" : {
 
     },
@@ -2960,6 +2970,9 @@
 
     },
     "Delivery" : {
+
+    },
+    "Delivery unconfirmed." : {
 
     },
     "Deny" : {
@@ -3945,9 +3958,6 @@
     "Exported Files" : {
 
     },
-    "Facts and preferences" : {
-
-    },
     "Failed" : {
 
     },
@@ -4258,9 +4268,6 @@
 
     },
     "I have a server address and a password or key." : {
-
-    },
-    "Icon" : {
 
     },
     "id: optional unique identifier (UUID). Auto-generated on import if omitted." : {
@@ -5066,6 +5073,9 @@
     "Loading model…" : {
 
     },
+    "Loading models…" : {
+
+    },
     "Loading registry…" : {
 
     },
@@ -5420,6 +5430,9 @@
     "MCP Marketplace" : {
 
     },
+    "MCP Server" : {
+
+    },
     "MCP Servers" : {
 
     },
@@ -5526,6 +5539,12 @@
     "Missed runs are combined into one when Linux comes back online." : {
 
     },
+    "Missing runtime status" : {
+
+    },
+    "Missing thread acknowledgement." : {
+
+    },
     "Mobile app QR code" : {
       "localizations" : {
         "en" : {
@@ -5552,6 +5571,9 @@
 
     },
     "Model" : {
+
+    },
+    "Model discovery timed out on %@." : {
 
     },
     "Model ID (default if empty)" : {
@@ -6303,9 +6325,6 @@
     "Permissions" : {
 
     },
-    "Personality" : {
-
-    },
     "Photos" : {
 
     },
@@ -6841,6 +6860,9 @@
     "Reload" : {
 
     },
+    "Reload Models" : {
+
+    },
     "Reload plugins" : {
       "localizations" : {
         "en" : {
@@ -7244,6 +7266,9 @@
 
     },
     "Retry Live2D Build" : {
+
+    },
+    "Retry Message" : {
 
     },
     "Retry order" : {
@@ -8181,9 +8206,6 @@
     "Shared notes" : {
 
     },
-    "Shared with this agent on every run. Keep credentials out of these notes." : {
-
-    },
     "Short description" : {
       "localizations" : {
         "en" : {
@@ -8554,9 +8576,6 @@
     "Stable releases" : {
 
     },
-    "Standing instructions" : {
-
-    },
     "Standing instructions included on each turn" : {
 
     },
@@ -8840,6 +8859,9 @@
     "Test Connection" : {
 
     },
+    "The agent couldn’t complete this request." : {
+
+    },
     "The agent on %@ stopped with an error. Check that it is signed in on that runtime, then try again." : {
       "localizations" : {
         "ko" : {
@@ -9088,9 +9110,6 @@
         }
       }
     },
-    "This removes the profile, schedules and hooks. Files and conversation history remain on Linux." : {
-
-    },
     "This removes the prompt and its response from this thread. Generated files will remain on disk. This cannot be undone." : {
 
     },
@@ -9100,7 +9119,10 @@
     "This replaces credentials for all agents using this connection." : {
 
     },
-    "This runtime doesn’t support creating agents." : {
+    "This runtime accepts text messages only." : {
+
+    },
+    "This runtime doesn’t support managing agents." : {
 
     },
     "This runtime is no longer paired. Choose another machine in the toolbar." : {
@@ -9154,6 +9176,9 @@
 
     },
     "Thread" : {
+
+    },
+    "Thread Unavailable" : {
 
     },
     "Threads" : {
@@ -9302,9 +9327,6 @@
           }
         }
       }
-    },
-    "Tone" : {
-
     },
     "Tool Call" : {
 

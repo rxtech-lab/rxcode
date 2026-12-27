@@ -21,6 +21,7 @@ public actor Runtime {
     let root: URL
     let workspaces: URL
     let tasks: URL
+    let taskBoards: URL
     var state: State
     var runs = [UUID: RuntimeRun]()
     var processes = [UUID: AgentProcess]()
@@ -52,9 +53,10 @@ public actor Runtime {
         self.version = version
         workspaces = root.appendingPathComponent("workspaces", isDirectory: true)
         tasks = root.appendingPathComponent("tasks", isDirectory: true)
+        taskBoards = root.appendingPathComponent("boards", isDirectory: true)
         let files = FileManager.default
         paused = files.fileExists(atPath: root.appendingPathComponent("activating").path)
-        for dir in [root, workspaces, tasks] {
+        for dir in [root, workspaces, tasks, taskBoards] {
             try files.createDirectory(
                 at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             guard
@@ -242,7 +244,7 @@ public actor Runtime {
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
                 .agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .agentAutomation,
-                .projects, .modifyProjects, .conversations, .approvals, .previews,
+                .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .resources, .marketplaceResources, .isolation, .devices, .invites,
             ]
             if canUpdate { features.insert(.maintenance) }
@@ -314,6 +316,10 @@ public actor Runtime {
             reply.workspaces = try state.folders.map {
                 Workspace.info(id: $0.key, root: try folder($0.key))
             }
+        case .taskBoard(let id), .saveTaskBoard(let id, _, _):
+            // Keep the board outside Git and the directory mounted into agent jobs.
+            _ = try folder(id)
+            reply = try Workspace.files(taskBoards, path: id.uuidString + ".json", command: command)
         case .link(let id, let name):
             let url = try Workspace.folder(name, under: workspaces, create: false)
             try register(id, name)
@@ -376,7 +382,7 @@ extension RuntimeCommand {
     var mutates: Bool {
         switch self {
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
-            .runs,
+            .runs, .taskBoard,
             .automations, .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
         default: true
@@ -389,12 +395,12 @@ extension RuntimeCommand {
         case .preview: [.previews]
         case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
         case .status: [.status]
-        case .agents, .workspaces, .list, .read, .changes: [.projects]
+        case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs: [.projects, .execute]
         case .decide: [.approve]
         case .resources, .configure, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
-        case .save, .rename, .delete, .link, .clone: [.projects, .modify]
+        case .save, .saveTaskBoard, .rename, .delete, .link, .clone: [.projects, .modify]
         case .devices, .revoke, .grant, .join, .invite: [.devices]
         }
     }

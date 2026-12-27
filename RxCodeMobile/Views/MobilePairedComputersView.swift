@@ -81,7 +81,7 @@ struct MobilePairedComputersView: View {
             notice = nil
         }
         .task(id: machines.map(\.id)) { await RemoteAgents.refresh() }
-        .fullScreenCover(item: $selectedRuntime) { RemoteRuntimeWorkspace($0) }
+        .fullScreenCover(item: $selectedRuntime) { MobileRuntimeWorkspace($0) }
         .alert("Rename Mac", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

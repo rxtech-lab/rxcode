@@ -503,6 +503,33 @@ final class ClientMCPTests: XCTestCase {
         }
     }
 
+    func testCodexArtworkReviewSubmitsImageWithoutRequiringIDEBridge() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let binary = try makeClientFixture(in: dir)
+        let client = try await CodexAppServer(executableURL: binary).makeToolFreeClient()
+        let image = Data("approved portrait".utf8)
+        let request = AgentSendRequest(
+            threadID: AgentThreadID(), prompt: "Review the portrait.",
+            attachments: [.init(kind: .image(image, mimeType: "image/jpeg"))],
+            workingDirectory: dir, allowedTools: []
+        )
+        var completed = false
+        for await event in client.send(request) {
+            if case .failed(let error) = event { XCTFail(error.description) }
+            if case .turnEnded(let result) = event { completed = !result.isError }
+        }
+        XCTAssertTrue(completed)
+        let trace = try RxCodeCore.JSONValue(jsonData: Data(contentsOf: dir.appendingPathComponent("trace")))
+        let args = try XCTUnwrap(trace["args"]?.arrayValue?.compactMap(\.stringValue))
+        XCTAssertFalse(args.contains { $0.contains("rxcode-ide") })
+        XCTAssertEqual(trace["params"]?["sandbox"]?.stringValue, "read-only")
+        XCTAssertEqual(trace["params"]?["config"]?["mcp_servers"]?["other"]?["enabled"]?.boolValue, false)
+        let turn = try RxCodeCore.JSONValue(jsonData: Data(contentsOf: dir.appendingPathComponent("turn")))
+        XCTAssertEqual(turn["sandboxPolicy"]?["type"]?.stringValue, "readOnly")
+        XCTAssertEqual(turn["input"]?[1]?["url"]?.stringValue, "data:image/jpeg;base64,\(image.base64EncodedString())")
+    }
+
     func testRestrictedTurnsKeepTheirDedicatedToolSurface() {
         XCTAssertTrue(BackendToolPolicy(role: .mainAgent).isolatesClientMCP)
         XCTAssertTrue(BackendToolPolicy(role: .helper, isGroupTurn: true).isolatesClientMCP)
@@ -514,10 +541,8 @@ final class ClientMCPTests: XCTestCase {
         XCTAssertEqual(request.sdkMCPServers(for: .claudeCode).map(\.name), ["rxcode-ide"])
     }
 
-    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true, ephemeral: Bool = false) async throws -> RxCodeCore.JSONValue {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private func makeClientFixture(in dir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
         let binary = dir.appendingPathComponent("client")
         let script = """
         #!/usr/bin/python3
@@ -539,7 +564,7 @@ final class ClientMCPTests: XCTestCase {
             if method == "initialize":
                 result = {"protocolVersion":1, "agentCapabilities":{"loadSession":True}}
             elif method == "config/read":
-                result = {"config":{"mcp_servers":{}}}
+                result = {"config":{"mcp_servers":{"other":{"command":"/usr/bin/false","enabled":True}}}}
             elif method == "mcpServerStatus/list":
                 result = {"data":[]}
             elif method in ("thread/start", "thread/resume", "session/new", "session/load"):
@@ -547,12 +572,21 @@ final class ClientMCPTests: XCTestCase {
                 result = {"thread":{"id":"session"}, "sessionId":"session"}
             elif method == "session/prompt":
                 result = {"stopReason":"end_turn"}
+            elif method == "turn/start":
+                pathlib.Path(__file__).with_name("turn").write_text(json.dumps(req["params"]))
             send({"jsonrpc":"2.0", "id":req["id"], "result":result})
             if method == "turn/start":
                 send({"method":"turn/completed", "params":{"turn":{"status":"completed"}}})
         """
         try script.write(to: binary, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        return binary
+    }
+
+    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true, ephemeral: Bool = false) async throws -> RxCodeCore.JSONValue {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let binary = try makeClientFixture(in: dir)
         let backends = SDKBackendFactory.makeBackends(permissionServer: PermissionServer(),
                                                       claudeBinary: { binary.path }, codexBinary: { binary.path })
         let backend = try XCTUnwrap(backends[provider])

@@ -1,3 +1,5 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -50,6 +52,22 @@ struct MobileTasksDashboardView: View {
     }
 
     var body: some View {
+        if let runtime = state.runtimeSession, runtime.status?.allows(.taskBoards) != true {
+            ContentUnavailableView("Tasks Unavailable", systemImage: "checklist",
+                description: Text(runtime.status?.supports(.taskBoards) == true
+                    ? "This device needs project access to view tasks."
+                    : "Update the runtime in Settings to manage project tasks."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("Tasks")
+                .navigationSubtitle(runtime.machine.name)
+        } else if let runtime = state.runtimeSession {
+            dashboard.navigationSubtitle(runtime.machine.name)
+        } else {
+            dashboard
+        }
+    }
+
+    private var dashboard: some View {
         Group {
             if state.usesCloudTasks && !cloud.isSignedIn {
                 ContentUnavailableView {
@@ -90,7 +108,8 @@ struct MobileTasksDashboardView: View {
                 ContentUnavailableView(
                     "No Projects",
                     systemImage: "folder",
-                    description: Text(state.usesCloudTasks ? "Create a project to plan its tasks here." : "Add a project on your Mac to plan its tasks here.")
+                    description: Text(state.runtimeSession != nil ? "Link a project in Projects to plan tasks here."
+                        : state.usesCloudTasks ? "Create a project to plan its tasks here." : "Add a project on your Mac to plan its tasks here.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !orderedProjects.isEmpty && visibleProjects.isEmpty {
@@ -278,11 +297,13 @@ struct MobileTasksDashboardView: View {
     }
 
     private func orderKey(for project: Project) -> String {
+        if let runtime = state.runtimeSession { return "runtime:\(runtime.machine.id):\(project.id.uuidString)" }
         if let cloudId = project.cloudId { return "cloud:\(cloudId)" }
         return "local:\(project.id.uuidString)"
     }
 
     private func visibilityKey(for project: Project) -> String {
+        if state.runtimeSession != nil { return orderKey(for: project) }
         if let cloudID = project.cloudId { return "cloud:\(cloud.accountID ?? "signed-in"):\(cloudID)" }
         return "local:\(project.id.uuidString)"
     }
@@ -308,8 +329,15 @@ struct MobileTasksDashboardView: View {
         MobileHaptics.buttonTap()
         recentlyHidden = nil
         feedback = "Project cards reordered"
+        // Keep other machines' card arrangements when this workspace is reordered.
+        let previous = (try? JSONDecoder().decode([String].self, from: savedProjectOrder)) ?? []
+        let scope = state.runtimeSession.map { "runtime:\($0.machine.id):" }
+        let retained = previous.filter { key in
+            if let scope { return !key.hasPrefix(scope) }
+            return key.hasPrefix("runtime:")
+        }
         withAnimation(.snappy(duration: 0.3)) {
-            savedProjectOrder = (try? JSONEncoder().encode(projects.map(orderKey))) ?? Data()
+            savedProjectOrder = (try? JSONEncoder().encode(retained + projects.map(orderKey))) ?? Data()
         }
     }
 
@@ -441,11 +469,11 @@ private struct MobileProjectCardMenu: View {
         MobileCardMenu(label: "Project Card Actions", identifier: "tasks-project-actions-\(projectID.uuidString)") {
             Button("Open Project Board", systemImage: "rectangle.split.3x1", action: onOpen)
             Button("New Task", systemImage: "plus", action: onCreate)
-                .disabled(state.taskSnapshots[projectID] == nil || !state.isTaskSyncReady)
+                .disabled(state.taskSnapshots[projectID] == nil || !state.isTaskSyncReady || !state.canModifyTaskBoard)
             Divider()
             Button("Hide Project Card", systemImage: "eye.slash", action: onHide)
         }
-        .stableMenu(for: projectID, state.taskSnapshots[projectID] != nil, state.isTaskSyncReady)
+        .stableMenu(for: projectID, state.taskSnapshots[projectID] != nil, state.isTaskSyncReady && state.canModifyTaskBoard)
     }
 }
 
@@ -528,7 +556,7 @@ struct MobileProjectTaskCard: View {
                         } actions: {
                             Button("New Task", systemImage: "plus", action: onCreate)
                                 .buttonStyle(.borderedProminent)
-                                .disabled(!state.isTaskSyncReady)
+                                .disabled(!state.isTaskSyncReady || !state.canModifyTaskBoard)
                         }
                     } else {
                         ContentUnavailableView {

@@ -156,20 +156,16 @@ struct FlowcyCloudChatView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
             if let contact {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileAgentBackButton {
-                        MobileHaptics.buttonTap()
-                        dismiss()
-                    }
-                }
-                ToolbarItem(placement: .topBarLeading) {
+                MobileAgentToolbar(onBack: {
+                    MobileHaptics.buttonTap()
+                    dismiss()
+                }) {
                     MobileAgentTitleButton(name: contact.name, onOpen: { showingActions = true }) {
                         AgentManagementUI.AgentAvatarView(avatar: managed(contact).avatar,
                                                           activity: isTyping ? .working : .idle, size: 40)
                             .clipShape(Circle())
                     }
                 }
-                .sharedBackgroundVisibility(.hidden)
                 if managed(contact).supports(.voiceChat) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Voice Chat", systemImage: "phone", action: managed(contact).startVoiceChat)
@@ -289,15 +285,14 @@ struct FlowcyCloudChatView: View {
         if let pending {
             items.append(.accessory(.init(id: pending.clientMessageID, kind: .custom, pendingUserMessageID: pending.id)))
         }
-        return FlowcyCloudTranscript(
+        return MobileAgentTranscript(
             items: items,
+            accessibilityIdentifier: "flowcy-agent-transcript",
             messageImages: { _, path in
                 AnyView(cloudImageView(for: path, projection: projection))
             }
         ) { accessory in
-            if accessory.kind == .streamingIndicator && accessory.id == ChatTranscriptListItem.agentTypingAccessoryID {
-                AgentTypingBubble()
-            } else if let pending, pending.clientMessageID == accessory.id {
+            if let pending, pending.clientMessageID == accessory.id {
                 pendingRow(pending)
             }
         }
@@ -420,18 +415,10 @@ struct FlowcyCloudChatView: View {
     }
 
     private var composerBar: some View {
-        VStack(spacing: 6) {
-            if let replyQuote {
-                AgentReplyComposerPreview(quote: replyQuote) {
-                    MobileHaptics.buttonTap()
-                    withAnimation(.snappy(duration: 0.2)) {
-                        self.replyQuote = nil
-                        self.replyToMessageID = nil
-                    }
-                }
-                .padding(.horizontal, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        MobileAgentComposer(quote: replyQuote, clearQuote: {
+            replyQuote = nil
+            replyToMessageID = nil
+        }) {
             MobileInputBar(
                 text: $prompt, isStreaming: false, onSend: { _ in sendPrompt() }, onStop: {},
                 canSendWithoutText: !draft.files.isEmpty, clearsTextOnSend: false,
@@ -441,7 +428,6 @@ struct FlowcyCloudChatView: View {
                 sendEnabled: canSend, fieldIdentifier: "flowcy-agent-composer", sendIdentifier: "flowcy-agent-send"
             )
         }
-        .animation(.snappy(duration: 0.2), value: replyQuote)
     }
 
     private func sendPrompt() {

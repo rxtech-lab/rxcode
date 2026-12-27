@@ -26,6 +26,7 @@ struct MobileInputBar: View {
     var messageHistory: (() -> [String])? = nil
     var cloudMembers: [CloudConversationMember]? = nil
     @Environment(MobileCloudState.self) private var cloud
+    @Environment(\.isAgentConversation) private var isAgentConversation
     @State private var projectResults: CloudMentionSearch.Results?
     var sendEnabled = true
     var fieldIdentifier = "chat-input"
@@ -59,6 +60,7 @@ struct MobileInputBar: View {
     /// while streaming — the host enqueues the message instead.
     private var isSendDisabled: Bool { !hasText && !canSendWithoutText }
     private var isPreparingAttachments: Bool { attachmentDraft?.isPreparing == true }
+    private var showsStreamingGlow: Bool { isStreaming && !isAgentConversation }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -115,19 +117,13 @@ struct MobileInputBar: View {
         .onChange(of: voiceSession.mode) { _, mode in
             if mode != .idle { isInputFocused = false }
         }
-        .onChange(of: isStreaming) { _, newValue in
+        .onChange(of: showsStreamingGlow, initial: true) { _, newValue in
             if newValue {
                 startBorderAnimation()
                 startShimmerAnimation()
             } else {
                 borderAnimationProgress = 0
                 shimmerOffset = -1
-            }
-        }
-        .onAppear {
-            if isStreaming {
-                startBorderAnimation()
-                startShimmerAnimation()
             }
         }
     }
@@ -233,17 +229,17 @@ struct MobileInputBar: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(isStreaming ? AnyShapeStyle(animatedBackgroundGradient) : AnyShapeStyle(.clear))
+                .fill(showsStreamingGlow ? AnyShapeStyle(animatedBackgroundGradient) : AnyShapeStyle(.clear))
         )
         .glassEffect(in: .rect(cornerRadius: 24))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(animatedBorderGradient, lineWidth: 4)
                 .blur(radius: 8)
-                .opacity(isStreaming ? 0.6 : 0)
+                .opacity(showsStreamingGlow ? 0.6 : 0)
         )
         .shadow(
-            color: isStreaming
+            color: showsStreamingGlow
                 ? gradientColors[Int(borderAnimationProgress * 7) % 8].opacity(0.4)
                 : .clear,
             radius: 12,

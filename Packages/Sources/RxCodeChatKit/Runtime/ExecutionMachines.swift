@@ -105,8 +105,8 @@ public struct ExecutionMachines: View {
 }
 
 #else
-/// Opens the selected host directly, without changing the active Mac sync session.
-public struct RemoteRuntimeWorkspace: View {
+/// Machine management is accessible from the paired workspace’s Settings tab.
+public struct RemoteRuntimeSettings: View {
     @Environment(\.dismiss) private var dismiss
     private let machine: RemoteAgents.Machine
 

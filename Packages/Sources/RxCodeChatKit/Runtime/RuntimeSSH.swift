@@ -15,10 +15,9 @@
         @State private var user = ""
         @State private var port = ""
         @State private var version = RuntimeDistribution.preview
-        @State private var step = ""
+        @State private var progress = SSHSetupProgress(.setup)
         @State private var error: String?
         @State private var terminal: SSHConnection?
-        @State private var running = false
         @State private var configured: [String] = []
         @State private var result: String?
         @State private var job: Task<Void, Never>?
@@ -36,9 +35,9 @@
         @State private var server = ServerInfo()
         @State private var machine: ExecutionMachine?
         @State private var request: RuntimeRepairRequest?
-        @State private var updating = false
         @State private var confirmingUpdate = false
 
+        private var running: Bool { job != nil }
         private var deploying: Bool { repairing?.deployLocalBuild == true }
 
         struct ServerInfo {
@@ -122,15 +121,7 @@
         private var setup: some View {
             VStack(spacing: 0) {
                 if let result {
-                    ContentUnavailableView {
-                        Label("Server connected", systemImage: "checkmark.circle.fill").foregroundStyle(
-                            .green)
-                    } description: {
-                        Text(result)
-                    } actions: {
-                        Button("Done", action: close).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    SSHSetupStatusView(host: host, progress: progress, result: result, action: close)
                 } else if deploying, let connected {
                     LocalRuntimeDeployment(address: connected.address, server: server) { build in
                         update(local: build)
@@ -171,9 +162,9 @@
             .disabled(running)
             .navigationTitle(deploying ? "Deploy Local Build" : repairing == nil ? "Set up over SSH" : "Repair over SSH")
             .toolbar {
-                if repairing != nil, result == nil {
+                if repairing != nil, result == nil, !running {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", action: close).disabled(running)
+                        Button("Cancel", action: close)
                     }
                 }
             }
@@ -193,11 +184,7 @@
                             )
                             .id(prompt)
                         } else {
-                            VStack(spacing: 16) {
-                                ProgressView()
-                                Text(step).font(.headline)
-                                if !updating { Button("Cancel") { cancel() } }
-                            }
+                            SSHSetupStatusView(host: host, progress: progress, action: cancel)
                         }
                     }
                 }
@@ -381,18 +368,16 @@
 
         private func keepRunning() {
             guard let connected else { return }
-            running = true
-            step = "Turning on lingering…"
+            progress = SSHSetupProgress(.keepRunning)
             job = Task {
-                defer {
-                    running = false
-                    job = nil
-                }
+                defer { job = nil }
                 server.lingers = await connected.enableLingering()
                 guard !Task.isCancelled else { return }
                 if server.lingers {
                     // It may have stopped at the last logout.
+                    progress.advance(to: .starting)
                     _ = try? await connected.command("\"$HOME/.local/bin/rxcode\" start")
+                    guard !Task.isCancelled else { return }
                     result = "The runtime now keeps running after you sign out and starts when the server boots."
                 } else {
                     error = lingerHelp(for: connected)
@@ -402,29 +387,25 @@
 
         private func update(local: LocalRuntimeArchive? = nil) {
             guard !running, let connected, let machine else { return }
-            running = true
-            updating = true
+            progress = SSHSetupProgress(local == nil ? .update : .deploy, localVersion: local?.version)
             job = Task {
-                defer {
-                    running = false
-                    updating = false
-                    job = nil
-                }
+                defer { job = nil }
                 do {
                     let installed: String
                     if let local {
-                        step = "Uploading and installing \(local.version)…"
-                        try await connected.installLocal(local, architecture: server.architecture, identity: machine.id)
+                        try await connected.installLocal(
+                            local, architecture: server.architecture, identity: machine.id,
+                            progress: progress.installHandler)
                         installed = local.version
                     } else {
                         let (release, archive) = try await download(RuntimeDistribution.preview)
-                        step = "Updating the runtime…"
-                        try await connected.install(release, archive: archive)
+                        try await connected.install(release, archive: archive, progress: progress.installHandler)
                         installed = release.version
                     }
                     server.version = installed
+                    progress.advance(to: .lingering)
                     server.lingers = await connected.enableLingering()
-                    step = "Checking the encrypted connection…"
+                    progress.advance(to: .testing)
                     // The service needs a moment to return to the relay.
                     for attempt in 1...4 {
                         do {
@@ -449,7 +430,7 @@
         }
 
         private func download(_ version: String) async throws -> (RuntimeDistribution, Data) {
-            step = "Downloading and verifying the signed runtime…"
+            progress.advance(to: .manifest)
             let prefix = RuntimeDistribution.releases + "runtime-v" + version + "/runtime-manifest.json"
             guard let manifest = URL(string: prefix), let signature = URL(string: prefix + ".sig")
             else { throw URLError(.badURL) }
@@ -458,14 +439,19 @@
                 signature: URLSession.shared.data(from: signature).0,
                 architecture: server.architecture, channel: "preview")
             guard release.version == version else { throw RuntimeFailure("Release version mismatch") }
-            let archive = try await URLSession.shared.data(from: release.artifact.url).0
+            let total = release.artifact.bytes
+            progress.report(.downloading, bytes: 0, total: total)
+            let archive = try await SSHRuntimeDownload.archive(from: release.artifact.url) { [progress] bytes in
+                progress.report(.downloading, bytes: bytes, total: total)
+            }
             try Task.checkCancellation()
+            progress.advance(to: .verifying)
             return (release, archive)
         }
 
         /// Works while the runtime is stopped, but refuses a server that runs a different one.
         private func inspect(_ connection: SSHConnection, for target: RuntimeRepairTarget) async throws {
-            step = "Checking the Linux server…"
+            progress.advance(to: .checking)
             let info = try await connection.command(
                 """
                 uname -s; uname -m
@@ -490,7 +476,7 @@
                 || version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil ? version : nil
             server.lingers = parts[4] == "on"
             if tools != nil, !target.deployLocalBuild {
-                step = "Checking developer tools…"
+                progress.advance(to: .tools)
                 server.missing = (try? await connection.missingTools()) ?? []
                 try Task.checkCancellation()
             }
@@ -531,6 +517,7 @@
         }
 
         private func respond(_ response: SSHPromptReply?) {
+            progress.signInMessage = nil
             prompt = nil
             promptNote = nil
             reply?.resume(returning: response)
@@ -538,29 +525,26 @@
         }
 
         private func cancel() {
+            if running { progress.cancelling = true }
             job?.cancel()
             respond(nil)
         }
 
         private func start(_ server: SSHConnection) {
-            running = true
-            step = "Connecting to \(server.host)…"
+            progress = SSHSetupProgress(repairing == nil ? .setup : .inspect, checkTools: tools != nil && !deploying)
             job = Task { await connect(server) }
         }
 
         private func connect(_ server: SSHConnection) async {
             var signedIn = server.method == .automatic
-            defer {
-                running = false
-                job = nil
-            }
+            defer { job = nil }
             do {
                 if server.method != .automatic {
                     try await SSHPasswordAuthenticator.signIn(
                         server,
                         store: passwordStore,
                         onUnlocking: {
-                            step = passwordStore.canUseTouchID
+                            progress.signInMessage = passwordStore.canUseTouchID
                                 ? "Confirm with Touch ID…"
                                 : "Unlocking saved password…"
                         },
@@ -581,7 +565,7 @@
                     try await inspect(server, for: repairing)
                     return
                 }
-                step = "Checking the Linux server…"
+                progress.advance(to: .checking)
                 let info = try await server.command(
                     "set -e; test \"$(uname -s)\" = Linux; systemctl --user show-environment >/dev/null; df -Pk \"$HOME\" | awk 'NR==2 {if ($4 < 524288) exit 1}'; uname -m; test ! -x \"$HOME/.local/bin/rxcode\" || echo installed"
                 )
@@ -600,14 +584,13 @@
                     }
                     self.server.architecture = cpu == "aarch64" ? "arm64" : cpu
                     let (release, archive) = try await download(version)
-                    step = "Installing and starting the user service…"
-                    try await server.install(release, archive: archive)
+                    try await server.install(release, archive: archive, progress: progress.installHandler)
                 }
                 try Task.checkCancellation()
-                step = "Keeping the runtime on after logout…"
+                progress.advance(to: .lingering)
                 self.server.lingers = await server.enableLingering()
                 try Task.checkCancellation()
-                step = "Pairing this Mac…"
+                progress.advance(to: .pairing)
                 let executable = "\"$HOME/.local/bin/rxcode\""
                 let id = try await server.command(
                     "set -e; \(executable) start; for i in 1 2 3 4 5; do \(executable) identity 2>/dev/null && exit 0; sleep 1; done; exit 1"
@@ -622,7 +605,7 @@
                     "\(executable) bootstrap \(key.id) \(server.setup.uuidString)")
                 guard confirmed == id else { throw RuntimeFailure("Runtime identity changed") }
                 try Task.checkCancellation()
-                step = "Checking the encrypted connection…"
+                progress.advance(to: .testing)
                 let machine = ExecutionMachine(
                     id: id, direct: nil, relay: URL(string: "wss://relaycode.rxlab.app/ws"), name: host,
                     sshHost: host, sshPort: server.port == 0 ? nil : server.port,
@@ -632,9 +615,10 @@
                     throw RuntimeFailure(
                         "Installed, not reachable. Check the runtime relay connection and retry.")
                 }
+                try Task.checkCancellation()
                 if tools != nil {
                     // Pairing already worked, so a failed check doesn't stop setup.
-                    step = "Checking developer tools…"
+                    progress.advance(to: .tools)
                     self.server.missing = (try? await server.missingTools()) ?? []
                     try Task.checkCancellation()
                     if !self.server.missing.isEmpty {
@@ -644,6 +628,7 @@
                     }
                 }
                 _ = try? await server.command("", exit: true)
+                guard !Task.isCancelled else { return }
                 result =
                     self.server.lingers ? "You can now run agents on this server." : lingerHelp(for: server)
             } catch {

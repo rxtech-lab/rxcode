@@ -4,27 +4,27 @@ Development build. Use a disposable Linux account and test repositories. The Swi
 
 ## Install the preview
 
-Use an ARM64 Linux account with Git and a compatible RxCode development client. Preview 0.1.5 has no x86_64 archive, so app builds that install it can't set up or update an x86_64 server. The latest preview for x86_64 is [runtime-v0.1.4](https://github.com/rxtech-lab/rxcode/releases/tag/runtime-v0.1.4). Download the archive from [runtime-v0.1.5](https://github.com/rxtech-lab/rxcode/releases/tag/runtime-v0.1.5) along with `SHA256SUMS`. In a new directory containing only the checksum file and the archive, run
+Use a Linux account with Git and a compatible RxCode development client. Download the archive for your CPU from [runtime-v0.1.6](https://github.com/rxtech-lab/rxcode/releases/tag/runtime-v0.1.6) along with `SHA256SUMS`. Choose `arm64` for aarch64 or `x86_64` for amd64. In a new directory containing only the checksum file and your archive, run
 
 ```bash
 sha256sum --ignore-missing -c SHA256SUMS &&
-  tar -xzf rxcode-runtime-0.1.5-linux-*.tar.gz &&
+  tar -xzf rxcode-runtime-0.1.6-linux-*.tar.gz &&
   ./rxcode install
 export PATH="$HOME/.local/bin:$PATH"
 rxcode start
 rxcode pair
 ```
 
-If your account has no systemd user session, run `rxcode serve` in one terminal and `rxcode pair` in another. The macOS SSH installer defaults to the signed `0.1.5` preview.
+If your account has no systemd user session, run `rxcode serve` in one terminal and `rxcode pair` in another. The macOS SSH installer defaults to the signed `0.1.6` preview.
 
 ## Build and run
 
 Use Swift 6.2, Go 1.23 or later, Git and a Linux x86_64 or ARM64 host. Build from the repository root. The archive contains the executable, its sibling adapter and a VERSION file. Keep these together.
 
 ```bash
-bash Runtime/ci/package.sh 0.1.5
+bash Runtime/ci/package.sh 0.1.6
 mkdir -p "$HOME/rxcode-test"
-tar -xzf Runtime/dist/rxcode-runtime-0.1.5-linux-*.tar.gz -C "$HOME/rxcode-test"
+tar -xzf Runtime/dist/rxcode-runtime-0.1.6-linux-*.tar.gz -C "$HOME/rxcode-test"
 "$HOME/rxcode-test/rxcode" install
 export PATH="$HOME/.local/bin:$PATH"
 rxcode start
@@ -89,12 +89,13 @@ On macOS, choose **Set up over SSH** and enter your Linux server address and use
 An existing installation with a working systemd user session can be paired without a download. The SSH account grants the initiating Mac all permissions. A fresh installation requires a signed preview version and a pinned key. The independent SSH setup check currently uses the hosted relay. Direct addresses can be provided through terminal pairing.
 
 - Use `rxcode devices`, `rxcode grant KEY status,projects,modify,execute,approve,previews` and `rxcode unpair KEY` on Linux. Grant replaces the entire permission set. Additional permissions are `agents`, `devices` and `maintenance`. A paired administrator can edit another device's permissions in machine details.
-- With the `agents` permission, open **Settings → Agent** and choose the Linux machine in the toolbar, or open **Coding Agents** on the machine. **Install Client** offers Codex, Claude Code, OpenCode and compatible ACP registry releases. The service uses npm for the three built-ins. Registry clients require curl and the relevant Linux installer (tar, unzip, npm or uv). The server checks the requested release against the official registry before installing it. Only install trusted clients.
+- With the `agents` permission, open **Settings → Agent** and choose the Linux machine in the toolbar, or open **Coding Agents** on the machine. **Install Client** offers Codex, Claude Code, OpenCode and compatible ACP registry releases. The service uses npm for the three built-ins. For the standalone **OpenCode 2** binary, search for OpenCode 2 in the ACP registry. The packaged service downloads registry clients over HTTPS. Extraction or installation requires tar, unzip, npm or uv depending on the release. The server checks the requested release against the official registry before installing it. Only install trusted clients.
+- Choose the trash button on a client to uninstall it from the selected machine. The runtime can remove registry installations and matching npm packages under `~/.local`. Finish active jobs and sign-ins first. Accounts, settings and conversations remain on the server. Older runtimes and externally managed clients have no trash button.
 - Choose **Sign In** or **Manage → Sign In** on your paired Mac or iPhone. Open the provider link from the sign-in sheet and approve access in the browser. Keep the sheet open until the provider confirms sign-in. RxCode forwards a matching OAuth state and localhost callback through the encrypted connection. You do not need an SSH tunnel. Sessions expire after ten minutes.
 - Codex defaults to browser sign-in. Choose **Use Device Code Instead** if the local port is busy. Claude Code, OpenCode and other ACP clients retain their terminal prompts for provider selection and manual codes. ACP clients can also advertise agent or environment-variable methods. Automatic callback forwarding requires a state parameter and an HTTP loopback redirect.
 - The runtime also detects Gemini CLI (`gemini --acp`) and Antigravity CLI (`agy acp`) on its PATH. For Gemini, select **Log in with Google**. Antigravity runs `agy login` and offers **Enter a Code Instead** for manual authorization.
 - Use the account menu to **Add Account**, then sign in to that profile. Selecting an account affects new conversations for that client across paired devices. Resuming a conversation keeps its original profile. Default uses the service user's environment. Named accounts use separate home and configuration directories. This separates settings within one Linux user. Only job isolation keeps an agent away from other accounts. An indicator shows completed setup, and cannot detect later token expiry. Provider files and ACP environment credentials remain on Linux. The latter are stored in owner-only plaintext files under the runtime data directory.
-- The runtime asks OpenCode and other ACP clients which models they offer and reports them to devices with the `execute` permission. It asks again after ten minutes, a client update, a sign-in or an account change. The app groups them by provider or subscription, such as OpenCode Go and OpenCode Zen. A client that isn't signed in may only show **Default** or free models. Runtime 0.1.3 and earlier don't report models.
+- The runtime asks OpenCode and other ACP clients which models they offer and reports them to devices with the `execute` permission. For Antigravity it tries `agy models` first to include effort variants, then falls back to ACP. It refreshes after ten minutes, a client update, a sign-in or an account change. Empty or failed responses are retried after a minute when a device requests status. The app groups them by provider or subscription, such as OpenCode Go and OpenCode Zen. A client that isn't signed in may only show **Default** or free models. Runtime 0.1.3 and earlier don't report models.
 - Client update badges compare installed registry releases or npm package versions with available releases. Externally installed CLIs without npm metadata may have no version badge. Runtime 0.1.1 and earlier require an upgrade for paired sign-in and registry management. Profiles, skills and stdio MCP definitions are specific to this runtime. Never enter secrets in the profile or MCP argument fields.
 - In **Agents**, select **Run on**, choose a paired machine, then confirm **Send Agent**. This copies the name, personality, tone, instructions, supported provider and model. Open the profile under the machine's Agents section for its persistent private working directory. In a linked project, use **Run as** to assign the personal agent to that working copy. Local histories, credentials, hooks, memories and schedules stay on the original device.
 - Link one existing folder under `~/.local/share/rxcode/workspaces` or clone an HTTPS or SSH repository there. Git uses the Linux account's own credentials first. See [Private repositories](#private-repositories) if the host refuses them. The client shows the branch, revision and local changes. The other copies remain independent. File editing is limited to UTF-8 files up to 2,000,000 bytes. File operations reject symlinks, multiple hard links, traversal and stale content revisions.
@@ -113,7 +114,7 @@ Runtime data lives under `~/.local/share/rxcode` in owner-only directories. The 
 
 ## Releases and maintenance
 
-The Linux package pins swift-crypto 3.15.1 and uses CryptoKit on Apple. No local SDK checkouts are required. CI builds static Swift standard-library archives on Ubuntu 22.04 and smoke tests Ubuntu 22.04 and Debian 12. The runtime workflow can attach assets to an application release or create a separate draft and publish a `runtime-vX.Y.Z` prerelease from main. The local release script accepts `./scripts/release.sh runtime-v0.1.5` to dispatch that workflow on main without changing the app version or Sparkle feed. Platform release filters skip runtime-only tags. Coordinated application publication still follows the existing application release process.
+The Linux package pins swift-crypto 3.15.1 and uses CryptoKit on Apple. No local SDK checkouts are required. CI builds static Swift standard-library archives on Ubuntu 22.04 and smoke tests Ubuntu 22.04 and Debian 12. The runtime workflow can attach assets to an application release or create a separate draft and publish a `runtime-vX.Y.Z` prerelease from main. The local release script accepts `./scripts/release.sh runtime-v0.1.6` to dispatch that workflow on main without changing the app version or Sparkle feed. Platform release filters skip runtime-only tags. Coordinated application publication still follows the existing application release process.
 
 The protected GitHub environment `runtime-release` needs `RUNTIME_KEY_ID` and a dedicated Ed25519 PEM secret `RUNTIME_SIGNING_KEY`. Pin the matching raw 32-byte public key under that ID in `RuntimeDistribution.trusted` before building both clients and runtime. Keep both public keys during rotation. The signing job checks the archive pair using the built verifier. Each preview key is used once and is restricted to the `runtime-vX.Y.Z` release in its ID on the preview channel. Future releases and stable updates require a separate signing key and a new public key pin. Never commit a private key. Sparkle keys are separate.
 

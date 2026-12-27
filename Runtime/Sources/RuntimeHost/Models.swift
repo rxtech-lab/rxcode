@@ -16,12 +16,14 @@ struct ACPModels {
 
     init?(_ session: [String: Any]) {
         typealias Object = [String: Any]
+        let legacy = (session["models"] as? Object)?["availableModels"] as? [Object]
         let selector = (session["configOptions"] as? [Object] ?? []).first {
             $0["category"] as? String == "model" && $0["type"] as? String == "select" && $0["id"] is String
         }
         let found: [Object]
         let key: String
-        if let selector {
+        // An empty config selector must not hide a populated legacy list.
+        if let selector, !(selector["options"] as? [Object] ?? []).isEmpty || (legacy ?? []).isEmpty {
             configID = selector["id"] as? String
             key = "value"
             // Options can be grouped, for example by provider.
@@ -30,7 +32,7 @@ struct ACPModels {
                 let name = [option["name"], option["group"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty }
                 return members.map { $0.merging(["group": name as Any]) { _, group in group } }
             }
-        } else if let models = (session["models"] as? Object)?["availableModels"] as? [Object] {
+        } else if let models = legacy {
             configID = nil
             key = "modelId"
             found = models
@@ -59,9 +61,39 @@ struct ModelProbe: Sendable {
     let directory: URL
     let authenticationMethod: String?
     var container: Container?
+    var isAntigravity = false
 
-    /// Nil if the client didn't open a session. Blocks, so never call it on an actor.
+    // The native list includes effort-specific IDs which the ACP config selector
+    // collapses into one option per family. Older releases only support ACP.
+    private func antigravityModels(limit: TimeInterval) -> [RuntimeModel] {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["models"]
+        process.currentDirectoryURL = directory
+        process.environment = environment
+        var native = container
+        native?.name += "-list"
+        native?.wrap(process)
+        defer { native?.remove() }
+        guard let output = Container.run(process, limit: limit) else { return [] }
+        var seen = Set<String>()
+        return Array(output.split(whereSeparator: \.isNewline).compactMap { line -> RuntimeModel? in
+            let columns = line.split(separator: "\t", maxSplits: 1)
+            guard columns.count == 2 else { return nil }
+            let id = String(columns[0])
+            guard id.range(of: #"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,255}\z"#, options: .regularExpression) != nil,
+                seen.insert(id).inserted else { return nil }
+            return RuntimeModel(id: id, name: String(columns[1].prefix(256)))
+        }.prefix(1000))
+    }
+
+    /// Nil if discovery failed. Blocks, so never call it on an actor.
     func run(limit: TimeInterval = 30) -> [RuntimeModel]? {
+        let deadline = Date().addingTimeInterval(limit)
+        if isAntigravity {
+            let models = antigravityModels(limit: limit / 2)
+            if !models.isEmpty { return models }
+        }
         let process = Process()
         let input = Pipe()
         let output = Pipe()
@@ -96,7 +128,6 @@ struct ModelProbe: Sendable {
                 "id": 1, "method": "initialize",
                 "params": ["protocolVersion": 1, "clientCapabilities": [String: Any]()] as [String: Any],
             ])
-            let deadline = Date().addingTimeInterval(limit)
             let descriptor = output.fileHandleForReading.fileDescriptor
             var buffer = Data()
             while let chunk = Self.read(descriptor, until: deadline) {
@@ -171,7 +202,7 @@ extension Runtime {
             let source = [client.active?.uuidString, client.version, client.path].map { $0 ?? "" }
                 .joined(separator: "\n")
             if catalogs[client.id]?.source != source { catalogs[client.id] = ModelCatalog(source: source) }
-            if refresh, let catalog = catalogs[client.id], catalog.probe == nil, catalog.expires < .now {
+            if refresh, !removing(client.id), let catalog = catalogs[client.id], catalog.probe == nil, catalog.expires < .now {
                 loadModels(client)
             }
             let catalog = catalogs[client.id]
@@ -193,7 +224,8 @@ extension Runtime {
             executable: isolated ? URL(fileURLWithPath: program.path) : executable,
             arguments: provider == .opencode ? ["acp"] : arguments(provider), environment: environment,
             directory: directory,
-            authenticationMethod: settings(provider).methods[client.active?.uuidString ?? "default"])
+            authenticationMethod: settings(provider).methods[client.active?.uuidString ?? "default"],
+            isAntigravity: provider.isAntigravity)
         let id = UUID()
         catalogs[provider]?.probe = id
         Task {
@@ -202,7 +234,7 @@ extension Runtime {
                 guard let engine = try? await engine(),
                     let container = try? container(
                         engine, id: id, provider: provider, account: client.active, directory: directory,
-                        key: "models", programs: [program.mount])
+                        key: "models-" + provider.rawValue, programs: [program.mount])
                 else {
                     guard catalogs[provider]?.probe == id else { return }
                     catalogs[provider]?.probe = nil
@@ -217,7 +249,7 @@ extension Runtime {
             }
             guard catalogs[provider]?.probe == id else { return }
             catalogs[provider]?.probe = nil
-            catalogs[provider]?.expires = .now.addingTimeInterval(models == nil ? 60 : 600)
+            catalogs[provider]?.expires = .now.addingTimeInterval(models?.isEmpty == false ? 600 : 60)
             if let models { catalogs[provider]?.models = models }
         }
     }

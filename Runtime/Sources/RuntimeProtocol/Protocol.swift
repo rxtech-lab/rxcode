@@ -110,6 +110,7 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
 public struct RuntimeInstallation: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
     public let provider: RuntimeProvider
+    public var uninstalling: Bool?
     public var finished = false
     public var error: String?
     public init(id: UUID = UUID(), provider: RuntimeProvider, finished: Bool = false, error: String? = nil) {
@@ -187,6 +188,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case configure(RuntimeResource)
     case removeResource(UUID)
     case install(RuntimeProvider)
+    case uninstall(RuntimeProvider)
     case installRegistry(RuntimeProvider, version: String)
     case account(RuntimeProvider, RuntimeAccountAction)
     case login(RuntimeLogin)

@@ -36,6 +36,11 @@ import Testing
     #expect(throws: RuntimeFailure.self) { try verify("1.2.3") }
     #expect(throws: RuntimeFailure.self) { try verify("1.2.2", failed: ["1.2.3"]) }
     #expect(throws: RuntimeFailure.self) { try verify("1.2.2", body: manifest + Data([32])) }
+    let missing = #expect(throws: RuntimeFailure.self) {
+        try RuntimeDistribution(
+            manifest: manifest, signature: signature, architecture: "x86_64", channel: "stable", keys: keys)
+    }
+    #expect(missing?.message.contains("x86_64") == true)
 }
 
 @Test func previewKeyIsScopedToOneRelease() throws {

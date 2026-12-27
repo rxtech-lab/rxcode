@@ -42,6 +42,7 @@ public enum RuntimeProvider: RawRepresentable, CaseIterable, Codable, Sendable, 
     case .codex: "Codex"
     case .claude: "Claude Code"
     case .opencode: "OpenCode (ACP)"
+    case .acp("opencode"), .acp("opencode-v2"): "OpenCode 2"
     case .acp("gemini"), .acp("gemini-cli"): "Gemini CLI"
     case .acp("antigravity-acp"): "Google Antigravity"
     case .acp("antigravity"), .acp("agy"): "Antigravity CLI"
@@ -75,9 +76,11 @@ public struct RuntimeClient: Codable, Sendable, Identifiable {
   public var accounts: [RuntimeAccount]
   public var active: UUID?
   public var configured: Bool
+  /// Nil on older runtimes that do not support removal.
+  public var canUninstall: Bool?
   public init(
     id: RuntimeProvider, name: String, version: String?, path: String,
-    accounts: [RuntimeAccount] = [], active: UUID? = nil, configured: Bool = false
+    accounts: [RuntimeAccount] = [], active: UUID? = nil, configured: Bool = false, canUninstall: Bool? = nil
   ) {
     self.id = id
     self.name = name
@@ -86,6 +89,7 @@ public struct RuntimeClient: Codable, Sendable, Identifiable {
     self.accounts = accounts
     self.active = active
     self.configured = configured
+    self.canUninstall = canUninstall
   }
 }
 

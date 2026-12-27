@@ -105,3 +105,65 @@ extension Fixture {
     #expect(probe.run(limit: 0.3) == nil)
     #expect(Date().timeIntervalSince(started) < 10)
 }
+
+@Test(arguments: [true, false])
+func antigravityListsAndSelectsEffortVariants(native: Bool) async throws {
+    let f = try Fixture(isolated: true)
+    defer { f.cleanup() }
+    try f.docker()
+    let provider = RuntimeProvider.acp("antigravity-acp")
+    let file = try f.client("antigravity", """
+        case "$*" in
+        models)
+            echo "Fetching available models..."
+            echo "invalid line"
+            printf 'neon-high\\tNeon (High)\\nneon-high\\tDuplicate\\n--bad\\tBad\\n'
+            exit \(native ? 0 : 1) ;;
+        "acp --process-per-session") ;;
+        *) exit 2 ;;
+        esac
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r session
+        echo '{"id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","category":"model","type":"select","options":[{"value":"neon","name":"Neon"}]}]}}'
+        read -r select || exit 0
+        case "$select" in *\(native ? "set_model" : "set_config_option")*) ;; *) exit 3 ;; esac
+        echo '{"id":3,"result":{}}'
+        read -r prompt
+        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+        """)
+    try await f.registerAntigravity(file)
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    _ = try await f.send(.account(provider, .add("Work")), from: key)
+    let model = native ? RuntimeModel(id: "neon-high", name: "Neon (High)") : RuntimeModel(id: "neon", name: "Neon")
+    #expect(try await f.models(provider, key) == [model])
+    let commands = f.dockerLog().filter { $0.hasPrefix("run ") }
+    #expect(commands.count == (native ? 1 : 2))
+    #expect(commands.first?.contains("accounts/acp:antigravity-acp/") == true)
+    #expect(commands.first?.hasSuffix("/antigravity models") == true)
+    let agent = RuntimeAgent(id: UUID(), name: "Test", instructions: "", provider: provider, model: model.id)
+    _ = try await f.send(.saveAgent(agent), from: key)
+    let request = RuntimeSubmission(agent: agent.id, provider: provider, model: model.id, prompt: "hello")
+    let run = try #require(try await f.send(.submit(request), from: key).runs?.first)
+    _ = try await f.wait(run.id, for: .completed)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_AGY_MODELS"] != nil))
+func installedAntigravityModels() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["RXCODE_TEST_AGY_MODELS"])
+    let probe = ModelProbe(executable: URL(fileURLWithPath: path), arguments: ["acp", "--process-per-session"],
+        environment: ProcessInfo.processInfo.environment, directory: FileManager.default.temporaryDirectory,
+        authenticationMethod: nil, isAntigravity: true)
+    let models = try #require(probe.run())
+    #expect(!models.isEmpty)
+}
+
+@Test func emptyModelSelectorFallsBackToAdvertisedModels() throws {
+    let selector = try #require(ACPModels([
+        "configOptions": [["category": "model", "type": "select", "id": "model", "options": []] as [String: Any]],
+        "models": ["availableModels": [["modelId": "neon-high", "name": "Neon (High)"]]]
+    ]))
+    #expect(selector.configID == nil)
+    #expect(selector.options == [RuntimeModel(id: "neon-high", name: "Neon (High)")])
+}

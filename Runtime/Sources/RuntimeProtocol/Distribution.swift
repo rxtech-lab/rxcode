@@ -40,9 +40,10 @@ public struct RuntimeDistribution: Sendable {
         previewPrefix + "0.1.3": Data(base64Encoded: "ATW6RcJGgoMJazS2KBgFD5SK9x/ZsJRAGKkh3S+gdX4=")!,
         previewPrefix + "0.1.4": Data(base64Encoded: "j5gtnuGYYSQGuxAavNkARWIJu+9ZcDx116WFqp+QtOE=")!,
         previewPrefix + "0.1.5": Data(base64Encoded: "IItqKQPu1iF7SHADSotI3I0LETZGLz42VtholER420o=")!,
+        previewPrefix + "0.1.6": Data(base64Encoded: "KSs0R533MwezC+MdQqH11MEgVNv65kkXwTJzyxJx9+E=")!,
     ]
     /// The preview that clients install by default.
-    public static let preview = "0.1.5"
+    public static let preview = "0.1.6"
     public static var hasStableKey: Bool { trusted.keys.contains { !$0.hasPrefix(previewPrefix) } }
     public static let releases = "https://github.com/rxtech-lab/rxcode/releases/download/"
     public let artifact: Artifact
@@ -82,8 +83,12 @@ public struct RuntimeDistribution: Sendable {
         guard
             let match = decoded.artifacts.first(where: {
                 $0.architecture == architecture && $0.os == "linux"
-            }),
-            match.url.absoluteString == expected, match.bytes > 0, match.bytes < 512_000_000
+            })
+        else {
+            throw RuntimeFailure(
+                "Runtime \(decoded.version) has no build for this server's processor (\(architecture)).")
+        }
+        guard match.url.absoluteString == expected, match.bytes > 0, match.bytes < 512_000_000
         else { throw invalid }
         artifact = match
         version = decoded.version

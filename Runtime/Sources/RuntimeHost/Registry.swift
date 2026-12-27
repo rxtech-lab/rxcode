@@ -29,8 +29,8 @@ struct ClientRegistry: Decodable {
   {
     let files = FileManager.default
     try files.createDirectory(at: folder, withIntermediateDirectories: true)
-    func run(_ tool: String, _ arguments: [String], environment: [String: String] = [:]) throws {
-      guard let executable = tools?.appendingPathComponent(tool) ?? Workspace.executable(tool)
+    func run(_ tool: String, _ arguments: [String], path: URL? = nil, environment: [String: String] = [:]) throws {
+      guard let executable = path ?? tools?.appendingPathComponent(tool) ?? Workspace.executable(tool)
       else { throw RuntimeFailure("Install \(tool) on the runtime first.") }
       let process = Process()
       process.currentDirectoryURL = folder
@@ -56,15 +56,27 @@ struct ClientRegistry: Decodable {
       guard result == true else { throw RuntimeFailure("\(tool) failed while installing \(id).") }
     }
     func download(_ url: String, _ file: String) throws {
-      try run(
-        "curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "150", "-o", file, "--", url])
+      // The adapter ships alongside the Swift worker. Standalone builds may only have curl.
+      let bin = tools ?? Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+      if let adapter = bin?.appendingPathComponent("rxcode-service"),
+        files.isExecutableFile(atPath: adapter.path)
+      {
+        try run("Registry download", ["download-client", url, file], path: adapter)
+      } else {
+        try run(
+          "curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "210", "-o", file, "--", url])
+      }
     }
     let catalog = folder.appendingPathComponent("registry.json")
     try download(
       "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json", catalog.path)
     let registry = try JSONDecoder().decode(Self.self, from: Data(contentsOf: catalog))
     try files.removeItem(at: catalog)
-    guard let entry = registry.agents.first(where: { $0.id == id && $0.version == version }),
+    // The legacy OpenCode ID shares the current binary. Keep the saved account ID.
+    let ids = id == "opencode-v2" ? ["opencode", id] : [id]
+    guard let entry = ids.compactMap({ candidate in
+      registry.agents.first { $0.id == candidate && $0.version == version }
+    }).first,
       version.range(of: #"\A[0-9]+\.[0-9]+\.[0-9]+[-+.a-zA-Z0-9]*\z"#, options: .regularExpression)
         != nil
     else { throw RuntimeFailure("Registry release changed. Refresh and try again.") }
@@ -141,7 +153,8 @@ struct ClientRegistry: Decodable {
     else { throw invalid }
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
     return ClientRelease(
-      name: entry.name, version: version, executable: executable,
+      name: entry.id == "opencode" ? RuntimeProvider.acp(id).name : entry.name,
+      version: version, executable: executable,
       arguments: source.args ?? [], environment: source.env ?? [:])
   }
 }

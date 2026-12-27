@@ -263,6 +263,7 @@ public actor Runtime {
         case .account(let provider, let action): try account(provider, action)
         case .installRegistry(let provider, let version):
             reply.installation = try installRegistry(provider, version: version)
+        case .uninstall(let provider): reply.installation = try uninstall(provider)
         case .install(let provider): reply.installation = try installProvider(provider)
         case .saveAgent(let profile):
             guard !profile.name.isEmpty, profile.name.count <= 128,
@@ -353,7 +354,7 @@ extension RuntimeCommand {
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .configure, .removeResource, .install, .installRegistry, .account, .login, .saveAgent: [.agents]
+        case .resources, .configure, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .rename, .delete, .link, .clone: [.projects, .modify]
         case .devices, .revoke, .grant, .join: [.devices]
         }

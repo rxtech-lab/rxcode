@@ -16,7 +16,7 @@ extension Runtime {
             return previous
         }
         guard
-            let executable = executable(submission.provider)
+            !removing(submission.provider), let executable = executable(submission.provider)
         else {
             throw RuntimeFailure("Install \(submission.provider.name) on this runtime first")
         }

@@ -222,3 +222,99 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
   let new = try JSONEncoder().encode(RuntimeLogin.poll(id, size: .init(columns: 80, rows: 24)))
   #expect(try JSONDecoder().decode(Legacy.self, from: new) == .poll(id))
 }
+
+@Test func registryUninstallPreservesAccountsAndRejectsExternalPaths() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  let key = RuntimeIdentity()
+  let limited = RuntimeIdentity()
+  for device in [key, limited] { _ = try await f.runtime.bootstrap(device.id, setup: UUID()) }
+  _ = try await f.send(.grant(limited.id, [.status]), from: key)
+  let provider = RuntimeProvider.acp("demo")
+  let external = try f.client("external", "exit 0")
+  let directory = f.root.appendingPathComponent("clients/" + UUID().uuidString)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let managed = directory.appendingPathComponent("demo")
+  try FileManager.default.copyItem(at: external, to: managed)
+  let account = RuntimeAccount(name: "Work")
+  var settings = ClientSettings(accounts: [account], active: account.id)
+  for file in [external, managed] {
+    settings.release = .init(name: "Demo", version: "1.0.0", executable: file, arguments: [], environment: [:])
+    try await f.runtime.save(settings, for: provider)
+    let info = try #require(try await f.runtime.execute(.status).status?.clients?.first)
+    #expect(info.canUninstall == (file == managed))
+    #expect(try await f.send(.uninstall(provider), from: limited).error != nil)
+    let reply = try await f.send(.uninstall(provider), from: key)
+    if file == external { #expect(reply.error != nil) }
+    else { #expect(reply.installation?.finished == true) }
+  }
+  #expect(!FileManager.default.fileExists(atPath: directory.path))
+  #expect(FileManager.default.fileExists(atPath: external.path))
+  let restarted = try Runtime(root: f.root, providerDirectory: f.root)
+  #expect(await restarted.installedClients().isEmpty)
+  #expect(await restarted.settings(provider).active == account.id)
+}
+
+@Test func uninstallLocalNpmClient() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  let key = RuntimeIdentity()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  _ = try f.client("npm", #"""
+    test "$(cd "$(dirname "$4")" && pwd -P)" = "$(pwd -P)" || exit 2
+    case "$*" in
+    "install --global --prefix "*"/.local "*"@openai/codex@latest")
+        mkdir -p .local/bin .local/lib/node_modules/@openai/codex
+        echo '{"name":"@openai/codex","version":"1.0.0"}' > .local/lib/node_modules/@openai/codex/package.json
+        printf '#!/bin/sh\nwhile read -r line; do :; done\n' > .local/lib/node_modules/@openai/codex/cli.js
+        chmod 700 .local/lib/node_modules/@openai/codex/cli.js
+        ln -s ../lib/node_modules/@openai/codex/cli.js .local/bin/codex ;;
+    "uninstall --global --prefix "*"/.local "*"@openai/codex")
+        unlink .local/bin/codex ;;
+    *) exit 1 ;;
+    esac
+    """#)
+  func finish(_ command: RuntimeCommand) async throws {
+    let job = try #require(try await f.send(command, from: key).installation)
+    for _ in 0..<100 {
+      if let result = await f.runtime.installation, result.id == job.id, result.finished {
+        #expect(result.error == nil)
+        return
+      }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw RuntimeFailure("Timed out waiting for npm")
+  }
+  try await finish(.install(.codex))
+  #expect(await f.runtime.installedClients().first?.canUninstall == true)
+  let run = try await f.start(try await f.agent(.codex))
+  #expect(try await f.send(.uninstall(.codex), from: key).error != nil)
+  _ = try await f.send(.interrupt(run), from: key)
+  try await finish(.uninstall(.codex))
+  #expect(await f.runtime.installedClients().isEmpty)
+}
+
+@Test(arguments: ["opencode", "opencode-v2"])
+func installOpenCodeFromCurrentRegistry(id: String) throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  // No npm, curl or legacy registry entry on this host.
+  _ = try f.client("rxcode-service", #"""
+    test "$1" = download-client || exit 1
+    case "$2" in
+    https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)
+        echo '{"agents":[{"id":"opencode","name":"OpenCode","version":"2.6.7","distribution":{"binary":{"linux-aarch64":{"archive":"https://example.org/arm.tar.gz","cmd":"./opencode","args":["acp"]},"linux-x86_64":{"archive":"https://example.org/x64.tar.gz","cmd":"./opencode","args":["acp"]}}}}]}' > "$3" ;;
+    https://example.org/*.tar.gz) echo "binary" > "$3" ;;
+    *) exit 1 ;;
+    esac
+    """#)
+  _ = try f.client("tar", #"""
+    test "$1" = --no-same-owner && test "$2" = -xf && test -f "$3" || exit 1
+    echo '#!/bin/sh' > opencode
+    """#)
+  let folder = f.root.appendingPathComponent("clients/" + UUID().uuidString)
+  let release = try ClientRegistry.install(id, version: "2.6.7", in: folder, tools: f.root)
+  #expect(release.executable.lastPathComponent == "opencode")
+  #expect(FileManager.default.isExecutableFile(atPath: release.executable.path))
+  #expect(release.arguments == ["acp"])
+}

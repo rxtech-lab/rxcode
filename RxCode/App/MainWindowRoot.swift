@@ -23,6 +23,7 @@ struct MainWindowRoot: View {
                     .modifier(WorkspaceBrowserHost(appState: appState, windowState: windowState))
                     .generatedVideoSheet(windowState)
                     .runtimeRepairTools()
+                    .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
                     .environment(appState)
                     .environment(windowState)
                     .localStudioSettingsSheet(windowState, appState: appState)

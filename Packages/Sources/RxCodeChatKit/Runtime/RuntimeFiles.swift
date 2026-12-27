@@ -50,7 +50,7 @@ struct RuntimeFiles: View {
             ToolbarItem {
                 Button("New File", systemImage: "plus") { editing = Entry(name: "") }
                     .disabled(
-                        RuntimeDirectory.shared.statuses[machine.id]?.permissions.contains(.modify) != true)
+                        RuntimeDirectory.shared.statuses[machine.id]?.allows(.modifyProjects) != true)
             }
             ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { revision = UUID() } }
         }
@@ -94,13 +94,13 @@ private struct RuntimeFileEditor: View {
                 if original.isEmpty { TextField("File name", text: $name) }
                 TextEditor(text: $content).font(.body.monospaced())
                     .disabled(
-                        !ready || busy || directory.statuses[machine.id]?.permissions.contains(.modify) != true)
+                        !ready || busy || directory.statuses[machine.id]?.allows(.modifyProjects) != true)
             }.padding()
                 .navigationTitle(original.isEmpty ? "New File" : original)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                     if !original.isEmpty, let revision,
-                        directory.statuses[machine.id]?.permissions.contains(.modify) == true
+                        directory.statuses[machine.id]?.allows(.modifyProjects) == true
                     {
                         ToolbarItem {
                             Menu {
@@ -129,7 +129,7 @@ private struct RuntimeFileEditor: View {
                                 .save(workspace.id, path: path + name, data: Data(content.utf8), revision: revision))
                         }.disabled(
                             !ready || busy || name.isEmpty || name.contains("/")
-                                || directory.statuses[machine.id]?.permissions.contains(.modify) != true)
+                                || directory.statuses[machine.id]?.allows(.modifyProjects) != true)
                     }
                 }
                 .sheet(isPresented: $renaming) {

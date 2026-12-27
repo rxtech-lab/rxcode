@@ -8,7 +8,7 @@ import TipKit
 struct RxCodeMobileApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private var state: MobileAppState { appDelegate.pairedState }
-    @State private var runtimeInvitation: RuntimePairingLink?
+    @State private var pairingURL: URL?
     @State private var cloud = MobileCloudState()
     @State private var windowState = WindowState()
     @State private var liveActivityCoordinator = MobileLiveActivityCoordinator()
@@ -28,7 +28,7 @@ struct RxCodeMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(pairingURL: $pairingURL)
                 .environmentObject(state)
                 .environment(cloud)
                 .task { await cloud.restore(); state.voicePush.refresh(state) }
@@ -42,7 +42,6 @@ struct RxCodeMobileApp: App {
                     liveActivityCoordinator.bind(state: state)
                     state.start()
                 }
-                .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
                 .onOpenURL { url in
                     handlePairingURL(url)
                 }
@@ -61,16 +60,8 @@ struct RxCodeMobileApp: App {
     }
 
     private func handlePairingURL(_ url: URL) {
-        if let invitation = RuntimePairingLink(url) {
-            MobileHaptics.buttonTap()
-            runtimeInvitation = invitation
-            return
-        }
-        guard Self.isPairingURL(url) else { return }
-        MobileHaptics.buttonTap()
-        Task {
-            await state.pair(from: url, displayName: UIDevice.current.name)
-        }
+        guard RuntimePairingLink(url) != nil || Self.isPairingURL(url) else { return }
+        pairingURL = url
     }
 
     private static func isPairingURL(_ url: URL) -> Bool {

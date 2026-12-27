@@ -143,7 +143,10 @@ final class RuntimeDirectory {
     private static let storage = "rxcode.executionMachines.v1"
     private(set) var machines: [ExecutionMachine] = []
     private(set) var statuses: [String: RuntimeStatus] = [:]
+    private(set) var statusErrors: [String: String] = [:]
     private(set) var routes: [String: String] = [:]
+    private(set) var agents: [String: [RuntimeAgent]] = [:]
+    @ObservationIgnored private var agentRevisions: [String: Int] = [:]
     @ObservationIgnored private var connections: [String: RuntimeConnection] = [:]
 
     private let defaults: UserDefaults
@@ -168,6 +171,7 @@ final class RuntimeDirectory {
             connection = try RuntimeConnection(machine: machine, key: identity(machine.id))
             connections[machine.id] = connection
         }
+        let revision = agentRevisions[machine.id, default: 0]
         let reply: RuntimeReply
         let route: String
         do { (reply, route) = try await connection.send(command) } catch {
@@ -186,11 +190,64 @@ final class RuntimeDirectory {
             throw URLError(failure.code, userInfo: [NSLocalizedDescriptionKey: message])
         }
         guard connections[machine.id] === connection else { throw CancellationError() }
+        if case .status = command {
+            try applyStatusReply(reply, on: machine, route: route)
+            return reply
+        }
         if let access = reply.gitAccess { throw GitAccessRequired(access: access) }
         if let error = reply.error { throw RuntimeFailure(error) }
         routes[machine.id] = route
-        if let status = reply.status { statuses[machine.id] = status }
+        if let status = reply.status { updateStatus(status, on: machine, route: route) }
+        // A list fetched before an edit must not overwrite the accepted change.
+        switch command {
+        case .agents where revision == agentRevisions[machine.id, default: 0]:
+            updateAgents(reply.agents ?? [], on: machine)
+        case .saveAgent(let agent):
+            let others = (agents[machine.id] ?? []).filter { $0.id != agent.id }
+            updateAgents(others + [agent], on: machine)
+        case .removeAgent(let id):
+            updateAgents((agents[machine.id] ?? []).filter { $0.id != id }, on: machine)
+        default: break
+        }
         return reply
+    }
+
+    /// A rejected status request can mean the pairing was revoked. A transport
+    /// failure alone leaves the directory available offline.
+    func applyStatusReply(_ reply: RuntimeReply, on machine: ExecutionMachine, route: String) throws {
+        guard let status = reply.status, reply.error == nil else {
+            let reason = reply.error ?? "Missing runtime status"
+            statusErrors[machine.id] = reason
+            statuses[machine.id] = nil
+            routes[machine.id] = nil
+            clearAgents(on: machine)
+            throw RuntimeFailure(reason)
+        }
+        updateStatus(status, on: machine, route: route)
+    }
+
+    private func clearAgents(on machine: ExecutionMachine) {
+        agentRevisions[machine.id, default: 0] += 1
+        agents[machine.id] = nil
+    }
+
+    func updateStatus(_ status: RuntimeStatus, on machine: ExecutionMachine, route: String) {
+        statusErrors[machine.id] = nil
+        statuses[machine.id] = status
+        routes[machine.id] = route
+        if !status.allows(.agents) { clearAgents(on: machine) }
+    }
+
+    func updateAgents(_ values: [RuntimeAgent], on machine: ExecutionMachine) {
+        guard statuses[machine.id]?.allows(.agents) == true else { return }
+        agentRevisions[machine.id, default: 0] += 1
+        agents[machine.id] = values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func refreshAgents(_ machine: ExecutionMachine) async throws {
+        try await refresh(machine)
+        guard statuses[machine.id]?.allows(.agents) == true else { return }
+        _ = try await request(.agents, on: machine)
     }
 
     func refresh(_ machine: ExecutionMachine) async throws {
@@ -240,6 +297,9 @@ final class RuntimeDirectory {
         #endif
         routes[machine.id] = nil
         statuses[machine.id] = nil
+        statusErrors[machine.id] = nil
+        agents[machine.id] = nil
+        agentRevisions[machine.id] = nil
         defaults.set(try JSONEncoder().encode(machines), forKey: Self.storage)
     }
 }

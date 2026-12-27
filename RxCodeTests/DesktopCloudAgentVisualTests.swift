@@ -1,5 +1,7 @@
 import AppKit
-import RxCodeChatKit
+import RuntimeProtocol
+import RxAgentManagement
+@testable import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 import XCTest
@@ -7,6 +9,96 @@ import XCTest
 
 @MainActor
 final class DesktopCloudAgentVisualTests: XCTestCase {
+    private var captureScreenshots = false
+
+    func testRemoteAgentCreationAndTeam() async throws {
+        captureScreenshots = true
+        let suite = "test.runtime.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let status = RuntimeStatus(
+            name: machine.name, system: "Linux", architecture: "arm64", version: "test", cores: 8, memory: 0,
+            uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [.codex, .claude, .acp("gemini-cli")],
+            permissions: [.status, .projects, .execute, .agents], lingers: nil,
+            capabilities: [.agents, .manageAgents, .agentProfiles, .conversations]
+        )
+        try directory.recordContact(with: machine, hostName: machine.name)
+        directory.updateStatus(status, on: machine, route: "Direct")
+        let runtime = AgentRuntimeSelection(directory: directory, machineID: machine.id)
+        let agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review builds.", provider: .codex, model: nil)
+        directory.updateAgents([agent], on: machine)
+        let contact = try XCTUnwrap(directory.contacts.first)
+        let presentation = DesktopCloudAgentSheetState()
+        var didEdit = false
+        let remote = DesktopRemoteAgent(contact: contact, select: { presentation.page = .remoteAgent(contact.id) },
+                                        edit: { didEdit = true })
+        remote.openChat()
+        XCTAssertEqual(presentation.page, .remoteAgent(contact.id))
+        remote.editAgent()
+        XCTAssertTrue(didEdit)
+        var restricted = status
+        restricted.capabilities = ["agents", "conversations"]
+        directory.updateStatus(restricted, on: machine, route: "Direct")
+        let restrictedContact = try XCTUnwrap(directory.contacts.first)
+        let readOnly = DesktopRemoteAgent(contact: restrictedContact, select: {}, edit: { XCTFail("Editing is unsupported") })
+        XCTAssertTrue(readOnly.enabled(.chat))
+        XCTAssertFalse(readOnly.supports(.editAgent))
+        readOnly.editAgent()
+        directory.updateStatus(status, on: machine, route: "Direct")
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DesktopCloudAgentFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let api = CloudAgentClient(baseURL: URL(string: "https://cloud-agent-fixture.example")!, session: session) { _ in "fixture" }
+        let cloud = DesktopCloudAgentDirectory()
+        cloud.setAccount("fixture-account", api: api)
+        await cloud.refresh()
+        XCTAssertNil(cloud.error)
+        let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        state.agentProfiles = [AgentProfile(name: "Planner", instructions: "Plan workspace tasks.")]
+        presentation.page = .team
+        let content = HStack(spacing: 0) {
+            AgentHubSidebar(
+                page: Bindable(presentation).page, onNew: { presentation.isPresented = true }, onNewCloud: {},
+                onNewCloudGroup: {}, onGroup: { _ in }, localAgent: { $0.managedAgent() }, onRemoteAccess: {},
+                cloud: cloud, onSelectCloud: { _ in }, cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in },
+                groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) }, remoteAgents: [remote]
+            )
+            .frame(width: 272)
+            Rectangle().fill(ClaudeTheme.divider).frame(width: 1)
+            AgentTeamOverview(
+                sidebarVisible: .constant(true), onSelect: { _ in }, onNew: { presentation.isPresented = true },
+                cloud: cloud, onNewCloud: {}, onNewGroup: {}, onSignIn: {}, onSelectCloud: { _ in },
+                cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in }, onSelectGroup: { _ in },
+                localAgent: { $0.managedAgent() }, groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) },
+                remoteAgents: [remote]
+            )
+        }
+        .frame(width: 1240, height: 750)
+        .background(ClaudeTheme.background)
+        .sheet(isPresented: Bindable(presentation).isPresented) {
+            AgentProfileEditor(profile: AgentProfile(name: "Scout"), runtime: runtime)
+        }
+        .environment(state)
+        .environment(WindowState())
+        let host = NSHostingController(rootView: content)
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        try attachScreenshot(of: host.view, named: "macOS Remote Agents")
+        try await checkSheet(in: window, presentation: presentation, named: "macOS New Remote Agent",
+                             minimumSize: NSSize(width: 820, height: 600))
+        XCTAssertTrue(runtime.canSave)
+    }
+
     func testSharedAgentComposerAndLocalMailbox() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DesktopCloudAgentFixtureProtocol.self]
@@ -415,7 +507,8 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
 
     private func attachScreenshot(of view: NSView, named name: String) throws {
         let exportDir = ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOT_DIR"]
-        guard ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOTS"] == "1" || exportDir != nil else { return }
+        guard captureScreenshots || ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOTS"] == "1"
+                || exportDir != nil else { return }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))

@@ -153,15 +153,19 @@ public struct RuntimeStatus: Codable, Sendable {
     public let models: [RuntimeModelCatalog]?
     /// Absent on runtimes that always run agents directly on the server.
     public let isolation: RuntimeIsolation?
+    /// String IDs let older clients ignore newly advertised features. An explicit
+    /// empty set means no features, while a missing set denotes a legacy runtime.
+    public var capabilities: Set<String>?
+    public var agentAutomation: Bool?
     /// Whether a paired device can invite others. Absent on runtimes that only
     /// invite from the terminal, which can't decode `RuntimeCommand.invite`.
-    public var agentAutomation: Bool?
     public let invites: Bool?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
         permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil,
-        models: [RuntimeModelCatalog]? = nil, isolation: RuntimeIsolation? = nil, invites: Bool? = nil
+        models: [RuntimeModelCatalog]? = nil, isolation: RuntimeIsolation? = nil, invites: Bool? = nil,
+        capabilities: Set<RuntimeCapability>? = nil
     ) {
         self.name = name
         self.system = system
@@ -181,6 +185,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.models = models
         self.isolation = isolation
         self.invites = invites
+        self.capabilities = capabilities.map { Set($0.map(\.rawValue)) }
     }
 }
 

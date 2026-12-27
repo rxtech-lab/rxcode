@@ -15,6 +15,7 @@ struct AgentHubView: View {
     @SceneStorage("agentHubSidebarVisible") private var showsSidebar = true
     @State private var page: AgentHubPage = .team
     @State private var draft: AgentProfile?
+    @State private var editingRemote: RemoteAgentContact?
     @State private var deleting: AgentProfile?
     @State private var archiving: CloudAgentContact?
     @State private var deletingGroup: CloudConversation?
@@ -54,6 +55,13 @@ struct AgentHubView: View {
 
     private var cloudAccountID: String? { state.isSignedIn ? state.rxUser?.id : nil }
     private var cloudAPI: CloudAgentClient? { cloud.accountID == cloudAccountID ? cloud.api : nil }
+
+    private var remoteAgents: [DesktopRemoteAgent] {
+        RemoteAgents.contacts.map { contact in
+            DesktopRemoteAgent(contact: contact, select: { selectPage(.remoteAgent(contact.id)) },
+                               edit: { editingRemote = contact })
+        }
+    }
 
     private var selection: Binding<AgentHubPage> {
         Binding(
@@ -103,7 +111,8 @@ struct AgentHubView: View {
                     onSelectCloud: openCloudConversation,
                     cloudAgent: managedAgent,
                     onRetryAvatar: retryAvatar,
-                    groupActions: groupActions
+                    groupActions: groupActions,
+                    remoteAgents: remoteAgents
                 )
                 .frame(width: 272)
                 .transition(.move(edge: .leading))
@@ -114,6 +123,7 @@ struct AgentHubView: View {
                 .background(ClaudeTheme.background)
         }
         .clipped()
+        .runtimeAgentUpdates()
         .onAppear {
             if window.agentHubEntryRequested {
                 restoreEntryPage()
@@ -127,6 +137,10 @@ struct AgentHubView: View {
         .onChange(of: window.currentSessionId) { _, _ in syncPageWithWindow() }
         .onChange(of: state.agentProfiles.map(\.id)) { _, ids in
             if case .agent(let id) = page, !ids.contains(id) { page = .team }
+        }
+        .onChange(of: RemoteAgents.contacts.map(\.id)) { _, ids in
+            if case .remoteAgent(let id) = page, !ids.contains(id) { page = .team }
+            if let editingRemote, !ids.contains(editingRemote.id) { self.editingRemote = nil }
         }
         .onChange(of: selection.wrappedValue) { _, destination in
             if destination == .team, cloudAPI != nil {
@@ -156,7 +170,10 @@ struct AgentHubView: View {
                 await cloud.refresh()
             }
         }
-        .sheet(item: $draft) { profile in AgentProfileEditor(profile: profile) }
+        .sheet(item: $draft) { profile in
+            AgentProfileEditor(profile: profile, onRemoteCreated: { selectPage(.remoteAgent($0.id)) })
+        }
+        .sheet(item: $editingRemote) { contact in RemoteAgentEditor(contact: contact) }
         .sheet(isPresented: $showsRemoteAccess) { AgentRemoteAccessView() }
         .sheet(item: $projectGroupSheet) { target in
             ProjectGroupView(projectID: target.projectID, projects: state.projects,
@@ -211,8 +228,24 @@ struct AgentHubView: View {
                 onRetryAvatar: retryAvatar,
                 onSelectGroup: { selectPage(.cloudConversation($0.id)) },
                 localAgent: managedAgent,
-                groupActions: groupActions
+                groupActions: groupActions,
+                remoteAgents: remoteAgents
             )
+        case .remoteAgent(let id):
+            if let agent = remoteAgents.first(where: { $0.contact.id == id }) {
+                VStack(spacing: 0) {
+                    DesktopAgentHeader(agent: agent, sidebarVisible: $showsSidebar, subtitle: agent.contact.subtitle,
+                                       pose: .idle, tint: agent.contact.tint) {
+                        DesktopRemoteTag()
+                    }
+                    ClaudeThemeDivider()
+                    NavigationStack { RemoteAgentConversation(contact: agent.contact) }
+                }
+                .id(id)
+            } else {
+                ContentUnavailableView("Agent Not Found", systemImage: "person.crop.circle.badge.questionmark")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         case .cloudConversation(let id):
             if let api = cloudAPI, let conversation = cloud.conversation(id) {
                 AgentWorkspaceConversationView(
@@ -427,11 +460,13 @@ struct AgentHubView: View {
 
     private func restoreEntryPage() {
         guard window.agentHubEntryRequested, state.agentHubLoaded || AppSupport.isUnitTesting else { return }
-        if state.agentProfiles.isEmpty && !state.isSignedIn {
+        let saved = state.workspaceDefaults.string(for: Self.lastOpenedAgentKey)
+        if state.agentProfiles.isEmpty && !state.isSignedIn && RemoteAgents.machines.isEmpty {
             selectPage(.conversations)
-        } else if let saved = state.workspaceDefaults.string(for: Self.lastOpenedAgentKey),
-                  let id = UUID(uuidString: saved), state.agentProfile(id: id) != nil {
+        } else if let saved, let id = UUID(uuidString: saved), state.agentProfile(id: id) != nil {
             selectPage(.agent(id))
+        } else if let saved, RemoteAgents.contacts.contains(where: { $0.id == saved }) {
+            selectPage(.remoteAgent(saved))
         } else {
             selectPage(.team)
         }
@@ -452,6 +487,8 @@ struct AgentHubView: View {
         page = destination
         if case .agent(let id) = destination {
             state.workspaceDefaults.set(id.uuidString, for: Self.lastOpenedAgentKey)
+        } else if case .remoteAgent(let id) = destination {
+            state.workspaceDefaults.set(id, for: Self.lastOpenedAgentKey)
         }
     }
 
@@ -488,9 +525,31 @@ enum AgentHubPage: Hashable {
     case team
     case conversations
     case agent(UUID)
+    case remoteAgent(String)
     case cloudConversation(String)
     case schedules
     case sandboxes
+}
+
+/// The same actions drive the sidebar, Team cards, and conversation header.
+@MainActor
+struct DesktopRemoteAgent: AgentInterface {
+    let contact: RemoteAgentContact
+    let select: AgentOperations.Handler
+    let operations: AgentOperations
+    var id: AgentKey { avatar.cacheKey }
+    var avatar: any AgentAvatar { contact.avatar }
+    var name: String { contact.name }
+    var capacities: [AgentCapacity] { [.chat, .editAgent].filter { operations.supports($0) } }
+
+    init(contact: RemoteAgentContact, select: @escaping AgentOperations.Handler, edit: @escaping AgentOperations.Handler) {
+        self.contact = contact
+        self.select = select
+        var actions = AgentOperations()
+        if contact.canChat { actions.register(.chat, perform: select) }
+        if contact.canEdit { actions.register(.editAgent, perform: edit) }
+        operations = actions
+    }
 }
 
 enum AgentHubLayout {

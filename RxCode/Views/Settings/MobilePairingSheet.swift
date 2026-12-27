@@ -178,8 +178,8 @@ struct PairingSheet: View {
             Text("Scan this code")
                 .font(.title2.bold())
             VStack(spacing: 4) {
-                Text("In RxCode, tap Scan QR Code.")
-                Text("On iPhone or iPad, go to Agents → \(Image(systemName: "desktopcomputer")) → Pair a Mac first.")
+                Text("Scan with Camera on your iPhone or iPad.")
+                Text("Or open Agents → \(Image(systemName: "desktopcomputer")) → Pair Runtime in RxCode.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

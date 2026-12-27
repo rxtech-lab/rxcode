@@ -8,6 +8,7 @@ struct FlowcyAgentView: View {
     enum Destination: Hashable {
         case conversation(CloudConversation)
         case earlier(UUID)
+        case remote(String)
     }
 
     private enum Creation: String, Identifiable {
@@ -18,14 +19,23 @@ struct FlowcyAgentView: View {
     @Environment(FlowcyAgentState.self) private var agent
     @Environment(\.scenePhase) private var scenePhase
     let macAgents: [MobileAssistantPicker.Item]
+    let remoteAgents: [RemoteAgentContact]
     let desktopName: String?
     let onSelectMac: (UUID) -> Void
-    let onNewMac: () -> Void
+    let onNewAgent: () -> Void
     let onOpen: (Destination) -> Void
 
     private var matchingMacAgents: [MobileAssistantPicker.Item] {
         macAgents.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
     }
+
+    private var matchingRemoteAgents: [RemoteAgentContact] {
+        remoteAgents.filter {
+            query.isEmpty || $0.name.localizedStandardContains(query) || $0.machineName.localizedStandardContains(query)
+        }
+    }
+
+    private var hasRuntime: Bool { desktopName != nil || !RemoteAgents.machines.isEmpty }
 
     @State private var creation: Creation?
     @State private var afterCreation: (() -> Void)?
@@ -58,9 +68,11 @@ struct FlowcyAgentView: View {
 
     var body: some View {
         Group {
-            if macAgents.isEmpty && agent.cloudContacts.isEmpty && agent.cloudGroups.isEmpty && agent.earlierChats.isEmpty {
+            if macAgents.isEmpty && remoteAgents.isEmpty && agent.cloudContacts.isEmpty
+                && agent.cloudGroups.isEmpty && agent.earlierChats.isEmpty {
                 emptyDirectory
-            } else if matchingMacAgents.isEmpty && contacts.isEmpty && groups.isEmpty && earlierChats.isEmpty {
+            } else if matchingMacAgents.isEmpty && matchingRemoteAgents.isEmpty && contacts.isEmpty
+                && groups.isEmpty && earlierChats.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
                 directory
@@ -75,12 +87,9 @@ struct FlowcyAgentView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("New Group Chat", systemImage: "person.3") { startCreation(.group) }
                     .disabled(agent.cloudContacts.isEmpty)
-                if desktopName != nil {
+                if hasRuntime {
                     Menu("New Agent", systemImage: "plus") {
-                        Button("New Mac Agent", systemImage: "desktopcomputer") {
-                            MobileHaptics.buttonTap()
-                            onNewMac()
-                        }
+                        newAgentButton
                         Button("New Cloud Agent", systemImage: "cloud") { startCreation(.agent) }
                             .accessibilityIdentifier("new-cloud-agent")
                     }
@@ -125,6 +134,15 @@ struct FlowcyAgentView: View {
         .flowcyCloudFeedback(action)
     }
 
+    private var newAgentButton: some View {
+        Button("New Agent", systemImage: "person.badge.plus") {
+            MobileHaptics.buttonTap()
+            search = ""
+            onNewAgent()
+        }
+        .accessibilityIdentifier("new-runtime-agent")
+    }
+
     @ViewBuilder
     private var emptyDirectory: some View {
         if agent.cloudDirectoryLoading {
@@ -143,6 +161,7 @@ struct FlowcyAgentView: View {
             } description: {
                 Text("Create an agent to start a conversation.")
             } actions: {
+                if hasRuntime { newAgentButton }
                 Button("New Cloud Agent") { startCreation(.agent) }
             }
         }
@@ -158,10 +177,13 @@ struct FlowcyAgentView: View {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if !matchingMacAgents.isEmpty || !contacts.isEmpty {
+            if !matchingMacAgents.isEmpty || !matchingRemoteAgents.isEmpty || !contacts.isEmpty {
                 Section {
                     ForEach(matchingMacAgents) { item in
                         MacAgentRow(item: item, desktopName: desktopName, onSelect: onSelectMac)
+                    }
+                    ForEach(matchingRemoteAgents) { contact in
+                        RemoteAgentRow(contact: contact, onOpen: onOpen)
                     }
                     ForEach(contacts) { contact in
                         HStack {
@@ -236,7 +258,30 @@ struct FlowcyAgentView: View {
         }
         .listStyle(.insetGrouped)
         .accessibilityIdentifier("assistant-picker-list")
-        .refreshable { await agent.loadCloudDirectory() }
+        .refreshable {
+            async let remote: Void = RemoteAgents.refreshContacts()
+            await agent.loadCloudDirectory()
+            await remote
+        }
+    }
+
+    struct RemoteAgentRow: View {
+        let contact: RemoteAgentContact
+        let onOpen: (Destination) -> Void
+
+        var body: some View {
+            Button {
+                MobileHaptics.buttonTap()
+                onOpen(.remote(contact.id))
+            } label: {
+                MobileAgentDirectoryRow(name: contact.name, origin: "Remote", subtitle: contact.subtitle) {
+                    RemoteAgentAvatar(contact: contact, size: 44)
+                } trailing: { EmptyView() } detail: { EmptyView() }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("remote-agent-\(contact.id)")
+        }
     }
 
     /// Keep prefetched history local to the visible row. Only opening a chat

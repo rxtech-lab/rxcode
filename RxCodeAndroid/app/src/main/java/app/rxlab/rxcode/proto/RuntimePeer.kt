@@ -13,7 +13,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.abs
 
-private const val LINK_PREFIX = "https://www.flowcy.dev/pair/runtime#"
+private const val LINK_PREFIX = "https://code.rxlab.app/pair#runtime="
+private const val LEGACY_LINK_PREFIX = "https://www.flowcy.dev/pair/runtime#"
 private fun now() = System.currentTimeMillis() / 1000.0 - 978307200.0
 private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
 private fun UUID.wire() = toString().uppercase(Locale.ROOT)
@@ -29,9 +30,14 @@ class RuntimeInvitation private constructor(
 ) {
     companion object {
         fun parse(link: String): RuntimeInvitation {
-            require(link.length < 4096 && link.startsWith(LINK_PREFIX))
+            require(link.length < 4096)
+            val payload = when {
+                link.startsWith(LINK_PREFIX) -> link.removePrefix(LINK_PREFIX)
+                link.startsWith(LEGACY_LINK_PREFIX) -> link.removePrefix(LEGACY_LINK_PREFIX)
+                else -> throw IllegalArgumentException("Invalid runtime link")
+            }
             val token = Json.parseToJsonElement(
-                Base64.getUrlDecoder().decode(link.substringAfter('#')).decodeToString()
+                Base64.getUrlDecoder().decode(payload).decodeToString()
             ).jsonObject
             val runtime = token.string("runtime").also(::checkKey)
             val direct = token["direct"]?.jsonPrimitive?.content?.let(::URI)

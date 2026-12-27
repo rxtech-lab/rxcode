@@ -97,6 +97,11 @@ public struct RuntimeIdentity: Sendable {
 }
 
 public struct RuntimeInvitation: Codable, Sendable {
+    // Use the same Universal Link as Mac pairing. Keep the secret in the
+    // fragment so it never travels to the website if the app isn't installed.
+    private static let prefix = "https://code.rxlab.app/pair#runtime="
+    private static let legacyPrefix = "https://www.flowcy.dev/pair/runtime#"
+
     public let id: UUID
     public let runtime: String
     public let direct: URL?
@@ -116,14 +121,19 @@ public struct RuntimeInvitation: Codable, Sendable {
     public func link() throws -> String {
         let token = try JSONEncoder().encode(self).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")
-        return "https://www.flowcy.dev/pair/runtime#" + token
+        return Self.prefix + token
+    }
+
+    public static func isLink(_ link: String) -> Bool {
+        link.utf8.count < 4096 && (link.hasPrefix(prefix) || link.hasPrefix(legacyPrefix))
     }
 
     public static func parse(_ link: String) throws -> Self {
-        let prefix = "https://www.flowcy.dev/pair/runtime#"
-        guard link.hasPrefix(prefix), link.count < 4096,
+        guard isLink(link) else { throw RuntimeFailure("Invalid runtime link") }
+        let start = link.hasPrefix(prefix) ? prefix.count : legacyPrefix.count
+        guard
             let data = Data(
-                base64Encoded: link.dropFirst(prefix.count).replacingOccurrences(of: "_", with: "/")
+                base64Encoded: link.dropFirst(start).replacingOccurrences(of: "_", with: "/")
                     .replacingOccurrences(of: "-", with: "+"))
         else { throw RuntimeFailure("Invalid runtime link") }
         let invitation = try JSONDecoder().decode(Self.self, from: data)

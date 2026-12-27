@@ -1317,6 +1317,7 @@
       }
     },
     "%lld custom Git source%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3111,6 +3112,7 @@
 
     },
     "Add a skill catalog from a GitHub repository" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3346,6 +3348,7 @@
       }
     },
     "Add Git Source" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3403,9 +3406,6 @@
 
     },
     "Add Local Tag…" : {
-
-    },
-    "Add Manually…" : {
 
     },
     "Add MCP Server" : {
@@ -4082,6 +4082,7 @@
 
     },
     "Agent Availability" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -4219,9 +4220,6 @@
 
     },
     "Agents" : {
-
-    },
-    "Agents ask teammates for help on their own when the work fits a teammate better. You can also ask in chat, for example “Ask Researcher to compare these options.”" : {
 
     },
     "Agents check your calendar before calling." : {
@@ -5586,9 +5584,6 @@
     "Authenticate…" : {
 
     },
-    "Authentication" : {
-
-    },
     "Authentication Code" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6613,9 +6608,6 @@
     "Browse Marketplace" : {
 
     },
-    "Browse Marketplace…" : {
-
-    },
     "Browse parent tasks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7448,9 +7440,6 @@
       }
     },
     "Choose a remote and push options" : {
-
-    },
-    "Choose a server to view its details and install it." : {
 
     },
     "Choose a setup agent in the studio's Engine & Setup settings first. RxCode's local agent can't read model cards." : {
@@ -8460,9 +8449,6 @@
           }
         }
       }
-    },
-    "Cloud Agent" : {
-
     },
     "Cloud Agents" : {
 
@@ -10011,6 +9997,9 @@
     "Could not restore this conversation" : {
 
     },
+    "Could Not Save Agent" : {
+
+    },
     "Could not save card" : {
 
     },
@@ -10071,9 +10060,6 @@
     "Couldn’t initialize Git" : {
 
     },
-    "Couldn’t Install Server" : {
-
-    },
     "Couldn’t list ignored files" : {
 
     },
@@ -10081,9 +10067,6 @@
 
     },
     "Couldn’t Load Images" : {
-
-    },
-    "Couldn’t Load Marketplace" : {
 
     },
     "Couldn’t Load Output" : {
@@ -10318,7 +10301,7 @@
         }
       }
     },
-    "Create a second agent so they can work together." : {
+    "Create a second agent on this Mac to enable collaboration." : {
 
     },
     "Create a stopped container using the new image defaults. The original stays intact for rollback." : {
@@ -10875,9 +10858,6 @@
           }
         }
       }
-    },
-    "Credentials required" : {
-
     },
     "Credentials saved" : {
 
@@ -17596,9 +17576,6 @@
         }
       }
     },
-    "In RxCode, tap Scan QR Code." : {
-
-    },
     "In the cloud. Open it in a folder on this Mac to see and run its tasks." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -18240,6 +18217,7 @@
 
     },
     "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -18289,6 +18267,7 @@
 
     },
     "Installing..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18990,9 +18969,6 @@
         }
       }
     },
-    "Launch command" : {
-
-    },
     "Layout" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19486,6 +19462,7 @@
 
     },
     "Loading catalog..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19696,12 +19673,6 @@
     "Loading rules…" : {
 
     },
-    "Loading server details…" : {
-
-    },
-    "Loading servers…" : {
-
-    },
     "Loading sign-in methods…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19791,7 +19762,7 @@
     "Local agent" : {
 
     },
-    "Local Agent" : {
+    "Local agents can ask each other for help. You can also ask an agent to delegate work in chat." : {
 
     },
     "Local branch" : {
@@ -20672,9 +20643,6 @@
           }
         }
       }
-    },
-    "MCP Marketplace" : {
-
     },
     "MCP Server" : {
       "localizations" : {
@@ -22093,9 +22061,6 @@
         }
       }
     },
-    "New Workspace Agent" : {
-
-    },
     "New worktree" : {
       "localizations" : {
         "zh-Hans" : {
@@ -22429,6 +22394,7 @@
 
     },
     "No custom Git sources" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -22878,9 +22844,6 @@
           }
         }
       }
-    },
-    "No matching servers" : {
-
     },
     "No matching stories" : {
       "localizations" : {
@@ -23428,6 +23391,7 @@
       }
     },
     "No results found" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23542,9 +23506,6 @@
           }
         }
       }
-    },
-    "No servers available" : {
-
     },
     "No setup steps" : {
 
@@ -24349,9 +24310,6 @@
     "Nullable" : {
 
     },
-    "OAuth" : {
-
-    },
     "OAuth client ID (optional)" : {
 
     },
@@ -24430,9 +24388,6 @@
           }
         }
       }
-    },
-    "On iPhone or iPad, go to Agents → %@ → Pair a Mac first." : {
-
     },
     "On the same network, your devices can skip the relay server." : {
 
@@ -25272,6 +25227,9 @@
           }
         }
       }
+    },
+    "Or open Agents → %@ → Pair Runtime in RxCode." : {
+
     },
     "Organization" : {
 
@@ -27863,9 +27821,6 @@
           }
         }
       }
-    },
-    "Refreshing catalog..." : {
-
     },
     "Refreshing tools…" : {
 
@@ -30624,6 +30579,9 @@
     "Saving .gitignore…" : {
 
     },
+    "Saving agent…" : {
+
+    },
     "Saving and probing…" : {
       "localizations" : {
         "ko" : {
@@ -30702,6 +30660,9 @@
 
     },
     "Scan this code" : {
+
+    },
+    "Scan with Camera on your iPhone or iPad." : {
 
     },
     "Scan with the RxCode app on your iPhone or iPad." : {
@@ -30986,12 +30947,6 @@
         }
       }
     },
-    "Screenshot unavailable" : {
-
-    },
-    "Screenshots" : {
-
-    },
     "Script" : {
       "localizations" : {
         "ko" : {
@@ -31192,9 +31147,6 @@
     "Search keys" : {
 
     },
-    "Search MCP servers" : {
-
-    },
     "Search memory" : {
       "localizations" : {
         "ko" : {
@@ -31299,6 +31251,7 @@
 
     },
     "Search skills..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31672,9 +31625,6 @@
       }
     },
     "Select an element, then right-click to comment or refine" : {
-
-    },
-    "Select an MCP server" : {
 
     },
     "Select at least two agents" : {
@@ -32151,9 +32101,6 @@
     "Server address" : {
 
     },
-    "Server details" : {
-
-    },
     "Server disabled" : {
 
     },
@@ -32169,9 +32116,6 @@
           }
         }
       }
-    },
-    "Server URL" : {
-
     },
     "Server version" : {
 
@@ -33924,6 +33868,7 @@
       }
     },
     "Skill Marketplace" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39537,9 +39482,6 @@
     "WebKit could not verify %lld cookies with their original attributes." : {
 
     },
-    "Website" : {
-
-    },
     "Week" : {
       "localizations" : {
         "zh-Hans" : {
@@ -39990,9 +39932,6 @@
 
     },
     "Workspace & Project Scope" : {
-
-    },
-    "Workspace Agent" : {
 
     },
     "Workspace Default (%@)" : {

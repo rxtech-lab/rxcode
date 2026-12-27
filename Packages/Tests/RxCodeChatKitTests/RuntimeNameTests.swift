@@ -32,6 +32,54 @@ import Testing
 
 #if os(macOS)
 import SwiftUI
+import RxMobileVoice
+
+#if DEBUG
+@MainActor @Test func runtimeVoiceTurn() async throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
+    let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: "gpt-5.4")
+    var parent = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, prompt: "Hi"))
+    parent.phase = .completed
+    parent.session = "test"
+    var turns = [parent]
+    let speech = ComposerSpeechRecognizer()
+    speech.simulatedTranscript = "Check the build"
+    let call = RuntimeVoiceCall(machine: machine, agent: agent, workspace: nil,
+        timeline: Binding(get: { turns }, set: { turns = $0 }), speech: speech) { submission, destination in
+        #expect(destination.id == machine.id)
+        #expect(submission.prompt == "Check the build")
+        #expect(submission.agent == agent.id)
+        #expect(submission.parent == parent.id)
+        #expect(submission.model == agent.model)
+        return RuntimeRun(submission: submission)
+    }
+    try await capture(call, size: CGSize(width: 600, height: 620), name: "runtime-call",
+                      delay: .milliseconds(2400))
+    #expect(turns.count == 2)
+}
+#endif
+
+@MainActor @Test func runtimePersonalAgentViews() async throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
+    var status = RuntimeStatus(name: machine.name, system: "Linux", architecture: "arm64", version: "0.1.8",
+        cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0,
+        installed: [.codex, .claude, .acp("antigravity")], permissions: Set(RuntimePermission.allCases), lingers: true)
+    status.agentAutomation = true
+    let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes and flag release risks.",
+        provider: .acp("antigravity"), model: nil)
+    try await capture(RuntimeProfileEditor(machine: machine, original: agent, status: status) { _ in },
+        size: CGSize(width: 620, height: 700), name: "runtime-profile")
+    try await capture(RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
+        rule: .init(agent: agent.id, trigger: .daily, prompt: "Summarize open issues and prioritize blockers.")) { _ in },
+        size: CGSize(width: 620, height: 640), name: "runtime-schedule")
+    var chat = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, prompt: "Hi"))
+    chat.phase = .completed
+    chat.session = "chat"
+    var background = chat
+    background.automationID = UUID()
+    #expect(MachineAgents.latest(agent, runs: [chat, background])?.automationID == nil)
+    #expect(MachineAgents.latest(agent, runs: [background]) == nil)
+}
 
 @MainActor @Test func runtimeNameViews() async throws {
     var machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "ubuntu-01")
@@ -57,7 +105,35 @@ import SwiftUI
         name: "isolation-image")
 }
 
-@MainActor private func capture(_ view: some View, size: CGSize, name: String) async throws {
+@MainActor @Test func localRuntimeDeploymentViews() async throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build server",
+                                   sshHost: "build.example", sshUser: "ubuntu")
+    let overview = NavigationStack {
+        MachineOverview(machine: machine, status: nil, route: nil, repair: {}, deploy: {})
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") {} } }
+    }
+    try await capture(overview, size: CGSize(width: 620, height: 580), name: "local-runtime-overview")
+
+    func show(_ archive: LocalRuntimeArchive?) async throws {
+        let server = RuntimeSSHSetup.ServerInfo(architecture: archive?.architecture ?? "arm64", version: RuntimeDistribution.preview)
+        let view = NavigationStack {
+            LocalRuntimeDeployment(address: "ubuntu@build.example", server: server, deploy: { _ in
+                Issue.record("Deployment must require confirmation")
+            }, archive: archive)
+            .navigationTitle("Deploy Local Build")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} } }
+        }
+        try await capture(view, size: CGSize(width: 640, height: 560),
+                          name: archive == nil ? "local-runtime-choose" : "local-runtime-review")
+    }
+    try await show(nil)
+    if let path = ProcessInfo.processInfo.environment["RXCODE_TEST_RUNTIME_ARCHIVE"] {
+        let archive = try await LocalRuntimeArchive.read(URL(filePath: path))
+        try await show(archive)
+    }
+}
+
+@MainActor private func capture(_ view: some View, size: CGSize, name: String, delay: Duration = .milliseconds(450)) async throws {
     let host = NSHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
         view.frame(width: size.width, height: size.height)
     })
@@ -66,7 +142,7 @@ import SwiftUI
     window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
     window.orderFront(nil)
     defer { window.orderOut(nil) }
-    try await Task.sleep(for: .milliseconds(450))
+    try await Task.sleep(for: delay)
     let sheet = try #require(window.attachedSheet)
     #expect(sheet.frame.width <= size.width)
     if let path = ProcessInfo.processInfo.environment["RXCODE_RUNTIME_CAPTURE"] {

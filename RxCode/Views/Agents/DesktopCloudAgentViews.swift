@@ -29,23 +29,31 @@ struct DesktopCloudAgentAvatar: View {
 struct DesktopCloudTag: View {
     var body: some View {
         Label("Cloud", systemImage: "cloud")
-            .font(.system(size: ClaudeTheme.size(10), weight: .medium))
-            .foregroundStyle(ClaudeTheme.accentText)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(ClaudeTheme.accent.opacity(0.12), in: .capsule)
-            .fixedSize()
+            .desktopAgentTag()
+    }
+}
+
+struct DesktopRemoteTag: View {
+    var body: some View {
+        Label("Remote", systemImage: "server.rack")
+            .desktopAgentTag()
     }
 }
 
 struct DesktopLocalTag: View {
     var body: some View {
         Label("Local", systemImage: "desktopcomputer")
-            .font(.system(size: ClaudeTheme.size(10), weight: .medium))
-            .foregroundStyle(ClaudeTheme.textSecondary)
+            .desktopAgentTag(foreground: ClaudeTheme.textSecondary, background: ClaudeTheme.textSecondary)
+    }
+}
+
+private extension View {
+    func desktopAgentTag(foreground: Color? = nil, background: Color? = nil) -> some View {
+        font(.system(size: ClaudeTheme.size(10), weight: .medium))
+            .foregroundStyle(foreground ?? ClaudeTheme.accentText)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(ClaudeTheme.textSecondary.opacity(0.12), in: .capsule)
+            .background((background ?? ClaudeTheme.accent).opacity(0.12), in: .capsule)
             .fixedSize()
     }
 }

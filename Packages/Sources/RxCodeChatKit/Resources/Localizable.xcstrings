@@ -43,66 +43,6 @@
         }
       }
     },
-    "Approve on your Mac or in the terminal only if both codes match" : {
-
-    },
-    "Couldn’t pair a device" : {
-
-    },
-    "Creating a code…" : {
-
-    },
-    "Device paired" : {
-
-    },
-    "Does this code match?" : {
-
-    },
-    "Don’t Pair" : {
-
-    },
-    "In RxCode on your phone or tablet, choose Add Runtime → Pair Existing Runtime, then scan this code." : {
-
-    },
-    "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
-
-    },
-    "New code in %@" : {
-
-    },
-    "On a paired Mac, open the machine and choose Show QR Code, or run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust." : {
-
-    },
-    "Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on %@." : {
-
-    },
-    "Pair a Phone or Tablet" : {
-
-    },
-    "Pair Device" : {
-
-    },
-    "Pair with %@" : {
-
-    },
-    "Pairing QR code" : {
-
-    },
-    "Pairing…" : {
-
-    },
-    "Refresh code" : {
-
-    },
-    "Show QR Code…" : {
-
-    },
-    "Update the runtime to pair from this Mac" : {
-
-    },
-    "Works even when this Mac is off" : {
-
-    },
     "·" : {
       "localizations" : {
         "ko" : {
@@ -257,6 +197,12 @@
         }
       }
     },
+    "%@ installed" : {
+
+    },
+    "%@ is offline." : {
+
+    },
     "%@ is up to date" : {
 
     },
@@ -376,6 +322,16 @@
     },
     "%lld CPUs" : {
 
+    },
+    "%lld custom Git source%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld custom Git source%2$@"
+          }
+        }
+      }
     },
     "%lld failed" : {
 
@@ -727,9 +683,6 @@
     "A subagent is waiting to use your computer. Confirm to allow computer use for the rest of its session." : {
 
     },
-    "Absolute executable path, then one argument per line" : {
-
-    },
     "Accept + Auto" : {
       "localizations" : {
         "en" : {
@@ -934,6 +887,9 @@
     "Add a named agent in Agents to get started." : {
 
     },
+    "Add a skill catalog from a GitHub repository" : {
+
+    },
     "Add Account" : {
 
     },
@@ -967,6 +923,12 @@
           }
         }
       }
+    },
+    "Add Git Source" : {
+
+    },
+    "Add Manually…" : {
+
     },
     "Add MCP Server…" : {
 
@@ -1096,6 +1058,9 @@
         }
       }
     },
+    "Agent Actions" : {
+
+    },
     "Agent asked %d questions" : {
       "comment" : "Inline summary when the assistant invokes AskUserQuestion with multiple questions. %d is the number of questions.",
       "localizations" : {
@@ -1129,10 +1094,25 @@
         }
       }
     },
+    "Agent Availability" : {
+
+    },
+    "Agent deleted" : {
+
+    },
+    "Agent editing is unavailable on this runtime." : {
+
+    },
     "Agent Events" : {
 
     },
+    "Agent folder" : {
+
+    },
     "Agent model" : {
+
+    },
+    "Agent saved" : {
 
     },
     "Agent sent" : {
@@ -1356,13 +1336,22 @@
     "Approve and Run" : {
 
     },
+    "Approve on your Mac or in the terminal only if both codes match" : {
+
+    },
     "Apps" : {
 
     },
     "Ask a question to decide…" : {
 
     },
+    "Ask a runtime administrator to grant Agents access in Device Access." : {
+
+    },
     "Ask again with these options" : {
+
+    },
+    "Ask an administrator for Projects and Agents access on %@." : {
 
     },
     "Ask in Chat" : {
@@ -1372,6 +1361,9 @@
 
     },
     "Ask the owner of %@ for its fingerprint. Continue only if it matches this one." : {
+
+    },
+    "Ask the runtime administrator to link this project or choose another runtime." : {
 
     },
     "Ask this agent to build a live app, such as a Mac battery monitor." : {
@@ -1443,6 +1435,9 @@
 
     },
     "Audio Settings" : {
+
+    },
+    "Authenticate…" : {
 
     },
     "Authentication" : {
@@ -1522,6 +1517,9 @@
         }
       }
     },
+    "Behavior" : {
+
+    },
     "Benchmark Mode…" : {
 
     },
@@ -1532,6 +1530,12 @@
 
     },
     "Browse Flowcy Tools" : {
+
+    },
+    "Browse Marketplace…" : {
+
+    },
+    "Build" : {
 
     },
     "Built-in command names are ignored on import and are never exported." : {
@@ -1619,10 +1623,16 @@
     "Cached %@ tokens" : {
 
     },
+    "Call ended" : {
+
+    },
     "Callback: %@" : {
 
     },
     "Can't load %@" : {
+
+    },
+    "Can’t use this archive" : {
 
     },
     "Cancel" : {
@@ -1696,22 +1706,43 @@
     "Changes apply to this project's tasks, stories and saved views immediately." : {
 
     },
+    "Chat unavailable" : {
+
+    },
     "Check Again" : {
 
     },
     "Check for Updates" : {
 
     },
+    "Check the runtime, name and coding client." : {
+
+    },
     "Checking Docker…" : {
 
     },
+    "Checking the runtime archive…" : {
+
+    },
     "Checking…" : {
+
+    },
+    "Choose a connected runtime with a coding client and access to run projects." : {
+
+    },
+    "Choose a paired runtime." : {
+
+    },
+    "Choose a server to view its details and install it." : {
 
     },
     "Choose among %lld options" : {
 
     },
     "Choose an image with the tools your projects need. It must include Git and Node.js, and can’t be based on Alpine Linux. The next job downloads it." : {
+
+    },
+    "Choose Another File…" : {
 
     },
     "Choose File…" : {
@@ -1729,6 +1760,12 @@
     "Choose Plan Mode in the Add menu to draft and review an implementation plan." : {
 
     },
+    "Choose Runtime" : {
+
+    },
+    "Choose this runtime when creating an agent in the Agents tab." : {
+
+    },
     "Choose where to run “%@”. Review the prompt before sending. The board status stays unchanged." : {
 
     },
@@ -1738,7 +1775,13 @@
     "Clear" : {
 
     },
+    "Clear Search" : {
+
+    },
     "Click to preview" : {
+
+    },
+    "Client" : {
 
     },
     "Client ID" : {
@@ -1842,6 +1885,9 @@
 
     },
     "Coding agent" : {
+
+    },
+    "Coding agent on %@" : {
 
     },
     "Coding Agents" : {
@@ -2245,6 +2291,9 @@
     "Connection name" : {
 
     },
+    "Connection settings" : {
+
+    },
     "Connection works" : {
 
     },
@@ -2549,13 +2598,22 @@
     "Couldn't Generate Video" : {
 
     },
+    "Couldn’t Install Server" : {
+
+    },
     "Couldn’t load connections." : {
+
+    },
+    "Couldn’t Load Marketplace" : {
 
     },
     "Couldn't Make Audio" : {
 
     },
     "Couldn’t Open File" : {
+
+    },
+    "Couldn’t pair a device" : {
 
     },
     "Couldn't reach the current response — still queued, sends when it ends." : {
@@ -2650,10 +2708,16 @@
     "Create Webhook Token" : {
 
     },
+    "Creating a code…" : {
+
+    },
     "Creating group…" : {
 
     },
     "Creating token…" : {
+
+    },
+    "Credentials required" : {
 
     },
     "Cubism model · 11 layers · 8 motions" : {
@@ -2683,6 +2747,9 @@
           }
         }
       }
+    },
+    "Daily" : {
+
     },
     "Daily usage and session history visualization" : {
       "localizations" : {
@@ -2829,7 +2896,16 @@
         }
       }
     },
+    "Delete %@?" : {
+
+    },
     "Delete %lld Messages?" : {
+
+    },
+    "Delete Agent" : {
+
+    },
+    "Delete Agent…" : {
 
     },
     "Delete App" : {
@@ -2847,13 +2923,28 @@
     "Delete Generation…" : {
 
     },
+    "Delete hook?" : {
+
+    },
+    "Delete Hook…" : {
+
+    },
     "Delete Message?" : {
+
+    },
+    "Delete task?" : {
+
+    },
+    "Delete Task…" : {
 
     },
     "Delete Video from Disk?" : {
 
     },
     "Delete…" : {
+
+    },
+    "Deleted" : {
 
     },
     "Deleting Message…" : {
@@ -2872,6 +2963,24 @@
 
     },
     "Deny" : {
+
+    },
+    "Deploy and Restart" : {
+
+    },
+    "Deploy Local Build" : {
+
+    },
+    "Deploy Local Build…" : {
+
+    },
+    "Deploy to %@?" : {
+
+    },
+    "Deploy…" : {
+
+    },
+    "Deployment paused" : {
 
     },
     "Describe a new action in up to 32 letters, numbers, spaces or hyphens. Each name must be unique." : {
@@ -2936,6 +3045,9 @@
         }
       }
     },
+    "Destination" : {
+
+    },
     "Detail Description (optional)" : {
       "localizations" : {
         "en" : {
@@ -2984,6 +3096,9 @@
 
     },
     "Device Access" : {
+
+    },
+    "Device paired" : {
 
     },
     "Device Permissions" : {
@@ -3110,6 +3225,12 @@
     "Documentation" : {
 
     },
+    "Does this code match?" : {
+
+    },
+    "Don’t Pair" : {
+
+    },
     "Done" : {
 
     },
@@ -3229,7 +3350,13 @@
     "Earlier work may have started. Check for side effects before retrying." : {
 
     },
+    "Edit" : {
+
+    },
     "Edit Access" : {
+
+    },
+    "Edit Agent" : {
 
     },
     "Edit CLAUDE.md memory file" : {
@@ -3313,6 +3440,9 @@
           }
         }
       }
+    },
+    "Edit Hook" : {
+
     },
     "Edit Host" : {
 
@@ -3412,6 +3542,9 @@
           }
         }
       }
+    },
+    "Edit Task" : {
+
     },
     "Edit Text" : {
 
@@ -3531,6 +3664,9 @@
     "End attempt" : {
 
     },
+    "End Call" : {
+
+    },
     "End hour  %lld" : {
 
     },
@@ -3606,10 +3742,16 @@
         }
       }
     },
+    "Event" : {
+
+    },
     "Events" : {
 
     },
     "Events sent to this agent’s webhook URL." : {
+
+    },
+    "Executable path, then one argument per line" : {
 
     },
     "Execution and agent configuration can run programs as the Linux account. Grant these permissions only to trusted devices." : {
@@ -3801,6 +3943,9 @@
       }
     },
     "Exported Files" : {
+
+    },
+    "Facts and preferences" : {
 
     },
     "Failed" : {
@@ -4060,7 +4205,13 @@
     "Hidden Views" : {
 
     },
+    "Hooks" : {
+
+    },
     "Hostname" : {
+
+    },
+    "Hourly" : {
 
     },
     "How can I help you?" : {
@@ -4097,10 +4248,19 @@
     "HTTPS or SSH repository URL" : {
 
     },
+    "HTTPS server URL" : {
+
+    },
+    "HTTPS server URL for SSE" : {
+
+    },
     "I have a pairing link from my server." : {
 
     },
     "I have a server address and a password or key." : {
+
+    },
+    "Icon" : {
 
     },
     "id: optional unique identifier (UUID). Auto-generated on import if omitted." : {
@@ -4450,7 +4610,19 @@
         }
       }
     },
+    "Install %@?" : {
+
+    },
+    "Install a client in Coding Agents on this runtime first." : {
+
+    },
     "Install a coding agent on %@ to get started." : {
+
+    },
+    "Install a coding client on %@ first." : {
+
+    },
+    "Install a test archive from this Mac over SSH" : {
 
     },
     "Install Client" : {
@@ -4463,6 +4635,9 @@
 
     },
     "Install Latest Version…" : {
+
+    },
+    "Install on %@" : {
 
     },
     "Install Runtime" : {
@@ -4512,6 +4687,12 @@
     "Installed" : {
 
     },
+    "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+
+    },
+    "Installed version" : {
+
+    },
     "Installing %@…" : {
 
     },
@@ -4519,6 +4700,9 @@
 
     },
     "Instruction" : {
+
+    },
+    "Instructions" : {
 
     },
     "Interactive (Terminal)" : {
@@ -4667,6 +4851,12 @@
         }
       }
     },
+    "Invalid or expired invitation. Generate a new pairing code and try again." : {
+
+    },
+    "Invitation" : {
+
+    },
     "isInteractive: true runs the command in the interactive terminal." : {
       "localizations" : {
         "en" : {
@@ -4717,6 +4907,9 @@
         }
       }
     },
+    "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
+
+    },
     "Job Isolation" : {
 
     },
@@ -4748,7 +4941,7 @@
     "Jump between your messages" : {
 
     },
-    "Keep credentials in the runtime environment. Command arguments are visible to administrators." : {
+    "Keep credentials in the runtime environment. Server settings are visible to administrators." : {
 
     },
     "Keep Draft" : {
@@ -4781,6 +4974,9 @@
     "Last Page" : {
 
     },
+    "Launch command" : {
+
+    },
     "Leave blank to use your SSH settings or Mac username." : {
 
     },
@@ -4791,12 +4987,6 @@
 
     },
     "Link Existing Folder" : {
-
-    },
-    "Linux Runtime" : {
-
-    },
-    "Linux runtimes" : {
 
     },
     "Linux stops the runtime when you sign out. Turn on lingering to keep it running and start it at boot." : {
@@ -4826,6 +5016,9 @@
           }
         }
       }
+    },
+    "Listening…" : {
+
     },
     "Live2D model" : {
 
@@ -4861,6 +5054,9 @@
     "Loading agents…" : {
 
     },
+    "Loading catalog…" : {
+
+    },
     "Loading events…" : {
 
     },
@@ -4879,6 +5075,12 @@
     "Loading Sandboxes…" : {
 
     },
+    "Loading server details…" : {
+
+    },
+    "Loading servers…" : {
+
+    },
     "Loading tools…" : {
 
     },
@@ -4886,6 +5088,12 @@
 
     },
     "Local" : {
+
+    },
+    "Local Build" : {
+
+    },
+    "Local Runtime Build" : {
 
     },
     "localhost:%@" : {
@@ -5315,6 +5523,9 @@
     "Mini App" : {
 
     },
+    "Missed runs are combined into one when Linux comes back online." : {
+
+    },
     "Mobile app QR code" : {
       "localizations" : {
         "en" : {
@@ -5343,7 +5554,7 @@
     "Model" : {
 
     },
-    "Model ID (optional)" : {
+    "Model ID (default if empty)" : {
 
     },
     "Model RAM %@" : {
@@ -5355,6 +5566,9 @@
     "Model Settings…" : {
 
     },
+    "Models" : {
+
+    },
     "Modified" : {
 
     },
@@ -5362,6 +5576,12 @@
 
     },
     "Move up" : {
+
+    },
+    "Mute" : {
+
+    },
+    "Muted" : {
 
     },
     "Name" : {
@@ -5455,6 +5675,9 @@
     "Negative prompt" : {
 
     },
+    "New code in %@" : {
+
+    },
     "New Command" : {
       "localizations" : {
         "en" : {
@@ -5486,6 +5709,9 @@
     "New Group" : {
 
     },
+    "New Hook" : {
+
+    },
     "New jobs can’t start" : {
 
     },
@@ -5510,6 +5736,9 @@
           }
         }
       }
+    },
+    "New Task" : {
+
     },
     "Next" : {
 
@@ -5539,13 +5768,16 @@
     "Next page" : {
 
     },
+    "Next run" : {
+
+    },
     "No Activity Yet" : {
 
     },
     "No Agents" : {
 
     },
-    "No agents yet" : {
+    "No agents on %@" : {
 
     },
     "No Apps" : {
@@ -5579,6 +5811,9 @@
     "No conversations yet" : {
 
     },
+    "No custom Git sources" : {
+
+    },
     "No email address" : {
 
     },
@@ -5594,10 +5829,16 @@
     "No Hidden Views" : {
 
     },
+    "No hooks" : {
+
+    },
     "No logs recorded" : {
 
     },
     "No matches" : {
+
+    },
+    "No matching servers" : {
 
     },
     "No MCP servers yet" : {
@@ -5640,6 +5881,12 @@
     "No Sandboxes" : {
 
     },
+    "No scheduled tasks" : {
+
+    },
+    "No servers available" : {
+
+    },
     "No shortcuts" : {
       "localizations" : {
         "en" : {
@@ -5661,6 +5908,9 @@
           }
         }
       }
+    },
+    "No skills available" : {
+
     },
     "No skills yet" : {
 
@@ -5714,6 +5964,9 @@
     "Nothing was generated" : {
 
     },
+    "OAuth" : {
+
+    },
     "OAuth settings" : {
 
     },
@@ -5765,6 +6018,9 @@
         }
       }
     },
+    "Once" : {
+
+    },
     "Online" : {
 
     },
@@ -5774,10 +6030,19 @@
     "Only committed changes travel through Git. Files on your other devices will stay where they are." : {
 
     },
+    "Only connect to a runtime you trust." : {
+
+    },
     "Only connect to a server you trust. This Mac will have full access to its runtime." : {
 
     },
     "Only install clients you trust. They can execute commands as your Linux user." : {
+
+    },
+    "Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on %@." : {
+
+    },
+    "Only this agent’s runs in the selected workspace trigger the hook. Hook runs do not trigger other hooks." : {
 
     },
     "Open" : {
@@ -5790,9 +6055,6 @@
 
     },
     "Open a project or an agent to start working on %@." : {
-
-    },
-    "Open an agent in RxCode and choose Run on to send it to %@." : {
 
     },
     "Open in browser" : {
@@ -5980,6 +6242,9 @@
     "Override guidance (CFG)" : {
 
     },
+    "Overview" : {
+
+    },
     "Page %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -5990,13 +6255,19 @@
         }
       }
     },
-    "Pair a server to keep working while your Mac is offline." : {
+    "Pair a Phone or Tablet" : {
+
+    },
+    "Pair Device" : {
 
     },
     "Pair Existing Runtime" : {
 
     },
-    "Pair with Linux" : {
+    "Pair Runtime" : {
+
+    },
+    "Pair with %@" : {
 
     },
     "Paired Devices and Permissions" : {
@@ -6014,6 +6285,12 @@
     "Pairing link" : {
 
     },
+    "Pairing QR code" : {
+
+    },
+    "Pairing…" : {
+
+    },
     "Parameters" : {
 
     },
@@ -6024,6 +6301,9 @@
 
     },
     "Permissions" : {
+
+    },
+    "Personality" : {
 
     },
     "Photos" : {
@@ -6311,6 +6591,9 @@
     "Project Groups" : {
 
     },
+    "Project setup unavailable" : {
+
+    },
     "Project unavailable" : {
 
     },
@@ -6450,6 +6733,9 @@
     "Refresh agents and check for updates" : {
 
     },
+    "Refresh code" : {
+
+    },
     "Refresh every %lld seconds" : {
 
     },
@@ -6457,6 +6743,9 @@
 
     },
     "Refresh Settings" : {
+
+    },
+    "Refreshing catalog…" : {
 
     },
     "Refreshing usage…" : {
@@ -6641,6 +6930,9 @@
         }
       }
     },
+    "Remove %@?" : {
+
+    },
     "Remove fallback model?" : {
 
     },
@@ -6711,6 +7003,9 @@
     "Repair…" : {
 
     },
+    "Repeat" : {
+
+    },
     "Repeat execution (e.g. /loop 5m /foo)" : {
       "localizations" : {
         "en" : {
@@ -6765,6 +7060,9 @@
 
     },
     "Replying to" : {
+
+    },
+    "Repository" : {
 
     },
     "Request failed on %@" : {
@@ -6860,6 +7158,9 @@
           }
         }
       }
+    },
+    "Resources" : {
+
     },
     "Response in progress" : {
       "localizations" : {
@@ -7099,6 +7400,9 @@
     "Run" : {
 
     },
+    "Run a follow-up when this agent finishes work." : {
+
+    },
     "Run as" : {
 
     },
@@ -7147,7 +7451,19 @@
         }
       }
     },
+    "Run completed" : {
+
+    },
+    "Run failed" : {
+
+    },
     "Run generated code on %@?" : {
+
+    },
+    "Run History" : {
+
+    },
+    "Run interrupted" : {
 
     },
     "Run jobs directly on %@?" : {
@@ -7157,6 +7473,12 @@
 
     },
     "Run on" : {
+
+    },
+    "Run rxcode pair in your Linux terminal and paste the pairing link here." : {
+
+    },
+    "Run this command in the RxCode repository, then choose the .tar.gz file from Runtime/dist." : {
 
     },
     "Running" : {
@@ -7190,6 +7512,9 @@
     "Runtime" : {
 
     },
+    "Runtime archive" : {
+
+    },
     "Runtime MCP Server" : {
 
     },
@@ -7197,6 +7522,9 @@
 
     },
     "Runtime renamed" : {
+
+    },
+    "Runtime request failed" : {
 
     },
     "Runtime Skill" : {
@@ -7310,6 +7638,9 @@
     "Save Schedule" : {
 
     },
+    "Saved" : {
+
+    },
     "Saved in Keychain" : {
 
     },
@@ -7352,10 +7683,19 @@
     "Scale to zero enabled" : {
 
     },
-    "Scan QR Code" : {
+    "Scan with Camera on your phone or tablet, or choose Pair Runtime in RxCode." : {
+
+    },
+    "Scheduled Tasks" : {
 
     },
     "Scope" : {
+
+    },
+    "Screenshot unavailable" : {
+
+    },
+    "Screenshots" : {
 
     },
     "Search agents" : {
@@ -7406,6 +7746,12 @@
         }
       }
     },
+    "Search MCP servers" : {
+
+    },
+    "Search skills…" : {
+
+    },
     "Search the Web" : {
 
     },
@@ -7431,6 +7777,9 @@
 
     },
     "Select an account for new conversations. Existing conversations keep their original account." : {
+
+    },
+    "Select an MCP server" : {
 
     },
     "Select Messages" : {
@@ -7601,7 +7950,13 @@
     "Server connected" : {
 
     },
+    "Server details" : {
+
+    },
     "Server password" : {
+
+    },
+    "Server URL" : {
 
     },
     "Session analysis report" : {
@@ -7798,6 +8153,9 @@
     "Setup paused" : {
 
     },
+    "SHA-256" : {
+
+    },
     "Share free 1-week passes" : {
       "localizations" : {
         "en" : {
@@ -7821,6 +8179,9 @@
       }
     },
     "Shared notes" : {
+
+    },
+    "Shared with this agent on every run. Keep credentials out of these notes." : {
 
     },
     "Short description" : {
@@ -8002,6 +8363,9 @@
     "Show more (%lld more lines)" : {
 
     },
+    "Show QR Code…" : {
+
+    },
     "Show Terminal" : {
 
     },
@@ -8051,6 +8415,9 @@
     "Sign In to %@" : {
 
     },
+    "Sign in to check the server’s processor, then choose a runtime archive from this Mac." : {
+
+    },
     "Sign in to Flowcy to manage email" : {
 
     },
@@ -8073,6 +8440,9 @@
 
     },
     "Signing in on %@ over your paired connection." : {
+
+    },
+    "Size" : {
 
     },
     "Skill" : {
@@ -8098,10 +8468,16 @@
         }
       }
     },
+    "Skill Marketplace" : {
+
+    },
     "Skills" : {
 
     },
     "Skills are standing instructions for agents running on %@." : {
+
+    },
+    "Skip Reply" : {
 
     },
     "Slash Command Manager" : {
@@ -8151,7 +8527,13 @@
     "Some messages were deleted. The remaining messages are still selected." : {
 
     },
+    "Speaking…" : {
+
+    },
     "Speech" : {
+
+    },
+    "Speech is transcribed on this device and sent to the chat after a pause." : {
 
     },
     "SSH" : {
@@ -8163,10 +8545,16 @@
     "SSH port" : {
 
     },
+    "SSH server" : {
+
+    },
     "SSH settings" : {
 
     },
     "Stable releases" : {
+
+    },
+    "Standing instructions" : {
 
     },
     "Standing instructions included on each turn" : {
@@ -8193,6 +8581,9 @@
           }
         }
       }
+    },
+    "Start a task on Linux even when your devices are offline." : {
+
     },
     "Start hour  %lld" : {
 
@@ -8393,6 +8784,9 @@
     "Tapback" : {
 
     },
+    "Task execution unavailable" : {
+
+    },
     "Tell Claude what to change" : {
       "localizations" : {
         "en" : {
@@ -8537,6 +8931,9 @@
     "The server is asking for more information." : {
 
     },
+    "The server will run unsigned build %@ as your SSH user. RxCode will restart the runtime if it’s idle." : {
+
+    },
     "The setup agent is reading this model's README to build its settings" : {
 
     },
@@ -8573,6 +8970,9 @@
     "This app was deleted or has not synced yet." : {
 
     },
+    "This build is unsigned. Only deploy code you trust to run on the server." : {
+
+    },
     "This changes access for %@ only." : {
 
     },
@@ -8605,6 +9005,9 @@
 
     },
     "This device loses access. Projects and conversations stay on the server." : {
+
+    },
+    "This device needs access to run conversations on %@." : {
 
     },
     "This instruction is still queued." : {
@@ -8685,10 +9088,19 @@
         }
       }
     },
+    "This removes the profile, schedules and hooks. Files and conversation history remain on Linux." : {
+
+    },
     "This removes the prompt and its response from this thread. Generated files will remain on disk. This cannot be undone." : {
 
     },
+    "This removes the skill from %@." : {
+
+    },
     "This replaces credentials for all agents using this connection." : {
+
+    },
+    "This runtime doesn’t support creating agents." : {
 
     },
     "This runtime is no longer paired. Choose another machine in the toolbar." : {
@@ -8721,6 +9133,9 @@
       }
     },
     "This sends the name, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
+
+    },
+    "This skill adds standing instructions to every turn with %@." : {
 
     },
     "This stops the running sandbox and any work in progress." : {
@@ -8888,6 +9303,9 @@
         }
       }
     },
+    "Tone" : {
+
+    },
     "Tool Call" : {
 
     },
@@ -8983,6 +9401,9 @@
       }
     },
     "Transcription" : {
+
+    },
+    "Transport" : {
 
     },
     "True or false — add two or more options for a choice" : {
@@ -9103,6 +9524,9 @@
     "Unable to Add References" : {
 
     },
+    "Unable to connect" : {
+
+    },
     "Unable to Export Live2D" : {
 
     },
@@ -9113,6 +9537,9 @@
 
     },
     "Unable to Save" : {
+
+    },
+    "Unavailable" : {
 
     },
     "Uninstall" : {
@@ -9135,6 +9562,9 @@
 
     },
     "Unlocking saved password…" : {
+
+    },
+    "Unmute" : {
 
     },
     "Unpair" : {
@@ -9513,7 +9943,13 @@
     "Voice (model default when empty)" : {
 
     },
+    "Voice Chat" : {
+
+    },
     "Waiting for %@…" : {
+
+    },
+    "Waiting for a reply…" : {
 
     },
     "Waiting for answer" : {
@@ -9570,6 +10006,15 @@
 
     },
     "Webhook URL" : {
+
+    },
+    "Website" : {
+
+    },
+    "Weekly" : {
+
+    },
+    "What should the agent do?" : {
 
     },
     "What should we build in %@?" : {
@@ -9651,6 +10096,12 @@
 
     },
     "Working copy" : {
+
+    },
+    "Working copy dirty after run" : {
+
+    },
+    "Works even when this Mac is off" : {
 
     },
     "Works over SSH, even when the relay is down" : {

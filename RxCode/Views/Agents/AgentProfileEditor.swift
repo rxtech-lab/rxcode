@@ -112,6 +112,10 @@ struct AgentProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var profile: AgentProfile
     @State var selectedPane = AgentSettingsPane.profile
+    @State var runtime = AgentRuntimeSelection()
+    var onRemoteCreated: ((RemoteAgentContact) -> Void)?
+    @State private var saving = false
+    @State private var saveError: String?
     @State private var avatarSession: PetLookCreationSession?
 
     private var isNew: Bool { state.agentProfile(id: profile.id) == nil }
@@ -119,13 +123,28 @@ struct AgentProfileEditor: View {
     private var accountID: String? { state.isSignedIn ? state.rxUser?.id : nil }
     private var looks: [PetLook] { PetController.shared.looks.looks }
 
+    private let commonPanes: [AgentSettingsPane] = [.profile, .models, .behavior]
+    private var panes: [AgentSettingsPane] {
+        if runtime.isRemote { return commonPanes }
+        return commonPanes + [.voice, .capabilities] + (isNew ? [] : [.servers])
+    }
+
+    private var canSave: Bool {
+        !saving && !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!runtime.isRemote || runtime.canSave)
+    }
+
     var body: some View {
         AgentProfileSettingsSheet(
-            isNew: isNew, panes: [.profile, .models, .behavior, .voice, .capabilities] + (isNew ? [] : [.servers]),
-            selection: $selectedPane, canSave: !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            save: { state.upsertAgent(profile); dismiss() }
+            isNew: isNew, panes: panes, selection: $selectedPane, canSave: canSave, save: save
         ) {
+            if isNew && commonPanes.contains(selectedPane) {
+                AgentRuntimePicker(selection: runtime, localName: String(localized: "This Mac"))
+            }
             switch selectedPane {
+            case .profile where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .profile)
+            case .models where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .models)
+            case .behavior where runtime.isRemote: RuntimeAgentFields(selection: runtime, profile: $profile, page: .behavior)
             case .profile:
                 profileSettings
             case .models:
@@ -197,6 +216,16 @@ struct AgentProfileEditor: View {
                 EmptyView()
             }
         }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
+        .overlay {
+            if saving { PetActionStatusOverlay(message: String(localized: "Saving agent…")) }
+        }
+        .alert("Could Not Save Agent", isPresented: Binding(
+            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(saveError ?? "") }
         .task(id: accountID) {
             email = nil
             guard !isNew, let accountID else { return }
@@ -206,6 +235,24 @@ struct AgentProfileEditor: View {
         }
         .sheet(item: $avatarSession) { session in
             AgentAvatarStudio(local: profile, session: session, save: saveLook)
+        }
+    }
+
+    private func save() {
+        guard canSave else { return }
+        guard runtime.isRemote else {
+            state.upsertAgent(profile)
+            dismiss()
+            return
+        }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let contact = try await runtime.save(profile)
+                onRemoteCreated?(contact)
+                dismiss()
+            } catch { saveError = error.localizedDescription }
         }
     }
 

@@ -180,6 +180,16 @@ final class AgentProcess {
             }
         }
         if let id = frame["id"] as? Int {
+            if id == 1, case .acp = submission.provider {
+                let capabilities = result["agentCapabilities"] as? Object
+                let transports = capabilities?["mcpCapabilities"] as? Object
+                for server in mcpServers {
+                    guard let type = server["type"] as? String, transports?[type] as? Bool != true else { continue }
+                    let name = server["name"] as? String ?? "this server"
+                    throw RuntimeFailure(
+                        "\(submission.provider.name) does not support \(type.uppercased()) MCP. Disable \(name) or choose a compatible client.")
+                }
+            }
             switch (submission.provider, id) {
             case (.codex, 1):
                 try send(encode(["method": "initialized", "params": Object()]))

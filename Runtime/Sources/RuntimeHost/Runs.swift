@@ -159,7 +159,7 @@ extension Runtime {
                 }
             }
             try persist(run)
-        } catch { try? finish(id, phase: .failed) }
+        } catch { try? finish(id, phase: .failed, failure: (error as? RuntimeFailure)?.message) }
     }
 
     func decide(_ id: UUID, _ approval: UUID, allow: Bool, expired: Bool = false) throws {

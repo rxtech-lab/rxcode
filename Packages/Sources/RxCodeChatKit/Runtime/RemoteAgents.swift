@@ -59,8 +59,7 @@ public enum RemoteAgents {
         machines: [ExecutionMachine], statuses: [String: RuntimeStatus], codex: [AgentModel], claude: [AgentModel]
     ) -> [AgentModelSection] {
         machines.flatMap { machine -> [AgentModelSection] in
-            guard let status = statuses[machine.id],
-                  status.permissions.isSuperset(of: [.projects, .execute]) else { return [] }
+            guard let status = statuses[machine.id], status.canRunProjects else { return [] }
             return status.installed.flatMap { client -> [AgentModelSection] in
                 let groups = status.catalog(client)?.groups ?? []
                 let known = switch client {
@@ -160,8 +159,7 @@ public enum RemoteAgents {
         }
     }
 
-    static func loadModels(on machine: ExecutionMachine) async {
-        let directory = RuntimeDirectory.shared
+    static func loadModels(on machine: ExecutionMachine, directory: RuntimeDirectory = .shared) async {
         for _ in 0..<35 {
             guard directory.statuses[machine.id]?.models?.contains(where: \.loading) == true else { return }
             do {
@@ -173,7 +171,8 @@ public enum RemoteAgents {
 
     /// Whether the runtime still needs a working copy of this project.
     public static func needsProject(_ project: UUID, for id: String) async throws -> Bool {
-        guard let selection = RemoteAgentSelection(id) else { return false }
+        guard let selection = RemoteAgentSelection(id),
+              RuntimeDirectory.shared.statuses[selection.machineID]?.canRunProjects == true else { return false }
         let reply = try await request(.workspaces, on: selection.machineID)
         return reply.workspaces?.contains { $0.id == project } != true
     }
@@ -187,6 +186,10 @@ public enum RemoteAgents {
 }
 
 extension RuntimeStatus {
+    var canRunProjects: Bool {
+        allows(.projects) && allows(.conversations) && !installed.isEmpty
+    }
+
     func catalog(_ client: RuntimeProvider) -> RuntimeModelCatalog? {
         models?.first { $0.provider == client }
     }
@@ -220,6 +223,7 @@ extension RuntimeModelCatalog {
 
 /// Clones or links the project on the runtime behind a picker choice.
 public struct RemoteProjectSetup: View {
+    @Environment(\.dismiss) private var dismiss
     private let machine: ExecutionMachine?
     private let project: Project?
 
@@ -230,6 +234,18 @@ public struct RemoteProjectSetup: View {
     }
 
     public var body: some View {
-        if let machine { RuntimeLink(machine: machine, project: project) }
+        if let machine, RuntimeDirectory.shared.statuses[machine.id]?.allows(.modifyProjects) == true {
+            RuntimeLink(machine: machine, project: project)
+        } else {
+            ContentUnavailableView {
+                Label("Project setup unavailable", systemImage: "lock")
+            } description: {
+                Text("Ask the runtime administrator to link this project or choose another runtime.")
+            } actions: {
+                Button("Done") { dismiss() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .runtimeSize()
+        }
     }
 }

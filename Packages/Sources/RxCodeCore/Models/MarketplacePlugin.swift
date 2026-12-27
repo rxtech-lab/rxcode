@@ -11,10 +11,12 @@ public struct MarketplacePlugin: Identifiable, Codable, Sendable, Hashable {
     public let marketplaceSource: MarketplaceSource?
     public let sourceType: SourceType
     public let skillPaths: [String]
+    /// Repository-relative plugin directory for catalogs that omit an explicit list of skills.
+    public let sourcePath: String?
 
     public init(name: String, description: String, author: String, category: String,
                 homepage: String, marketplace: String, marketplaceSource: MarketplaceSource? = nil,
-                sourceType: SourceType, skillPaths: [String]) {
+                sourceType: SourceType, skillPaths: [String], sourcePath: String? = nil) {
         self.name = name
         self.description = description
         self.author = author
@@ -24,6 +26,7 @@ public struct MarketplacePlugin: Identifiable, Codable, Sendable, Hashable {
         self.marketplaceSource = marketplaceSource
         self.sourceType = sourceType
         self.skillPaths = skillPaths
+        self.sourcePath = sourcePath
     }
 
     public enum SourceType: String, Codable, Sendable {

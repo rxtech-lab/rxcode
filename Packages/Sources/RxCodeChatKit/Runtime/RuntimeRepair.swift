@@ -10,6 +10,7 @@ extension EnvironmentValues {
 struct RuntimeRepairTarget: Identifiable {
     let machine: ExecutionMachine
     var failure: String?
+    var deployLocalBuild = false
     var id: String { machine.id }
 }
 

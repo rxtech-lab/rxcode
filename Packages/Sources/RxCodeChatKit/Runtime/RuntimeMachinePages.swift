@@ -124,53 +124,12 @@ extension View {
 
 // MARK: - Pages
 
-struct MachineAgents: View {
-    let machine: ExecutionMachine
-    let agents: [RuntimeAgent]
-    let runs: [RuntimeRun]
-
-    var body: some View {
-        Group {
-            if agents.isEmpty {
-                ContentUnavailableView(
-                    "No agents yet", systemImage: "person.crop.circle",
-                    description: Text("Open an agent in RxCode and choose Run on to send it to \(machine.name)."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Form {
-                    ForEach(agents) { agent in
-                        NavigationLink {
-                            RuntimeChat(
-                                machine: machine, agent: agent, workspace: nil,
-                                initial: runs.last(where: { run in
-                                    run.submission.agent == agent.id && run.submission.workspace == nil
-                                        && run.submission.provider == agent.provider
-                                        && run.submission.model == agent.model
-                                        && (run.phase.active || run.session != nil)
-                                }))
-                        } label: {
-                            Label {
-                                Text(agent.name)
-                                Text([agent.provider.name, agent.model].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            } icon: {
-                                Image(systemName: "person.crop.circle")
-                            }
-                        }
-                    }
-                }
-                .formStyle(.grouped)
-            }
-        }
-        .navigationTitle("Agents")
-    }
-}
-
 struct MachineProjects: View {
     let machine: ExecutionMachine
     let folders: [RuntimeWorkspace]
     let agents: [RuntimeAgent]
     var task: ProjectTask?
+    var status: RuntimeStatus?
     let online: Bool
     let add: () -> Void
 
@@ -180,9 +139,13 @@ struct MachineProjects: View {
                 ContentUnavailableView {
                     Label("No projects yet", systemImage: "folder")
                 } description: {
-                    Text("Clone a repository or link a folder that is already on \(machine.name).")
+                    if status?.allows(.modifyProjects) == true {
+                        Text("Clone a repository or link a folder that is already on \(machine.name).")
+                    }
                 } actions: {
-                    Button("Add Project…", action: add).buttonStyle(.glassProminent).buttonBorderShape(.capsule).disabled(!online)
+                    if status?.allows(.modifyProjects) == true {
+                        Button("Add Project…", action: add).buttonStyle(.glassProminent).buttonBorderShape(.capsule).disabled(!online)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -190,9 +153,13 @@ struct MachineProjects: View {
                     Section {
                         ForEach(folders) { folder in
                             NavigationLink {
-                                RuntimeChat(
-                                    machine: machine, agent: nil, workspace: folder, initial: nil, task: task,
-                                    availableAgents: agents)
+                                if status?.allows(.conversations) == true {
+                                    RuntimeChat(
+                                        machine: machine, agent: nil, workspace: folder, initial: nil, task: task,
+                                        availableAgents: agents)
+                                } else {
+                                    RuntimeFiles(machine: machine, workspace: folder)
+                                }
                             } label: {
                                 Label {
                                     Text(URL(filePath: folder.path).lastPathComponent)
@@ -212,8 +179,10 @@ struct MachineProjects: View {
                             .font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                    Section {
-                        Button("Add Project…", systemImage: "plus", action: add).disabled(!online)
+                    if status?.allows(.modifyProjects) == true {
+                        Section {
+                            Button("Add Project…", systemImage: "plus", action: add).disabled(!online)
+                        }
                     }
                 }
                 .formStyle(.grouped)
@@ -253,6 +222,10 @@ struct MachineConversations: View {
                                 workspace: folders.first { $0.id == run.submission.workspace }, initial: run)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
+                                if let trigger = run.trigger {
+                                    Label(trigger.label, systemImage: trigger.isSchedule ? "calendar" : "bolt")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text(run.submission.prompt).lineLimit(2)
                                 HStack(spacing: 4) {
                                     Text(verbatim: "\(run.submission.provider.name) ·")

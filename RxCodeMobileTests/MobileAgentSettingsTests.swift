@@ -9,8 +9,11 @@ final class MobileAgentSettingsTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let profile = AgentProfile(name: "Workspace Planner", agent: .init(provider: .claudeCode, model: "Opus"))
+        let state = MobileAppState()
+        state.isPaired = true
+        state.pairedDesktopName = "Mac Studio"
         let editor = MobileAgentEditorSheet(draft: .init(profile: profile, isNew: true)) { _ in }
-            .environmentObject(MobileAppState())
+            .environmentObject(state)
             .environment(FlowcyAgentState())
         window.rootViewController = UIHostingController(rootView: editor)
         window.makeKeyAndVisible()
@@ -24,10 +27,11 @@ final class MobileAgentSettingsTests: XCTestCase {
             return nil
         }
         let list = try XCTUnwrap(form(in: window))
-        XCTAssertGreaterThanOrEqual(list.numberOfSections, 3)
-        guard list.numberOfSections >= 3 else { return }
-        XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: 2), 3)
-        list.scrollToItem(at: IndexPath(item: 0, section: 2), at: .top, animated: false)
+        let models = 3 // Runtime, identity, and appearance precede the models.
+        XCTAssertGreaterThan(list.numberOfSections, models)
+        guard list.numberOfSections > models else { return }
+        XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: models), 3)
+        list.scrollToItem(at: IndexPath(item: 0, section: models), at: .top, animated: false)
         list.contentOffset.y -= 46
         try await Task.sleep(for: .milliseconds(300))
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in

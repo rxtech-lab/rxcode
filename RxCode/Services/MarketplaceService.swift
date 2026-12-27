@@ -31,14 +31,7 @@ actor MarketplaceService {
         self.configURL = baseURL.appendingPathComponent("skills.json")
     }
 
-    /// Source repositories to scan.
-    private static let sourceRepos: [(owner: String, repo: String, defaultCategory: String)] = [
-        ("anthropics", "claude-plugins-official", "official"),
-        ("anthropics", "skills", "agent-skills"),
-        ("anthropics", "knowledge-work-plugins", "knowledge-work"),
-        ("anthropics", "financial-services-plugins", "financial-services"),
-    ]
-    private static let openAISkillsSource = MarketplaceSource(owner: "openai", repo: "skills")
+    private let client = SkillMarketplaceClient()
 
     // MARK: - Fetch Catalog
 
@@ -53,35 +46,7 @@ actor MarketplaceService {
             return cachedCatalog
         }
 
-        var allPlugins: [MarketplacePlugin] = []
-
-        await withTaskGroup(of: [MarketplacePlugin].self) { group in
-            group.addTask {
-                await self.fetchOpenAISkills(forceRefresh: forceRefresh)
-            }
-            let customSources = loadCustomSources()
-            let repoSources = Self.sourceRepos.map {
-                (source: MarketplaceSource(owner: $0.owner, repo: $0.repo), defaultCategory: $0.defaultCategory)
-            } + customSources.map {
-                (source: $0.source, defaultCategory: $0.defaultCategory)
-            }
-
-            for source in repoSources {
-                group.addTask {
-                    await self.fetchRepoPlugins(
-                        source: source.source,
-                        defaultCategory: source.defaultCategory,
-                        forceRefresh: forceRefresh
-                    )
-                }
-            }
-            for await plugins in group {
-                allPlugins.append(contentsOf: plugins)
-            }
-        }
-
-        allPlugins.sort { $0.catalogName.localizedCaseInsensitiveCompare($1.catalogName) == .orderedAscending }
-
+        let allPlugins = await client.fetchCatalog(customSources: loadCustomSources(), forceRefresh: forceRefresh)
         cachedCatalog = allPlugins
         cacheDate = Date()
 
@@ -89,153 +54,8 @@ actor MarketplaceService {
         return allPlugins
     }
 
-    /// A manual refresh must bypass URLSession's cache as well as our catalog TTL.
-    private func catalogRequest(url: URL, forceRefresh: Bool) -> URLRequest {
-        var request = URLRequest(url: url)
-        if forceRefresh {
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        }
-        return request
-    }
-
-    private func fetchOpenAISkills(forceRefresh: Bool) async -> [MarketplacePlugin] {
-        let apiURL = "https://api.github.com/repos/openai/skills/contents/skills/.curated?ref=main"
-        guard let url = URL(string: apiURL) else { return [] }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: catalogRequest(url: url, forceRefresh: forceRefresh))
-            guard let httpResponse = response as? HTTPURLResponse,
-                  httpResponse.statusCode == 200,
-                  let entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-                return []
-            }
-
-            let names = entries.compactMap { entry -> String? in
-                guard (entry["type"] as? String) == "dir" else { return nil }
-                return entry["name"] as? String
-            }
-
-            var skills: [MarketplacePlugin] = []
-            await withTaskGroup(of: MarketplacePlugin?.self) { group in
-                for name in names {
-                    group.addTask { await self.fetchOpenAISkill(named: name, forceRefresh: forceRefresh) }
-                }
-                for await skill in group {
-                    if let skill { skills.append(skill) }
-                }
-            }
-            return skills
-        } catch {
-            logger.warning("Failed to fetch OpenAI skills catalog: \(error.localizedDescription)")
-            return []
-        }
-    }
-
-    private func fetchOpenAISkill(named name: String, forceRefresh: Bool) async -> MarketplacePlugin? {
-        let path = "skills/.curated/\(name)"
-        guard let instructions = await fetchRawSkillInstructions(source: Self.openAISkillsSource, path: path, forceRefresh: forceRefresh) else {
-            return nil
-        }
-
-        let metadata = parseSkillMetadata(instructions)
-        return MarketplacePlugin(
-            name: metadata.name ?? name,
-            description: metadata.description ?? "",
-            author: "OpenAI",
-            category: "codex-curated",
-            homepage: "https://github.com/openai/skills/tree/main/\(path)",
-            marketplace: "openai-skills-curated",
-            marketplaceSource: Self.openAISkillsSource,
-            sourceType: .agentSkill,
-            skillPaths: [path]
-        )
-    }
-
-    // MARK: - Fetch Repository
-
-    private func fetchRepoPlugins(
-        source: MarketplaceSource, defaultCategory: String, forceRefresh: Bool
-    ) async -> [MarketplacePlugin] {
-        let ref = source.ref?.isEmpty == false ? source.ref! : "main"
-        let catalogURL = "https://raw.githubusercontent.com/\(source.owner)/\(source.repo)/\(ref)/.claude-plugin/marketplace.json"
-        guard let url = URL(string: catalogURL) else { return [] }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: catalogRequest(url: url, forceRefresh: forceRefresh))
-            guard let httpResponse = response as? HTTPURLResponse,
-                  httpResponse.statusCode == 200 else {
-                return []
-            }
-            return parseMarketplaceCatalog(data: data, source: source, defaultCategory: defaultCategory)
-        } catch {
-            logger.warning("Failed to fetch catalog from \(source.codexSource, privacy: .public): \(error.localizedDescription)")
-            return []
-        }
-    }
-
-    // MARK: - Parse Catalog
-
     func parseMarketplaceCatalog(data: Data, source: MarketplaceSource, defaultCategory: String) -> [MarketplacePlugin] {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let marketplaceName = json["name"] as? String,
-              let plugins = json["plugins"] as? [[String: Any]] else {
-            return []
-        }
-
-        let ownerInfo = json["owner"] as? [String: Any]
-        let defaultAuthor = ownerInfo?["name"] as? String ?? source.owner
-
-        let marketplaceSource = source
-
-        return plugins.compactMap { entry -> MarketplacePlugin? in
-            guard let name = entry["name"] as? String else { return nil }
-
-            let description = entry["description"] as? String ?? ""
-            let category = entry["category"] as? String ?? defaultCategory
-            let homepage = entry["homepage"] as? String ?? ""
-
-            // author: string or { "name": "..." } object
-            let author: String
-            if let authorDict = entry["author"] as? [String: Any] {
-                author = authorDict["name"] as? String ?? defaultAuthor
-            } else if let authorStr = entry["author"] as? String {
-                author = authorStr
-            } else {
-                author = defaultAuthor
-            }
-
-            // Parse source: string (local path) or object (url/git-subdir)
-            let sourceType: MarketplacePlugin.SourceType
-            let skillPaths: [String]
-
-            if let skills = entry["skills"] as? [String], !skills.isEmpty {
-                // skills repository: bundle format
-                sourceType = .skillsBundle
-                skillPaths = skills
-            } else if let sourceDict = entry["source"] as? [String: Any] {
-                // Object form: {"source": "url", "url": "..."} or {"source": "git-subdir", ...}
-                let sourceStr = sourceDict["source"] as? String ?? "url"
-                sourceType = MarketplacePlugin.SourceType(rawValue: sourceStr) ?? .url
-                skillPaths = []
-            } else {
-                // String form: local path such as "./plugins/name"
-                sourceType = .local
-                skillPaths = []
-            }
-
-            return MarketplacePlugin(
-                name: name,
-                description: description,
-                author: author,
-                category: category,
-                homepage: homepage,
-                marketplace: marketplaceName,
-                marketplaceSource: marketplaceSource,
-                sourceType: sourceType,
-                skillPaths: skillPaths
-            )
-        }
+        client.parseMarketplaceCatalog(data: data, source: source, defaultCategory: defaultCategory)
     }
 
     // MARK: - Custom Git Sources
@@ -249,7 +69,7 @@ actor MarketplaceService {
         let normalizedSource = MarketplaceCustomSource(source: source)
         var config = try loadConfig()
 
-        let builtInSources = Self.sourceRepos.map { MarketplaceSource(owner: $0.owner, repo: $0.repo) }
+        let builtInSources = SkillMarketplaceClient.builtInSources
         if builtInSources.contains(where: { sameSource($0, source) }) ||
             config.customSources.contains(where: { sameSource($0.source, source) }) {
             throw CustomSourceError.duplicateSource
@@ -559,7 +379,7 @@ actor MarketplaceService {
         }
         if let source = record.marketplaceSource {
             for path in record.skillPaths ?? [] {
-                if let instructions = await fetchRawSkillInstructions(source: source, path: path) {
+                if let instructions = await client.fetchRawSkillInstructions(source: source, path: path) {
                     return instructions
                 }
             }
@@ -577,64 +397,11 @@ actor MarketplaceService {
     private func skillInstructions(for plugin: MarketplacePlugin) async -> String? {
         guard let source = plugin.marketplaceSource else { return nil }
         for path in plugin.skillPaths {
-            if let instructions = await fetchRawSkillInstructions(source: source, path: path) {
+            if let instructions = await client.fetchRawSkillInstructions(source: source, path: path) {
                 return instructions
             }
         }
         return nil
-    }
-
-    private func fetchRawSkillInstructions(
-        source: MarketplaceSource, path: String, forceRefresh: Bool = false
-    ) async -> String? {
-        let cleanPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let ref = source.ref?.isEmpty == false ? source.ref! : "main"
-        let rawURL = "https://raw.githubusercontent.com/\(source.owner)/\(source.repo)/\(ref)/\(cleanPath)/SKILL.md"
-        guard let url = URL(string: rawURL) else { return nil }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: catalogRequest(url: url, forceRefresh: forceRefresh))
-            guard let httpResponse = response as? HTTPURLResponse,
-                  httpResponse.statusCode == 200 else {
-                return nil
-            }
-            return String(data: data, encoding: .utf8)
-        } catch {
-            logger.warning("Failed to fetch skill instructions at \(rawURL, privacy: .public): \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    private func parseSkillMetadata(_ text: String) -> (name: String?, description: String?) {
-        guard text.hasPrefix("---"),
-              let end = text.dropFirst(3).range(of: "---") else {
-            return (nil, nil)
-        }
-
-        let frontMatter = text[text.index(text.startIndex, offsetBy: 3)..<end.lowerBound]
-        var name: String?
-        var description: String?
-        for rawLine in frontMatter.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("name:") {
-                name = cleanYAMLScalar(String(line.dropFirst("name:".count)))
-            } else if line.hasPrefix("description:") {
-                description = cleanYAMLScalar(String(line.dropFirst("description:".count)))
-            }
-        }
-        return (name, description)
-    }
-
-    private func cleanYAMLScalar(_ value: String) -> String {
-        var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.count >= 2,
-           let first = trimmed.first,
-           let last = trimmed.last,
-           (first == "\"" && last == "\"") || (first == "'" && last == "'") {
-            trimmed.removeFirst()
-            trimmed.removeLast()
-        }
-        return trimmed
     }
 
     // MARK: - RxCode Config

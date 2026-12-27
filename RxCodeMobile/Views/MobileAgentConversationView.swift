@@ -171,7 +171,7 @@ struct MobileAgentActionsSheet: View, Equatable {
                     }
                     .accessibilityIdentifier("agent-live-browser")
                 }
-                Button("Paired Macs", systemImage: "desktopcomputer") {
+                Button("Paired Runtimes", systemImage: "desktopcomputer") {
                     MobileHaptics.buttonTap()
                     onAction(.pairedComputers)
                 }

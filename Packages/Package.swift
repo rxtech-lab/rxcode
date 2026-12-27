@@ -54,6 +54,7 @@ let package = Package(
         .target(
             name: "RxCodeChatKit",
             dependencies: [
+                .target(name: "CExtensionArchive", condition: .when(platforms: [.macOS])),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "RxMobilePairing", package: "RxMobileBridge"),

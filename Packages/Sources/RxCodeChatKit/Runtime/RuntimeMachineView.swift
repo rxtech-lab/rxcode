@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The areas of a runtime that open on their own page.
 enum MachinePage: Hashable {
-    case agents, projects, conversations, previews, providers, isolation, maintenance, devices
+    case agents, projects, conversations, previews, providers, skills, mcp, isolation, maintenance, devices
 }
 
 struct MachineView: View {
@@ -18,7 +18,7 @@ struct MachineView: View {
     var project: Project?
     var task: ProjectTask?
     private let directory = RuntimeDirectory.shared
-    @State private var agents: [RuntimeAgent] = []
+    private var agents: [RuntimeAgent] { directory.agents[machine.id] ?? [] }
     @State private var folders: [RuntimeWorkspace] = []
     @State private var runs: [RuntimeRun] = []
     @State private var ports: [UInt16] = []
@@ -53,8 +53,14 @@ struct MachineView: View {
         NavigationStack {
             Group {
                 if task != nil {
-                    // Opened from a task card: choosing the project is the whole job.
-                    page(.projects)
+                    if status?.canRunProjects == true {
+                        page(.projects)
+                    } else {
+                        ContentUnavailableView("Task execution unavailable", systemImage: "desktopcomputer",
+                            description: Text("Choose a connected runtime with a coding client and access to run projects."))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .toolbar { done }
+                    }
                 } else {
                     overview
                 }
@@ -73,6 +79,9 @@ struct MachineView: View {
         #endif
         .sheet(isPresented: $linking, onDismiss: { Task { await load() } }) {
             RuntimeLink(machine: machine, project: project)
+        }
+        .onChange(of: status?.allows(.modifyProjects)) { _, allowed in
+            if allowed != true { linking = false }
         }
         .sheet(item: $shellSession, onDismiss: { closeShellConnection() }) { session in
             terminal?(session.arguments)
@@ -136,10 +145,16 @@ struct MachineView: View {
             canUseTouchID: canUseTouchID,
             forgetSavedPassword: hasSavedSSHPassword ? { forgetSavedSSHPassword() } : nil,
             repair: canRepair ? { repair = .init(machine: machine, failure: error) } : nil,
+            deploy: deploy,
             invite: invite,
             unpair: { Task { await unpair() } }
         )
         .toolbar { done }
+    }
+
+    private var deploy: (() -> Void)? {
+        guard canRepair else { return nil }
+        return { repair = .init(machine: machine, deployLocalBuild: true) }
     }
 
     private var invite: (() -> Void)? {
@@ -153,10 +168,10 @@ struct MachineView: View {
     @ViewBuilder private func page(_ page: MachinePage) -> some View {
         switch page {
         case .agents:
-            MachineAgents(machine: machine, agents: agents, runs: runs).toolbar { done }
+            MachineAgents(machine: machine, agents: agents, runs: runs, reload: { await load() }).toolbar { done }
         case .projects:
             MachineProjects(
-                machine: machine, folders: folders, agents: agents, task: task, online: route != nil,
+                machine: machine, folders: folders, agents: agents, task: task, status: status, online: route != nil,
                 add: { linking = true }
             ).toolbar { done }
         case .conversations:
@@ -166,10 +181,14 @@ struct MachineView: View {
             MachinePreviews(machine: machine, ports: ports).toolbar { done }
         case .providers:
             RemoteConfiguration(machine: machine, kind: nil).navigationTitle("Coding Agents").toolbar { done }
+        case .skills:
+            RemoteConfiguration(machine: machine, kind: .skill).navigationTitle("Skills").toolbar { done }
+        case .mcp:
+            RemoteConfiguration(machine: machine, kind: .mcp).navigationTitle("MCP Servers").toolbar { done }
         case .isolation:
             RuntimeIsolationView(machine: machine).toolbar { done }
         case .maintenance:
-            RuntimeMaintenance(machine: machine)
+            RuntimeMaintenance(machine: machine, deploy: deploy)
         case .devices:
             RuntimeAccess(machine: machine)
         }
@@ -189,17 +208,13 @@ struct MachineView: View {
         activity = "Connecting to \(machine.name)…"
         defer { activity = nil }
         do {
-            try await directory.refresh(machine)
-            if status?.permissions.contains(.previews) == true {
-                ports = try await directory.request(.preview(.list), on: machine).ports ?? []
-            }
-            if status?.permissions.contains(.projects) == true {
-                agents = try await directory.request(.agents, on: machine).agents ?? []
-                folders = try await directory.request(.workspaces, on: machine).workspaces ?? []
-                if status?.permissions.contains(.execute) == true {
-                    runs = try await directory.request(.runs, on: machine).runs ?? []
-                }
-            }
+            try await directory.refreshAgents(machine)
+            ports = status?.allows(.previews) == true
+                ? try await directory.request(.preview(.list), on: machine).ports ?? [] : []
+            folders = status?.allows(.projects) == true
+                ? try await directory.request(.workspaces, on: machine).workspaces ?? [] : []
+            runs = status?.allows(.conversations) == true
+                ? try await directory.request(.runs, on: machine).runs ?? [] : []
             loaded = true
             if announce { succeed("Connection works") }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -381,12 +396,20 @@ struct MachineView: View {
             error = "This provider is unavailable on Linux. Choose Codex, Claude Code or an installed ACP client."
             return
         }
-        let instructions = [
+        let extended = status?.allows(.agentProfiles) == true
+        let instructions = extended ? profile.instructions : [
             "Tone: " + profile.tone.rawValue, profile.personality, profile.instructions,
         ].joined(separator: "\n")
-        let agent = RuntimeAgent(
+        var agent = RuntimeAgent(
             id: profile.id, name: profile.displayName, instructions: instructions, provider: provider,
             model: model)
+        if extended {
+            agent.tone = profile.tone.rawValue
+            agent.personality = profile.personality
+            agent.symbol = profile.symbol
+            agent.colorHex = profile.colorHex
+            agent.memory = agents.first { $0.id == profile.id }?.memory
+        }
         activity = "Sending \(profile.displayName)…"
         do {
             _ = try await directory.request(.saveAgent(agent), on: machine)
@@ -419,6 +442,7 @@ struct MachineOverview: View {
     var canUseTouchID = false
     var forgetSavedPassword: (() -> Void)?
     var repair: (() -> Void)?
+    var deploy: (() -> Void)?
     var invite: (() -> Void)?
     var unpair: () -> Void = {}
     @State private var confirmingSend = false
@@ -436,16 +460,23 @@ struct MachineOverview: View {
                 if let status { metrics(status) }
             }
             if status?.lingers == false { Section { lingerWarning } }
-            if let isolation = status?.isolation, isolation.blocksJobs { Section { dockerWarning(isolation) } }
-            if let sending { Section { sendRow(sending) } }
-            Section("Workspace") {
-                pageRow("Agents", "person.crop.circle", .agents, count: agents, needs: .projects)
-                pageRow("Projects", "folder", .projects, count: projects, needs: .projects)
-                pageRow(
-                    "Conversations", "bubble.left.and.bubble.right", .conversations, count: conversations,
-                    needs: .execute, pending: status?.pending ?? 0)
-                if previews > 0 {
-                    pageRow("Private Previews", "globe", .previews, count: previews, needs: .previews)
+            if allows(.isolation), let isolation = status?.isolation, isolation.blocksJobs { Section { dockerWarning(isolation) } }
+            if let sending, allows(.agents), allows(.manageAgents) { Section { sendRow(sending) } }
+            if allows(.agents) || allows(.projects) || allows(.conversations) || (allows(.previews) && previews > 0) {
+                Section("Workspace") {
+                    if allows(.agents) {
+                        pageRow("Agents", "person.crop.circle", .agents, count: agents)
+                    }
+                    if allows(.projects) {
+                        pageRow("Projects", "folder", .projects, count: projects)
+                    }
+                    if allows(.conversations) {
+                        pageRow("Conversations", "bubble.left.and.bubble.right", .conversations,
+                                count: conversations, pending: status?.pending ?? 0)
+                    }
+                    if allows(.previews) && previews > 0 {
+                        pageRow("Private Previews", "globe", .previews, count: previews)
+                    }
                 }
             }
             Section("Connection") {
@@ -492,7 +523,15 @@ struct MachineOverview: View {
                 }
             }
             Section("Manage") {
-                if let status {
+                if let deploy {
+                    RuntimeRow(
+                        symbol: "arrow.up.doc", title: "Local Runtime Build",
+                        detail: String(localized: "Install a test archive from this Mac over SSH", bundle: .module)
+                    ) {
+                        glassButton("Deploy Local Build…", action: deploy)
+                    }
+                }
+                if let status, allows(.clients) {
                     NavigationLink(value: MachinePage.providers) {
                         RuntimeRow(symbol: "shippingbox", title: "Coding Agents") {
                             Text(
@@ -501,15 +540,19 @@ struct MachineOverview: View {
                                     : status.installed.map(\.name).formatted(.list(type: .and)))
                         }
                     }
-                    .disabled(!online || !allows(.agents))
+                    .disabled(!online)
                 }
-                if let isolation = status?.isolation {
+                if allows(.resources) {
+                    pageRow("Skills", "puzzlepiece.extension", .skills, count: nil)
+                    pageRow("MCP Servers", "server.rack", .mcp, count: nil)
+                }
+                if allows(.isolation), let isolation = status?.isolation {
                     NavigationLink(value: MachinePage.isolation) {
                         RuntimeRow(symbol: "cube.transparent", title: "Job Isolation") {
                             Text(isolation.enabled ? "Docker" : "Off")
                         }
                     }
-                    .disabled(!online || !allows(.maintenance))
+                    .disabled(!online)
                 }
                 if allows(.maintenance) {
                     NavigationLink(value: MachinePage.maintenance) {
@@ -522,15 +565,12 @@ struct MachineOverview: View {
                         Text(verbatim: status.version)
                     }
                 }
-                if let invite, allows(.devices) {
-                    let supported = status?.invites == true
+                if let invite, allows(.invites) {
                     RuntimeRow(
                         symbol: "qrcode", title: "Pair a Phone or Tablet",
-                        detail: supported
-                            ? String(localized: "Works even when this Mac is off", bundle: .module)
-                            : String(localized: "Update the runtime to pair from this Mac", bundle: .module)
+                        detail: String(localized: "Works even when this Mac is off", bundle: .module)
                     ) {
-                        if supported { glassButton("Show QR Code…", action: invite).disabled(!online) }
+                        glassButton("Show QR Code…", action: invite).disabled(!online)
                     }
                 }
                 if allows(.devices) {
@@ -553,7 +593,7 @@ struct MachineOverview: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Linux Runtime")
+        .navigationTitle("Runtime")
         .sensoryFeedback(.selection, trigger: confirmingUnpair)
         .sensoryFeedback(.success, trigger: copied) { $1 }
     }
@@ -597,7 +637,7 @@ struct MachineOverview: View {
             }
             .padding(.vertical, 2)
         }
-        .disabled(!online || !allows(.maintenance))
+        .disabled(!online)
     }
 
     private var lingerWarning: some View {
@@ -646,7 +686,7 @@ struct MachineOverview: View {
     private func sendRow(_ name: String) -> some View {
         RuntimeRow(symbol: "paperplane", title: "Send \(name) to this runtime") {
             glassButton("Send…") { confirmingSend = true }
-                .disabled(!online || !allows(.agents))
+                .disabled(!online)
                 .confirmationDialog(
                     "Send \(name) to \(machine.name)?", isPresented: $confirmingSend, titleVisibility: .visible
                 ) {
@@ -660,12 +700,16 @@ struct MachineOverview: View {
     }
 
     private func glassButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).runtimeGlassButton()
+        #if os(macOS)
+            Button(title, action: action).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        #else
+            Button(title, action: action).runtimeGlassButton()
+        #endif
     }
 
     private func pageRow(
         _ title: LocalizedStringKey, _ symbol: String, _ page: MachinePage, count: Int?,
-        needs permission: RuntimePermission, pending: Int = 0
+        pending: Int = 0
     ) -> some View {
         NavigationLink(value: page) {
             RuntimeRow(symbol: symbol, title: title) {
@@ -677,11 +721,11 @@ struct MachineOverview: View {
                 }
             }
         }
-        .disabled(!allows(permission))
+        .disabled(!online)
     }
 
-    private func allows(_ permission: RuntimePermission) -> Bool {
-        status?.permissions.contains(permission) == true
+    private func allows(_ feature: RuntimeCapability) -> Bool {
+        status?.allows(feature) == true
     }
 
     private var address: String {

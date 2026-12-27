@@ -366,7 +366,7 @@ extension Runtime {
     /// An MCP server runs next to the agent, so its program must exist in the container.
     /// The image provides system commands. Others are shared, like paths in the arguments.
     static func contained(_ resource: RuntimeResource) -> (RuntimeResource, [Container.Mount]) {
-        guard resource.kind == .mcp else { return (resource, []) }
+        guard resource.kind == .mcp, (resource.mcpTransport ?? .stdio) == .stdio else { return (resource, []) }
         var lines = resource.content.components(separatedBy: "\n")
         let command = URL(fileURLWithPath: lines[0])
         var mounts = [Container.Mount]()
@@ -377,7 +377,10 @@ extension Runtime {
             lines[0] = program.path
             mounts.append(program.mount)
         }
-        mounts += lines.dropFirst().filter { $0.hasPrefix("/") && $0 != "/" }.map { Container.Mount($0) }
+        // A marketplace command must not grant itself access to host files via arguments.
+        if resource.marketplaceSlug == nil {
+            mounts += lines.dropFirst().filter { $0.hasPrefix("/") && $0 != "/" }.map { Container.Mount($0) }
+        }
         var resource = resource
         resource.content = lines.joined(separator: "\n")
         return (resource, mounts)

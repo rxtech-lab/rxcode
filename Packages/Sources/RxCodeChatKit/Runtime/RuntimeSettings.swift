@@ -81,6 +81,7 @@ struct RemoteConfiguration: View {
     @State private var phase = Phase.loading
     @State private var resources: [RuntimeResource] = []
     @State private var editing: RuntimeResource?
+    @State private var browsing = false
     @State private var activity: LocalizedStringKey?
     @State private var notice: LocalizedStringKey?
     @State private var successes = 0
@@ -92,7 +93,7 @@ struct RemoteConfiguration: View {
             kind: kind, phase: phase, resources: resources,
             retry: { Task { await reload() } },
             repair: canRepair ? { repair = .init(machine: machine, failure: $0) } : nil,
-            add: add,
+            add: add, browse: { browsing = true },
             edit: { editing = $0 },
             remove: { resource in
                 run(.removeResource(resource.id), activity: "Removing \(resource.name)…", notice: "\(resource.name) removed")
@@ -126,9 +127,13 @@ struct RemoteConfiguration: View {
                         .disabled(phase == .loading || activity != nil)
                 }
                 if let kind {
-                    Button(kind == .skill ? "Add Skill…" : "Add MCP Server…", systemImage: "plus", action: add)
-                        .help(kind == .skill ? "Add Skill…" : "Add MCP Server…")
-                        .disabled(phase != .ready || activity != nil)
+                    Menu {
+                        MarketplaceAddActions(browse: { browsing = true }, manual: add)
+                    } label: {
+                        Label(kind == .skill ? "Add Skill…" : "Add MCP Server…", systemImage: "plus")
+                    }
+                    .help(kind == .skill ? "Add Skill…" : "Add MCP Server…")
+                    .disabled(phase != .ready || activity != nil)
                 }
             }
         }
@@ -136,6 +141,16 @@ struct RemoteConfiguration: View {
         .task { await reload() }
         .runtimeRepair($repair)
         .onChange(of: repair == nil) { _, closed in if closed { Task { await reload() } } }
+        .sensoryFeedback(.selection, trigger: browsing) { $1 }
+        .sheet(isPresented: $browsing, onDismiss: { Task { await reload() } }) {
+            if let kind, let status = directory.statuses[machine.id], status.allows(.resources) {
+                RuntimeMarketplace(machine: machine, kind: kind, status: status, resources: $resources)
+            } else {
+                ContentUnavailableView("Runtime unavailable", systemImage: "network.slash")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .runtimeSize()
+            }
+        }
         .sheet(item: $editing) { item in
             ResourceEditor(machine: machine, item: item) {
                 run(.configure($0), activity: "Saving \($0.name)…", notice: "\($0.name) saved")
@@ -157,15 +172,15 @@ struct RemoteConfiguration: View {
 
     private func add() {
         guard let kind else { return }
-        editing = .init(name: "", kind: kind, provider: .codex, content: "")
+        editing = .init(name: "", kind: kind, provider: directory.statuses[machine.id]?.installed.first ?? .codex, content: "")
     }
 
     private func reload() async {
         if phase != .ready { phase = .loading }
         do {
             try await directory.refresh(machine)
-            guard directory.statuses[machine.id]?.permissions.contains(.agents) == true else {
-                throw RuntimeFailure("Agent management permission is required.")
+            guard directory.statuses[machine.id]?.allows(kind == nil ? .clients : .resources) == true else {
+                throw RuntimeFailure("This runtime does not allow this device to manage these settings.")
             }
             if let kind {
                 resources =
@@ -208,6 +223,7 @@ struct RemoteConfigurationContent: View {
     var retry: () -> Void = {}
     var repair: ((String) -> Void)?
     var add: () -> Void = {}
+    var browse: () -> Void = {}
     var edit: (RuntimeResource) -> Void = { _ in }
     var remove: (RuntimeResource) -> Void = { _ in }
     var account: (RuntimeProvider, RuntimeAccountAction) -> Void = { _, _ in }
@@ -345,7 +361,9 @@ struct RemoteConfigurationContent: View {
                 Text("MCP servers give agents on \(machine.name) access to more tools.")
             }
         } actions: {
-            Button(kind == .skill ? "Add Skill…" : "Add MCP Server…", action: add).buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+            Button("Browse Marketplace…", systemImage: "storefront", action: browse)
+                .buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+            Button("Add Manually…", action: add).runtimeGlassButton()
         }
     }
 }
@@ -405,16 +423,14 @@ private struct ResourceEditor: View {
                     }
                     Toggle("Enabled", isOn: $item.enabled)
                 }
-                Section(
-                    item.kind == .skill
-                        ? "Standing instructions included on each turn"
-                        : "Absolute executable path, then one argument per line"
-                ) {
+                Section(contentTitle) {
                     TextEditor(text: $item.content).font(.body.monospaced()).frame(minHeight: 150)
+                        #if os(iOS)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        #endif
                     if item.kind == .mcp {
-                        Text(
-                            "Keep credentials in the runtime environment. Command arguments are visible to administrators."
-                        )
+                        Text("Keep credentials in the runtime environment. Server settings are visible to administrators.")
                     }
                 }
             }
@@ -430,5 +446,14 @@ private struct ResourceEditor: View {
                 }
             }
         }.runtimeSize()
+    }
+
+    private var contentTitle: LocalizedStringKey {
+        if item.kind == .skill { return "Standing instructions included on each turn" }
+        switch item.mcpTransport {
+        case .http: return "HTTPS server URL"
+        case .sse: return "HTTPS server URL for SSE"
+        case .stdio, nil: return "Executable path, then one argument per line"
+        }
     }
 }

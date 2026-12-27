@@ -130,10 +130,15 @@
                 let strict = [
                     "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ControlMaster=no",
                 ]
-                process.arguments =
-                    strict + arguments + (exit ? ["-O", "exit", "--", host] : ["--", host, operation])
+                // Never reconnect with other credentials to upload an executable.
+                process.arguments = strict + (input == nil ? [] : ["-o", "ProxyCommand=false"])
+                    + arguments + (exit ? ["-O", "exit", "--", host] : ["--", host, operation])
                 let pipe = Pipe()
                 let upload = Pipe()
+                // The server may close its end while the archive is still being written.
+                if input != nil, fcntl(upload.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != 0 {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
                 process.standardInput = upload
                 process.standardOutput = pipe
                 process.standardError = FileHandle.nullDevice
@@ -168,15 +173,39 @@
         /// version that doesn't start is replaced by the previous one.
         func install(_ distribution: RuntimeDistribution, archive: Data) async throws {
             try distribution.artifact.validate(archive)
-            do { _ = try await command(Self.installScript(digest: archive.runtimeDigest), input: archive) } catch
-                let error as SSHCommandFailure
-            {
+            try await upload(archive, script: Self.installScript(digest: distribution.artifact.sha256))
+        }
+
+        /// Only an explicitly selected test build can take this path. A local version
+        /// must never occupy a signed release's directory on the server.
+        func installLocal(_ archive: LocalRuntimeArchive, architecture: String, identity: String) async throws {
+            try archive.validate(for: architecture)
+            guard identity.utf8.count == 64, identity.allSatisfy(\.isHexDigit) else {
+                throw RuntimeFailure("Unexpected runtime identity")
+            }
+            let script = Self.installScript(digest: archive.digest, localVersion: archive.version, identity: identity)
+            try await upload(archive.data, script: script)
+        }
+
+        private func upload(_ archive: Data, script: String) async throws {
+            try Task.checkCancellation()
+            do {
+                _ = try await command(script, input: archive)
+            } catch let error as SSHCommandFailure {
                 switch error.status {
                 case 75:
                     throw RuntimeFailure(
                         "The runtime is busy. Wait for running agents, installations and pairing to finish, then try again.")
                 case 76:
                     throw RuntimeFailure("The new version didn't start, so the previous version was restored.")
+                case 77:
+                    throw RuntimeFailure("This version already exists with different files. Build again with a new version.")
+                case 78:
+                    throw RuntimeFailure("This server runs a different runtime. Check the address and username.")
+                case 79:
+                    throw RuntimeFailure("The uploaded runtime failed verification. Choose the archive again and retry.")
+                case 80:
+                    throw RuntimeFailure("Start or repair the paired runtime before deploying a local build.")
                 default: throw error
                 }
             }
@@ -198,12 +227,14 @@
             if on; then echo on; else echo off; fi
             """
 
-        static func installScript(digest: String) -> String {
+        static func installScript(digest: String, localVersion: String = "", identity: String = "") -> String {
             """
             set -eu
             umask 077
             cli="$HOME/.local/bin/rxcode"
             base="$HOME/.local/lib/rxcode"
+            local_version='\(localVersion)'
+            expected_id='\(identity)'
             # Some servers don't allow programs to run from /tmp.
             dir=$(mktemp -d "$HOME/.rxcode-install.XXXXXX")
             paused=
@@ -214,22 +245,39 @@
             trap finish EXIT
             ready() {
                 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-                    if timeout 5 "$cli" identity >/dev/null 2>&1; then return 0; fi
+                    if id=$(timeout 5 "$cli" identity 2>/dev/null); then
+                        [ -n "$local_version" ] || return 0
+                        [ "$id" = "$expected_id" ] && timeout 5 "$cli" status 2>/dev/null |
+                            grep -Fq '"version":"'"$local_version"'"' && return 0
+                    fi
                     sleep 1
                 done
                 return 1
             }
             cd "$dir"
             cat > runtime.tar.gz
-            printf '%s  runtime.tar.gz\\n' '\(digest)' | sha256sum -c - >/dev/null
-            tar -xzf runtime.tar.gz
+            printf '%s  runtime.tar.gz\\n' '\(digest)' | sha256sum -c - >/dev/null || exit 79
+            tar -xzf runtime.tar.gz -- VERSION rxcode rxcode-service || exit 79
+            if [ -n "$local_version" ]; then
+                [ "$(cat VERSION)" = "$local_version" ] || exit 79
+                # The Linux installer reuses a version directory if it already exists.
+                if [ -d "$base/releases/$local_version" ]; then
+                    for file in VERSION rxcode rxcode-service; do
+                        cmp -s "$file" "$base/releases/$local_version/$file" || exit 77
+                    done
+                fi
+            fi
             old=$(readlink "$base/current" 2>/dev/null || true)
-            if [ -n "$old" ] && timeout 10 "$cli" identity >/dev/null 2>&1; then
+            if [ -n "$old" ] && id=$(timeout 10 "$cli" identity 2>/dev/null); then
+                [ -z "$expected_id" ] || [ "$id" = "$expected_id" ] || exit 78
                 "$cli" pause >/dev/null 2>&1 || exit 75
                 paused=1
+            elif [ -n "$local_version" ]; then
+                exit 80
             fi
-            ./rxcode install >/dev/null
-            if "$cli" restart >/dev/null && ready; then
+            if ! ./rxcode install >/dev/null; then
+                [ "$(readlink "$base/current" 2>/dev/null || true)" != "$old" ] || exit 1
+            elif "$cli" restart >/dev/null && ready; then
                 paused=
                 exit 0
             fi

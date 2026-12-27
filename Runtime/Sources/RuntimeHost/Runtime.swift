@@ -240,6 +240,12 @@ public actor Runtime {
             let clients = installedClients()
             if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
+            var features: Set<RuntimeCapability> = [
+                .agents, .manageAgents, .agentProfiles, .deleteAgents, .agentAutomation,
+                .projects, .modifyProjects, .conversations, .approvals, .previews,
+                .clients, .resources, .marketplaceResources, .isolation, .devices, .invites,
+            ]
+            if canUpdate { features.insert(.maintenance) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -251,7 +257,7 @@ public actor Runtime {
                 lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil,
                 models: permissions.contains(.execute)
                     ? modelCatalogs(clients, refresh: device != nil && !paused) : nil,
-                isolation: isolation, invites: true)
+                isolation: isolation, invites: true, capabilities: features)
             reply.status?.agentAutomation = true
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):

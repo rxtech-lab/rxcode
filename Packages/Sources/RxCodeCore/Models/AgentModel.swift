@@ -98,3 +98,8 @@ public struct AgentModelSection: Identifiable, Codable, Sendable, Hashable {
         self.models = models
     }
 }
+
+public enum BuiltInModelIDs {
+    public static let availableModels = ["default", "best", "fable", "fable[1m]", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku"]
+    public static let fallbackCodexModels = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"]
+}

@@ -101,11 +101,11 @@ final class MobileAgentScreenUITests: XCTestCase {
         let remote = app.buttons["flowcy-remote-menu"].firstMatch
         XCTAssertTrue(remote.waitForExistence(timeout: 15))
         remote.tap()
-        app.buttons["Manage Paired Computers"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Paired Computers"].waitForExistence(timeout: 5))
+        app.buttons["Manage Paired Runtimes"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["view-paired-mac-screen-Studio Mac"].exists)
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Paired Computers"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(studio.receivedScreenRequests.isEmpty)
 
         remote.tap()

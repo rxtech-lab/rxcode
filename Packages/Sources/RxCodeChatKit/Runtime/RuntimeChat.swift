@@ -130,6 +130,7 @@ struct RuntimeChat: View {
     let initial: RuntimeRun?
     var task: ProjectTask?
     var availableAgents: [RuntimeAgent] = []
+    var showsMachineHeader = true
     @State private var selectedAgent: UUID?
     private var actingAgent: RuntimeAgent? {
         agent ?? availableAgents.first { $0.id == selectedAgent }
@@ -143,6 +144,9 @@ struct RuntimeChat: View {
     @State private var errorMessage: String?
     @State private var changes: String?
     @State private var offline = false
+    @State private var page: AgentPage?
+    @State private var calling = false
+    @State private var initialized = false
     private let directory = RuntimeDirectory.shared
     private var current: RuntimeRun? { timeline.last }
     private var status: RuntimeStatus? { directory.statuses[machine.id] }
@@ -151,11 +155,44 @@ struct RuntimeChat: View {
         conversation
             .navigationTitle(actingAgent?.name ?? workspace?.path ?? machine.name)
             .sensoryFeedback(.success, trigger: current?.id)
+            .toolbar {
+                if let agent {
+                    ToolbarItem {
+                        Button("Voice Chat", systemImage: "phone") { calling = true }
+                            .disabled(busy || offline || current?.phase.active == true || submitting != nil
+                                || status?.allows(.conversations) != true
+                                || status?.installed.contains(agent.provider) != true)
+                    }
+                    ToolbarItem {
+                        Menu {
+                            Button("New Conversation", systemImage: "square.and.pencil") {
+                                timeline = []
+                                provider = agent.provider
+                                model = agent.model ?? ""
+                            }.disabled(busy || submitting != nil || current?.phase.active == true)
+                            ForEach(AgentPage.allCases) { item in
+                                if status?.allows(item == .history ? .conversations : .agentAutomation) == true {
+                                    Button(item.title, systemImage: item.symbol) { page = item }
+                                }
+                            }
+                        } label: { Label("Agent Actions", systemImage: "ellipsis.circle") }
+                    }
+                }
+            }
+            .sheet(isPresented: $calling) {
+                if let agent {
+                    RuntimeVoiceCall(machine: machine, agent: agent, workspace: workspace, timeline: $timeline)
+                }
+            }
+            .sheet(item: $page) { item in
+                if let agent { RuntimeAgentPage(machine: machine, agent: agent, page: item) }
+            }
             .task {
                 provider =
                     initial?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
                 model = initial?.submission.model ?? agent?.model ?? ""
-                if let initial, timeline.isEmpty { timeline = [initial] }
+                if let initial, !initialized { timeline = [initial] }
+                initialized = true
                 if let task, timeline.isEmpty, draft.isEmpty {
                     draft = [task.title, task.details].filter { !$0.isEmpty }.joined(separator: "\n\n")
                 }
@@ -179,7 +216,7 @@ struct RuntimeChat: View {
                                         guard let previous = parent.submission.parent else { break }
                                         ancestor = previous
                                     }
-                                    timeline.insert(contentsOf: history, at: 0)
+                                    if timeline.first?.id == turn.id { timeline.insert(contentsOf: history, at: 0) }
                                 }
                             }
                         } catch { offline = true }
@@ -212,25 +249,28 @@ struct RuntimeChat: View {
 
     private var conversation: some View {
         VStack(spacing: 0) {
-            HStack {
-                Label(machine.name, systemImage: "server.rack").font(.headline)
-                Spacer()
-                if offline { Text("Offline · Reconnecting").foregroundStyle(.orange) }
-                if let workspace {
-                    NavigationLink {
-                        RuntimeFiles(machine: machine, workspace: workspace)
-                    } label: {
-                        Label("Files", systemImage: "folder").labelStyle(.iconOnly)
-                    }
-                    Button("Changes", systemImage: "arrow.triangle.branch") {
-                        run {
-                            let response = try await directory.request(.changes(workspace.id), on: machine)
-                            changes = String(decoding: response.data ?? Data(), as: UTF8.self)
+            if showsMachineHeader || offline {
+                HStack {
+                    if let agent { RuntimeAvatar(agent: agent, machine: machine, size: 30) }
+                    Label(machine.name, systemImage: "server.rack").font(.headline)
+                    Spacer()
+                    if offline { Text("Offline · Reconnecting").foregroundStyle(.orange) }
+                    if let workspace {
+                        NavigationLink {
+                            RuntimeFiles(machine: machine, workspace: workspace)
+                        } label: {
+                            Label("Files", systemImage: "folder").labelStyle(.iconOnly)
+                        }
+                        Button("Changes", systemImage: "arrow.triangle.branch") {
+                            run {
+                                let response = try await directory.request(.changes(workspace.id), on: machine)
+                                changes = String(decoding: response.data ?? Data(), as: UTF8.self)
+                            }
                         }
                     }
-                }
-            }.padding()
-            Divider()
+                }.padding()
+                Divider()
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(timeline) { turn in
@@ -262,7 +302,7 @@ struct RuntimeChat: View {
                 HStack {
                     Text(approval.detail).textSelection(.enabled)
                     Spacer()
-                    if status?.permissions.contains(.approve) == true {
+                    if status?.allows(.approvals) == true {
                         Button("Deny", role: .destructive) { decide(turn, approval, false) }
                         Button("Allow Once") { decide(turn, approval, true) }.buttonStyle(.borderedProminent)
                     }
@@ -294,28 +334,8 @@ struct RuntimeChat: View {
                             .font(.callout).foregroundStyle(.orange)
                     }
                 } else if current == nil {
-                    HStack {
-                        Picker("Agent", selection: $provider) {
-                            ForEach(status?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { option in
-                                Text(status?.clients?.first(where: { $0.id == option })?.name ?? option.name).tag(option).disabled(status?.installed.contains(option) != true)
-                            }
-                        }
-                        if let groups = status?.catalog(provider)?.groups, !groups.isEmpty {
-                            Picker("Model", selection: $model) {
-                                Text("Default").tag("")
-                                ForEach(groups) { group in
-                                    Section(group.title ?? "") {
-                                        ForEach(group.models) { Text(verbatim: $0.shortName).tag($0.id) }
-                                    }
-                                }
-                            }
-                        } else {
-                            TextField("Model ID (optional)", text: $model)
-                        }
-                    }
-                    // A model only exists in the client that listed it.
-                    .onChange(of: provider) { model = "" }
-                    .task { await RemoteAgents.loadModels(on: machine) }
+                    RuntimeModelFields(status: status, provider: $provider, model: $model)
+                        .task { await RemoteAgents.loadModels(on: machine) }
                 }
                 HStack {
                     TextField("Message \(actingAgent?.name ?? machine.name)", text: $draft, axis: .vertical)
@@ -329,9 +349,9 @@ struct RuntimeChat: View {
                         Button(submitting == nil ? "Send" : "Retry") { send() }
                             .buttonStyle(.borderedProminent)
                             .disabled(
-                                draft.isEmpty || status?.permissions.contains(.execute) != true
+                                draft.isEmpty || status?.allows(.conversations) != true
                                     || status?.installed.contains(provider) != true
-                                    || (initial != nil && timeline.isEmpty))
+                                    || !initialized)
                     }
                 }
             }.padding().disabled(busy || offline)
@@ -367,7 +387,7 @@ struct RuntimeChat: View {
         let message =
             submitting
             ?? RuntimeSubmission(
-                workspace: workspace?.id, agent: actingAgent?.id, parent: current?.id,
+                workspace: workspace?.id, agent: actingAgent?.id, parent: current?.session == nil ? nil : current?.id,
                 provider: provider, model: model.isEmpty ? nil : model, prompt: draft,
                 taskID: task?.id ?? current?.submission.taskID)
         submitting = message

@@ -4,6 +4,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.json.*
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
@@ -12,6 +13,21 @@ import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
 class RuntimePeerTest {
+    @Test fun opensCameraAndLegacyInvitations() {
+        val host = "ab".repeat(32)
+        val raw = buildJsonObject {
+            put("id", UUID.randomUUID().toString())
+            put("runtime", host)
+            put("relay", "wss://relay.example/ws")
+            put("expires", System.currentTimeMillis() / 1000.0 - 978307200.0 + 300)
+            put("secret", Base64.getEncoder().encodeToString(ByteArray(32)))
+        }.toString()
+        val token = Base64.getUrlEncoder().encodeToString(raw.toByteArray())
+        for (prefix in listOf("https://code.rxlab.app/pair#runtime=", "https://www.flowcy.dev/pair/runtime#")) {
+            assertEquals(host, RuntimeInvitation.parse(prefix + token).runtime)
+        }
+    }
+
     @Test fun rejectsWrongRouteAndMalformedLinks() {
         val key = X25519PrivateKeyParameters(SecureRandom())
         val peer = RuntimePeer("ac".repeat(32), key)

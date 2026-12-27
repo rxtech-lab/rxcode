@@ -97,6 +97,7 @@
         @Binding var user: String
         @Binding var port: String
         @Binding var version: String
+        let deploying: Bool
         let configured: [String]
         let onSelectConfiguredHost: (String) -> Void
 
@@ -131,16 +132,20 @@
                             TextField("SSH port", text: $port, prompt: Text("Default (usually 22)"))
                                 .labelsHidden()
                         }
-                        GridRow {
-                            Text("Runtime version")
-                            TextField("Runtime version", text: $version).labelsHidden()
+                        if !deploying {
+                            GridRow {
+                                Text("Runtime version")
+                                TextField("Runtime version", text: $version).labelsHidden()
+                            }
                         }
                     }.padding(.top, 8)
                 }
                 Divider()
                 Label(
-                    "RxCode will use the runtime on your server or install the signed preview if needed.",
-                    systemImage: "arrow.down.circle"
+                    deploying
+                        ? "Sign in to check the server’s processor, then choose a runtime archive from this Mac."
+                        : "RxCode will use the runtime on your server or install the signed preview if needed.",
+                    systemImage: deploying ? "arrow.up.doc" : "arrow.down.circle"
                 )
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

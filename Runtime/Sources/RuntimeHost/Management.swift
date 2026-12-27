@@ -9,21 +9,20 @@ import RuntimeProtocol
 
 extension Runtime {
     func configure(_ item: RuntimeResource) throws {
-        guard item.name.range(of: #"^[a-zA-Z0-9_-]{1,64}$"#, options: .regularExpression) != nil,
-            !item.content.isEmpty, item.content.utf8.count <= 64_000,
+        var item = item
+        guard item.name.range(of: #"\A[a-zA-Z0-9_-]{1,64}\z"#, options: .regularExpression) != nil,
+            !item.content.isEmpty, item.content.utf8.count <= 64_000, !item.content.contains("\0"),
             !(state.resources ?? [:]).values.contains(where: {
-                $0.name == item.name && $0.provider == item.provider && $0.kind == item.kind
-                    && $0.id != item.id
+                $0.id != item.id && $0.provider == item.provider && $0.kind == item.kind
+                    && ($0.name == item.name || (item.marketplaceSlug != nil && $0.marketplaceSlug == item.marketplaceSlug))
             })
         else { throw RuntimeFailure("Invalid or duplicate resource name or content") }
-        if item.kind == .mcp {
-            guard let command = item.content.components(separatedBy: "\n").first, command.hasPrefix("/"),
-                FileManager.default.isExecutableFile(atPath: command), !item.content.contains("\0")
-            else {
-                throw RuntimeFailure(
-                    "Specify an executable absolute path on this machine, then one argument per line")
-            }
+        if let slug = item.marketplaceSlug {
+            guard (1...512).contains(slug.utf8.count), slug.rangeOfCharacter(from: .controlCharacters) == nil
+            else { throw RuntimeFailure("Invalid marketplace identifier") }
         }
+        if item.kind == .mcp { try item.prepareServer() }
+        else if item.mcpTransport != nil { throw RuntimeFailure("Skills cannot specify an MCP transport.") }
         var next = state
         var resources = next.resources ?? [:]
         resources[item.id] = item
@@ -142,6 +141,39 @@ extension Runtime {
     }
 }
 
+private extension RuntimeResource {
+    mutating func prepareServer() throws {
+        let transport = mcpTransport ?? .stdio
+        guard transport.supports(provider) else {
+            throw RuntimeFailure("\(provider.name) does not support \(transport.rawValue.uppercased()) MCP servers.")
+        }
+        switch transport {
+        case .http, .sse:
+            guard let url = URL(string: content, encodingInvalidCharacters: false),
+                url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
+                url.user == nil, url.password == nil, url.fragment == nil,
+                (1...65535).contains(url.port ?? 443)
+            else { throw RuntimeFailure("Use an HTTPS server URL without credentials or a fragment.") }
+        case .stdio:
+            var lines = content.components(separatedBy: "\n")
+            let command = lines[0]
+            if !command.hasPrefix("/") {
+                guard command.range(of: #"\A[a-zA-Z0-9_][a-zA-Z0-9_.+-]*\z"#, options: .regularExpression) != nil,
+                    let executable = Workspace.executable(command)
+                else { throw RuntimeFailure("The MCP command is unavailable on this runtime. Check its PATH or use an absolute path.") }
+                lines[0] = executable.path
+                content = lines.joined(separator: "\n")
+            }
+            // Directory search permissions alone can pass an executable check. Never bind
+            // a directory as the executable of an isolated MCP process.
+            let program = URL(fileURLWithPath: lines[0]).resolvingSymlinksInPath()
+            guard content.utf8.count <= 64_000, FileManager.default.isExecutableFile(atPath: lines[0]),
+                (try? program.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            else { throw RuntimeFailure("Specify an executable on this runtime, then one argument per line.") }
+        }
+    }
+}
+
 extension AgentProcess {
     func apply(_ resources: [RuntimeResource], provider: RuntimeProvider) throws {
         let servers = resources.filter { $0.kind == .mcp }
@@ -149,23 +181,39 @@ extension AgentProcess {
         var config: [String: Any] = [:]
         var args = process.arguments ?? []
         for server in servers {
+            let transport = server.mcpTransport ?? .stdio
             let lines = server.content.components(separatedBy: "\n")
             switch provider {
             case .codex:
+                // Codex reads TOML. Escaped forward slashes are valid only in JSON.
                 let encoder = JSONEncoder()
-                let command = String(decoding: try encoder.encode(lines[0]), as: UTF8.self)
-                let arguments = String(
-                    decoding: try encoder.encode(Array(lines.dropFirst())), as: UTF8.self)
-                args += [
-                    "-c", "mcp_servers.\(server.name).command=\(command)", "-c",
-                    "mcp_servers.\(server.name).args=\(arguments)",
-                ]
+                encoder.outputFormatting = .withoutEscapingSlashes
+                let first = String(decoding: try encoder.encode(lines[0]), as: UTF8.self)
+                let prefix = "mcp_servers.\(server.name)"
+                if transport == .stdio {
+                    let arguments = String(decoding: try encoder.encode(Array(lines.dropFirst())), as: UTF8.self)
+                    args += ["-c", "\(prefix).command=\(first)", "-c", "\(prefix).args=\(arguments)"]
+                } else {
+                    args += ["-c", "\(prefix).url=\(first)"]
+                }
             case .claude:
-                config[server.name] =
-                    ["command": lines[0], "args": Array(lines.dropFirst())] as [String: Any]
+                if transport == .stdio {
+                    config[server.name] = ["command": lines[0], "args": Array(lines.dropFirst())] as Object
+                } else {
+                    config[server.name] = ["type": transport.rawValue, "url": server.content]
+                }
             case .acp:
-                mcpServers.append(["name": server.name, "command": lines[0], "args": Array(lines.dropFirst()), "env": []])
-            case .opencode: config[server.name] = ["type": "local", "command": lines] as [String: Any]
+                if transport == .stdio {
+                    mcpServers.append(["name": server.name, "command": lines[0], "args": Array(lines.dropFirst()), "env": []])
+                } else {
+                    mcpServers.append(["name": server.name, "type": transport.rawValue, "url": server.content, "headers": []])
+                }
+            case .opencode:
+                if transport == .stdio {
+                    config[server.name] = ["type": "local", "command": lines] as Object
+                } else {
+                    config[server.name] = ["type": "remote", "url": server.content]
+                }
             }
         }
         let payload = try JSONSerialization.data(withJSONObject: [

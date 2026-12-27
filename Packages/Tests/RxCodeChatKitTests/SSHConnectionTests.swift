@@ -58,6 +58,7 @@
             #expect(RuntimeSSHSetup.ServerInfo(version: "0.1.0").outdated)
             #expect(!RuntimeSSHSetup.ServerInfo(version: RuntimeDistribution.preview).outdated)
             #expect(!RuntimeSSHSetup.ServerInfo(version: "10.0.0").outdated)
+            #expect(RuntimeSSHSetup.ServerInfo(version: "10.0.0-local.1234").outdated)
         }
 
         @Test func missingToolsNeedACompleteAnswer() throws {

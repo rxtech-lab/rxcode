@@ -90,8 +90,7 @@ struct MCPSettingsTab: View {
             .help("Refresh & Test All")
 
             Menu {
-                Button("Browse Marketplace…", systemImage: "storefront") { showMarketplace = true }
-                Button("Add Manually…", systemImage: "slider.horizontal.3") { showEditor = true }
+                MarketplaceAddActions(browse: { showMarketplace = true }, manual: { showEditor = true })
             } label: {
                 Label("Add Server", systemImage: "plus")
                     .font(.system(size: ClaudeTheme.size(12)))

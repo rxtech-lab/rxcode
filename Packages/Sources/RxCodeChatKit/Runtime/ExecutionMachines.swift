@@ -2,10 +2,7 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
-#if os(iOS)
-    import RxMobilePairingUI
-#endif
-
+#if os(macOS)
 public struct ExecutionMachines: View {
     private let directory = RuntimeDirectory.shared
     @State private var selected: ExecutionMachine?
@@ -20,25 +17,27 @@ public struct ExecutionMachines: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            #if os(iOS)
-                if directory.machines.isEmpty {
-                    ContentUnavailableView {
-                        Label("Linux runtimes", systemImage: "server.rack")
-                    } description: {
-                        Text("Pair a server to keep working while your Mac is offline.")
+            HStack {
+                Text("Execution machines").font(.headline)
+                Spacer()
+                Button("Add Runtime", systemImage: "plus", action: { adding = true }).buttonStyle(
+                    .borderedProminent)
+            }
+            GroupBox {
+                VStack(spacing: 12) {
+                    HStack {
+                        Image(systemName: "desktopcomputer")
+                        VStack(alignment: .leading) {
+                            Text("This Mac").fontWeight(.medium)
+                            Text("macOS · \(localArchitecture) · Local").foregroundStyle(.secondary).font(
+                                .caption)
+                        }
+                        Spacer()
+                        Label("Available", systemImage: "circle.fill").font(.caption).foregroundStyle(
+                            .green)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button {
-                        adding = true
-                    } label: {
-                        Text("Add Runtime").font(.body.weight(.medium)).lineLimit(1).fixedSize()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 12)
-                } else {
                     ForEach(directory.machines) { machine in
+                        Divider()
                         Button {
                             selected = machine
                         } label: {
@@ -46,42 +45,8 @@ public struct ExecutionMachines: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Button("Add Runtime", systemImage: "plus") { adding = true }.buttonStyle(.borderless)
-                }
-            #else
-                HStack {
-                    Text("Execution machines").font(.headline)
-                    Spacer()
-                    Button("Add Runtime", systemImage: "plus", action: { adding = true }).buttonStyle(
-                        .borderedProminent)
-                }
-                GroupBox {
-                    VStack(spacing: 12) {
-                        #if os(macOS)
-                            HStack {
-                                Image(systemName: "desktopcomputer")
-                                VStack(alignment: .leading) {
-                                    Text("This Mac").fontWeight(.medium)
-                                    Text("macOS · \(localArchitecture) · Local").foregroundStyle(.secondary).font(
-                                        .caption)
-                                }
-                                Spacer()
-                                Label("Available", systemImage: "circle.fill").font(.caption).foregroundStyle(
-                                    .green)
-                            }
-                        #endif
-                        ForEach(directory.machines) { machine in
-                            Divider()
-                            Button {
-                                selected = machine
-                            } label: {
-                                MachineRow(machine: machine)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }.padding(8)
-                }
-            #endif
+                }.padding(8)
+            }
         }
         .sensoryFeedback(.selection, trigger: adding)
         .task(id: directory.machines.map(\.id)) {
@@ -95,44 +60,32 @@ public struct ExecutionMachines: View {
         }
         .sheet(isPresented: $adding) {
             NavigationStack {
-                Group {
-                    #if os(macOS)
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("Connect a Linux server").font(.largeTitle.bold())
-                            Text("Keep your agents running while your Mac is offline.")
-                                .foregroundStyle(.secondary).padding(.bottom, 8)
-                            if let setup {
-                                NavigationLink {
-                                    setup { adding = false }
-                                } label: {
-                                    RuntimeChoice(
-                                        title: "Set up over SSH",
-                                        subtitle: "I have a server address and a password or key.",
-                                        symbol: "server.rack")
-                                }
-                            }
-                            NavigationLink {
-                                RuntimePairing { adding = false }
-                            } label: {
-                                RuntimeChoice(
-                                    title: "Pair Existing Runtime",
-                                    subtitle: "I have a pairing link from my server.", symbol: "link")
-                            }
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Connect a Linux server").font(.largeTitle.bold())
+                    Text("Keep your agents running while your Mac is offline.")
+                        .foregroundStyle(.secondary).padding(.bottom, 8)
+                    if let setup {
+                        NavigationLink {
+                            setup { adding = false }
+                        } label: {
+                            RuntimeChoice(
+                                title: "Set up over SSH",
+                                subtitle: "I have a server address and a password or key.",
+                                symbol: "server.rack")
                         }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: 480, alignment: .leading)
-                        .padding(32)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #else
-                        List {
-                            NavigationLink {
-                                RuntimePairing { adding = false }
-                            } label: {
-                                Label("Pair Existing Runtime", systemImage: "qrcode")
-                            }
-                        }
-                    #endif
+                    }
+                    NavigationLink {
+                        RuntimePairing { _ in adding = false }
+                    } label: {
+                        RuntimeChoice(
+                            title: "Pair Existing Runtime",
+                            subtitle: "I have a pairing link from my server.", symbol: "link")
+                    }
                 }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 480, alignment: .leading)
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle("Add Runtime")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = false } }
@@ -150,6 +103,24 @@ public struct ExecutionMachines: View {
         #endif
     }
 }
+
+#else
+/// Opens the selected host directly, without changing the active Mac sync session.
+public struct RemoteRuntimeWorkspace: View {
+    @Environment(\.dismiss) private var dismiss
+    private let machine: RemoteAgents.Machine
+
+    public init(_ machine: RemoteAgents.Machine) { self.machine = machine }
+
+    public var body: some View {
+        if let host = RuntimeDirectory.shared.machines.first(where: { $0.id == machine.id }) {
+            MachineView(initialMachine: host)
+        } else {
+            Color.clear.task { dismiss() }
+        }
+    }
+}
+#endif
 
 extension View {
     @ViewBuilder func runtimeSize() -> some View {
@@ -192,17 +163,17 @@ struct MachineRow: View {
 }
 
 /// Retained only while the user is reviewing the invitation.
-public struct RuntimePairingLink: Identifiable {
+public struct RuntimePairingLink: Identifiable, Hashable {
     public let id = UUID()
     fileprivate let link: String
 
     public init?(_ url: URL) {
-        guard url.absoluteString.hasPrefix("https://www.flowcy.dev/pair/runtime#"),
-              url.absoluteString.utf8.count < 4096 else { return nil }
+        guard RuntimeInvitation.isLink(url.absoluteString) else { return nil }
         link = url.absoluteString
     }
 }
 
+#if os(macOS)
 public struct RuntimePairingSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let invitation: RuntimePairingLink
@@ -210,51 +181,45 @@ public struct RuntimePairingSheet: View {
     public init(_ invitation: RuntimePairingLink) { self.invitation = invitation }
     public var body: some View {
         NavigationStack {
-            RuntimePairing(link: invitation.link) { dismiss() }
+            RuntimePairing(invitation) { _ in dismiss() }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }.runtimeSize()
     }
 }
 
-struct RuntimePairing: View {
-    let done: () -> Void
+#endif
+
+public struct RuntimePairing: View {
+    let done: (RemoteAgents.Machine) -> Void
     @State private var link: String
 
-    init(link: String = "", done: @escaping () -> Void) {
-        _link = State(initialValue: link)
+    public init(_ invitation: RuntimePairingLink? = nil, done: @escaping (RemoteAgents.Machine) -> Void) {
+        _link = State(initialValue: invitation?.link ?? "")
         self.done = done
     }
 
     @State private var code: String?
     @State private var error: String?
     @State private var working = false
-    @State private var scanning = false
     @State private var attempt: UUID?
     private let directory = RuntimeDirectory.shared
 
-    var body: some View {
+    public var body: some View {
         Form {
-            Section("Pair with Linux") {
-                Text(
-                    "On a paired Mac, open the machine and choose Show QR Code, or run rxcode pair in your Linux terminal. Only use an invitation from a machine you trust."
-                )
-                SecureField("Pairing link", text: $link).disabled(working)
-                #if os(iOS)
-                    Button("Scan QR Code", systemImage: "qrcode.viewfinder") { scanning = true }
-                        .disabled(working)
-                        .sheet(isPresented: $scanning) {
-                            QRScannerView {
-                                link = $0
-                                scanning = false
-                            }
-                        }
+            Section("Invitation") {
+                #if os(macOS)
+                    Text("Run rxcode pair in your Linux terminal and paste the pairing link here.")
+                    SecureField("Pairing link", text: $link).disabled(working)
                 #endif
-                if let invitation = try? RuntimeInvitation.parse(link) {
-                    Text("Runtime " + String(invitation.runtime.prefix(16))).font(.caption.monospaced())
+                if let invitation = try? RuntimeInvitation.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    LabeledContent("Runtime", value: String(invitation.runtime.prefix(16))).monospacedDigit()
                     if let host = invitation.direct?.host { LabeledContent("Direct", value: host) }
                     if let host = invitation.relay?.host { LabeledContent("Relay", value: host) }
+                    Text("Only connect to a runtime you trust.").foregroundStyle(.secondary)
+                    Button("Connect") { attempt = UUID() }.disabled(working)
+                } else if !link.isEmpty {
+                    Text("Invalid or expired invitation. Generate a new pairing code and try again.")
                 }
-                Button("Connect") { attempt = UUID() }.disabled(working || link.isEmpty)
             }
             if let code {
                 Section("Approve on your Mac or in the terminal only if both codes match") {
@@ -263,7 +228,7 @@ struct RuntimePairing: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Pair Existing Runtime")
+        .navigationTitle("Pair Runtime")
         .overlay(alignment: .bottom) {
             if working { ProgressView(code == nil ? "Connecting…" : "Waiting for approval…").padding() }
         }
@@ -274,7 +239,8 @@ struct RuntimePairing: View {
         } message: {
             Text(error ?? "")
         }
-        .sensoryFeedback(.selection, trigger: code)
+        .sensoryFeedback(.selection, trigger: code) { $1 != nil }
+        .sensoryFeedback(.error, trigger: error) { $1 != nil }
         .task(id: attempt) {
             guard attempt != nil else { return }
             working = true
@@ -294,11 +260,12 @@ struct RuntimePairing: View {
                     throw RuntimeFailure("Confirmation mismatch")
                 }
                 code = reply.code
-                link = ""
                 while Date() < token.expires {
                     try await Task.sleep(for: .seconds(2))
-                    if (try? await directory.refresh(machine)) != nil {
-                        done()
+                    if (try? await directory.refresh(machine)) != nil,
+                       let paired = RemoteAgents.machines.first(where: { $0.id == machine.id }) {
+                        try Task.checkCancellation()
+                        done(paired)
                         return
                     }
                 }
@@ -333,6 +300,7 @@ public struct RuntimeDestinationPicker: View {
                 #endif
                 ForEach(directory.machines) { machine in
                     Button(machine.name, systemImage: "server.rack") { selected = machine }
+                        .disabled(!canSelect(machine))
                 }
             } label: {
                 Label("Run on", systemImage: "desktopcomputer")
@@ -342,10 +310,18 @@ public struct RuntimeDestinationPicker: View {
             }
         }
     }
+
+    private func canSelect(_ machine: ExecutionMachine) -> Bool {
+        // Opening a newly paired host fetches its capabilities for the first time.
+        guard let status = directory.statuses[machine.id] else { return true }
+        if agent != nil { return status.allows(.agents) && status.allows(.manageAgents) }
+        return status.canRunProjects
+    }
 }
 
 struct RuntimeMaintenance: View {
     let machine: ExecutionMachine
+    var deploy: (() -> Void)?
     let directory = RuntimeDirectory.shared
     @State private var schedule = RuntimeSchedule()
     @State private var managed = false
@@ -357,6 +333,9 @@ struct RuntimeMaintenance: View {
         Form {
             Section(machine.name) {
                 LabeledContent("Installed", value: directory.statuses[machine.id]?.version ?? "Unknown")
+                if let deploy {
+                    Button("Deploy Local Build…", action: deploy)
+                }
                 if !message.isEmpty { Text(message) }
                 if !managed {
                     Text("Self-update is unavailable. Use a signed installation managed by the user service.")

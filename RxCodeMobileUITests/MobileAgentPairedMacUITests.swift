@@ -75,7 +75,7 @@ final class MobileAgentPairedMacUITests: XCTestCase {
         capture("rxcode-agent-more-paired-macs", app: app)
         computers.tap()
 
-        let chooseMac = app.navigationBars["Paired Computers"]
+        let chooseMac = app.navigationBars["Paired Runtimes"]
         XCTAssertTrue(chooseMac.waitForExistence(timeout: 5))
         let studioMac = app.buttons["select-paired-mac-Studio Mac"]
         XCTAssertTrue(studioMac.exists)

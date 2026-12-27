@@ -1,0 +1,19 @@
+FROM swift:6.2-jammy AS build
+COPY --from=golang:1.24-bookworm /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+WORKDIR /runtime
+COPY Package.swift .
+COPY Sources Sources
+COPY Tests Tests
+COPY service service
+COPY ci/package.sh ci/
+ARG BUILDARCH
+ARG TARGETARCH
+ARG VERSION
+RUN --mount=type=cache,id=rxcode-swift-${TARGETARCH},target=/runtime/.build \
+    --mount=type=cache,id=rxcode-go-${TARGETARCH},target=/root/go \
+    --mount=type=cache,id=rxcode-cache-${TARGETARCH},target=/root/.cache \
+    bash ci/package.sh --local "$VERSION"
+
+FROM scratch
+COPY --from=build /runtime/dist/ /

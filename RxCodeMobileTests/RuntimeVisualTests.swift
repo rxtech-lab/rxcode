@@ -79,12 +79,29 @@ final class RuntimeVisualTests: XCTestCase {
     }
 
     func testMachines() async throws {
-        try await capture("Execution machines", view: Form { Section { ExecutionMachines() } }
-            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline))
+        let state = MobileAppState()
+        let mac = PairedDesktop(pubkeyHex: "mac", displayName: "Studio Mac", pairedAt: .now, lastSeen: nil)
+        state.pairedDesktops = [mac]
+        state.pairedDesktopPubkey = mac.pubkeyHex
+        let host = RemoteAgents.Machine(id: "fixture", name: "Build Server", isConnected: true)
+        try await capture("Paired runtimes", delay: .seconds(1), view: Color.clear.sheet(isPresented: .constant(true)) {
+            MobilePairedComputersView(onSelect: { _ in }, onPair: {}, runtimes: { [host] })
+                .environmentObject(state)
+        })
     }
 
     func testPairing() async throws {
-        try await capture("Linux pairing", view: RuntimePairing {})
+        let state = MobileAppState()
+        try await capture("Pair runtime", view: OnboardingView(showsCancelButton: true).environmentObject(state))
+        let token = RuntimeInvitation(runtime: RuntimeIdentity().id, direct: nil, relay: URL(string: "wss://relay.example/ws"))
+        let url = try XCTUnwrap(URL(string: token.link()))
+        XCTAssertEqual(url.host, PairingToken.deeplinkHost)
+        XCTAssertEqual(url.path, PairingToken.deeplinkPath)
+        XCTAssertNil(url.query)
+        XCTAssertNotNil(RuntimePairingLink(url))
+        XCTAssertThrowsError(try PairingToken.parse(url.absoluteString))
+        try await capture("Runtime invitation", delay: .seconds(1), view:
+            OnboardingView(showsCancelButton: true, pairingURL: .constant(url)).environmentObject(state))
     }
 
     func testRuntimeName() async throws {
@@ -94,6 +111,67 @@ final class RuntimeVisualTests: XCTestCase {
         try await capture("Runtime name", view: overview)
         try await capture("Rename runtime", delay: .milliseconds(1500), view: overview.sheet(isPresented: .constant(true)) {
             RenameRuntimeSheet(machine: machine) { _ in }
+        })
+    }
+
+    private var agentHost: RuntimeStatus {
+        RuntimeStatus(name: "Build Server", system: "Linux", architecture: "arm64", version: "0.1.8",
+            cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0,
+            installed: [.codex, .claude, .acp("gemini")], permissions: Set(RuntimePermission.allCases),
+            lingers: true, capabilities: Set(RuntimeCapability.allCases))
+    }
+
+    func testUnifiedAgentDirectory() async throws {
+        let state = MobileAppState()
+        let local = AgentHubAgent(profile: AgentProfile(name: "Planner"), modelLabel: "Claude")
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: agentHost.name)
+        var reviewer = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "", provider: .codex, model: nil)
+        reviewer.symbol = "hammer.fill"
+        reviewer.colorHex = AgentProfile.palette[2]
+        let remote = RemoteAgentContact(machine: machine, agent: reviewer, status: agentHost, isConnected: true)
+        var destination: FlowcyAgentView.Destination?
+        let row = FlowcyAgentView.RemoteAgentRow(contact: remote) { destination = $0 }
+        try row.inspect().find(ViewType.Button.self).tap()
+        XCTAssertEqual(destination, .remote(remote.id))
+        let cloud = FlowcyAgentState()
+        cloud.cloudContacts = try JSONDecoder().decode([CloudAgentContact].self, from: Data("""
+            [{"id":"nova","name":"Nova","slug":"nova","instructions":"","status":"active","initials":"N",
+              "tag":"Cloud","avatarStatus":"ready"}]
+            """.utf8))
+        let directory = FlowcyAgentView(
+            macAgents: [.init(agent: local, state: state)], remoteAgents: [remote], desktopName: "Mac Studio",
+            onSelectMac: { _ in }, onNewAgent: {}, onOpen: { _ in }
+        )
+        try await capture("Unified agent directory", view: directory.environmentObject(state).environment(cloud))
+    }
+
+    func testRuntimeAgentCreationWithoutMac() async throws {
+        let suite = "RuntimeAgentCreation.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: agentHost.name)
+        try directory.recordContact(with: machine, hostName: machine.name)
+        directory.updateStatus(agentHost, on: machine, route: "Direct")
+        let selection = AgentRuntimeSelection(directory: directory, machineID: nil)
+        let state = MobileAppState()
+        state.isPaired = false
+        let draft = MobileAgentEditorDraft(profile: .init(name: "Reviewer"), isNew: true)
+        try await capture("New agent on runtime", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            MobileAgentEditorSheet(draft: draft, runtime: selection) { _ in }
+                .environmentObject(state)
+                .environment(FlowcyAgentState())
+        })
+        XCTAssertEqual(selection.machineID, machine.id)
+        XCTAssertTrue(selection.canSave)
+    }
+
+    func testRuntimePersonalAgent() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes.", provider: .codex, model: nil)
+        try await capture("Runtime hook", view: Color.clear.sheet(isPresented: .constant(true)) {
+            RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
+                rule: .init(agent: agent.id, trigger: .failed, prompt: "Identify the failure and suggest a fix.")) { _ in }
         })
     }
 

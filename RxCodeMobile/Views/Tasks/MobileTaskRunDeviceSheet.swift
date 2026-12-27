@@ -47,7 +47,7 @@ struct MobileTaskRunDeviceSheet: View {
                     desktopRow(desktop)
                 }
             } header: {
-                Text("Paired Macs")
+                Text("Paired Runtimes")
             } footer: {
                 Text(state.usesCloudTasks
                      ? "The Mac must have this project open. Tap the card later to open its session on that Mac."
@@ -102,7 +102,7 @@ struct MobileTaskRunDeviceSheet: View {
                 }
             }
         }
-        .navigationTitle("Run on Mac")
+        .navigationTitle("Run Task")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

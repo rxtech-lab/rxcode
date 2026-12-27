@@ -49,6 +49,27 @@ struct RuntimeInviterTests {
 
     private let lost = URLError(.timedOut)
 
+    @Test func cameraAndLegacyLinksOpenTheSameInvitation() throws {
+        let machine = Server().machine
+        let invitation = RuntimeInvitation(runtime: machine.id, direct: nil, relay: machine.relay)
+        let camera = try invitation.link()
+        let prefix = "https://code.rxlab.app/pair#runtime="
+        #expect(camera.hasPrefix(prefix))
+        let legacy = "https://www.flowcy.dev/pair/runtime#" + camera.dropFirst(prefix.count)
+        for link in [camera, legacy] {
+            let url = try #require(URL(string: link))
+            #expect(url.query == nil)
+            #expect(RuntimePairingLink(url) != nil)
+            #expect(try RuntimeInvitation.parse(link).id == invitation.id)
+        }
+        for link in ["https://code.rxlab.app/pair?token=mac", "https://example.org/pair#runtime=other",
+                     prefix + String(repeating: "x", count: 4096)] {
+            let url = try #require(URL(string: link))
+            #expect(RuntimePairingLink(url) == nil)
+            #expect(throws: (any Error).self) { try RuntimeInvitation.parse(link) }
+        }
+    }
+
     @Test func waitsForAScanThenApproves() async throws {
         let server = Server()
         server.polls = [.success(nil), .failure(lost), .success("123456")]

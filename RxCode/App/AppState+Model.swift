@@ -9,8 +9,8 @@ import SwiftUI
 extension AppState {
     // MARK: - Model
 
-    static let availableModels = ["default", "best", "fable", "fable[1m]", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku"]
-    static let fallbackCodexModels = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"]
+    static let availableModels = BuiltInModelIDs.availableModels
+    static let fallbackCodexModels = BuiltInModelIDs.fallbackCodexModels
     nonisolated static let defaultOpenAISummarizationEndpoint = "https://api.openai.com/v1"
     nonisolated static let openAISummarizationKeychainService = "com.idealapp.RxCode.openai-summarization"
     nonisolated static let openAISummarizationKeychainAccount = "apiKey"

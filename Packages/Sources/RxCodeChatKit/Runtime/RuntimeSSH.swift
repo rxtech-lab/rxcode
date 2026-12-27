@@ -39,6 +39,8 @@
         @State private var updating = false
         @State private var confirmingUpdate = false
 
+        private var deploying: Bool { repairing?.deployLocalBuild == true }
+
         struct ServerInfo {
             var architecture = ""
             /// Nil when no managed runtime is installed.
@@ -47,7 +49,7 @@
             var missing: [ServerTool] = []
 
             var outdated: Bool {
-                guard let version else { return true }
+                guard let version, !LocalRuntimeArchive.isLocalVersion(version) else { return true }
                 func parts(_ value: String) -> [Int] { value.split(separator: ".").compactMap { Int($0) } }
                 return parts(version).lexicographicallyPrecedes(parts(RuntimeDistribution.preview))
             }
@@ -129,6 +131,10 @@
                         Button("Done", action: close).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if deploying, let connected {
+                    LocalRuntimeDeployment(address: connected.address, server: server) { build in
+                        update(local: build)
+                    }
                 } else if repairing != nil, connected != nil {
                     ScrollView {
                         repairs.frame(maxWidth: 480, alignment: .leading).padding(32).frame(maxWidth: .infinity)
@@ -163,7 +169,7 @@
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
             .disabled(running)
-            .navigationTitle(repairing == nil ? "Set up over SSH" : "Repair over SSH")
+            .navigationTitle(deploying ? "Deploy Local Build" : repairing == nil ? "Set up over SSH" : "Repair over SSH")
             .toolbar {
                 if repairing != nil, result == nil {
                     ToolbarItem(placement: .cancellationAction) {
@@ -271,7 +277,7 @@
             .sensoryFeedback(.success, trigger: result) { $1 != nil }
             .sensoryFeedback(.error, trigger: error) { $1 != nil }
             .alert(
-                repairing == nil ? "Setup paused" : "Repair paused",
+                deploying ? "Deployment paused" : repairing == nil ? "Setup paused" : "Repair paused",
                 isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
             ) {
                 if tools != nil, connected != nil {
@@ -305,6 +311,7 @@
                 user: $user,
                 port: $port,
                 version: $version,
+                deploying: deploying,
                 configured: configured
             ) { name in
                 host = name
@@ -393,8 +400,8 @@
             }
         }
 
-        private func update() {
-            guard let connected else { return }
+        private func update(local: LocalRuntimeArchive? = nil) {
+            guard !running, let connected, let machine else { return }
             running = true
             updating = true
             job = Task {
@@ -404,29 +411,38 @@
                     job = nil
                 }
                 do {
-                    let (release, archive) = try await download(RuntimeDistribution.preview)
-                    step = "Updating the runtime…"
-                    try await connected.install(release, archive: archive)
-                    server.version = release.version
+                    let installed: String
+                    if let local {
+                        step = "Uploading and installing \(local.version)…"
+                        try await connected.installLocal(local, architecture: server.architecture, identity: machine.id)
+                        installed = local.version
+                    } else {
+                        let (release, archive) = try await download(RuntimeDistribution.preview)
+                        step = "Updating the runtime…"
+                        try await connected.install(release, archive: archive)
+                        installed = release.version
+                    }
+                    server.version = installed
                     server.lingers = await connected.enableLingering()
                     step = "Checking the encrypted connection…"
-                    if let machine {
-                        // The service needs a moment to return to the relay.
-                        for attempt in 1...4 {
-                            do {
-                                try await RuntimeDirectory.shared.refresh(machine)
-                                break
-                            } catch {
-                                guard attempt < 4 else {
-                                    throw RuntimeFailure(
-                                        "Updated, but the relay connection still fails. An agent can look into it over SSH.")
-                                }
-                                try await Task.sleep(for: .seconds(2))
+                    // The service needs a moment to return to the relay.
+                    for attempt in 1...4 {
+                        do {
+                            try await RuntimeDirectory.shared.refresh(machine)
+                            guard RuntimeDirectory.shared.statuses[machine.id]?.version == installed else {
+                                throw RuntimeFailure("The server reported a different runtime version.")
                             }
+                            break
+                        } catch {
+                            guard attempt < 4 else {
+                                throw RuntimeFailure(
+                                    "Installed \(installed), but RxCode couldn’t confirm the version over the encrypted connection. Check the runtime status before retrying.")
+                            }
+                            try await Task.sleep(for: .seconds(2))
                         }
                     }
                     result =
-                        "The runtime is updated to \(release.version) and reachable."
+                        "Runtime \(installed) is running and reachable."
                         + (server.lingers ? "" : " " + lingerHelp(for: connected))
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
@@ -453,7 +469,7 @@
             let info = try await connection.command(
                 """
                 uname -s; uname -m
-                cat "$HOME/.local/lib/rxcode/current/VERSION" 2>/dev/null || echo none
+                printf '%s\\n' "$(cat "$HOME/.local/lib/rxcode/current/VERSION" 2>/dev/null || echo none)"
                 timeout 10 "$HOME/.local/bin/rxcode" identity 2>/dev/null || echo none
                 if test -e "/var/lib/systemd/linger/$(id -un)"; then echo on; else echo off; fi
                 """)
@@ -464,12 +480,16 @@
             if parts[3].count == 64, parts[3] != target.machine.id {
                 throw RuntimeFailure("This server runs a different runtime. Check the address and username.")
             }
+            if target.deployLocalBuild, parts[3] != target.machine.id {
+                throw RuntimeFailure("Start or repair the paired runtime before deploying a local build.")
+            }
             try Task.checkCancellation()
             server.architecture = parts[1] == "aarch64" ? "arm64" : parts[1]
-            server.version =
-                parts[2].range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) == nil ? nil : parts[2]
+            let version = parts[2]
+            server.version = LocalRuntimeArchive.isLocalVersion(version)
+                || version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil ? version : nil
             server.lingers = parts[4] == "on"
-            if tools != nil {
+            if tools != nil, !target.deployLocalBuild {
                 step = "Checking developer tools…"
                 server.missing = (try? await connection.missingTools()) ?? []
                 try Task.checkCancellation()

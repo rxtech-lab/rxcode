@@ -25,7 +25,11 @@ struct ACPModels {
             configID = selector["id"] as? String
             key = "value"
             // Options can be grouped, for example by provider.
-            found = (selector["options"] as? [Object] ?? []).flatMap { $0["options"] as? [Object] ?? [$0] }
+            found = (selector["options"] as? [Object] ?? []).flatMap { option -> [Object] in
+                guard let members = option["options"] as? [Object] else { return [option] }
+                let name = [option["name"], option["group"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty }
+                return members.map { $0.merging(["group": name as Any]) { _, group in group } }
+            }
         } else if let models = (session["models"] as? Object)?["availableModels"] as? [Object] {
             configID = nil
             key = "modelId"
@@ -40,7 +44,9 @@ struct ACPModels {
                 guard let id = option[key] as? String, !id.isEmpty, !id.hasPrefix("-"), id.count <= 256,
                     seen.insert(id).inserted
                 else { return nil }
-                return RuntimeModel(id: id, name: String((option["name"] as? String ?? id).prefix(256)))
+                return RuntimeModel(
+                    id: id, name: String((option["name"] as? String ?? id).prefix(256)),
+                    group: (option["group"] as? String).map { String($0.prefix(256)) })
             }.prefix(1000))
     }
 }
@@ -52,6 +58,7 @@ struct ModelProbe: Sendable {
     let environment: [String: String]
     let directory: URL
     let authenticationMethod: String?
+    var container: Container?
 
     /// Nil if the client didn't open a session. Blocks, so never call it on an actor.
     func run(limit: TimeInterval = 30) -> [RuntimeModel]? {
@@ -65,8 +72,10 @@ struct ModelProbe: Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        container?.wrap(process)
         guard (try? process.run()) != nil else { return nil }
         defer {
+            container?.remove()
             try? input.fileHandleForWriting.close()
             let pid = process.processIdentifier
             if process.isRunning, pid > 1 { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
@@ -177,17 +186,34 @@ extension Runtime {
         guard let environment = try? environment(provider, client.active),
             (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
         else { return }
-        let probe = ModelProbe(
-            executable: URL(fileURLWithPath: client.path),
+        let executable = URL(fileURLWithPath: client.path)
+        let isolated = isolation.enabled
+        let program = program(executable)
+        var probe = ModelProbe(
+            executable: isolated ? URL(fileURLWithPath: program.path) : executable,
             arguments: provider == .opencode ? ["acp"] : arguments(provider), environment: environment,
             directory: directory,
             authenticationMethod: settings(provider).methods[client.active?.uuidString ?? "default"])
         let id = UUID()
         catalogs[provider]?.probe = id
         Task {
+            if isolated {
+                // Jobs can change the client's settings, so it doesn't run outside a container here either.
+                guard let engine = try? await engine(),
+                    let container = try? container(
+                        engine, id: id, provider: provider, account: client.active, directory: directory,
+                        key: "models", programs: [program.mount])
+                else {
+                    guard catalogs[provider]?.probe == id else { return }
+                    catalogs[provider]?.probe = nil
+                    catalogs[provider]?.expires = .now.addingTimeInterval(60)
+                    return
+                }
+                probe.container = container
+            }
             // A dedicated thread, because a slow client would hold up the runtime on a small server.
             let models = await withCheckedContinuation { done in
-                DispatchQueue.global(qos: .utility).async { done.resume(returning: probe.run()) }
+                DispatchQueue.global(qos: .utility).async { [probe] in done.resume(returning: probe.run()) }
             }
             guard catalogs[provider]?.probe == id else { return }
             catalogs[provider]?.probe = nil

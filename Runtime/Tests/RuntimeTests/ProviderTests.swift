@@ -9,6 +9,7 @@ func installedOpenCode() async throws {
     let dir = URL(fileURLWithPath: "/work/proof")
     let runtime = try Runtime(root: dir)
     let id = UUID()
+    _ = try await runtime.execute(.isolate(false, image: nil))
     _ = try await runtime.execute(.link(id: id, folder: "demo"))
     let run = try await runtime.execute(
         .submit(.init(workspace: id, provider: .opencode, prompt: "Write proof.txt")))
@@ -43,6 +44,7 @@ func installedProvider(_ provider: RuntimeProvider) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let runtime = try Runtime(root: root)
+    _ = try await runtime.execute(.isolate(false, image: nil))
     let agent = RuntimeAgent(
         id: UUID(), name: "Test", instructions: "Respond briefly.", provider: provider, model: nil)
     _ = try await runtime.execute(.saveAgent(agent))

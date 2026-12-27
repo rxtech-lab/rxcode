@@ -128,6 +128,8 @@ struct ClientRegistry: Decodable {
         environment: [
           "UV_TOOL_DIR": folder.appendingPathComponent("tools").path,
           "UV_TOOL_BIN_DIR": folder.appendingPathComponent("bin").path,
+          // The server's own Python doesn't exist in a job's container.
+          "UV_PYTHON_PREFERENCE": "only-managed",
         ])
       executable = folder.appendingPathComponent("bin/" + name)
     } else {

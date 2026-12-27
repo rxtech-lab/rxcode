@@ -8,6 +8,9 @@ public actor Runtime {
         var lastCheck: Date?
         var resources: [UUID: RuntimeResource]?
         var clients: [String: ClientSettings]?
+        /// Nil keeps the default, which is to run jobs in Docker.
+        var isolated: Bool?
+        var image: String?
         var agents: [UUID: RuntimeAgent] = [:]
         var folders: [UUID: String] = [:]
         var setups: [UUID: String] = [:]
@@ -28,6 +31,10 @@ public actor Runtime {
     var catalogs: [RuntimeProvider: ModelCatalog] = [:]
     var installing: Bool { installation?.finished == false }
     var cloning = Set<UUID>()
+    var docker: RuntimeIsolation.Docker?
+    var dockerChecked = Date.distantPast
+    var downloads: [String: Task<Bool, Never>] = [:]
+    var leftovers: Task<Void, Never>?
     var paused = false
     var invitation: RuntimeInvitation?
     private var candidate: String?
@@ -202,6 +209,7 @@ public actor Runtime {
             try commit(next)
         case .update: try launchMaintenance("update")
         case .restart: try launchMaintenance("restart-idle")
+        case .isolate(let enabled, let image): try isolate(enabled, image: image)
         case .preview(let operation):
             guard let device else { throw RuntimeFailure("Device required") }
             return try preview(operation, device: device)
@@ -220,6 +228,7 @@ public actor Runtime {
                 FileManager.default.fileExists(atPath: "/var/lib/systemd/linger/" + $0)
             }
             let clients = installedClients()
+            if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
@@ -231,7 +240,8 @@ public actor Runtime {
                 permissions: permissions,
                 lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil,
                 models: permissions.contains(.execute)
-                    ? modelCatalogs(clients, refresh: device != nil && !paused) : nil)
+                    ? modelCatalogs(clients, refresh: device != nil && !paused) : nil,
+                isolation: isolation)
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
@@ -285,8 +295,9 @@ public actor Runtime {
         case .changes(let id):
             let dir = try folder(id)
             let changes =
-                try Workspace.git(dir, ["status", "--short"]) + "\n"
-                + Workspace.git(dir, ["diff", "--no-ext-diff", "--no-textconv"])
+                try Workspace.inspect(
+                    dir, [["status", "--short"], ["diff", "--no-ext-diff", "--no-textconv"]]
+                ).joined(separator: "\n")
             reply.data = Data(changes.utf8)
         case .runs:
             reply.runs = runs.values.sorted { $0.created < $1.created }.map { run in
@@ -336,7 +347,7 @@ extension RuntimeCommand {
     var permissions: Set<RuntimePermission> {
         switch self {
         case .preview: [.previews]
-        case .maintenance, .schedule, .update, .restart: [.maintenance]
+        case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
         case .status: [.status]
         case .agents, .workspaces, .list, .read, .changes: [.projects]
         case .submit, .interrupt: [.projects, .execute]

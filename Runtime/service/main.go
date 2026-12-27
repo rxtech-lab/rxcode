@@ -342,7 +342,7 @@ func main() {
 	case "logs":
 		run("journalctl", "--user", "-u", "rxcode.service", "--no-pager", "-n", "100")
 	case "doctor":
-		for _, name := range []string{"git", "systemctl", "node", "npm", "codex", "claude", "opencode"} {
+		for _, name := range []string{"git", "systemctl", "node", "npm", "docker", "codex", "claude", "opencode"} {
 			_, err := exec.LookPath(name)
 			fmt.Printf("%s available=%t\n", name, err == nil)
 		}

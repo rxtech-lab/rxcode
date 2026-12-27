@@ -34,7 +34,7 @@ extension Fixture {
         read -r refused
         case "$refused" in *32601*) ;; *) exit 3 ;; esac
         echo '{"id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode","category":"mode","type":"select","options":[{"value":"plan"}]},{"id":"llm","category":"model","type":"select","currentValue":"a/one","options":[{"value":"a/one","name":"One"},{"name":"Group","options":[{"value":"b/two"},{"value":"a/one"},{"value":"--bad"}]}]}]}}'
-        read -r select
+        read -r select || exit 0
         echo "$select" >> "$0.log"
         case "$select" in *session*set_config_option*) ;; *) exit 4 ;; esac
         echo '{"id":3,"result":{}}'
@@ -47,7 +47,7 @@ extension Fixture {
     _ = try await f.send(.grant(limited.id, [.status]), from: key)
     #expect(try await f.send(.status, from: limited).status?.models == nil)
 
-    let expected = [RuntimeModel(id: "a/one", name: "One"), RuntimeModel(id: "b/two", name: "b/two")]
+    let expected = [RuntimeModel(id: "a/one", name: "One"), RuntimeModel(id: "b/two", name: "b/two", group: "Group")]
     #expect(try await f.models(.opencode, key) == expected)
     #expect(try await f.models(.opencode, key) == expected)
     let log = f.root.appendingPathComponent("opencode.log")

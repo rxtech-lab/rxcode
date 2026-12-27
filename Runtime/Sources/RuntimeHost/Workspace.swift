@@ -37,11 +37,56 @@ enum Workspace {
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
 
+    /// Runs read-only commands that compare files, without the project's own Git configuration.
+    ///
+    /// Agents can edit that configuration, and Git runs the filters and hooks it names. These
+    /// commands run outside the agent's container, so they use a temporary Git directory that
+    /// borrows only the project's objects and index.
+    static func inspect(_ root: URL, _ commands: [[String]]) throws -> [String] {
+        let files = FileManager.default
+        let paths = try git(
+            root, ["rev-parse", "--git-path", "objects", "--git-path", "index", "--git-path", "info/exclude"]
+        ).components(separatedBy: "\n").map { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : root.appendingPathComponent($0) }
+        guard paths.count == 3 else { throw RuntimeFailure("Invalid Git repository") }
+        let revision = try? git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
+        let folder = files.temporaryDirectory.appendingPathComponent("rxcode-git-" + UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        for name in ["objects/info", "refs", "info"] {
+            try files.createDirectory(
+                at: folder.appendingPathComponent(name), withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+        }
+        let format = revision?.count == 64 ? "1\n[extensions]\n\tobjectFormat = sha256\n" : "0\n"
+        for (name, text) in [
+            ("config", "[core]\n\tbare = false\n\trepositoryFormatVersion = " + format),
+            ("HEAD", (revision ?? "ref: refs/heads/main") + "\n"),
+            ("objects/info/alternates", paths[0].path + "\n"),
+        ] { try Data(text.utf8).write(to: folder.appendingPathComponent(name)) }
+        for (source, name) in [(paths[1], "index"), (paths[2], "info/exclude")]
+        {
+            guard let attributes = try? files.attributesOfItem(atPath: source.path),
+                attributes[.type] as? FileAttributeType == .typeRegular
+            else { continue }
+            let copy = folder.appendingPathComponent(name)
+            try Data(contentsOf: source).write(to: copy)
+            // Git compares files with the age of the index to find edits made right after it.
+            if let date = attributes[.modificationDate] {
+                try files.setAttributes([.modificationDate: date], ofItemAtPath: copy.path)
+            }
+        }
+        return try commands.map {
+            try git(
+                root, ["--git-dir=" + folder.path, "--work-tree=" + root.path] + $0
+                    // Checking inside a submodule would use the submodule's configuration.
+                    + ["--ignore-submodules=dirty"])
+        }
+    }
+
     static func info(id: UUID, root: URL) -> RuntimeWorkspace {
         .init(
             id: id, path: root.path, branch: try? git(root, ["branch", "--show-current"]),
             revision: try? git(root, ["rev-parse", "HEAD"]),
-            dirty: (try? git(root, ["status", "--porcelain"]).isEmpty) == false)
+            dirty: (try? inspect(root, [["status", "--porcelain"]]).first?.isEmpty) == false)
     }
 
     static func folder(_ name: String, under base: URL, create: Bool) throws -> URL {

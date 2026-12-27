@@ -141,6 +141,7 @@ private actor Worker {
         case "worker":
             guard args.count == 2 else { throw RuntimeFailure("Missing data directory") }
             let worker = try Worker(Runtime(root: URL(fileURLWithPath: args[1]), version: version))
+            Task { await worker.runtime.removeLeftovers() }
             Task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(Int.random(in: 60...300)))

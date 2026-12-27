@@ -38,9 +38,10 @@ public struct RuntimeDistribution: Sendable {
         previewPrefix + "0.1.1": Data(base64Encoded: "dL+Rzs4OxRWKCPQEUlADFuQ4oHqu+iU7oeBirOfn/ac=")!,
         previewPrefix + "0.1.2": Data(base64Encoded: "e6VqRuwi8iIA4fgsXYqdmQENCvXqQfooAtbdbKFLtW4=")!,
         previewPrefix + "0.1.3": Data(base64Encoded: "ATW6RcJGgoMJazS2KBgFD5SK9x/ZsJRAGKkh3S+gdX4=")!,
+        previewPrefix + "0.1.4": Data(base64Encoded: "j5gtnuGYYSQGuxAavNkARWIJu+9ZcDx116WFqp+QtOE=")!,
     ]
     /// The preview that clients install by default.
-    public static let preview = "0.1.3"
+    public static let preview = "0.1.4"
     public static var hasStableKey: Bool { trusted.keys.contains { !$0.hasPrefix(previewPrefix) } }
     public static let releases = "https://github.com/rxtech-lab/rxcode/releases/download/"
     public let artifact: Artifact

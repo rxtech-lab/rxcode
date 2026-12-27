@@ -4,7 +4,7 @@ import Testing
 
 @testable import RuntimeHost
 
-@Test(arguments: [RuntimeProvider.codex, .claude, .acp("gemini"), .acp("antigravity"), .acp("demo")])
+@Test(arguments: [RuntimeProvider.codex, .claude, .acp("gemini"), .acp("antigravity"), .acp("antigravity-acp"), .acp("demo")])
 func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
   let f = try Fixture()
   defer { f.cleanup() }
@@ -16,6 +16,7 @@ func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
   switch provider {
   case .acp("gemini"): (command, args) = ("gemini", "--acp")
   case .acp("antigravity"): (command, args) = ("agy", "login")
+  case .acp("antigravity-acp"): (command, args) = ("antigravity", "login")
   case .acp: (command, args) = ("demo", "--acp")
   case .claude: (command, args) = ("claude", "auth login")
   default: (command, args) = ("codex", "login")
@@ -62,7 +63,9 @@ func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
         print(json.dumps({"id":2,"result":{}}))
     '
     """#)
-  if command == "demo" {
+  if command == "antigravity" {
+    try await f.registerAntigravity(file)
+  } else if command == "demo" {
     var config = ClientSettings()
     config.release = .init(name: "Demo", version: "1", executable: file, arguments: [args], environment: [:])
     try await f.runtime.save(config, for: provider)
@@ -92,14 +95,15 @@ func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
   #expect(try !FileManager.default.contentsOfDirectory(atPath: f.root.path).contains { $0.hasPrefix("browser-") })
 }
 
-@Test(arguments: [RuntimeProvider.codex, .acp("antigravity")])
+@Test(arguments: [RuntimeProvider.codex, .acp("antigravity"), .acp("antigravity-acp")])
 func manualLoginFallback(_ provider: RuntimeProvider) async throws {
   let f = try Fixture()
   defer { f.cleanup() }
   let key = RuntimeIdentity()
   _ = try await f.runtime.bootstrap(key.id, setup: UUID())
   let flag = provider == .codex ? "--device-auth" : "--no-browser"
-  _ = try f.client(provider == .codex ? "codex" : "agy", "test \"$*\" = \"login \(flag)\"")
+  let file = try f.client(provider == .codex ? "codex" : "agy", "test \"$*\" = \"login \(flag)\"")
+  if provider == .acp("antigravity-acp") { try await f.registerAntigravity(file) }
   let id = UUID()
   _ = try await f.send(.login(.start(id, provider, account: nil, manual: true)), from: key)
   #expect(try await f.prompt(id, key) { $0.finished }.error == nil)
@@ -114,3 +118,69 @@ func manualLoginFallback(_ provider: RuntimeProvider) async throws {
   let current = try JSONEncoder().encode(RuntimeLogin.start(id, .codex, account: nil, manual: true))
   #expect(try JSONDecoder().decode(Legacy.self, from: current) == .start(id, .codex, account: nil))
 }
+
+extension Fixture {
+  func registerAntigravity(_ file: URL) async throws {
+    var config = ClientSettings()
+    config.release = .init(name: "Google Antigravity", version: "1.6.2", executable: file,
+      arguments: ["acp", "--process-per-session"], environment: [:])
+    try await runtime.save(config, for: .acp("antigravity-acp"))
+  }
+}
+
+@Test func acpLoginErrorReportsStageWithoutProviderSecrets() async throws {
+  let f = try Fixture()
+  defer { f.cleanup() }
+  let file = try f.client("demo", """
+    read -r init
+    echo '{"id":1,"error":{"code":-32602,"message":"secret-value"}}'
+    """)
+  var config = ClientSettings()
+  config.release = .init(name: "Demo", version: "1", executable: file, arguments: [], environment: [:])
+  let provider = RuntimeProvider.acp("demo")
+  try await f.runtime.save(config, for: provider)
+  let key = RuntimeIdentity()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  let id = UUID()
+  _ = try await f.send(.login(.start(id, provider, account: nil)), from: key)
+  let prompt = try await f.prompt(id, key) { $0.finished }
+  let error = try #require(prompt.error)
+  #expect(error.contains("initialization"))
+  #expect(error.contains("-32602"))
+  #expect(!error.contains("secret-value"))
+  #expect(try await f.send(.status, from: key).status?.clients?.first?.configured == false)
+}
+
+#if os(Linux)
+/// Run with a verified registry binary and a disposable offline Linux home.
+/// Stop at the sign-in page without submitting any credentials.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_ANTIGRAVITY"] != nil))
+func antigravityRegistrySignIn() async throws {
+  let path = try #require(ProcessInfo.processInfo.environment["RXCODE_TEST_ANTIGRAVITY"])
+  let f = try Fixture()
+  defer { f.cleanup() }
+  try await f.registerAntigravity(URL(fileURLWithPath: path))
+  let provider = RuntimeProvider.acp("antigravity-acp")
+  let key = RuntimeIdentity()
+  _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+  _ = try await f.send(.account(provider, .add("Test")), from: key)
+  let account = try #require(await f.runtime.settings(provider).active)
+  for manual in [false, true] {
+    let id = UUID()
+    let start = try await f.send(.login(.start(id, provider, account: account, manual: manual)), from: key)
+    try #require(start.login?.interactive == true)
+    let prompt = try await f.prompt(id, key) {
+      $0.finished || (manual ? $0.transcript.contains("Paste the authorization code") : $0.browserURL != nil)
+    }
+    #expect(!prompt.finished)
+    #expect(prompt.links.first?.host == "accounts.google.com")
+    if !manual {
+      let redirect = try #require(prompt.browserURL.flatMap(LoginRedirect.init(authorization:)))
+      #expect(redirect.path == "/auth/callback")
+    }
+    _ = try await f.send(.login(.cancel(id)), from: key)
+  }
+  #expect(await f.runtime.arguments(provider) == ["acp", "--process-per-session"])
+  #expect(await f.runtime.settings(provider).configured.isEmpty)
+}
+#endif

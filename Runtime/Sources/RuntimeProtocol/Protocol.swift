@@ -135,10 +135,13 @@ public struct RuntimeStatus: Codable, Sendable {
     /// Absent on runtimes that finish an installation before replying.
     public let installation: RuntimeInstallation?
     public let clients: [RuntimeClient]?
+    /// Models of the installed ACP clients. Absent on runtimes that can't list them.
+    public let models: [RuntimeModelCatalog]?
     public init(
         name: String, system: String, architecture: String, version: String, cores: Int, memory: UInt64,
         uptime: Double, availableDisk: UInt64?, active: Int, pending: Int, installed: [RuntimeProvider],
-        permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil
+        permissions: Set<RuntimePermission>, lingers: Bool?, installation: RuntimeInstallation? = nil, clients: [RuntimeClient]? = nil,
+        models: [RuntimeModelCatalog]? = nil
     ) {
         self.name = name
         self.system = system
@@ -155,6 +158,7 @@ public struct RuntimeStatus: Codable, Sendable {
         self.lingers = lingers
         self.installation = installation
         self.clients = clients
+        self.models = models
     }
 }
 
@@ -181,7 +185,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case account(RuntimeProvider, RuntimeAccountAction)
     case login(RuntimeLogin)
     case link(id: UUID, folder: String)
-    case clone(id: UUID, repository: String, folder: String, branch: String?)
+    case clone(id: UUID, repository: String, folder: String, branch: String?, credential: RuntimeGitCredential? = nil)
     case list(UUID, path: String)
     case read(UUID, path: String)
     case save(UUID, path: String, data: Data, revision: String?)
@@ -204,6 +208,8 @@ public struct RuntimeReply: Codable, Sendable {
     public var ports: [UInt16]?
     public var resources: [RuntimeResource]?
     public var error: String?
+    /// Set along with `error` when a clone needs a Git sign-in.
+    public var gitAccess: RuntimeGitAccess?
     public var code: String?
     public var status: RuntimeStatus?
     public var installation: RuntimeInstallation?

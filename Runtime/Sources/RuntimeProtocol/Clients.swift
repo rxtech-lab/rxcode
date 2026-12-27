@@ -28,12 +28,22 @@ public enum RuntimeProvider: RawRepresentable, CaseIterable, Codable, Sendable, 
     case .acp(let id): "acp:" + id
     }
   }
+  /// The registry uses a distinct ID for the same CLI. Preserve the ID for
+  /// account storage and use the native login command for all three aliases.
+  public var isAntigravity: Bool {
+    switch self {
+    case .acp("antigravity-acp"), .acp("antigravity"), .acp("agy"): true
+    default: false
+    }
+  }
+
   public var name: String {
     switch self {
     case .codex: "Codex"
     case .claude: "Claude Code"
     case .opencode: "OpenCode (ACP)"
     case .acp("gemini"), .acp("gemini-cli"): "Gemini CLI"
+    case .acp("antigravity-acp"): "Google Antigravity"
     case .acp("antigravity"), .acp("agy"): "Antigravity CLI"
     case .acp(let id): id
     }
@@ -76,6 +86,49 @@ public struct RuntimeClient: Codable, Sendable, Identifiable {
     self.accounts = accounts
     self.active = active
     self.configured = configured
+  }
+}
+
+public struct RuntimeModel: Codable, Sendable, Identifiable, Equatable {
+  public let id: String
+  public let name: String
+  public init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+}
+
+public struct RuntimeModelCatalog: Codable, Sendable, Equatable {
+  public let provider: RuntimeProvider
+  public let models: [RuntimeModel]
+  /// The runtime is still asking the client. Request the status again for the result.
+  public let loading: Bool
+  public init(provider: RuntimeProvider, models: [RuntimeModel], loading: Bool = false) {
+    self.provider = provider
+    self.models = models
+    self.loading = loading
+  }
+}
+
+public struct RuntimeGitCredential: Codable, Sendable, Equatable {
+  public let username: String
+  public let password: String
+  public init(username: String, password: String) {
+    self.username = username
+    self.password = password
+  }
+}
+
+/// What a Git host needs before the runtime can clone from it.
+public struct RuntimeGitAccess: Codable, Sendable, Hashable {
+  public let host: String
+  /// The runtime's own key, to add to an account on the host. Only for SSH.
+  public let publicKey: String?
+  public let usesSSH: Bool
+  public init(host: String, publicKey: String? = nil, usesSSH: Bool) {
+    self.host = host
+    self.publicKey = publicKey
+    self.usesSSH = usesSSH
   }
 }
 

@@ -55,19 +55,20 @@ final class ProviderLogin {
     browser = try LoginBrowser(in: root, environment: &environment)
     // Gemini and agy otherwise choose a headless code prompt before trying
     // the browser helper. Only the login process gets this virtual display.
-    switch provider {
-    case .acp("gemini"), .acp("gemini-cli"), .acp("antigravity"), .acp("agy"):
+    if provider.isAntigravity || provider == .acp("gemini") || provider == .acp("gemini-cli") {
       environment["DISPLAY"] = ":0"
       for key in ["NO_BROWSER", "CI", "DEBIAN_FRONTEND", "SSH_CONNECTION"] { environment[key] = nil }
       environment["OAUTH_CALLBACK_HOST"] = "127.0.0.1"
-    default: break
     }
     environment["TERM"] = "xterm-256color"
     environment["NO_COLOR"] = "1"
+    if provider.isAntigravity {
+      // ACP authenticate opens a server-local onboarding page. The CLI login
+      // command issues a Google OAuth URL with a forwardable loopback return.
+      return try terminal(executable, manual ? ["login", "--no-browser"] : ["login"])
+    }
     switch provider {
     case .codex: try terminal(executable, manual ? ["login", "--device-auth"] : ["login"])
-    case .acp("antigravity"), .acp("agy"):
-      try terminal(executable, manual ? ["login", "--no-browser"] : ["login"])
     case .claude: try terminal(executable, ["auth", "login"])
     case .opencode, .acp("opencode"), .acp("opencode-v2"):
       try terminal(executable, ["auth", "login"])
@@ -254,9 +255,20 @@ final class ProviderLogin {
         if let params = frame["params"] as? Object, let url = params["url"] as? String {
           append(Data((url + "\n").utf8))
         }
-        guard frame["method"] == nil, let id = frame["id"] as? Int else { continue }
-        guard frame["error"] == nil, let result = frame["result"] as? Object else {
-          throw RuntimeFailure("The ACP client rejected sign-in.")
+        guard frame["method"] == nil, let id = frame["id"] as? Int,
+          id == 1 || (id == 2 && method != nil) else { continue }
+        let phase = id == 1 ? "initialization" : "authentication"
+        if let error = frame["error"] as? Object {
+          // Provider text can contain secrets. Only expose the protocol error code.
+          let code = (error["code"] as? Int).map { " (code \($0))" } ?? ""
+          prompt.error = "ACP \(phase) failed\(code). Check the client version and sign-in method."
+        } else if !(frame["result"] is Object) || frame["error"] != nil {
+          prompt.error = "The ACP client returned an invalid \(phase) response."
+        }
+        guard prompt.error == nil, let result = frame["result"] as? Object else {
+          prompt.finished = true
+          stop()
+          return
         }
         if id == 1 {
           for option in result["authMethods"] as? [Object] ?? [] { add(option) }
@@ -399,6 +411,8 @@ extension Runtime {
       config.methods[id] = session.method
       try save(config, for: session.provider)
       session.saved = true
+      // Another plan or account can offer other models.
+      catalogs[session.provider] = nil
     }
     return session.prompt
   }

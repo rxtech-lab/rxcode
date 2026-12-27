@@ -77,6 +77,14 @@ extension Runtime {
         }
     }
 
+    /// Blocks until the process itself ends, unlike `waitUntilExit` on Linux. See `succeeded`.
+    static func wait(for process: Process) -> Bool {
+        while true {
+            if let success = succeeded(process) { return success }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
+
     /// Nil while the process runs. On Linux, Foundation reports an exit only after
     /// the process's children, and any agent started at the same moment, have exited
     /// too. Read the process's own state first, without reaping it.

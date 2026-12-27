@@ -120,7 +120,8 @@ final class AgentProcess {
     }
 
     func decode(_ line: Data) throws -> Output? {
-        guard !line.isEmpty, let frame = try JSONSerialization.jsonObject(with: line) as? Object else {
+        // Clients can print log lines between messages.
+        guard !line.isEmpty, let frame = try? JSONSerialization.jsonObject(with: line) as? Object else {
             return nil
         }
         let params = frame["params"] as? Object ?? [:]
@@ -191,7 +192,13 @@ final class AgentProcess {
                 guard let key = result["sessionId"] as? String ?? resume else { return .end(false) }
                 session = key
                 if let model = submission.model {
-                    try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
+                    if let selector = ACPModels(result)?.configID {
+                        try rpc(
+                            3, "session/set_config_option",
+                            ["sessionId": key, "configId": selector, "value": model])
+                    } else {
+                        try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
+                    }
                 } else {
                     try promptACP()
                 }

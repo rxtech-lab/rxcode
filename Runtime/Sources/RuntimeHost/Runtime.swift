@@ -25,6 +25,7 @@ public actor Runtime {
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
     var logins: [UUID: ProviderLogin] = [:]
+    var catalogs: [RuntimeProvider: ModelCatalog] = [:]
     var installing: Bool { installation?.finished == false }
     var cloning = Set<UUID>()
     var paused = false
@@ -228,7 +229,9 @@ public actor Runtime {
                 pending: decisions.count,
                 installed: clients.map(\.id),
                 permissions: permissions,
-                lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil)
+                lingers: linger, installation: installation, clients: permissions.contains(.agents) ? clients : nil,
+                models: permissions.contains(.execute)
+                    ? modelCatalogs(clients, refresh: device != nil && !paused) : nil)
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
@@ -267,22 +270,15 @@ public actor Runtime {
             let url = try Workspace.folder(name, under: workspaces, create: false)
             try register(id, name)
             reply.workspaces = [Workspace.info(id: id, root: url)]
-        case .clone(let id, let repo, let name, let branch):
-            guard let url = URL(string: repo), ["https", "ssh"].contains(url.scheme), url.host != nil,
-                url.password == nil, url.query == nil, url.fragment == nil,
-                url.scheme != "https" || url.user == nil,
-                state.folders[id] == nil, !cloning.contains(id), branch?.first != "-"
-            else { throw RuntimeFailure("Invalid clone request") }
-            let dir = try Workspace.folder(name, under: workspaces, create: true)
-            cloning.insert(id)
-            defer { cloning.remove(id) }
-            _ = try await Task.detached {
-                try Workspace.git(
-                    dir, ["clone"] + (branch.map { ["--branch", $0] } ?? []) + ["--", repo, "."])
-            }.value
+        case .clone(let id, let repo, let name, let branch, let credential):
+            if let denied = try await clone(
+                id, repository: repo, folder: name, branch: branch, credential: credential)
+            {
+                return denied
+            }
             try authorize(command, device: device)
             try register(id, name)
-            reply.workspaces = [Workspace.info(id: id, root: dir)]
+            reply.workspaces = [Workspace.info(id: id, root: try folder(id))]
         case .list(let id, let path), .read(let id, let path), .save(let id, let path, _, _),
             .rename(let id, let path, _, _), .delete(let id, let path, _):
             reply = try Workspace.files(folder(id), path: path, command: command)

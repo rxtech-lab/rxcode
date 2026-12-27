@@ -1,7 +1,8 @@
 import Foundation
-import RuntimeHost
 import RuntimeProtocol
 import Testing
+
+@testable import RuntimeHost
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_ACP"] == "1"))
 func installedOpenCode() async throws {
@@ -62,4 +63,34 @@ func installedProvider(_ provider: RuntimeProvider) async throws {
     }
     _ = try await runtime.execute(.interrupt(id))
     Issue.record("Provider did not complete")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_ACP_MODELS"] == "1"))
+func installedOpenCodeModels() async throws {
+    let file = try #require(Workspace.executable("opencode"))
+    let probe = ModelProbe(
+        executable: file, arguments: ["acp"], environment: ProcessInfo.processInfo.environment,
+        directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
+    let models = try #require(probe.run())
+    print(models.map(\.id))
+    #expect(!models.isEmpty)
+}
+
+/// Run on a machine without GitHub access, such as a new container.
+@Test(
+    .enabled(if: ProcessInfo.processInfo.environment["RXCODE_TEST_GITHUB"] == "1"),
+    arguments: ["https://github.com/octocat/private-example.git", "ssh://git@github.com/octocat/private-example.git"])
+func gitHubAsksForSignIn(_ repository: String) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let runtime = try Runtime(root: root)
+    let reply = try await runtime.execute(
+        .clone(id: UUID(), repository: repository, folder: "demo", branch: nil))
+    print(reply.gitAccess as Any)
+    #expect(reply.error != nil)
+    #expect(reply.gitAccess?.host == "github.com")
+    #expect((reply.gitAccess?.publicKey != nil) == repository.hasPrefix("ssh"))
+    let open = try await runtime.execute(
+        .clone(id: UUID(), repository: "https://github.com/octocat/Hello-World.git", folder: "hello", branch: nil))
+    #expect(open.workspaces?.first?.branch == "master")
 }

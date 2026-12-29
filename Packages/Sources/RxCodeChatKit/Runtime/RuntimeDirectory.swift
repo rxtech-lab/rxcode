@@ -164,6 +164,7 @@ final class RuntimeDirectory {
     @ObservationIgnored private var connections: [String: RuntimeConnection] = [:]
     @ObservationIgnored let modelDiscovery = RuntimeModelDiscovery()
 
+    let agentHistory: RuntimeAgentHistoryCache
     private let defaults: UserDefaults
     private var readRevision = 0
 
@@ -188,8 +189,9 @@ final class RuntimeDirectory {
         readRevision += 1
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, agentHistory: RuntimeAgentHistoryCache = .shared) {
         self.defaults = defaults
+        self.agentHistory = agentHistory
         if let data = defaults.data(forKey: Self.storage) {
             machines = (try? JSONDecoder().decode([ExecutionMachine].self, from: data)) ?? []
         }
@@ -290,6 +292,7 @@ final class RuntimeDirectory {
         agentRevisions[machine.id, default: 0] += 1
         agents[machine.id] = nil
         restoredAgents[machine.id] = nil
+        agentHistory.remove(machine: machine.id)
         defaults.removeObject(forKey: contactsKey(machine.id))
     }
 
@@ -298,7 +301,10 @@ final class RuntimeDirectory {
         statuses[machine.id] = status
         routes[machine.id] = route
         if !status.allows(.agents) { clearAgents(on: machine) }
-        if !status.allows(.conversations) { defaults.removeObject(forKey: receiptsKey(machine.id)) }
+        if !status.allows(.conversations) {
+            agentHistory.remove(machine: machine.id)
+            defaults.removeObject(forKey: receiptsKey(machine.id))
+        }
     }
 
     // Older servers discard avatar IDs. Keep the choice on this device only after
@@ -340,6 +346,7 @@ final class RuntimeDirectory {
         }
         updated.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard agents[machine.id] != updated || restoredAgents[machine.id] != nil else { return }
+        let previous = (agents[machine.id] ?? []) + (restoredAgents[machine.id] ?? [])
         agents[machine.id] = updated
 
         // A save or delete can finish before the first full list. Keep other offline rows until then.
@@ -349,6 +356,13 @@ final class RuntimeDirectory {
             restoredAgents[machine.id] = nil
         }
         let summaries = updated.map(\.contactSummary) + (restoredAgents[machine.id] ?? [])
+        let profiles = Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for old in previous {
+            let current = profiles[old.id]
+            if current?.provider != old.provider || current?.model != old.model {
+                agentHistory.remove(machine: machine.id, agent: old.id)
+            }
+        }
         let key = contactsKey(machine.id)
         if summaries.isEmpty {
             defaults.removeObject(forKey: key)

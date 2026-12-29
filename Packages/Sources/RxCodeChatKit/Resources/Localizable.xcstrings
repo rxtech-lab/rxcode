@@ -1741,9 +1741,6 @@
     "Changes apply to this project's tasks, stories and saved views immediately." : {
 
     },
-    "Chat unavailable" : {
-
-    },
     "Check Again" : {
 
     },
@@ -6806,6 +6803,9 @@
     "Reassign" : {
 
     },
+    "Reconnecting…" : {
+
+    },
     "Reduce permission prompts by scanning transcripts" : {
       "localizations" : {
         "en" : {
@@ -7756,6 +7756,9 @@
           }
         }
       }
+    },
+    "Save As…" : {
+
     },
     "Save facts and preferences that %@ should remember on %@." : {
       "localizations" : {
@@ -8843,6 +8846,9 @@
         }
       }
     },
+    "Subagent · %@" : {
+
+    },
     "Subagent folder" : {
 
     },
@@ -9680,9 +9686,6 @@
 
     },
     "Unable to Add References" : {
-
-    },
-    "Unable to connect" : {
 
     },
     "Unable to Export Live2D" : {

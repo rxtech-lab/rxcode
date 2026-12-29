@@ -87,10 +87,9 @@ struct MachineAgents: View {
     static func latest(_ agent: RuntimeAgent, runs: [RuntimeRun]) -> RuntimeRun? {
         let parents = Set(runs.compactMap { $0.submission.parent })
         return runs.last { run in
-            run.submission.agent == agent.id && run.submission.delegatedBy == nil
-                && run.submission.workspace == nil && run.automationID == nil
+            run.isPersonalAgentMessage && run.submission.agent == agent.id
                 && run.submission.provider == agent.provider && run.submission.model == agent.model
-                && !parents.contains(run.id) && (run.phase.active || run.session != nil)
+                && !parents.contains(run.id)
         }
     }
 }

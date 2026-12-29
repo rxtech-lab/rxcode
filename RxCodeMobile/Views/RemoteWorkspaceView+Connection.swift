@@ -17,13 +17,17 @@ extension RemoteWorkspaceView {
         state.isDesktopTaskSyncReady && minimumLoadingTimeElapsed && !connectionTimedOut
     }
 
+    private var needsReconnect: Bool {
+        hasShownWorkspace && !state.isResumingFromBackground && !state.isDesktopReachable
+    }
+
     var paired: some View {
         ZStack {
             // Mount the desktop workspace only when it is reachable. Hidden
             // task views must not issue requests or present alerts behind the cloud sheet.
             if shouldShowContent {
                 mainContent
-                    .workspaceReconnect(showReconnectOverlay, name: state.activePairedDesktop?.displayName,
+                    .workspaceReconnect(needsReconnect && showReconnectOverlay, name: state.activePairedDesktop?.displayName,
                                         unavailable: state.desktopTaskUnavailable, retrying: isRetryingConnection) {
                         MobileHaptics.buttonTap()
                         Task { await retryConnection() }
@@ -126,9 +130,9 @@ extension RemoteWorkspaceView {
                 hasShownWorkspace = true
             }
         }
-        .task(id: hasShownWorkspace && !state.isDesktopTaskSyncReady && !state.isResumingFromBackground) {
+        .task(id: needsReconnect) {
             // The full reconnecting page covers foreground resumes.
-            guard hasShownWorkspace, !state.isDesktopTaskSyncReady, !state.isResumingFromBackground else {
+            guard needsReconnect else {
                 if showReconnectOverlay {
                     Self.logger.info("Reconnect overlay hidden")
                 }
@@ -140,6 +144,7 @@ extension RemoteWorkspaceView {
             } catch {
                 return
             }
+            guard !Task.isCancelled, needsReconnect else { return }
             Self.logger.info("Reconnect overlay shown connection=\(String(describing: state.connectionState), privacy: .public) unavailable=\(state.desktopTaskUnavailable, privacy: .public)")
             showReconnectOverlay = true
         }

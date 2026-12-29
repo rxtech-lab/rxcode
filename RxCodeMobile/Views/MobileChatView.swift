@@ -50,7 +50,7 @@ struct MobileChatView: View {
     /// The question request whose sheet is currently presented, if any.
     @State var presentedQuestion: PendingQuestionPayload?
     /// The plan whose review sheet is currently presented, if any.
-    @State var presentedPlan: PendingPlan?
+    @State var presentedPlan: MobilePlanReview?
     /// The pending desktop confirmation shown in the native alert.
     @State var presentedConfirmation: PendingConfirmationPayload?
     @State var confirmationError: String?
@@ -343,9 +343,8 @@ struct MobileChatView: View {
                     respondToConfirmation(confirmation, confirmed: false)
                 }
             } message: { confirmation in
-                if let message = confirmation.message {
-                    Text(message)
-                }
+                let source = confirmation.subagent.map { String(localized: "From subagent “\($0.title)”") }
+                Text([source, confirmation.message].compactMap { $0 }.joined(separator: "\n\n"))
             }
             .mobileStatusToast($confirmationError)
             .mobileStatusToast($tapbackError)
@@ -369,15 +368,16 @@ struct MobileChatView: View {
                     presentedConfirmation = sessionConfirmations.first
                 }
             }
-            .sheet(item: $presentedPlan) { plan in
+            .sheet(item: $presentedPlan) { review in
                 PlanSheetView(
-                    plan: plan,
+                    plan: review.plan,
                     remainingCount: max(0, pendingPlans.count - 1),
                     onSubmit: { toolCallID, action in
+                        MobileHaptics.buttonTap()
                         Task {
                             await state.respondToPlanDecision(
                                 toolUseID: toolCallID,
-                                sessionID: sessionID,
+                                sessionID: review.sessionID,
                                 action: action
                             )
                         }
@@ -385,16 +385,24 @@ struct MobileChatView: View {
                     },
                     onClose: { presentedPlan = nil }
                 )
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if let title = review.subagentTitle {
+                        Text("From subagent “\(title)”")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 .mobileSheetPresentation([.large])
             }
-            .onChange(of: sessionPlans) { _, plans in
+            .onChange(of: pendingPlans) { _, plans in
                 // The plan resolved (decided here or on another device) or
                 // vanished — close the now-stale sheet.
                 guard let presented = presentedPlan else { return }
-                let stillPending = plans.contains {
-                    $0.toolCallId == presented.toolCallId && !$0.isDecided
-                }
-                if !stillPending { presentedPlan = nil }
+                if !plans.contains(where: { $0.id == presented.id }) { presentedPlan = nil }
             }
             .confirmationDialog(
                 "Archive this thread?",
@@ -430,7 +438,6 @@ struct MobileChatView: View {
                 snapshot: MobileChatTranscriptSnapshot(
                     peer: source.peer,
                     agentConversation: isAgentConversation,
-                    runtimeAgentWorking: runtimeAgent?.input.actions.activity == .working,
                     sessionID: resolvedSessionID,
                     messages: messages,
                     isLoadingHistory: isAgentConversation && (shouldShowThreadLoading || isThreadLoadingMessages),
@@ -449,10 +456,11 @@ struct MobileChatView: View {
                 isAtBottom: $isNearBottom,
                 loadMorePrevious: loadMorePreviousMessages,
                 pendingAttachment: attachmentAgent == nil ? nil : attachmentDraft,
-                agentActions: isAgentConversation ? agentConversationActions : nil,
                 respondToPermission: respondToPermission
             )
             .equatable()
+            // Access can change while the cached bubbles remain identical.
+            .environment(\.agentConversationActions, isAgentConversation ? agentConversationActions : nil)
             .environment(\.runtimeMarkdownBaseURL, runtimeChat?.markdownBaseURL)
             .background {
                 #if DEBUG

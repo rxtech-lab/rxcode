@@ -13,13 +13,50 @@ struct RuntimePersonalChatTests {
         RuntimeRun(submission: .init(agent: UUID(), provider: .codex, prompt: "Check the build"))
     }
 
+    @Test func helperApprovalsStayWithTheOwnerAndResolveOnTheOriginalRun() throws {
+        let owner = UUID()
+        func scope(_ permissions: Set<RuntimePermission>) -> RuntimeChatApproval.Scope? {
+            let status = RuntimeStatus(name: "Build", system: "Linux", architecture: "arm64", version: "test",
+                cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 1, pending: 1, installed: [.codex],
+                permissions: permissions, lingers: nil, capabilities: Set(RuntimeCapability.allCases))
+            return .init(machine: "host", owner: owner, status: status)
+        }
+        let permissions: Set<RuntimePermission> = [.agents, .projects, .execute, .approve]
+        for permission in permissions {
+            #expect(scope(permissions.subtracting([permission])) == nil)
+        }
+        let authorized = try #require(scope(permissions))
+        let now = Date()
+        var helper = RuntimeRun(submission: .init(agent: UUID(), provider: .codex, prompt: "Review", delegatedBy: owner))
+        helper.phase = .waiting
+        helper.pending = RuntimeApproval(detail: "Run tests?", expires: now.addingTimeInterval(60))
+        var unrelated = RuntimeRun(submission: .init(agent: UUID(), provider: .codex, prompt: "Edit", delegatedBy: UUID()))
+        unrelated.phase = .waiting
+        unrelated.pending = RuntimeApproval(detail: "Write?", expires: now.addingTimeInterval(120))
+        let summaries = RuntimeConversation.group([unrelated, helper])
+        let approval = try #require(RuntimeChatApproval.next(in: summaries, scope: authorized, now: now))
+        #expect(approval.source?.contains("Review") == true)
+        guard case .decide(let id, let prompt, let allow) = approval.decision(allow: false) else {
+            Issue.record("Expected a decision for the helper")
+            return
+        }
+        #expect(id == helper.id)
+        #expect(prompt == helper.pending?.id)
+        #expect(!allow)
+        #expect(RuntimeChatApproval.next(in: summaries, scope: authorized, now: now.addingTimeInterval(60)) == nil)
+        helper.phase = .completed
+        #expect(RuntimeChatApproval.next(in: RuntimeConversation.group([helper]), scope: authorized, now: now) == nil)
+    }
+
     #if os(macOS)
-    @Test(arguments: [false, true])
-    func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, active: Bool) async throws {
         let suite = "RuntimePersonalChat.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let directory = RuntimeDirectory(defaults: defaults)
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = RuntimeDirectory(defaults: defaults, agentHistory: .init(root: root))
         let host = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
         let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .acp("gemini"), model: "pro")
         let status = RuntimeStatus(name: host.name, system: "Linux", architecture: "arm64", version: "test",
@@ -31,8 +68,9 @@ struct RuntimePersonalChatTests {
         let live = try #require(directory.contacts.first)
         let cached = try #require(RuntimeDirectory(defaults: defaults).contacts.first)
         var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model, prompt: "Hi"))
-        first.phase = .completed
-        first.session = "chat"
+        first.conversationID = first.id
+        first.phase = active ? .running : .completed
+        first.session = active ? nil : "chat"
         var sent: [RuntimeSubmission] = []
         var view = RuntimeChat(machine: host, agent: agent, workspace: nil, initial: startOffline ? nil : first,
                                directoryContact: startOffline ? cached : nil, request: { command, machine in
@@ -46,7 +84,9 @@ struct RuntimePersonalChatTests {
                 reply.runs = [first]
             case .submit(let submission):
                 sent.append(submission)
-                reply.runs = [RuntimeRun(submission: submission)]
+                var accepted = RuntimeRun(submission: submission)
+                accepted.conversationID = first.conversationID
+                reply.runs = [accepted]
             default: throw RuntimeFailure("Unexpected request")
             }
             return reply
@@ -92,9 +132,47 @@ struct RuntimePersonalChatTests {
         #expect(message.provider == agent.provider)
         #expect(message.model == agent.model)
         #expect(message.parent == first.id)
+        #expect(message.conversationID == first.conversationID)
         #expect(message.permissionMode == nil)
+        if startOffline {
+            let saved = await directory.agentHistory.load(machine: host.id, agent: agent)
+            #expect(saved.last?.submission.id == message.id)
+            #expect(saved.last?.agentMessages.first?.agentHasRead == false)
+        }
     }
     #endif
+
+    @Test func receiptsFollowProviderAcceptanceAndUseTheSharedBubbleLayout() throws {
+        var first = turn()
+        first.phase = .running
+        first.session = "created"
+        first.events = [.init(id: 1, kind: .tool, text: "Download Docker image")]
+        #expect(first.agentMessages.first?.agentHasRead == false)
+        first.phase = .failed
+        #expect(first.agentMessages.first?.agentHasRead == false)
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        first.agentReadAt = read
+        #expect(first.agentMessages.first?.agentReadAt == read)
+        #expect(first.agentMessages.first?.agentHasRead == true)
+        #expect(first.agentMessages.last?.agentHasRead == nil)
+        var follow = RuntimeRun(submission: .init(agent: first.submission.agent, parent: first.id,
+                                                  provider: .codex, prompt: "Check again"))
+        func receipts() -> [UUID] {
+            ChatTranscriptListItem.items(for: first.agentMessages + follow.agentMessages,
+                                         agentConversation: true).compactMap { row in
+                guard case .message(let message) = row.kind, message.agentHasRead != nil,
+                      row.agentLayout?.showsReceipt == true else { return nil }
+                return message.id
+            }
+        }
+        #expect(receipts() == [first.submission.id, follow.submission.id])
+        follow.phase = .waiting
+        #expect(receipts() == [follow.submission.id])
+        #expect(follow.agentMessages.first?.agentReadAt == nil)
+        follow.automationID = UUID()
+        #expect(follow.agentMessages.first?.agentHasRead == nil)
+        #expect(first.projectMessages.first?.agentHasRead == nil)
+    }
 
     @Test func chatKeepsStableBubblesWhileStreamingPublicText() {
         var run = turn()
@@ -103,6 +181,8 @@ struct RuntimePersonalChatTests {
         #expect(run.agentMessages.map(\.content) == ["Check the build"])
         run.events.append(.init(id: 2, kind: .text, text: "The **build"))
         let partial = run.agentMessages
+        #expect(partial.first?.agentHasRead == true)
+        #expect(partial.first?.agentReadAt == nil)
         #expect(partial.map(\.role) == [.user, .assistant])
         #expect(AgentConversationProjection.visibleMessages(partial).last?.content == "The **build")
         #expect(partial.last?.isResponseComplete == false)

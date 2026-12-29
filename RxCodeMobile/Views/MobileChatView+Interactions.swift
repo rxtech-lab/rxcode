@@ -43,8 +43,15 @@ extension MobileChatView {
         if let runtimeAgent {
             return AgentConversationActions(reply: { text in
                 MobileHaptics.buttonTap()
-                runtimeAgent.input.replyQuote.wrappedValue = AgentMessageMarkup.quote(text)
-            }, react: nil)
+                withAnimation(.snappy(duration: 0.2)) {
+                    runtimeAgent.input.replyQuote.wrappedValue = AgentMessageMarkup.quote(text)
+                }
+            }, react: runtimeAgent.input.react.map { react in
+                { tapback, text, ownMessageID in
+                    MobileHaptics.buttonTap()
+                    react(tapback, text, ownMessageID)
+                }
+            })
         }
         return AgentConversationActions(
             reply: { text in

@@ -88,12 +88,15 @@ func sdkJobApprovalAndResume(provider: RuntimeProvider, isolated: Bool) async th
             prompt: prompt, permissionMode: previous == nil ? nil : .ask)
         let started = try await fixture.runtime.execute(.submit(submission))
         let id = try #require(started.runs?.first?.id)
+        #expect(started.runs?.first?.agentReadAt == nil)
         let waiting = try await fixture.wait(id, for: .waiting)
+        let readAt = try #require(waiting.agentReadAt)
         let approval = try #require(waiting.pending)
         #expect(approval.detail.contains("check"))
         let allow = previous == nil
         _ = try await fixture.runtime.execute(.decide(id, approval: approval.id, allow: allow))
         let run = try await fixture.wait(id, for: .completed)
+        #expect(run.agentReadAt == readAt)
         #expect(run.session == "session")
         #expect(run.pending == nil)
         #expect(run.events.filter { $0.kind == .decision }.count == 1)
@@ -109,6 +112,45 @@ func sdkJobApprovalAndResume(provider: RuntimeProvider, isolated: Bool) async th
         previous = run
     }
     #expect(fixture.dockerLog().filter { $0.hasPrefix("run ") }.count == (isolated ? 2 : 0))
+}
+
+@Test(arguments: ["session", "replay", "thinking", "tool", "text", "success"])
+func personalMessageReadRequiresProviderActivity(scenario: String) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanup() }
+    // Fail after a single provider signal to distinguish its receipt from successful completion.
+    _ = try fixture.client("claude", """
+        read -r prompt
+        echo '{"type":"system","subtype":"init","session_id":"session"}'
+        case "\(scenario)" in
+            session) echo '{"type":"result","is_error":false,"origin":{"kind":"task-notification"}}' ;;
+            replay) echo '{"type":"user","isReplay":true,"message":{"content":"hello"}}' ;;
+            thinking) echo '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"private"}]}}' ;;
+            tool) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Read"}]}}' ;;
+            text) echo '{"type":"assistant","message":{"content":[{"type":"text","text":"hello"}]}}' ;;
+        esac
+        echo '{"type":"result","is_error":\(scenario != "success")}'
+        """)
+    let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .claude, model: nil)
+    _ = try await fixture.runtime.execute(.saveAgent(agent))
+    let submission = RuntimeSubmission(agent: agent.id, provider: .claude, prompt: "hello")
+    let reply = try await fixture.runtime.execute(.submit(submission))
+    let initial = try #require(reply.runs?.first)
+    #expect(initial.agentReadAt == nil)
+    let run = try await fixture.wait(initial.id, for: scenario == "success" ? .completed : .failed)
+    #expect(run.session == "session")
+    #expect((run.agentReadAt != nil) == (scenario != "session"))
+    if scenario == "thinking" || scenario == "replay" {
+        #expect(run.events.map(\.kind) == [.status])
+    }
+    let host = try Runtime(root: fixture.root)
+    let page = try await host.execute(.history(run.id, after: run.id, event: run.events.count, limit: 1))
+    let saved = try #require(page.runs?.first)
+    #expect(saved.events.isEmpty)
+    #expect(saved.agentReadAt == run.agentReadAt)
+    let retry = try await host.execute(.submit(submission))
+    #expect(retry.runs?.first?.id == run.id)
+    #expect(retry.runs?.first?.agentReadAt == run.agentReadAt)
 }
 
 @Test(arguments: ["supported", "config", "unsupported", "restricted", "ask", "autoOnly", "bypassOnly"])
@@ -172,6 +214,7 @@ func sdkJobWorkspacePermissions(scenario: String) async throws {
         return
     }
     let completed = try await fixture.wait(run.id, for: .completed)
+    #expect(completed.agentReadAt == nil)
     #expect(completed.session == "job")
     let retry = RuntimeSubmission(id: submission.id, workspace: project, provider: .opencode,
         prompt: submission.prompt, conversationID: run.conversationID, permissionMode: mode)

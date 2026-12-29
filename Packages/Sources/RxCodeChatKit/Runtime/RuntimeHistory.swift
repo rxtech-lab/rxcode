@@ -55,6 +55,25 @@ struct RuntimeHistory {
         }
     }
 
+    /// A saved transcript is display-only. Resume from it only after a fresh
+    /// directory response confirms the same conversation and chain of turns.
+    func personalHistory(for agent: RuntimeAgent, cached: [RuntimeRun], paged: Bool,
+                         request: Request) async throws -> [RuntimeRun] {
+        guard let latest = MachineAgents.latest(agent, runs: runs),
+              let thread = summaries.first(where: { $0.latest.id == latest.id }) else { return [] }
+        let matches = cached.first?.conversationID == thread.id && thread.runIDs.starts(with: cached.map(\.id))
+        // Legacy .fetch skips completed turns. Always get a fresh session for the head.
+        let prefix = matches ? (paged ? cached : Array(cached.dropLast())) : []
+        do {
+            return try await Self.history(for: thread.id, updating: prefix, paged: paged, request: request)
+        } catch let failure as RuntimeFailure where !prefix.isEmpty &&
+            ["Invalid history cursor", "Invalid run identity", "Unexpected conversation change"].contains(failure.message) {
+            // A restored host journal may be shorter than our last saved page.
+            try Task.checkCancellation()
+            return try await Self.history(for: thread.id, updating: [], paged: paged, request: request)
+        }
+    }
+
     static func history(for reference: UUID, updating: [RuntimeRun], paged: Bool,
                         request: Request) async throws -> [RuntimeRun] {
         if !paged {
@@ -75,18 +94,27 @@ struct RuntimeHistory {
                     throw RuntimeFailure("Missing turn")
                 }
                 turn.conversationID = thread.id
+                turn.agentReadAt = existing[id]?.agentReadAt ?? turn.agentReadAt
                 turn.events = (existing[id]?.events ?? []) + turn.events.filter { $0.id > seen }
                 result.append(turn)
             }
             return result
         }
+        // A queued follow-up is already in history while the previous run
+        // can still emit a receipt, request approval, or finish its reply.
         var timeline = updating
+        if let active = timeline.firstIndex(where: { $0.phase.active }) {
+            timeline.removeSubrange((active + 1)...)
+        }
         while true {
             try Task.checkCancellation()
             let head = timeline.last
             let event = head?.events.last?.id ?? 0
             let reply = try await request(.history(reference, after: head?.id, event: event, limit: 16))
-            guard let page = reply.runs, !page.isEmpty else { throw RuntimeFailure("Missing history page") }
+            guard var page = reply.runs, !page.isEmpty else { throw RuntimeFailure("Missing history page") }
+            if let head, page[0].id == head.id, let readAt = head.agentReadAt {
+                page[0].agentReadAt = readAt
+            }
             try ConversationState.append(page, to: &timeline)
             if reply.more != true { return timeline }
             guard timeline.last?.id != head?.id || (timeline.last?.events.last?.id ?? 0) > event else {

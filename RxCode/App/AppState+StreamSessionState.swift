@@ -13,6 +13,10 @@ extension AppState {
     func updateState(_ key: String, _ mutate: (inout SessionStreamState) -> Void) {
         let wasStreaming = sessionStates[key]?.isStreaming ?? false
         defer {
+            if wasStreaming, sessionStates[key]?.isStreaming == false, sessionStates[key]?.planRelaySessionKey != nil {
+                sessionStates[key]?.planRelaySessionKey = nil
+                broadcastMobileConfirmationQueue()
+            }
             if let state = sessionStates[key], wasStreaming != state.isStreaming,
                let owner = agentContext(forSession: key), owner.agent.petLookId != nil {
                 if !mobileSyncObservers.isEmpty { scheduleAgentHubBroadcast() }
@@ -79,7 +83,7 @@ extension AppState {
             state.textDeltaBuffer = ""
             state.pendingToolResults.removeAll()
             state.computerUseWindows.removeAll()
-            state.lastStreamEventDate = nil
+            state.lastStreamEventAt = nil
             state.replyEndedAt = nil
             state.stalledReplyStreamId = nil
             state.pendingAssistantMessageID = nil

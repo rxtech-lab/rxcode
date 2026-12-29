@@ -51,6 +51,18 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     var dynamicSessions: [SessionSummary] = []
     var dynamicThreadSummaries: [MobileThreadSummary] = []
     var dynamicMessagesBySession: [String: [ChatMessage]] = [:]
+    /// Leave the transcript pending across a real socket reconnect.
+    var holdsThreadSnapshots = false
+    private var onReconnectSnapshot: (@Sendable () -> Void)?
+
+    func interruptConnection(onSnapshotRequest: @escaping @Sendable () -> Void) {
+        queue.sync {
+            onReconnectSnapshot = onSnapshotRequest
+            connection?.cancel()
+            connection = nil
+        }
+    }
+
     /// Set before starting to serve the fixture as the latest page and let
     /// the test control when the Mac returns the earlier conversation.
     var holdsOlderMessages = false
@@ -446,6 +458,11 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
             confirmationDecisions[decision.id] = decision
             send(.confirmationQueue(.init(confirmations: [])), on: connection)
         case .requestSnapshot(let request):
+            if holdsThreadSnapshots, request.activeSessionID != nil {
+                onReconnectSnapshot?()
+                onReconnectSnapshot = nil
+                break
+            }
             sendAgentHub(on: connection)
             send(.snapshot(currentSnapshot(activeSessionID: request.activeSessionID)),
                  on: connection)
@@ -527,6 +544,7 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         case .userMessage(let message):
             userMessages.append(message)
         case .subscribeSession(let request):
+            if holdsThreadSnapshots, request.sessionID != nil { break }
             send(.snapshot(currentSnapshot(activeSessionID: request.sessionID)),
                  on: connection)
         case .threadChangesRequest(let request):

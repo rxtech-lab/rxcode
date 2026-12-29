@@ -362,10 +362,14 @@ data class PermissionResponsePayload(
 )
 
 @Serializable
+data class SubagentPromptSource(val sessionID: String, val title: String)
+
+@Serializable
 data class PendingQuestionPayload(
     val toolUseID: String,
     val sessionID: String,
     val toolInputJSON: String,
+    val subagent: SubagentPromptSource? = null,
 )
 
 @Serializable
@@ -395,6 +399,7 @@ data class PendingConfirmationPayload(
     val confirmLabel: String = "Confirm",
     val cancelLabel: String = "Cancel",
     val isDestructive: Boolean = false,
+    val subagent: SubagentPromptSource? = null,
 )
 
 /** Desktop -> mobile: every pending confirmation prompt (full set). */

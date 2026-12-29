@@ -124,6 +124,11 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     /// Assigned exclusively by the host so clients cannot impersonate background work.
     public var automationID: UUID?
     public var trigger: AgentAutomation.Trigger?
+    public var isPersonalAgentMessage: Bool {
+        submission.agent != nil && submission.workspace == nil && submission.delegatedBy == nil && automationID == nil
+    }
+    /// First provider acknowledgement of a personal message. Older journals omit this.
+    public var agentReadAt: Date?
     public var phase: Phase = .accepted
     public var session: String?
     public var account: UUID?

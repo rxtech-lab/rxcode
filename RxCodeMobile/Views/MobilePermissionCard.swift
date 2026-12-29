@@ -38,9 +38,11 @@ struct MobilePermissionCard: View {
             HStack(spacing: 10) {
                 MobileCardIconTile(systemImage: icon, tint: ClaudeTheme.statusWarning, size: 34)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Permission needed")
+                    Text(confirmation.subagent.map { String(localized: "From subagent “\($0.title)”") }
+                         ?? String(localized: "Permission needed"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                     Text(confirmation.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(2)

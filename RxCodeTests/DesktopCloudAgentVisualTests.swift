@@ -11,6 +11,74 @@ import XCTest
 final class DesktopCloudAgentVisualTests: XCTestCase {
     private var captureScreenshots = false
 
+    func testSubagentConfirmationInMainChat() async throws {
+        captureScreenshots = true
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        app.threadStore = .inMemory()
+        let agent = AgentProfile(name: "Nova", agent: .init(provider: .claudeCode, model: "sonnet"))
+        app.agentProfiles = [agent]
+        let chat = WindowState()
+        chat.generalRoute = .agents
+        chat.selectedProject = app.agentConversationProject(agent)
+
+        // A project assignment can need permission before the user has sent their first message.
+        let helper = UUID().uuidString
+        let turn = UUID()
+        var job = AgentJob(agentId: agent.id, kind: .subagent, title: "Release notes", prompt: "Update the changelog",
+                           status: .running, sessionKey: helper)
+        job.projectGroupID = UUID()
+        job.record(.init(id: turn, kind: .assignment, text: job.prompt))
+        app.agentJobs = [job]
+        app.updateState(helper) {
+            $0.isStreaming = true
+            $0.activeStreamId = turn
+        }
+
+        let bridge = ChatBridge()
+        app.setupChatBridge(bridge, for: chat)
+        let content = ChatView(showsStatusLine: false, inputAccessory: { EmptyView() },
+                               aboveInputAccessory: { AgentConfirmationBanner() })
+            .environment(\.isAgentConversation, true)
+            .agentPromptUI()
+            .environment(app)
+            .environment(chat)
+            .environment(bridge)
+            .frame(width: 860, height: 620)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        let decision = Task {
+            await app.requestAgentConfirmation(.init(
+                title: "Update the changelog?",
+                message: "Add the verified fixes to **CHANGELOG.md**. Existing entries will stay in place.",
+                confirmLabel: "Update Changelog"
+            ), sessionKey: helper)
+        }
+        defer { decision.cancel() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while window.attachedSheet == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        let main = try XCTUnwrap(app.agentConversationSummary(agent)?.id)
+        XCTAssertEqual(chat.currentSessionId, main)
+        let prompt = try XCTUnwrap(app.agentConfirmations(forSession: main).first)
+        XCTAssertEqual(prompt.sessionKey, helper)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await Task.sleep(for: .milliseconds(550))
+        XCTAssertNotNil(accessibilityElement(in: sheet) { $0.accessibilityIdentifier?() == "subagent-prompt-source" })
+        let frame = try XCTUnwrap(sheet.contentView?.superview)
+        try attachScreenshot(of: frame, named: "macOS Subagent confirmation in main chat")
+        app.resolveAgentConfirmation(id: prompt.id, confirmed: true)
+        let confirmed = await decision.value
+        XCTAssertTrue(confirmed)
+        XCTAssertTrue(app.agentConfirmations(forSession: main).isEmpty)
+        XCTAssertTrue(app.agentConfirmations(forSession: helper).isEmpty)
+    }
+
     func testRuntimeFilePreview() async throws {
         captureScreenshots = true
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
@@ -230,6 +298,7 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
                                                 prompt: "What should I check before merging?"))
         turn.session = "fixture"
         turn.phase = .completed
+        turn.agentReadAt = turn.created
         turn.events = [.init(id: 1, kind: .status, text: "userMessage"),
                        .init(id: 2, kind: .text, text: "Try the **model picker**. "),
                        .init(id: 3, kind: .text, text: "Switch clients, save the agent, then reopen it to check the selection."),

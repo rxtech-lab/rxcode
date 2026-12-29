@@ -556,11 +556,10 @@ final class MobileSyncService: ObservableObject {
         }
     }
 
-    /// Mirror the desktop's pending IDE and computer-use confirmations to every
-    /// paired device. Sent whenever a prompt is queued or settled.
-    func broadcastConfirmationQueue(_ confirmations: [PendingConfirmationPayload]) {
+    /// Mirror the desktop's confirmations and relayed plans to every paired device.
+    func broadcastConfirmationQueue(_ queue: ConfirmationQueuePayload) {
         Task {
-            await broadcastToAllClients(.confirmationQueue(ConfirmationQueuePayload(confirmations: confirmations)))
+            await broadcastToAllClients(.confirmationQueue(queue))
         }
     }
 

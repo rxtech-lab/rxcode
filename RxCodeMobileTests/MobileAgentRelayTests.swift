@@ -6,6 +6,52 @@ import XCTest
 
 @MainActor
 final class MobileAgentRelayTests: XCTestCase {
+    func testMainChatReviewsHelperPlansWithoutLoadingTheirTranscripts() {
+        let state = MobileAppState()
+        state.pairedDesktopPubkey = "desktop"
+        state.sessionIDRedirects = ["pending-main": "main", "pending-helper": "helper"]
+        let first = RelayedPlanPayload(sessionID: "pending-main", subagent: .init(sessionID: "pending-helper", title: "Build"),
+                                       toolUseID: "plan", markdown: "# Build")
+        let second = RelayedPlanPayload(sessionID: "main", subagent: .init(sessionID: "other-helper", title: "Test"),
+                                        toolUseID: "plan", markdown: "# Test")
+        func receive(_ plans: [RelayedPlanPayload]?, from peer: String = "desktop") {
+            let queue = ConfirmationQueuePayload(confirmations: [], relayedPlans: plans)
+            state.handleInbound(.init(from: state.identity.publicKey, fromHex: peer, payload: .confirmationQueue(queue)))
+        }
+        receive([first, second])
+        let reviews = state.planReviews(sessionID: "main")
+        XCTAssertEqual(reviews.map(\.sessionID), ["helper", "other-helper"])
+        XCTAssertEqual(reviews.map(\.plan.markdown), ["# Build", "# Test"])
+        XCTAssertEqual(Set(reviews.map(\.id)).count, 2)
+        XCTAssertTrue(state.planReviews(sessionID: "unrelated").isEmpty)
+        receive([], from: "inactive-desktop")
+        XCTAssertEqual(state.planReviews(sessionID: "main"), reviews)
+        receive([second])
+        XCTAssertEqual(state.planReviews(sessionID: "pending-main"), Array(reviews.suffix(1)))
+        receive(nil)
+        XCTAssertTrue(state.planReviews(sessionID: "main").isEmpty)
+    }
+
+    func testSubagentPromptsAreSharedOnlyWithTheirMainConversation() {
+        let state = MobileAppState()
+        state.sessionIDRedirects = ["pending-main": "main", "pending-helper": "helper"]
+        let source = SubagentPromptSource(sessionID: "pending-helper", title: "Build")
+        state.pendingQuestions = [.init(toolUseID: "question", sessionID: "pending-main", toolInputJSON: "{}", subagent: source)]
+        state.pendingConfirmations = [.init(id: "permission", sessionID: "pending-main", projectID: nil, title: "Allow Bash?",
+            message: nil, confirmLabel: "Allow", cancelLabel: "Deny", isDestructive: false,
+            permission: .init(toolName: "Bash", summary: "swift test", inputJSON: "{}"), subagent: source)]
+        for session in ["main", "helper"] {
+            XCTAssertEqual(state.pendingQuestions(sessionID: session).map(\.toolUseID), ["question"])
+            XCTAssertEqual(MobileMacChatSource(state: state, sessionID: session).permissions.map(\.id), ["permission"])
+        }
+        XCTAssertTrue(state.pendingQuestions(sessionID: "other").isEmpty)
+        XCTAssertTrue(state.pendingConfirmations(sessionID: "other").isEmpty)
+        state.pendingQuestions = []
+        state.pendingConfirmations = []
+        XCTAssertTrue(state.pendingQuestions(sessionID: "main").isEmpty)
+        XCTAssertTrue(state.pendingConfirmations(sessionID: "main").isEmpty)
+    }
+
     func testOnlyVisibleSupportedAgentChatCanSelectRelayStream() {
         XCTAssertNotNil(target(visible: true, supported: true))
         XCTAssertNil(target(visible: false, supported: true))

@@ -27,6 +27,9 @@ public actor Runtime {
     var runs = [UUID: RuntimeRun]()
     var conversations = ConversationIndex()
     var processes = [UUID: AgentProcess]()
+    /// One successor per active turn. The journal retains each accepted message,
+    /// but restarting interrupts outstanding jobs and drops their dispatch authority.
+    var followUps = [UUID: (id: UUID, device: String?)]()
     var decisions = [UUID: CheckedContinuation<Bool, Never>]()
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
@@ -271,7 +274,7 @@ public actor Runtime {
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
-            features.formUnion([.conversationHistory, .toolDetails, .skillBundles, .permissionModes])
+            features.formUnion([.conversationHistory, .agentFollowUps, .toolDetails, .skillBundles, .permissionModes])
             if canUpdate { features.insert(.maintenance) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,

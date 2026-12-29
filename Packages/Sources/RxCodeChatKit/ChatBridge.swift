@@ -258,6 +258,12 @@ public final class ChatBridge {
     /// surfaces these) and decided plans (inline chip renders the outcome).
     /// Superseded plans are excluded so a re-emitted plan replaces the prior one.
     public var pendingPlans: [PendingPlan] {
+        Self.pendingPlans(in: messages, planDecisionSummaries: planDecisionSummaries)
+    }
+
+    public static func pendingPlans(
+        in messages: [ChatMessage], planDecisionSummaries: [String: String]
+    ) -> [PendingPlan] {
         var collected: [PendingPlan] = []
         for message in messages {
             for block in message.blocks {

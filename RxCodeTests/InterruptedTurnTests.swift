@@ -426,15 +426,35 @@ final class InterruptedTurnTests: XCTestCase {
         XCTAssertEqual(app.messages(in: window).last?.content, "Stopping here")
     }
 
+    func testWatchdogCountsOnlyAwakeTimeSinceTheLatestEvent() {
+        var state = SessionStreamState()
+        let start = SuspendingClock.now
+        XCTAssertNil(AppState.timedOutSilence(state, now: start))
+
+        // A maintenance wake can be 1,040 wall seconds into a turn with
+        // only 27 seconds of execution time since the last event.
+        state.streamingStartDate = Date().addingTimeInterval(-1040)
+        state.lastStreamEventAt = start
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(27)))
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(599)))
+        XCTAssertEqual(AppState.timedOutSilence(state, now: start + .seconds(600)), .seconds(600))
+
+        state.lastStreamEventAt = start + .seconds(590)
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(600)))
+        XCTAssertEqual(AppState.timedOutSilence(state, now: start + .seconds(1200)), .seconds(610))
+        state.liveBackgroundTaskIds = ["task"]
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(1200)))
+    }
+
     func testReplyWithoutResultIsStalledOnlyWhenNothingIsStillRunning() {
-        let now = Date()
+        let now = SuspendingClock.now
         var state = SessionStreamState()
         state.messages = [ChatMessage(role: .user, content: "Fix it"),
                           ChatMessage(role: .assistant, content: "Fixed.")]
-        state.replyEndedAt = now.addingTimeInterval(-(AppState.stalledReplyTimeout + 1))
+        state.replyEndedAt = now - .seconds(120)
         XCTAssertTrue(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now))
         XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .codex, now: now))
-        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now.addingTimeInterval(-60)))
+        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now - .seconds(1)))
 
         var stopped = state
         stopped.stalledReplyStreamId = UUID()
@@ -473,6 +493,13 @@ final class InterruptedTurnTests: XCTestCase {
             .init(delay: 0, event: .assistant(AssistantMessage(role: "assistant", content: [], usage: usage))),
             // The watchdog's stop surfaces as a failed result.
             .result(sessionId: id, isError: true, sideEffect: {
+                // The mock can enqueue the entire script before the main actor
+                // processes the reply. Wait for the same state the watchdog sees.
+                let deadline = ContinuousClock.now + .seconds(5)
+                while await MainActor.run(body: { app.sessionStates[id]?.replyEndedAt == nil }),
+                      ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
                 await MainActor.run {
                     XCTAssertNotNil(app.sessionStates[id]?.replyEndedAt)
                     let stream = app.sessionStates[id]?.activeStreamId

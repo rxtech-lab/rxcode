@@ -13,9 +13,14 @@ extension AppState {
     func queuePermissionRequest(_ request: PermissionRequest) {
         var request = request
         // A subagent's prompt also shows in its main agent's conversation.
-        request.relaySessionId = helperPromptRelay(forSession: request.sessionId)?.conversation
+        request.relaySessionId = helperPromptRelay(forSession: request.sessionId, createIfNeeded: true)?.conversation
         // SDK resolvers can still send the turn's initial placeholder after session/new.
         request = request.resolvingSessionIDs(resolveCurrentSessionId)
+        if let existing = mobilePendingRequests[request.id], existing.promptID == request.promptID {
+            request.requestingStreamID = existing.requestingStreamID
+        } else {
+            request.requestingStreamID = request.sessionId.flatMap { sessionStates[$0]?.activeStreamId }
+        }
         if CodingPlanQuestions.owns(request.id) {
             // A stopped turn may already have withdrawn this queued notification.
             guard let id = request.sessionId.flatMap(UUID.init(uuidString:)),
@@ -33,7 +38,7 @@ extension AppState {
             }
         }
 
-        if let sessionID { broadcastMobileSessionStatus(sessionID: sessionID) }
+        broadcastPromptStatus(source: sessionID, relay: request.relaySessionId)
         if isQuestion {
             broadcastMobileQuestionQueue()
         } else {
@@ -54,6 +59,12 @@ extension AppState {
                     projectId: projectID, projectName: projectName
                 ))
             }
+        }
+    }
+
+    func broadcastPromptStatus(source: String?, relay: String?) {
+        for id in Set([source, relay].compactMap { $0.map(resolveCurrentSessionId) }) {
+            broadcastMobileSessionStatus(sessionID: id)
         }
     }
 

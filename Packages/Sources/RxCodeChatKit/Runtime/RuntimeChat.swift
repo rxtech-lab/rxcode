@@ -159,6 +159,10 @@ struct RuntimeChat: View {
         agent ?? availableAgents.first { $0.id == selectedAgent }
     }
     @State private var timeline: [RuntimeRun] = []
+    // While reconnecting, the transcript can render without giving the
+    // composer, voice call or approval controls a session to act on.
+    @State private var cachedTimeline: [RuntimeRun] = []
+    @State private var startingNewConversation = false
     @State private var personalChatID = UUID()
     @State private var draft = ""
     @State private var model = ""
@@ -174,7 +178,9 @@ struct RuntimeChat: View {
     @State private var initialized = false
     @State private var connectionFailure: String?
     @State private var retry = 0
+    @State private var helperApproval: RuntimeChatApproval?
     private var current: RuntimeRun? { timeline.last }
+    private var activeTurn: RuntimeRun? { timeline.first { $0.phase.active } }
     private var status: RuntimeStatus? { directory.statuses[machine.id] }
     private var personalAgent: RuntimeAgent? {
         workspace == nil && initial?.submission.workspace == nil ? agent : nil
@@ -189,7 +195,7 @@ struct RuntimeChat: View {
     }
 
     private var canStart: Bool {
-        initialized && directoryContact?.canChat != false && !busy && !offline && current?.phase.active != true && submitting == nil
+        initialized && directoryContact?.canChat != false && !busy && !offline && activeTurn == nil && submitting == nil
             && initial?.submission.delegatedBy == nil
     }
     private var canSubmit: Bool {
@@ -198,9 +204,14 @@ struct RuntimeChat: View {
                   let agent, agent.id == current.submission.agent,
                   workspace?.id == current.submission.workspace else { return false }
         }
-        return initialized && directoryContact?.canChat != false && !busy && !offline && current?.phase.active != true
-            && (current == nil || current?.session != nil)
-            && status?.allows(.conversations) == true && status?.installed.contains(provider) == true
+        guard initialized, directoryContact?.canChat != false, !busy, !offline,
+              status?.allows(.conversations) == true, status?.installed.contains(provider) == true else { return false }
+        guard let current else { return true }
+        if activeTurn != nil {
+            return current.isPersonalAgentMessage && current.phase.active && current.conversationID != nil
+                && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
+        }
+        return current.session != nil
     }
 
     private func actions(for agent: RuntimeAgent) -> RemoteAgentChatActions {
@@ -209,12 +220,14 @@ struct RuntimeChat: View {
             return { page = item }
         }
         return RemoteAgentChatActions(
-            activity: current?.agentActivity ?? .idle, canStart: canStart, canCall: canStart && canSubmit,
+            activity: (activeTurn ?? current)?.agentActivity ?? .idle, canStart: canStart, canCall: canStart && canSubmit,
             call: { calling = true },
             newConversation: {
                 personalChatID = UUID()
+                startingNewConversation = true
                 draft = ""
                 timeline = []
+                cachedTimeline = []
                 provider = agent.provider
                 model = agent.model ?? ""
             },
@@ -278,14 +291,34 @@ struct RuntimeChat: View {
                 Button("Cancel Assignment", role: .destructive) { stopRun() }
                 Button("Keep Working", role: .cancel) {}
             }
-            .task(id: [String(directoryContact?.canChat ?? true), String(retry)]) {
-                guard await prepareConversation() else { return }
-                var loaded = false
+            .task(id: approvalScope) {
+                helperApproval = nil
+                guard let scope = approvalScope else { return }
+                var history = RuntimeHistory()
                 while !Task.isCancelled {
-                    if let turn = current {
-                        loaded = await refresh(turn, incremental: loaded)
+                    do {
+                        history = try await history.refreshed(paged: status?.allows(.conversationHistory) == true) {
+                            try await request($0, machine)
+                        }
+                        guard !Task.isCancelled, approvalScope == scope else { return }
+                        helperApproval = RuntimeChatApproval.next(in: history.summaries, scope: scope)
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        helperApproval = nil
                     }
-                    try? await Task.sleep(for: .seconds(current?.phase.active == true ? 1 : 3))
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+            .task(id: [String(directoryContact?.canChat ?? true), String(directoryContact?.isConnected ?? true), String(retry)]) {
+                guard await prepareConversation() else { return }
+                var loaded = directoryContact != nil
+                while !Task.isCancelled {
+                    if loaded || current == nil {
+                        try? await Task.sleep(for: .seconds(activeTurn == nil ? 3 : 1))
+                    }
+                    guard !Task.isCancelled, let turn = current else { continue }
+                    loaded = await refresh(turn, incremental: loaded)
+                    if !loaded { try? await Task.sleep(for: .seconds(1)) }
                 }
             }
             .alert(
@@ -313,37 +346,73 @@ struct RuntimeChat: View {
 
     /// Keep the same transcript and draft mounted as a cached contact comes online.
     private func prepareConversation() async -> Bool {
-        if let contact = directoryContact, !contact.canChat {
-            if contact.status?.allows(.conversations) != true {
+        if let contact = directoryContact {
+            if contact.status?.allows(.conversations) == false {
                 timeline = []
+                cachedTimeline = []
                 submitting = nil
                 initialized = false
+                return false
             }
-            return false
+            if !contact.canChat {
+                if !timeline.isEmpty { cachedTimeline = timeline }
+                timeline = []
+                initialized = false
+            }
+            if !initialized, !startingNewConversation, cachedTimeline.isEmpty {
+                let saved = await directory.agentHistory.load(machine: machine.id, agent: contact.agent)
+                guard !Task.isCancelled else { return false }
+                cachedTimeline = saved
+            }
+            guard contact.canChat else { return false }
         }
         guard !initialized else { return true }
-        var turn = initial
-        if let contact = directoryContact {
+        if startingNewConversation {
+            // Reconnecting must not send the new draft to the last conversation.
+            connectionFailure = nil
+            offline = false
+        } else if let contact = directoryContact {
             connectionFailure = nil
             do {
-                let runs = try await RuntimeHistory().refreshed(paged: contact.status?.allows(.conversationHistory) == true) {
-                    try await request($0, machine)
-                }.runs
+                let paged = contact.status?.allows(.conversationHistory) == true
+                let fetch: RuntimeHistory.Request = { try await request($0, machine) }
+                let snapshot = try await RuntimeHistory().refreshed(paged: paged, request: fetch)
                 try Task.checkCancellation()
-                turn = MachineAgents.latest(contact.agent, runs: runs)
+                let history = try await snapshot.personalHistory(for: contact.agent, cached: cachedTimeline,
+                                                                paged: paged, request: fetch)
+                guard !Task.isCancelled, status?.allows(.conversations) == true else { return false }
+                timeline = history
+                cachedTimeline = []
+                offline = false
+                if let latest = history.last {
+                    directory.markRead(latest, on: machine.id)
+                    savePersonalHistory()
+                    if let submitting, history.contains(where: { $0.submission == submitting }) { self.submitting = nil }
+                } else {
+                    directory.agentHistory.remove(machine: machine.id, agent: contact.agent.id)
+                }
             } catch {
                 if !Task.isCancelled { connectionFailure = error.localizedDescription }
                 return false
             }
+        } else if let initial {
+            timeline = [initial]
         }
-        provider = turn?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
-        model = turn?.submission.model ?? agent?.model ?? ""
-        if let turn { timeline = [turn] }
+        provider = current?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
+        model = current?.submission.model ?? agent?.model ?? ""
         if let task, timeline.isEmpty, draft.isEmpty {
             draft = [task.title, task.details].filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
         initialized = true
         return true
+    }
+
+    private func savePersonalHistory() {
+        guard let contact = directoryContact, status?.allows(.conversations) == true,
+              directory.agents[machine.id]?.contains(where: {
+                  $0.id == contact.agent.id && $0.provider == contact.agent.provider && $0.model == contact.agent.model
+              }) == true else { return }
+        directory.agentHistory.save(timeline, machine: machine.id, agent: contact.agent)
     }
 
     private var connectionNotice: String? {
@@ -373,7 +442,12 @@ struct RuntimeChat: View {
                 request: { try await request($0, machine) })
             guard !Task.isCancelled, current?.id == turn.id,
                   status?.allows(.conversations) == true, let latest = history.last else { return false }
+            let changed = history.count != timeline.count || zip(history, timeline).contains { fresh, old in
+                fresh.id != old.id || fresh.phase != old.phase || fresh.agentReadAt != old.agentReadAt
+                    || fresh.events.last?.id != old.events.last?.id
+            }
             timeline = history
+            if changed { savePersonalHistory() }
             if latest.id != turn.id {
                 provider = latest.submission.provider
                 model = latest.submission.model ?? ""
@@ -392,6 +466,7 @@ struct RuntimeChat: View {
                     personalChatID = UUID()
                     draft = ""
                     timeline = []
+                    cachedTimeline = []
                     submitting = nil
                 }
             }
@@ -399,9 +474,21 @@ struct RuntimeChat: View {
         }
     }
 
+    private var approvalScope: RuntimeChatApproval.Scope? {
+        guard initialized, !offline, directoryContact?.canChat != false, let personalAgent,
+              initial?.submission.delegatedBy == nil, initial?.automationID == nil else { return nil }
+        return .init(machine: machine.id, owner: personalAgent.id, status: status)
+    }
+
+    private var pendingApproval: RuntimeChatApproval? {
+        if let turn = activeTurn, let approval = RuntimeChatApproval(turn) { return approval }
+        guard let scope = approvalScope, helperApproval?.scope == scope else { return nil }
+        return helperApproval
+    }
+
     private var approvalAction: ((Bool) -> Void)? {
-        guard let turn = current, let approval = turn.pending, status?.allows(.approvals) == true else { return nil }
-        return { allow in decide(turn, approval, allow) }
+        guard let approval = pendingApproval, status?.allows(.approvals) == true else { return nil }
+        return { allow in decide(approval, allow) }
     }
 
     private var conversation: some View {
@@ -435,9 +522,11 @@ struct RuntimeChat: View {
             if let agent = personalAgent {
                 let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status,
                     isConnected: !offline && directory.routes[machine.id] != nil)
-                RuntimePersonalChat(contact: contact, actions: actions(for: agent), messages: timeline.flatMap(\.agentMessages),
-                    isStreaming: current?.phase.active == true, canSend: canSubmit,
-                    retryPrompt: submitting?.prompt, approval: current?.pending, decide: approvalAction,
+                RuntimePersonalChat(contact: contact, actions: actions(for: agent),
+                    messages: (initialized ? timeline : cachedTimeline).flatMap(\.agentMessages),
+                    isStreaming: activeTurn != nil, canSend: canSubmit,
+                    pendingSubmission: submitting, approval: pendingApproval?.prompt,
+                    approvalSource: pendingApproval?.source, decide: approvalAction,
                     offline: offline, busy: busy,
                     connectionNotice: connectionNotice, reconnect: reconnect,
                     missingProvider: status?.installed.contains(agent.provider) == false ? agent.provider.name : nil,
@@ -471,13 +560,16 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private var approvalControls: some View {
-        if let turn = current, let approval = turn.pending {
+        if let approval = pendingApproval {
             HStack {
-                Text(approval.detail).textSelection(.enabled)
+                VStack(alignment: .leading) {
+                    if let source = approval.source { Text(source).font(.headline).lineLimit(2) }
+                    Text(approval.prompt.detail).textSelection(.enabled)
+                }
                 Spacer()
                 if status?.allows(.approvals) == true {
-                    Button("Deny", role: .destructive) { decide(turn, approval, false) }
-                    Button("Allow Once") { decide(turn, approval, true) }.buttonStyle(.borderedProminent)
+                    Button("Deny", role: .destructive) { decide(approval, false) }
+                    Button("Allow Once") { decide(approval, true) }.buttonStyle(.borderedProminent)
                 }
             }.padding().disabled(busy || offline)
         }
@@ -562,17 +654,19 @@ struct RuntimeChat: View {
             do { try await block() } catch { errorMessage = error.localizedDescription }
         }
     }
-    private func decide(_ turn: RuntimeRun, _ approval: RuntimeApproval, _ allow: Bool) {
+    private func decide(_ approval: RuntimeChatApproval, _ allow: Bool) {
+        guard !busy, !offline, status?.allows(.approvals) == true,
+              pendingApproval == approval, approval.prompt.expires > .now else { return }
         run {
-            _ = try await request(
-                .decide(turn.id, approval: approval.id, allow: allow), machine)
+            _ = try await request(approval.decision(allow: allow), machine)
+            if helperApproval == approval { helperApproval = nil }
         }
     }
     private func interrupt() {
         if current?.submission.delegatedBy != nil { confirmingStop = true } else { stopRun() }
     }
     private func stopRun() {
-        guard !busy, !offline, let turn = current, turn.phase.active else { return }
+        guard !busy, !offline, let turn = activeTurn else { return }
         run { _ = try await request(.interrupt(turn.id), machine) }
     }
 
@@ -581,7 +675,7 @@ struct RuntimeChat: View {
         // A retry must keep the original submission ID and prompt together.
         if let submitting, submitting.prompt != text { return false }
         let message = submitting ?? RuntimeSubmission(
-            workspace: workspace?.id, agent: actingAgent?.id, parent: current?.session == nil ? nil : current?.id,
+            workspace: workspace?.id, agent: actingAgent?.id, parent: current?.id,
             provider: provider, model: model.isEmpty ? nil : model, prompt: text,
             taskID: task?.id ?? current?.submission.taskID, delegatedBy: current?.submission.delegatedBy,
             conversationID: status?.allows(.conversationHistory) == true ? current?.conversationID : nil,
@@ -592,8 +686,17 @@ struct RuntimeChat: View {
         defer { busy = false }
         do {
             let response = try await request(.submit(message), machine)
-            guard let turn = response.runs?.first else { throw RuntimeFailure("Missing acknowledgement") }
-            if current?.id != turn.id { timeline.append(turn) }
+            guard let turn = response.runs?.first, turn.submission == message else {
+                // Keep the original ID for retries when delivery is ambiguous.
+                throw URLError(.badServerResponse)
+            }
+            guard status?.allows(.conversations) == true, initialized else { return false }
+            startingNewConversation = false
+            if !timeline.contains(where: { $0.id == turn.id }) {
+                guard current?.id == message.parent else { throw URLError(.badServerResponse) }
+                timeline.append(turn)
+                savePersonalHistory()
+            }
             submitting = nil
             return true
         } catch {

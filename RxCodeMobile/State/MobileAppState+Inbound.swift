@@ -34,10 +34,6 @@ extension MobileAppState {
                 break
             case .disconnected, .reconnecting:
                 MobileCallCoordinator.shared.lostConnection()
-                if !desktopTaskUnavailable {
-                    logger.warning("[MobileSync] desktop marked unavailable: relay state=\(String(describing: state), privacy: .public) previous=\(String(describing: previous), privacy: .public)")
-                }
-                desktopTaskUnavailable = true
             }
         case .deliveryFailed(let toHex):
             if MobileCallCoordinator.shared.current?.host == toHex { MobileCallCoordinator.shared.lostConnection() }
@@ -70,6 +66,12 @@ extension MobileAppState {
     }
 
     func handleInbound(_ inbound: RelayClient.Inbound) {
+        // A reply from the active Mac proves delivery has recovered even if
+        // its full snapshot takes longer to arrive.
+        if desktopTaskUnavailable, inbound.fromHex == pairedDesktopPubkey {
+            logger.info("[MobileSync] active desktop reachable again")
+            desktopTaskUnavailable = false
+        }
         switch inbound.payload {
         case .pairAck(let ack):
             pairingTimeoutTask?.cancel()
@@ -225,10 +227,6 @@ extension MobileAppState {
                     activeSessionID = active
                 }
             }
-            if desktopTaskUnavailable {
-                logger.info("[MobileSync] desktop available again after snapshot")
-                desktopTaskUnavailable = false
-            }
             if !hasReceivedInitialSnapshot { hasReceivedInitialSnapshot = true }
             if isResumingFromBackground, !relaySuspendedForBackground {
                 logger.info("[MobileSync] fresh snapshot after foreground resume; workspace is live again")
@@ -282,8 +280,13 @@ extension MobileAppState {
         case .confirmationQueue(let queue):
             guard acceptsActiveDesktopPayload(from: inbound.fromHex, type: "confirmation_queue") else { return }
             let known = Set(pendingConfirmations.map(\.id))
+            let plans = queue.relayedPlans ?? []
+            let hasNewPlan = plans.contains { plan in
+                !relayedPlans.contains { $0.subagent.sessionID == plan.subagent.sessionID && $0.toolUseID == plan.toolUseID }
+            }
             pendingConfirmations = queue.confirmations
-            if queue.confirmations.contains(where: { !known.contains($0.id) }) {
+            relayedPlans = plans
+            if hasNewPlan || queue.confirmations.contains(where: { !known.contains($0.id) }) {
                 MobileHaptics.attentionNeeded()
             }
         case .notification:

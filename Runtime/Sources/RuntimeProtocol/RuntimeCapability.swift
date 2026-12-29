@@ -2,7 +2,7 @@
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
     case fileRanges
-    case conversationHistory, toolDetails, permissionModes
+    case conversationHistory, agentFollowUps, toolDetails, permissionModes
     case resourceRevisions, skillBundles
     case agents, manageAgents, agentProfiles, agentAvatars, deleteAgents, agentAutomation, agentMemory, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
@@ -12,7 +12,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         switch self {
         case .agents, .projects, .taskBoards, .fileRanges: [.projects]
         case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
-        case .toolDetails, .conversationHistory, .conversations: [.projects, .execute]
+        case .toolDetails, .conversationHistory, .agentFollowUps, .conversations: [.projects, .execute]
         case .modelRefresh: [.status, .execute]
         case .permissionModes: [.execute]
         case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
@@ -31,7 +31,7 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes: return false
+        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .subagents: return subagents == true
         case .isolation: return isolation != nil

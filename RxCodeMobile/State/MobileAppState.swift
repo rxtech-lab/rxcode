@@ -320,7 +320,8 @@ final class MobileAppState: ObservableObject {
 
     // MARK: - Remote desktop: Task boards
 
-    /// Per-project task boards mirrored from the active desktop.
+    /// The relay explicitly reported failed delivery to the active Mac.
+    /// Socket interruptions are tracked separately by connectionState.
     var desktopTaskUnavailable = false
     /// Set while the relay is stopped because the app went to the background,
     /// so that deliberate disconnect isn't mistaken for the Mac being
@@ -408,6 +409,7 @@ final class MobileAppState: ObservableObject {
     var pendingQuestions: [PendingQuestionPayload] = []
     /// IDE and computer-use prompts awaiting a decision, across all sessions.
     var pendingConfirmations: [PendingConfirmationPayload] = []
+    var relayedPlans: [RelayedPlanPayload] = []
 
     var searchQuery: String = ""
     var searchProjectIDs: [UUID] = []

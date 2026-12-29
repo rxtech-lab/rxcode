@@ -79,6 +79,7 @@ extension MobileAppState {
         let previousKey = pairedDesktopPubkey
         let newKey = resolved?.pubkeyHex ?? ""
         if resetMirror { clearDesktopMirror() }
+        if resetMirror || previousKey != newKey { desktopTaskUnavailable = false }
         pairedDesktopPubkey = newKey
         pairedDesktopName = resolved?.displayName ?? ""
         isPaired = resolved != nil

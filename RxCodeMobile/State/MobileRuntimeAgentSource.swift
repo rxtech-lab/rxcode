@@ -18,7 +18,7 @@ struct MobileRuntimeAgentSource: MobileChatSource {
     var queue: [QueuedUserMessage] { [] }
     var permissions: [PendingConfirmationPayload] {
         guard let approval = input.approval, input.decide != nil else { return [] }
-        return [approval.mobileCard(sessionID: contact.id, projectID: nil, title: contact.name)]
+        return [approval.mobileCard(sessionID: contact.id, projectID: nil, title: input.approvalSource ?? contact.name)]
     }
 
     // This transport pushes the complete public history into the view.

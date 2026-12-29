@@ -5058,6 +5058,9 @@
     "Apply to All" : {
 
     },
+    "Applying changes…" : {
+
+    },
     "Applying stash…" : {
 
     },
@@ -7272,6 +7275,9 @@
         }
       }
     },
+    "Checking files…" : {
+
+    },
     "Checking for updates…" : {
 
     },
@@ -7592,6 +7598,9 @@
 
     },
     "Choose Local Executable…" : {
+
+    },
+    "Choose Matching Folder…" : {
 
     },
     "Choose one" : {
@@ -8702,6 +8711,9 @@
 
     },
     "Coding Analytics Error" : {
+
+    },
+    "Coding client" : {
 
     },
     "Coding Plans" : {
@@ -9914,6 +9926,9 @@
 
     },
     "Copy the selected text" : {
+
+    },
+    "Copy to Runtime" : {
 
     },
     "cores" : {
@@ -13646,6 +13661,9 @@
           }
         }
       }
+    },
+    "Each item is copied once. Edits on this Mac stay here until you choose Update." : {
+
     },
     "Each render can only use files in the active project or worktree." : {
 
@@ -18228,7 +18246,13 @@
     "Installed in Application Support" : {
 
     },
+    "Installed MCP servers" : {
+
+    },
     "Installed Neural Voice Models" : {
+
+    },
+    "Installed skills" : {
 
     },
     "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
@@ -18493,6 +18517,9 @@
           }
         }
       }
+    },
+    "Item unavailable" : {
+
     },
     "Items skipped: %lld. They may have changed, be in use, or be inaccessible." : {
 
@@ -19688,6 +19715,9 @@
     "Loading rules…" : {
 
     },
+    "Loading settings…" : {
+
+    },
     "Loading sign-in methods…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19932,6 +19962,9 @@
           }
         }
       }
+    },
+    "Machine" : {
+
     },
     "macOS" : {
 
@@ -22754,6 +22787,9 @@
     "No ignored files" : {
 
     },
+    "No installed items" : {
+
+    },
     "No items selected" : {
 
     },
@@ -24765,6 +24801,9 @@
 
     },
     "Open Lint Settings…" : {
+
+    },
+    "Open Local History" : {
 
     },
     "Open Microphone Settings…" : {
@@ -28158,6 +28197,9 @@
     "Reload after editing and see the running extension’s test response in chat." : {
 
     },
+    "Reload before trying again. Check for independent edits, missing Linux commands or a change in permissions." : {
+
+    },
     "Reload Flowcy Models" : {
 
     },
@@ -28374,6 +28416,9 @@
     "Remove Column" : {
 
     },
+    "Remove Copy" : {
+
+    },
     "Remove Delay" : {
       "localizations" : {
         "ko" : {
@@ -28564,6 +28609,9 @@
 
     },
     "Remove this comment" : {
+
+    },
+    "Remove this copy from %@?" : {
 
     },
     "Remove this delay?" : {
@@ -29030,6 +29078,9 @@
     "Requires accepting the model's terms on Hugging Face" : {
 
     },
+    "Requires the command on the Linux PATH. The runtime checks the executable when saving. Test its dependencies in a job before relying on it." : {
+
+    },
     "Rerun" : {
 
     },
@@ -29311,6 +29362,12 @@
     "Restore Avatar" : {
 
     },
+    "Restore Previous Version" : {
+
+    },
+    "Restore the previous copy on %@?" : {
+
+    },
     "Restore this avatar?" : {
 
     },
@@ -29537,6 +29594,9 @@
       }
     },
     "Review comments that will be sent with your message" : {
+
+    },
+    "Review copy" : {
 
     },
     "Review Files…" : {
@@ -29856,6 +29916,9 @@
           }
         }
       }
+    },
+    "Run failed" : {
+
     },
     "Run git init in this project" : {
       "extractionState" : "stale",
@@ -30984,6 +31047,9 @@
         }
       }
     },
+    "Scripts marked with a terminal icon can run on the server. Review these files before copying." : {
+
+    },
     "Scroll down or click to expand conversation" : {
 
     },
@@ -31500,6 +31566,9 @@
       }
     },
     "Select a file" : {
+
+    },
+    "Select a matching SKILL.md and up to 63 portable text companions totaling 512 KiB or less. Remove hidden files, links, credentials and local dependencies." : {
 
     },
     "Select a Model" : {
@@ -32512,6 +32581,9 @@
 
     },
     "Share tab with the agent in this thread" : {
+
+    },
+    "Share to Runtime" : {
 
     },
     "Share with Agent" : {
@@ -33890,6 +33962,12 @@
           }
         }
       }
+    },
+    "Skill files" : {
+
+    },
+    "Skill folder unavailable" : {
+
     },
     "Skill Marketplace" : {
       "extractionState" : "stale",
@@ -35837,6 +35915,9 @@
         }
       }
     },
+    "The client must support this endpoint without authentication." : {
+
+    },
     "The coding model couldn't suggest a branch name. Try again or enter a name manually." : {
 
     },
@@ -36887,6 +36968,9 @@
     "This Mac can only run cloud tasks." : {
 
     },
+    "This Mac’s installation will stay in place." : {
+
+    },
     "This MCP server requires authentication. Sign in to test the connection again." : {
 
     },
@@ -37161,6 +37245,12 @@
           }
         }
       }
+    },
+    "This skill requires companion files. Select the complete folder containing the matching SKILL.md." : {
+
+    },
+    "This skill works with SKILL.md alone" : {
+
     },
     "This storyboard is empty. Ask the agent for a draft, or open it and describe your own scenes." : {
 
@@ -37823,6 +37913,9 @@
         }
       }
     },
+    "Unable to apply changes" : {
+
+    },
     "Unable to Change Look" : {
 
     },
@@ -38129,6 +38222,9 @@
           }
         }
       }
+    },
+    "Update Copy" : {
+
     },
     "Update couldn't be verified. This version of RxCode doesn't recognize its signing key." : {
 

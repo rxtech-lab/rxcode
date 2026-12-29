@@ -8,6 +8,8 @@ struct AgentConfirmation: Identifiable, Hashable {
     let request: ConfirmationTool.Request
     let sessionKey: String
     let projectId: UUID?
+    /// A minimized prompt can outlive the turn that requested it.
+    var requestingStreamID: UUID?
     /// The main agent conversation that also shows a subagent's confirmation.
     var relaySessionKey: String?
     var isMinimized = false
@@ -25,6 +27,9 @@ struct AgentUIDialog: Identifiable, Hashable {
     let sessionKey: String
     let title: String?
     let spec: JSONUISpec
+    var relaySessionKey: String?
+    /// Inline views already appear in the original transcript.
+    var inlineAtSource = false
     var petPresentation: String? = nil
     /// Only short, read-only information belongs in the caption.
     var captionLines: [String]? {
@@ -88,8 +93,15 @@ extension AppState {
                                         spec: validated.spec, code: AgentAppCode(json: definition))
             return .string("Saved in Apps. Review and approve on the Mac or a paired iPhone.")
         }
-        if validated.payload.presentation == .dialog {
-            var dialog = AgentUIDialog(sessionKey: sessionKey, title: validated.payload.title, spec: validated.spec, petPresentation: petStyle)
+        let presentation = validated.payload.presentation
+        let relay = petStyle == nil && presentation != .miniApp
+            ? helperPromptRelay(forSession: sessionKey, createIfNeeded: true)?.conversation
+            : nil
+        if presentation == .dialog || relay != nil {
+            var dialog = AgentUIDialog(
+                sessionKey: sessionKey, title: validated.payload.title, spec: validated.spec,
+                relaySessionKey: relay, inlineAtSource: presentation == .inline, petPresentation: petStyle
+            )
             if dialog.isPetPresentation && !dialog.usesPetCaption { dialog.petPresentation = "popover" }
             if dialog.isPetPresentation {
                 guard PetController.shared.configuration.isEnabled else { throw IDEToolError.handlerFailed("Enable the desktop pet to show this interactive view.") }
@@ -136,12 +148,14 @@ extension AppState {
     func requestAgentConfirmation(_ request: ConfirmationTool.Request, sessionKey: String) async -> Bool {
         let projectId = projectID(forPromptSession: sessionKey)
         var confirmation = AgentConfirmation(request: request, sessionKey: sessionKey, projectId: projectId)
-        confirmation.relaySessionKey = helperPromptRelay(forSession: sessionKey)?.conversation
+        confirmation.requestingStreamID = sessionStates[resolveCurrentSessionId(sessionKey)]?.activeStreamId
+        confirmation.relaySessionKey = helperPromptRelay(forSession: sessionKey, createIfNeeded: true)?.conversation
         let id = confirmation.id
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 agentPrompts.continuations.byId[id] = continuation
                 agentPrompts.confirmations.append(confirmation)
+                broadcastPromptStatus(source: sessionKey, relay: confirmation.relaySessionKey)
                 broadcastMobileConfirmationQueue()
                 if assignmentNeedsUser(promptID: id.uuidString, sessionKey: sessionKey, title: request.title, isQuestion: false) { return }
                 Task { @MainActor [weak self] in
@@ -190,7 +204,7 @@ extension AppState {
     /// decision is sent to the thread as a new message to continue the work.
     func resolveAgentConfirmation(id: UUID, confirmed: Bool) {
         guard let confirmation = agentPrompts.confirmations.first(where: { $0.id == id }) else { return }
-        let turnEnded = !isSessionTurnRunning(confirmation.sessionKey)
+        let turnEnded = !isSessionTurnRunning(confirmation.sessionKey, streamID: confirmation.requestingStreamID)
         guard settleAgentConfirmation(id: id, confirmed: confirmed) else { return }
         guard turnEnded else { return }
         let prompt = confirmed
@@ -204,7 +218,10 @@ extension AppState {
     @discardableResult
     func settleAgentConfirmation(id: UUID, confirmed: Bool) -> Bool {
         guard let continuation = agentPrompts.continuations.byId.removeValue(forKey: id) else { return false }
-        agentPrompts.confirmations.removeAll { $0.id == id }
+        if let index = agentPrompts.confirmations.firstIndex(where: { $0.id == id }) {
+            let prompt = agentPrompts.confirmations.remove(at: index)
+            broadcastPromptStatus(source: prompt.sessionKey, relay: prompt.relaySessionKey)
+        }
         assignmentPromptsResolved([id.uuidString])
         continuation.resume(returning: confirmed)
         broadcastMobileConfirmationQueue()
@@ -213,8 +230,9 @@ extension AppState {
 
     /// Whether thread `sessionKey` has a turn running, so a tool call can still
     /// be waiting on the user's answer.
-    func isSessionTurnRunning(_ sessionKey: String) -> Bool {
-        sessionStates[resolveCurrentSessionId(sessionKey)]?.isStreaming == true
+    func isSessionTurnRunning(_ sessionKey: String, streamID: UUID? = nil) -> Bool {
+        guard let state = sessionStates[resolveCurrentSessionId(sessionKey)], state.isStreaming else { return false }
+        return streamID == nil || streamID == state.activeStreamId
     }
 
     /// Sends a prompt answer given after its turn ended as a new message in
@@ -256,7 +274,10 @@ extension AppState {
 
     /// The dialog views shown in thread `sessionKey`, oldest first.
     func agentUIViews(forSession sessionKey: String) -> [AgentUIDialog] {
-        agentPrompts.views.filter { resolveCurrentSessionId($0.sessionKey) == sessionKey }
+        let resolved = resolveCurrentSessionId(sessionKey)
+        return agentPrompts.views.filter {
+            resolveCurrentSessionId($0.sessionKey) == resolved || $0.relaySessionKey.map(resolveCurrentSessionId) == resolved
+        }
     }
 
     /// Opens a kept view in front. A dialog open at the time closes, and stays
@@ -267,8 +288,9 @@ extension AppState {
             PetController.shared.presentation.expand(id)
             return
         }
-        guard let view = agentPrompts.views.first(where: { $0.id == id }),
+        guard var view = agentPrompts.views.first(where: { $0.id == id }),
               agentPrompts.dialogs.first?.id != id else { return }
+        view.inlineAtSource = false
         agentPrompts.dialogs.removeAll { $0.id == id }
         agentPrompts.dialogs.insert(view, at: 0)
     }
@@ -280,7 +302,8 @@ extension AppState {
             openAgentUIView(id: view.id)
             return
         }
-        let view = AgentUIDialog(sessionKey: sessionKey, title: title, spec: spec)
+        let view = AgentUIDialog(sessionKey: sessionKey, title: title, spec: spec,
+                                 relaySessionKey: helperPromptRelay(forSession: sessionKey)?.conversation)
         agentPrompts.views.append(view)
         openAgentUIView(id: view.id)
     }

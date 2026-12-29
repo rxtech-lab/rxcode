@@ -339,12 +339,45 @@ final class RuntimeVisualTests: XCTestCase {
         })
     }
 
+    func testSubagentPermissionInMainChat() async throws {
+        let state = MobileAppState()
+        state.isPaired = false
+        let owner = AgentHubAgent(profile: AgentProfile(name: "Nova"), modelLabel: "Codex", primarySessionId: "main")
+        state.messagesBySession["main"] = [
+            ChatMessage(role: .user, content: "Check the build before merging."),
+            ChatMessage(role: .assistant, content: "The build passed. The test runner needs your permission to continue.",
+                        isResponseComplete: true)
+        ]
+        state.pendingConfirmations = [.init(id: "test", sessionID: "main", projectID: owner.id, title: "Allow Bash?",
+            message: "swift test", confirmLabel: "Allow", cancelLabel: "Deny", isDestructive: false,
+            permission: .init(toolName: "Bash", summary: "swift test", inputJSON: #"{"command":"swift test"}"#,
+                              alwaysAllowLabel: "Always allow this command"),
+            subagent: .init(sessionID: "helper", title: "Test runner"))]
+        let chat = MobileAgentConversationView(source: .paired(.init(
+            agent: owner, action: .constant(nil), onEdit: {}, onDelete: {}, onBack: {}, onOpen: {}
+        )))
+        try await capture("Subagent permission in main chat", delay: .milliseconds(900), view: chat
+            .mobileRuntimeAgentViews()
+            .environment(\.isAgentConversation, true)
+            .environment(\.showsTranscriptMessageSlider, false)
+            .environment(FlowcyAgentState())
+            .environment(MobileCloudState())
+            .environmentObject(state)) { window in
+            let list = try XCTUnwrap(self.firstSubview(UICollectionView.self, in: window))
+            XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: 0), 5)
+        }
+    }
+
     func testAgent() async throws {
         let suite = "RuntimeAgentChat.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let directory = RuntimeDirectory(defaults: defaults)
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RuntimeAgentHistoryCache(root: root)
+        let directory = RuntimeDirectory(defaults: defaults, agentHistory: cache)
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
+        try directory.recordContact(with: machine, hostName: machine.name)
         directory.updateStatus(agentHost, on: machine, route: "Direct")
         var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review changes.", provider: .codex, model: nil)
         agent.petLookId = MobilePetPreset.cat.rawValue
@@ -352,14 +385,33 @@ final class RuntimeVisualTests: XCTestCase {
         let idleWidth = try await captureAgent("Remote agent introduction", chat: intro)
         var turn = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "What should I check before merging?"))
         turn.phase = .running
-        let working = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { [turn] _, _ in
-            var reply = RuntimeReply()
-            reply.runs = [turn]
-            return reply
-        }, directory: directory)
-        let workingWidth = try await captureAgent("Remote agent working", chat: working, hasMessages: true)
-        // A project Stop button beside the agent composer would shrink the field.
-        XCTAssertEqual(workingWidth, idleWidth, accuracy: 1)
+        // Provider acceptance can arrive before any reply, without changing the phase.
+        let readAt = Date()
+        for read in [false, true] {
+            turn.agentReadAt = read ? readAt : nil
+            let snapshot = MobileChatTranscriptSnapshot(
+                agentConversation: true, sessionID: turn.id.uuidString, messages: turn.agentMessages,
+                isLoadingPrevious: false, showsEndLoading: false, isStreaming: true, isThinking: false,
+                shouldScrollToBottom: false, scrollToBottomAnimated: true, hasMorePrevious: false,
+                tailSpacer: MobileTranscriptLayout.agentTail
+            )
+            XCTAssertFalse(snapshot.showsTyping)
+            let row = try XCTUnwrap(snapshot.items.first(where: \.isUserMessage))
+            guard case .message(let prompt) = row.kind else { return XCTFail("Missing user bubble") }
+            XCTAssertEqual(prompt.id, turn.submission.id)
+            XCTAssertEqual(row.agentLayout?.showsReceipt, true)
+            XCTAssertEqual(prompt.agentHasRead, read)
+            XCTAssertEqual(prompt.agentReadAt, turn.agentReadAt)
+            let working = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { [turn] _, _ in
+                var reply = RuntimeReply()
+                reply.runs = [turn]
+                return reply
+            }, directory: directory)
+            let width = try await captureAgent(read ? "Remote agent read" : "Remote agent delivered",
+                                               chat: working, messageCount: 1)
+            // A project Stop button beside the agent composer would shrink the field.
+            XCTAssertEqual(width, idleWidth, accuracy: 1)
+        }
         turn.phase = .completed
         turn.session = "fixture"
         let events: [RuntimeRun.Event] = [
@@ -368,8 +420,17 @@ final class RuntimeVisualTests: XCTestCase {
             .init(id: 3, kind: .text, text: "Switch clients, save the agent, then reopen it to check the selection."),
             .init(id: 4, kind: .status, text: "completed")
         ]
-        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { command, _ in
+        directory.updateAgents([agent], on: machine)
+        let contact = try XCTUnwrap(directory.contacts.first)
+        turn.conversationID = turn.id
+        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil,
+                               directoryContact: contact, request: { command, _ in
             var reply = RuntimeReply()
+            if case .conversations = command {
+                reply.conversations = RuntimeConversation.group([turn])
+                reply.cursor = .init(epoch: UUID(), revision: 1)
+                return reply
+            }
             guard case .history(let id, _, let offset, _) = command, id == turn.id else {
                 throw RuntimeFailure("Unexpected command")
             }
@@ -378,11 +439,24 @@ final class RuntimeVisualTests: XCTestCase {
             reply.runs = [update]
             return reply
         }, directory: directory)
-        let completedWidth = try await captureAgent("Personal agent", chat: chat, hasMessages: true)
+        let completedWidth = try await captureAgent("Personal agent", chat: chat, messageCount: 2)
         XCTAssertEqual(completedWidth, idleWidth, accuracy: 1)
+        let saved = await cache.load(machine: machine.id, agent: agent)
+        XCTAssertEqual(saved.first?.agentReadAt, readAt)
+        XCTAssertNil(saved.first?.session)
+        let reopened = RuntimeDirectory(defaults: defaults, agentHistory: .init(root: root))
+        let offline = try XCTUnwrap(reopened.contacts.first)
+        XCTAssertFalse(offline.canChat)
+        let restored = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil,
+                                   directoryContact: offline, request: { _, _ in
+            XCTFail("An offline contact must not request history or send messages")
+            throw URLError(.notConnectedToInternet)
+        }, directory: reopened)
+        let cachedWidth = try await captureAgent("Remote agent cached history", chat: restored, messageCount: 2)
+        XCTAssertEqual(cachedWidth, idleWidth, accuracy: 1)
     }
 
-    private func captureAgent(_ name: String, chat: some View, hasMessages: Bool = false) async throws -> CGFloat {
+    private func captureAgent(_ name: String, chat: some View, messageCount: Int = 0) async throws -> CGFloat {
         var fieldWidth: CGFloat = 0
         try await capture(name, delay: .milliseconds(900), view: chat
             .mobileRuntimeAgentViews()
@@ -398,12 +472,13 @@ final class RuntimeVisualTests: XCTestCase {
             // SwiftUI can install toolbar groups instead of individual UIKit buttons.
             XCTAssertTrue(!item.leadingItemGroups.isEmpty || item.leftBarButtonItems?.isEmpty == false,
                           "Missing agent controls in \(name)")
-            if hasMessages {
+            if messageCount > 0 {
                 let list = try XCTUnwrap(self.firstSubview(UICollectionView.self, in: window))
                 // A second runtime header pushes the transcript below the navigation bar.
                 let top = list.convert(list.bounds, to: window).minY
                 XCTAssertLessThanOrEqual(top, bar.convert(bar.bounds, to: window).maxY + 1, name)
-                XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: 0), 4, name)
+                // Only the top and bottom spacers accompany these bubbles.
+                XCTAssertEqual(list.numberOfItems(inSection: 0), messageCount + 2, name)
             }
         }
         return fieldWidth

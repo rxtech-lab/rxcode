@@ -2,6 +2,50 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
+/// Keep the approval tied to the run that requested it, even when it is
+/// presented in the delegating agent's conversation.
+struct RuntimeChatApproval: Equatable {
+    struct Scope: Equatable {
+        let machine: String
+        let owner: UUID
+
+        init?(machine: String, owner: UUID, status: RuntimeStatus?) {
+            guard let status, status.allows(.conversations), status.allows(.subagents),
+                  status.allows(.approvals) else { return nil }
+            self.machine = machine
+            self.owner = owner
+        }
+    }
+
+    let runID: UUID
+    let prompt: RuntimeApproval
+    let scope: Scope?
+    let source: String?
+
+    init?(_ run: RuntimeRun, scope: Scope? = nil, source: String? = nil) {
+        guard let prompt = run.pending else { return nil }
+        runID = run.id
+        self.prompt = prompt
+        self.scope = scope
+        self.source = source
+    }
+
+    static func next(in summaries: [RuntimeConversation], scope: Scope, now: Date = .now) -> Self? {
+        // Only inspect current heads. Earlier turns may already have been answered.
+        let waiting = AgentPage.subagents.conversations(for: scope.owner, in: summaries).filter {
+            $0.latest.phase == .waiting && ($0.latest.pending?.expires ?? .distantPast) > now
+        }
+        guard let first = waiting.last else { return nil } // Summaries are newest first.
+        let title = first.title.isEmpty ? String(localized: "Subagent", bundle: .module)
+            : String(localized: "Subagent · \(first.title)", bundle: .module)
+        return Self(first.latest, scope: scope, source: title)
+    }
+
+    func decision(allow: Bool) -> RuntimeCommand {
+        .decide(runID, approval: prompt.id, allow: allow)
+    }
+}
+
 /// Actions for the host app's existing agent header. The runtime owns the run,
 /// its approval queue, and the sheets which need the conversation timeline.
 public struct RemoteAgentChatActions {
@@ -21,8 +65,17 @@ extension RuntimeRun {
     /// Only the submitted message and the client's public text belong in a
     /// personal chat. Tool names, decisions and lifecycle events stay in history.
     nonisolated var agentMessages: [ChatMessage] {
-        let prompt = ChatMessage(id: submission.id, role: .user,
+        var prompt = ChatMessage(id: submission.id, role: .user,
             blocks: [.text(submission.prompt, id: submission.id.uuidString)], timestamp: created)
+        if isPersonalAgentMessage {
+            // The host acknowledged delivery. Older hosts have no read clock,
+            // but provider output or an approval still proves the prompt was read.
+            prompt.agentHasRead = agentReadAt != nil || phase == .completed || phase == .waiting
+                || pending != nil || events.contains {
+                    $0.kind == .text || $0.tool != nil || $0.kind == .decision
+                }
+            prompt.agentReadAt = agentReadAt
+        }
         var text = ""
         var separated = false
         for event in events {
@@ -59,6 +112,7 @@ public struct RemoteAgentInput {
     public let actions: RemoteAgentChatActions
     public let messages: [ChatMessage]
     public let approval: RuntimeApproval?
+    public let approvalSource: String?
     public let decide: ((Bool) -> Void)?
     public let offline: Bool
     public let busy: Bool
@@ -71,6 +125,7 @@ public struct RemoteAgentInput {
     public let isStreaming: Bool
     public let canSend: Bool
     public let send: (String) -> Void
+    public let react: ((AgentTapback?, String, UUID?) -> Void)?
     public let stop: () -> Void
 }
 
@@ -95,8 +150,10 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let messages: [ChatMessage]
     let isStreaming: Bool
     let canSend: Bool
-    let retryPrompt: String?
+    let pendingSubmission: RuntimeSubmission?
+    private var retryPrompt: String? { pendingSubmission?.prompt }
     let approval: RuntimeApproval?
+    let approvalSource: String?
     let decide: ((Bool) -> Void)?
     let offline: Bool
     let busy: Bool
@@ -106,6 +163,29 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let send: (String) async -> Bool
     let stop: () -> Void
     @ViewBuilder var accessory: () -> Accessory
+
+    // History can confirm a submission even when the direct reply was lost.
+    // Clear only that exact draft, never a replacement typed during the wait.
+    private func reconcileDraft(_ previous: RuntimeSubmission?, _ current: RuntimeSubmission?) {
+        guard current == nil, let previous, messages.contains(where: { $0.id == previous.id && $0.role == .user })
+        else { return }
+        #if os(macOS)
+        if window.inputText == previous.prompt { window.inputText = "" }
+        #else
+        if messageText(draft) == previous.prompt {
+            draft = ""
+            replyQuote = nil
+        }
+        #endif
+    }
+
+    private var reaction: ((AgentTapback?, String, UUID?) -> Void)? {
+        guard canSend, retryPrompt == nil else { return nil }
+        return { tapback, text, ownMessageID in
+            let message = AgentMessageMarkup.tapback(tapback, on: text, ownMessageID: ownMessageID)
+            Task { _ = await send(message) }
+        }
+    }
 
     @ViewBuilder
     private var controls: some View {
@@ -143,7 +223,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
             .environment(\.showsTranscriptMessageSlider, false)
             .environment(\.agentConversationActions, AgentConversationActions(reply: { text in
                 window.agentReplyQuote = AgentMessageMarkup.quote(text)
-            }, react: nil))
+            }, react: reaction))
             .onAppear {
                 bridge.agentProvider = .remote
                 bridge.acceptsOnlyText = true
@@ -158,6 +238,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
                 bridge.cancelStreamingHandler = { [stop] in stop() }
             }
             .onChange(of: messages, initial: true) { bridge.messages = messages }
+            .onChange(of: pendingSubmission, reconcileDraft)
             .onChange(of: isStreaming, initial: true) { bridge.isStreaming = isStreaming }
             .onChange(of: messages.isEmpty) { if messages.isEmpty { window.agentReplyQuote = nil } }
     }
@@ -171,11 +252,11 @@ struct RuntimePersonalChat<Accessory: View>: View {
         Group {
             if let chat {
                 chat(contact, RemoteAgentInput(
-                    actions: actions, messages: messages, approval: approval, decide: decide,
+                    actions: actions, messages: messages, approval: approval, approvalSource: approvalSource, decide: decide,
                     offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
                     missingProvider: missingProvider, retry: retryAction,
                     text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
-                    canSend: canSend && retryPrompt == nil, send: submit, stop: stop
+                    canSend: canSend && retryPrompt == nil, send: submit, react: reaction, stop: stop
                 ))
             } else {
                 ChatTranscriptList(items: ChatTranscriptListItem.items(for: messages, agentConversation: true),
@@ -187,8 +268,9 @@ struct RuntimePersonalChat<Accessory: View>: View {
         .environment(\.showsTranscriptMessageSlider, false)
         .environment(\.agentConversationActions, AgentConversationActions(reply: { text in
             replyQuote = AgentMessageMarkup.quote(text)
-        }, react: nil))
+        }, react: reaction))
         .sensoryFeedback(.selection, trigger: replyQuote)
+        .onChange(of: pendingSubmission, reconcileDraft)
         .onChange(of: messages.isEmpty) { if messages.isEmpty { replyQuote = nil } }
     }
 

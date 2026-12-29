@@ -83,6 +83,7 @@ import Testing
     }
     #expect(try await f.send(approve, from: mac).error == nil)
     let completed = try await f.wait(run.id, for: .completed)
+    #expect(completed.agentReadAt == nil)
     #expect(completed.events.contains { $0.text == "Reviewed" })
     #expect(await f.runtime.state.automations?[rule.id]?.events.isEmpty == true)
     let history = try await f.send(.runs, from: mac)

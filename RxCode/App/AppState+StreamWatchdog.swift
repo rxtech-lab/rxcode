@@ -8,24 +8,22 @@ import SwiftUI
 extension AppState {
     // MARK: - Stream Inactivity Watchdog
 
-    /// Wall-clock seconds of stream silence after which the watchdog decides
-    /// the agent is wedged and force-cleans the session. Sized to cover long
-    /// legitimate gaps — model thinking, a slow `Bash` tool, an LLM-side
-    /// rate-limit retry — without being so generous that a truly stuck thread
-    /// stays stuck for the rest of the user's session.
-    static let streamInactivityTimeout: TimeInterval = 600
+    /// Both deadlines use SuspendingClock. A Mac can wake for just a few
+    /// seconds of maintenance after sleeping longer than either timeout.
+    /// The backend needs awake time to reconnect and deliver its next event.
+    static let streamInactivityTimeout: Duration = .seconds(600)
 
     /// How often the watchdog wakes up to recompute the gap. Short enough that
     /// the unstick fires within a few seconds of the threshold without burning
     /// CPU when the stream is healthy.
-    static let streamInactivityPollInterval: UInt64 = 15 * 1_000_000_000
+    static let streamInactivityPollInterval: Duration = .seconds(15)
 
-    /// Seconds a Claude Code turn may wait for its `result` after the reply
+    /// How long a Claude Code turn may wait for its `result` after the reply
     /// has ended with no tool call left to run. The CLI normally sends it as
     /// soon as its Stop hooks finish; some runs hang there instead and keep
     /// the thread streaming until the inactivity timeout. The reply is already
     /// in the transcript by then, so stopping the CLI loses nothing.
-    static let stalledReplyTimeout: TimeInterval = 120
+    static let stalledReplyTimeout: Duration = .seconds(120)
 
     /// Spawn a background poller that unblocks the session when the agent goes
     /// silent without finishing. Without this, a dead/wedged CLI would leave
@@ -34,7 +32,7 @@ extension AppState {
     /// brand new thread to "fix" a stuck one.
     ///
     /// Self-cancels when the session is no longer streaming, when ownership
-    /// has moved to another stream, or when no events have been recorded yet.
+    /// has moved to another stream, or when the attempt ends.
     /// Otherwise on threshold-cross it cancels the backend (so the CLI process
     /// gets SIGINT/SIGKILL), cancels the stream task (so `processStream`'s
     /// `for await` unblocks), force-finalizes session state, and surfaces an
@@ -49,7 +47,7 @@ extension AppState {
     ) -> Task<Void, Never> {
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: Self.streamInactivityPollInterval)
+                try? await Task.sleep(for: Self.streamInactivityPollInterval, clock: .suspending)
                 guard !Task.isCancelled else { return }
                 guard let self else { return }
 
@@ -62,8 +60,12 @@ extension AppState {
 
                 guard state.isStreaming, state.activeStreamId == streamId else { return }
 
-                if Self.isStalledAfterReply(state, provider: agentProvider, now: Date()) {
-                    let wait = Int(Date().timeIntervalSince(state.replyEndedAt ?? Date()))
+                let now = SuspendingClock.now
+                // A tool can wait indefinitely for the user. Give the backend
+                // a fresh deadline when the decision reaches it.
+                if self.refreshWatchdogForPendingDecision(sessionID: currentKey, now: now) { continue }
+                if let ended = state.replyEndedAt, Self.isStalledAfterReply(state, provider: agentProvider, now: now) {
+                    let wait = (now - ended).components.seconds
                     self.logger.error("[Stream:Watchdog] reply ended \(wait)s ago with no result on session=\(currentKey, privacy: .public) stream=\(streamId) — stopping the CLI to complete the turn")
                     self.sessionStates[currentKey]?.stalledReplyStreamId = streamId
                     // The stop makes the backend report a failure, which the
@@ -74,23 +76,14 @@ extension AppState {
                     continue
                 }
 
-                // A live "backend agent" background task can legitimately run
-                // silent for far longer than the inactivity timeout while the
-                // turn waits to run its autonomous follow-up. Don't force-clean
-                // (which would SIGKILL the CLI and the task) while one is pending.
-                guard state.liveBackgroundTaskIds.isEmpty else { continue }
+                guard let gap = Self.timedOutSilence(state, now: now)?.components.seconds else { continue }
 
-                guard let last = state.lastStreamEventDate else { continue }
-
-                let gap = Date().timeIntervalSince(last)
-                guard gap >= Self.streamInactivityTimeout else { continue }
-
-                self.logger.error("[Stream:Watchdog] no events for \(Int(gap))s on session=\(currentKey, privacy: .public) stream=\(streamId) — force-cleaning")
+                self.logger.error("[Stream:Watchdog] no events for \(gap)s on session=\(currentKey, privacy: .public) stream=\(streamId) — force-cleaning")
 
                 let turnBackend = self.backend(for: agentProvider, streamID: streamId)
                 let attemptID = self.backendStreamID(streamId)
                 self.sessionStates[currentKey]?.streamTask?.cancel()
-                let message = "Agent stopped responding after \(Int(gap))s of silence."
+                let message = "Agent stopped responding after \(gap)s of silence."
                 await self.interruptStream(sessionID: currentKey, streamID: streamId, projectID: projectID, message: message)
                 await turnBackend.cancel(streamId: attemptID)
                 if window.currentSessionId == currentKey {
@@ -102,19 +95,43 @@ extension AppState {
         }
     }
 
+    /// Only the session that issued the request is blocked by it. Merely
+    /// displaying a helper's prompt in a different chat must not mask a hang.
+    func refreshWatchdogForPendingDecision(sessionID: String, now: SuspendingClock.Instant) -> Bool {
+        guard let state = sessionStates[sessionID], state.isStreaming else { return false }
+        guard mobilePendingRequests.values.contains(where: {
+                $0.requestingStreamID == state.activeStreamId && $0.sessionId.map(resolveCurrentSessionId) == sessionID
+            })
+            || agentPrompts.confirmations.contains(where: {
+                $0.requestingStreamID == state.activeStreamId && resolveCurrentSessionId($0.sessionKey) == sessionID
+            })
+            || extensionEnablementRequests.contains(where: { resolveCurrentSessionId($0.sessionKey) == sessionID })
+            || !Self.actionablePlans(in: state).isEmpty else { return false }
+        sessionStates[sessionID]?.lastStreamEventAt = now
+        if state.replyEndedAt != nil { sessionStates[sessionID]?.replyEndedAt = now }
+        return true
+    }
+
+    /// A background agent can stay silent while the turn waits for its follow-up.
+    static func timedOutSilence(_ state: SessionStreamState, now: SuspendingClock.Instant) -> Duration? {
+        guard state.liveBackgroundTaskIds.isEmpty, let last = state.lastStreamEventAt else { return nil }
+        let gap = now - last
+        return gap >= streamInactivityTimeout ? gap : nil
+    }
+
     /// Whether a Claude Code turn's reply ended long enough ago that its
     /// missing `result` means the CLI is stuck, not still working.
     ///
     /// Claude Code only: its CLI sends `result` right after the reply. Other
     /// providers can end a message and keep working without a visible event.
     static func isStalledAfterReply(
-        _ state: SessionStreamState, provider: AgentProvider, now: Date
+        _ state: SessionStreamState, provider: AgentProvider, now: SuspendingClock.Instant
     ) -> Bool {
         guard provider == .claudeCode, state.stalledReplyStreamId == nil,
               let ended = state.replyEndedAt,
               state.liveBackgroundTaskIds.isEmpty, state.pendingSteers.isEmpty,
               !state.hasUnfinishedToolCall else { return false }
-        return now.timeIntervalSince(ended) >= stalledReplyTimeout
+        return now - ended >= stalledReplyTimeout
     }
 
     /// Events that leave a finished reply finished: the usage-only message

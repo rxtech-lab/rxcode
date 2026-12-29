@@ -61,10 +61,12 @@ extension AppState {
         return PendingAttention(
             permissions: Set(window.pendingPermissions.filter {
                 $0.sessionId.map { sessionIds.contains(resolveCurrentSessionId($0)) } ?? false
+                    || $0.relaySessionId.map { sessionIds.contains(resolveCurrentSessionId($0)) } ?? false
             }.map(\.id)).count,
             setups: setupAttentionCount(projectId: projectId),
             confirmations: agentPrompts.confirmations.filter {
                 $0.projectId == projectId || sessionIds.contains(resolveCurrentSessionId($0.sessionKey))
+                    || $0.relaySessionKey.map { sessionIds.contains(resolveCurrentSessionId($0)) } ?? false
             }.count,
             runningThreads: running,
             unreadThreads: unread,

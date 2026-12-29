@@ -20,7 +20,7 @@ let package = Package(
         .executable(name: "rxcode", targets: ["rxcode"])
     ],
     dependencies: dependencies + [
-        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.0")
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.1")
     ],
     targets: [
         .target(name: "RuntimeProtocol", dependencies: crypto),

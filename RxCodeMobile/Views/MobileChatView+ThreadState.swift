@@ -97,15 +97,9 @@ extension MobileChatView {
         source.permissions
     }
 
-    /// Every plan card for this thread (pending + decided), derived from the
-    /// synced messages via the shared `PlanLogic`.
-    var sessionPlans: [PendingPlan] {
-        usesRuntime ? [] : state.pendingPlans(sessionID: sessionID)
-    }
-
-    /// Plans still awaiting a decision — what the plan banner surfaces.
-    var pendingPlans: [PendingPlan] {
-        sessionPlans.filter { !$0.isDecided && !$0.isStreaming }
+    /// Actionable plans from this chat and its helpers.
+    var pendingPlans: [MobilePlanReview] {
+        usesRuntime ? [] : state.planReviews(sessionID: sessionID).filter { !$0.plan.isDecided && !$0.plan.isStreaming }
     }
 
     /// Files edited across this thread, from the latest change overview the

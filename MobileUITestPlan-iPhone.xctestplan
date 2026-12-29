@@ -48,6 +48,7 @@
         "MobileAgentScreenUITests/testWakeScreenBeforeFirstFrame()",
         "MobileAgentScreenUITests/testFullScreenViewerForwardsKeyboardAndPointerInput()",
         "iPhoneNavigationUITests/testProjectAndThreadGitHubActions()",
+        "iPhoneNavigationUITests/testReconnectBannerTracksConnectionWhileThreadLoads()",
         "iPhoneNavigationUITests/testChatModelThinkingAndUsage()",
         "iPhoneNavigationUITests/testNewThreadRemembersModelAndThinkingLevel()",
         "iPhoneNavigationUITests/testNewThreadTypingDuringBackgroundStream()",

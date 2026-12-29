@@ -5,6 +5,94 @@ import Testing
 
 @MainActor
 struct RuntimeHistoryTests {
+    @Test func cachedConversationResumesFromTheFirstActiveRunAndRefreshesApprovals() async throws {
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+        let id = UUID()
+        var first = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "Build"))
+        first.conversationID = id
+        first.phase = .running
+        first.events = [.init(id: 1, kind: .text, text: "Checking")]
+        var queued = RuntimeRun(submission: .init(agent: agent.id, parent: first.id, provider: .codex,
+                                                 prompt: "Test", conversationID: id))
+        queued.conversationID = id
+        let snapshot = try await RuntimeHistory().refreshed(paged: true) { _ in
+            var reply = RuntimeReply()
+            reply.cursor = .init(epoch: UUID(), revision: 1)
+            reply.conversations = [.init(id: id, turns: [first, queued])]
+            return reply
+        }
+        let read = Date()
+        let result = try await snapshot.personalHistory(for: agent, cached: [first, queued], paged: true) { command in
+            guard case .history(id, first.id, 1, _) = command else { throw RuntimeFailure("Wrong cursor") }
+            var update = first
+            update.events = []
+            update.phase = .waiting
+            update.agentReadAt = read
+            update.pending = .init(detail: "Approve?", expires: .distantFuture)
+            var reply = RuntimeReply()
+            reply.runs = [update, queued]
+            return reply
+        }
+        #expect(result.map(\.id) == [first.id, queued.id])
+        #expect(result.first?.events.map(\.text) == ["Checking"])
+        #expect(result.first?.pending?.detail == "Approve?")
+        #expect(result.first?.agentReadAt == read)
+        #expect(result.last?.agentMessages.first?.agentHasRead == false)
+    }
+
+    @Test func replacementConversationDoesNotInheritCachedBubblesOrSession() async throws {
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .claude, model: nil)
+        var cached = RuntimeRun(submission: .init(agent: agent.id, provider: .claude, prompt: "Old"))
+        cached.conversationID = UUID()
+        var failed = RuntimeRun(submission: .init(agent: agent.id, provider: .claude, prompt: "New"))
+        failed.conversationID = UUID()
+        failed.phase = .failed
+        let snapshot = try await RuntimeHistory().refreshed(paged: true) { _ in
+            var reply = RuntimeReply()
+            reply.cursor = .init(epoch: UUID(), revision: 1)
+            reply.conversations = RuntimeConversation.group([failed])
+            return reply
+        }
+        let result = try await snapshot.personalHistory(for: agent, cached: [cached], paged: true) { command in
+            guard case .history(let reference, nil, 0, _) = command, reference == failed.conversationID
+            else { throw RuntimeFailure("Stale conversation") }
+            var reply = RuntimeReply()
+            reply.runs = [failed]
+            return reply
+        }
+        #expect(result.map(\.id) == [failed.id])
+        #expect(result.first?.agentMessages.first?.agentHasRead == false)
+    }
+
+    @Test func invalidCachedCursorRestartsFromTheHostJournal() async throws {
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+        var latest = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "Check"))
+        latest.conversationID = UUID()
+        latest.session = "live"
+        latest.phase = .completed
+        var cached = latest
+        cached.session = nil
+        cached.events = [.init(id: 9, kind: .text, text: "Stale response")]
+        let snapshot = try await RuntimeHistory().refreshed(paged: true) { _ in
+            var reply = RuntimeReply()
+            reply.cursor = .init(epoch: UUID(), revision: 1)
+            reply.conversations = RuntimeConversation.group([latest])
+            return reply
+        }
+        var offsets: [Int] = []
+        let result = try await snapshot.personalHistory(for: agent, cached: [cached], paged: true) { command in
+            guard case .history(_, _, let offset, _) = command else { throw RuntimeFailure("Unexpected command") }
+            offsets.append(offset)
+            if offset != 0 { throw RuntimeFailure("Invalid history cursor") }
+            var reply = RuntimeReply()
+            reply.runs = [latest]
+            return reply
+        }
+        #expect(offsets == [9, 0])
+        #expect(result.last?.session == "live")
+        #expect(result.last?.events.isEmpty == true)
+    }
+
     private func cursor(_ epoch: UUID, _ revision: Int) throws -> RuntimeConversationCursor {
         let json = #"{"epoch":"\#(epoch)","revision":\#(revision)}"#
         return try JSONDecoder().decode(RuntimeConversationCursor.self, from: Data(json.utf8))

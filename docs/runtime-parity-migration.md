@@ -31,6 +31,20 @@
 | Phone connects through a Mac | [RootView](../RxCodeMobile/Views/RootView.swift) uses [MobileChatView](../RxCodeMobile/Views/MobileChatView.swift) even when the Mac selects a Linux model. Mac sync supplies subscriptions, history and controls. |
 | Phone connects directly to Linux | [MobileRuntimeWorkspace](../RxCodeMobile/Views/MobileRuntimeWorkspace.swift) reuses project and thread lists. [PairedRuntimeSession](../Packages/Sources/RxCodeChatKit/Runtime/PairedRuntimeSession.swift) opens [RuntimeChat](../Packages/Sources/RxCodeChatKit/Runtime/RuntimeChat.swift), which owns its own polling, header, transcript and text field. Personal chats already share some mobile components. |
 
+## Agent tab comparison
+
+| Behavior | Mac agent | Direct Linux agent before this change | Direct Linux agent now |
+| --- | --- | --- | --- |
+| Message receipts | Delivered until the provider accepts the message, then Read with the time | No delivery or read state on the user bubble | Uses the same receipt layout. The runtime records the first acknowledgement. Older hosts can show Read from provider activity without a timestamp. |
+| Reopening a chat on mobile | Shows saved messages while refreshing | Fetched the conversation on every open, even when the contact was cached | Shows the last saved personal chat immediately, including offline. Checks the host for changes before enabling actions. |
+| Typing | Based on read state and reply activity | Could appear while the runtime was starting | Uses the same typing rule as Mac conversations. |
+| Reactions | Supports replies and tapbacks | Replies only | Supports replies and tapbacks through the shared message format. |
+| Sending while busy | Can queue or steer a turn | Blocked until completion | Hosts advertising `agentFollowUps` queue messages in order and resume the preceding session. Live steering remains Mac-only. |
+| Sending while offline | The mobile outbox holds messages until the Mac confirms delivery | Required a connection | Cached chats remain readable. Sending requires the runtime to confirm access and the current conversation. |
+| Mobile attachments and project mentions | The composer supports attachments and linked project references | Text only | Still text only. The direct runtime has no equivalent attachment or project-reference payload for personal chats. |
+
+The [history cache](../Packages/Sources/RxCodeChatKit/Runtime/RuntimeAgentHistoryCache.swift) separates machines and agents and validates the provider and model. It omits session credentials, account IDs, tool details and approval requests. Forgetting a machine, losing access or removing the profile clears its saved history.
+
 ## Migration checklist
 
 ### M1 — Make the same conversation visible everywhere
@@ -67,7 +81,7 @@ Extract the Mac-specific subscriptions and actions from `MobileChatView` behind 
 - [x] **Use the same SDK clients for Codex, Claude Code and ACP turns on macOS and Linux.**
 - [ ] **Verify the full runtime on native x86_64 Linux, live provider sessions, and the remaining turn and workspace behavior.**
 
-1. Both SwiftPM manifests and Xcode pin [RxAgentSDK v1.11.0](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.0).
+1. Both SwiftPM manifests and Xcode pin [RxAgentSDK v1.11.1](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.1).
 2. [RuntimeHost](../Runtime/Sources/RuntimeHost/AgentProcess.swift) invokes the same clients through `RxAgentHeadless`, with host-managed launches, isolated environments, native session IDs and single-use approvals. [Runs](../Runtime/Sources/RuntimeHost/Runs.swift) journals normalized events. [RxCodeRuntimeCore](../Runtime/Sources/RxCodeRuntimeCore) holds conversation and tool event state.
 3. Move shared session continuity, prompt assembly, model discovery, event reduction, queue and steering behavior, interruption, resume, permission modes, interactive questions and plan decisions into the shared implementation. Inject process launching, credential storage, persistence, workspace access and isolation. Keep Mac UI, IDE integrations and Linux service management outside the core. Preserve Linux job isolation and account boundaries.
 4. Add negotiated structured events for tool IDs, inputs, results, errors, progress, todos, usage, context, attachments, file edits and supported reasoning indicators. Carry questions separately from approvals, including under Bypass. Keep legacy event kinds decodable. Show an unknown tool outcome when an older host only reports a name. Enable each feature only after the provider, host and client implement it.
@@ -184,6 +198,7 @@ The [local packaging script](../Runtime/ci/local.sh) prefers Apple container on 
 | 2026-12-28 | **M3 SDK candidate** · Prepared `output/runtime-parity/RxAgentSDK-v1.10.0-headless.patch` against isolated `45e69fb`. Added a UI-free Swift 6.2 product and fixed a Linux pipe EOF stall. Passed 123 tests on Linux ARM64 and 126 focused macOS tests. The client target built under x86_64 emulation. A separate Linux consumer constructed all three clients after clean patch application. | The patch is local. Exercise native x86_64, parent lifetime, restricted job environments, account boundaries and approval transport before enabling a provider. Keep both live SDK pins unchanged until there is a shareable revision. |
 | 2026-12-29 | **M3 shared SDK** · Switched both hosts to the same Codex, Claude Code and ACP clients. A clean application of the temporary SDK patch matched local SDK commit `e63ecf9`. Passed 132 SDK and 83 runtime tests on Linux ARM64, 216 focused SDK and 84 runtime tests on macOS, the Go service tests, and the direct Mac-to-Linux handoff with scripted OpenCode. | The release pin supersedes this patch. Verify live providers with real job isolation. |
 | 2026-12-29 | **M3 release** · [RxAgentSDK v1.11.0](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.0) replaces the temporary patch. The [SDK checks](https://github.com/rxtech-lab/RxAgentSDK/actions/runs/52570824445) passed on both Linux architectures, macOS, iOS and visionOS. With the release pin, 83 runtime tests passed on Linux ARM64 and 84 on macOS. The scripted OpenCode handoff passed across both hosts, including restart and access revocation. | Test the complete runtime on native x86_64 Linux and exercise live accounts in isolated jobs. |
+| 2026-12-29 | **M2 and M3, Agent tab** · The working tree adds [receipts, cached personal history and follow-ups](#agent-tab-comparison). The host suite passed on macOS with 12 environment-dependent skips. All 57 focused package tests, 10 iPhone simulator tests and 2 Mac tests passed. Native captures are in `output/agent-tab-parity/`. Two separate photo layout tests failed again in isolation. | Verify timed receipts, queue order and offline reopening on a physical phone with an updated Linux host. Review photo sizing fixtures separately. |
 
 **M2 visual review, 2026-12-28** — Compared empty, loading, project, streaming, approval, interrupted, reconnecting and resumed views on both mobile simulators. The original reconnect capsule covered the title. The shared layout now reserves space above navigation. Fresh iPhone and iPad runs each passed all eight workspace tests. The screenshots show separate Close and Retry actions and the same draft after reconnect. Review `iphone-offline.png` and `ipad-offline.png` under `output/runtime-parity/`. Check real keyboard spacing and tap behavior on hardware.
 

@@ -102,19 +102,18 @@ extension AppState {
 
         // 2. Text delta flush
         if !textGroup.isEmpty {
-            if let idx = lastStreamingAssistantIdx() {
-                if state.needsNewMessage {
-                    // New turn segment after receiving tool result — start a new ChatMessage
-                    // without dropping sibling parallel tool calls still awaiting results.
+            let streamingIndex = lastStreamingAssistantIdx()
+            if let idx = streamingIndex, !state.needsNewMessage {
+                state.messages[idx].appendText(textGroup)
+            } else {
+                if let idx = streamingIndex {
+                    // Keep parallel tool calls that are still awaiting results.
                     state.messages[idx].isStreaming = false
                     state.messages[idx].finalizeToolCalls(dropIncomplete: false)
                     Self.stripNoOpText(at: idx, in: &state.messages)
-                    state.needsNewMessage = false
-                    state.messages.append(state.makeStreamingAssistantMessage(content: textGroup))
-                } else {
-                    state.messages[idx].appendText(textGroup)
                 }
-            } else {
+                // Steering may have already closed the previous assistant message.
+                state.needsNewMessage = false
                 state.messages.append(state.makeStreamingAssistantMessage(content: textGroup))
             }
         }
@@ -290,6 +289,7 @@ extension AppState {
             state.activeToolId = id
             state.activeToolInputBuffer = ""
         }
+        preparePlanRelayIfNeeded(toolName: name, sessionKey: sessionKey)
         shellTrackerUpsertToolSpan(id: id, name: name, input: [:], sessionKey: sessionKey)
     }
 
@@ -324,6 +324,7 @@ extension AppState {
         }
 
         if let spanUpdate {
+            preparePlanRelayIfNeeded(toolName: spanUpdate.name, sessionKey: sessionKey)
             shellTrackerUpsertToolSpan(id: toolId, name: spanUpdate.name, input: spanUpdate.input, sessionKey: sessionKey)
             let paths = Self.editingFilePaths(toolName: spanUpdate.name, input: spanUpdate.input)
             await captureEditingFileSnapshots(paths, for: sessionKey)
@@ -400,7 +401,7 @@ extension AppState {
             state.textDeltaBuffer = ""
             state.pendingToolResults.removeAll()
             state.computerUseWindows.removeAll()
-            state.lastStreamEventDate = nil
+            state.lastStreamEventAt = nil
             state.replyEndedAt = nil
             state.stalledReplyStreamId = nil
             state.liveBackgroundTaskIds.removeAll()
@@ -541,7 +542,7 @@ extension AppState {
             }
         }
         let removed = idSet.compactMap { mobilePendingRequests.removeValue(forKey: $0) }
-        let sessionIds = Set(removed.compactMap { $0.sessionId.map(resolveCurrentSessionId) })
+        let sessionIds = Set(removed.flatMap { [$0.sessionId, $0.relaySessionId] }.compactMap { $0.map(resolveCurrentSessionId) })
         for sessionId in sessionIds {
             broadcastMobileSessionStatus(sessionID: sessionId)
         }
@@ -589,8 +590,9 @@ extension AppState {
         in window: WindowState
     ) async {
         // A subagent's question can be answered from its main agent's conversation.
-        let key = mobilePendingRequests[toolUseId]?.sessionId ?? window.currentSessionId ?? window.newSessionKey
-        let turnEnded = !isSessionTurnRunning(key) && !CodingPlanQuestions.owns(toolUseId)
+        let request = mobilePendingRequests[toolUseId]
+        let key = request?.sessionId ?? window.currentSessionId ?? window.newSessionKey
+        let turnEnded = !isSessionTurnRunning(key, streamID: request?.requestingStreamID) && !CodingPlanQuestions.owns(toolUseId)
         var followUp: String?
 
         var updatedInput = JSONValue.object([
@@ -654,7 +656,7 @@ extension AppState {
     /// means the user chose "Skip All Questions" on mobile.
     func handleMobileQuestionAnswer(_ payload: QuestionAnswerPayload) async {
         let toolUseId = payload.toolUseID
-        guard let request = mobilePendingRequests[toolUseId] else { return }
+        guard let request = mobilePendingRequests[toolUseId], request.toolName == "AskUserQuestion" else { return }
 
         guard !payload.answers.isEmpty, let parsed = AskUserQuestion(input: request.toolInput) else {
             // Skip — or a malformed payload we cannot answer: deny the hook.
@@ -676,7 +678,8 @@ extension AppState {
             answers: answers
         )
         let summary = AskUserQuestion.summary(questions: parsed.questions, answers: answers)
-        let turnEnded = !CodingPlanQuestions.owns(toolUseId) && request.sessionId.map { !isSessionTurnRunning($0) } == true
+        let turnEnded = !CodingPlanQuestions.owns(toolUseId)
+            && request.sessionId.map { !isSessionTurnRunning($0, streamID: request.requestingStreamID) } == true
 
         if let sessionId = request.sessionId {
             updateState(sessionId) { state in
@@ -707,13 +710,19 @@ extension AppState {
     /// one-shot plan-mode clear, follow-up permission mode, continuation prompt).
     /// The updated messages broadcast back through the normal session-update sync.
     func handleMobilePlanDecision(_ payload: PlanDecisionPayload) async {
-        let sessionID = resolveCurrentSessionId(payload.sessionID)
+        await respondToPlanDecision(toolUseId: payload.toolUseID, action: payload.toDecisionAction(), sessionID: payload.sessionID)
+    }
+
+    /// A decision made on another device or in the main chat belongs to the
+    /// helper. Keep the presenting window's project and mode unchanged.
+    func respondToPlanDecision(toolUseId: String, action: PlanDecisionAction, sessionID: String) async {
+        let sessionID = resolveCurrentSessionId(sessionID)
         guard let summary = allSessionSummaries.first(where: { $0.id == sessionID }) else {
-            logger.error("[MobileSync] plan decision for unknown thread=\(payload.sessionID, privacy: .public)")
+            logger.error("Plan decision for unknown thread=\(sessionID, privacy: .public)")
             return
         }
         let window = WindowState()
-        window.selectedProject = projects.first(where: { $0.id == summary.projectId })
+        window.selectedProject = sessionProject(id: summary.projectId)
         window.currentSessionId = sessionID
         // `respondToPlanDecision` reads `window.sessionPlanMode` to clear plan
         // mode one-shot and `window.sessionPermissionMode` for re-registration —
@@ -722,11 +731,7 @@ extension AppState {
             window.sessionPlanMode = state.planMode
             window.sessionPermissionMode = state.permissionMode
         }
-        await respondToPlanDecision(
-            toolUseId: payload.toolUseID,
-            action: payload.toDecisionAction(),
-            in: window
-        )
+        await respondToPlanDecision(toolUseId: toolUseId, action: action, in: window)
     }
 
     /// Remove a resolved `AskUserQuestion` request from every window's queue and
@@ -740,10 +745,8 @@ extension AppState {
                 window.presentedPermissionId = nil
             }
         }
-        mobilePendingRequests.removeValue(forKey: toolUseId)
-        if let sessionId {
-            broadcastMobileSessionStatus(sessionID: sessionId)
-        }
+        let request = mobilePendingRequests.removeValue(forKey: toolUseId)
+        broadcastPromptStatus(source: request?.sessionId ?? sessionId, relay: request?.relaySessionId)
         broadcastMobileQuestionQueue()
     }
 }

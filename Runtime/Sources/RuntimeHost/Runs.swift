@@ -24,6 +24,54 @@ extension Runtime {
             }
             return previous
         }
+        let setup = try prepareJob(submission, automated: automation != nil)
+        var waitingFor: UUID?
+        var account = settings(submission.provider).active
+        var resume: String?
+        let conversationID: UUID
+        if let parent = submission.parent {
+            guard let last = runs[parent], let id = last.conversationID,
+                conversations.turns[id]?.last == parent
+            else {
+                throw RuntimeFailure("This conversation changed. Refresh before sending again.")
+            }
+            if last.phase.active {
+                // Only a personal chat with an explicit, current conversation can
+                // enqueue a successor. Projects and assignments remain single-turn.
+                guard last.isPersonalAgentMessage, automation == nil,
+                      submission.conversationID == id, submission.canFollow(last.submission),
+                      submission.model == last.submission.model, submission.taskID == last.submission.taskID
+                else { throw RuntimeFailure("This conversation changed. Refresh before sending again.") }
+                waitingFor = parent
+            } else {
+                try ConversationState.validate(submission, after: last)
+            }
+            conversationID = id
+            account = last.account
+            resume = last.session
+        } else {
+            conversationID = submission.conversationID ?? UUID()
+            guard conversations.turns[conversationID] == nil, runs[conversationID] == nil else {
+                throw RuntimeFailure("This conversation already exists. Refresh before sending again.")
+            }
+        }
+        var run = RuntimeRun(submission: submission)
+        run.conversationID = conversationID
+        run.automationID = automation?.id
+        run.trigger = automation?.trigger
+        run.account = account
+        try persist(run)
+        if let waitingFor {
+            followUps[waitingFor] = (id: run.id, device: device)
+            return run
+        }
+        try startJob(run, device: device, setup: setup, resume: resume)
+        return runs[run.id] ?? run
+    }
+
+    private typealias JobSetup = (executable: URL, directory: URL, instructions: String)
+
+    private func prepareJob(_ submission: RuntimeSubmission, automated: Bool) throws -> JobSetup {
         guard
             !removing(submission.provider), let executable = executable(submission.provider)
         else {
@@ -43,7 +91,7 @@ extension Runtime {
         var instructions = profile?.prompt ?? ""
         if let owner = submission.delegatedBy {
             guard let delegator = state.agents[owner], let profile, profile.id != owner,
-                submission.taskID == nil, automation == nil,
+                submission.taskID == nil, !automated,
                 !submission.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw RuntimeFailure("Choose a different agent and provide an assignment.") }
             // Only the helper's profile and memory are part of the assignment.
@@ -61,32 +109,31 @@ extension Runtime {
         } else {
             throw RuntimeFailure("Choose a workspace or personal agent")
         }
-        let config = settings(submission.provider)
-        var account = config.active
-        var resume: String?
-        let conversationID: UUID
-        if let parent = submission.parent {
-            guard let last = runs[parent], let id = last.conversationID,
-                conversations.turns[id]?.last == parent
-            else {
-                throw RuntimeFailure("This conversation changed. Refresh before sending again.")
+        return (executable, directory, instructions)
+    }
+
+    private func startFollowUp(after parent: RuntimeRun, id: UUID, device: String?) {
+        guard let run = runs[id], run.phase == .accepted, processes[id] == nil else { return }
+        do {
+            guard parent.phase == .completed, let session = parent.session, !session.isEmpty,
+                  parent.account == run.account, parent.conversationID == run.conversationID else {
+                throw RuntimeFailure("The previous message did not finish with a resumable session.")
             }
-            try ConversationState.validate(submission, after: last)
-            conversationID = id
-            account = last.account
-            resume = last.session
-        } else {
-            conversationID = submission.conversationID ?? UUID()
-            guard conversations.turns[conversationID] == nil, runs[conversationID] == nil else {
-                throw RuntimeFailure("This conversation already exists. Refresh before sending again.")
-            }
+            guard !paused else { throw RuntimeFailure("Maintenance in progress") }
+            try authorize(.submit(run.submission), device: device)
+            try ConversationState.validate(run.submission, after: parent)
+            let setup = try prepareJob(run.submission, automated: false)
+            try startJob(run, device: device, setup: setup, resume: session)
+        } catch {
+            try? finish(id, phase: .failed, failure: (error as? RuntimeFailure)?.message ?? "Could not start this follow-up.")
         }
-        var run = RuntimeRun(submission: submission)
-        run.conversationID = conversationID
-        run.automationID = automation?.id
-        run.trigger = automation?.trigger
-        run.account = account
-        try persist(run)
+    }
+
+    private func startJob(_ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?) throws {
+        var run = accepted
+        let (executable, directory, instructions) = setup
+        let submission = run.submission
+        let account = run.account
         let resources = (state.resources ?? [:]).values.filter {
             $0.enabled && $0.provider == submission.provider
         }
@@ -106,7 +153,7 @@ extension Runtime {
             skills = try skillInstructions(resources, for: run.id, mounts: &programs)
         } catch {
             try finish(run.id, phase: .failed, failure: "Could not prepare the installed skills.")
-            return runs[run.id] ?? run
+            return
         }
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
@@ -117,7 +164,7 @@ extension Runtime {
             process.environment = try environment(submission.provider, account)
             if case .acp = submission.provider {
                 process.arguments = arguments(submission.provider)
-                process.authenticationMethod = config.methods[account?.uuidString ?? "default"]
+                process.authenticationMethod = settings(submission.provider).methods[account?.uuidString ?? "default"]
             }
             try process.apply(available, provider: submission.provider)
             if isolation.enabled {
@@ -128,7 +175,6 @@ extension Runtime {
                 try persist(run)
             }
         } catch { try finish(run.id, phase: .failed) }
-        return runs[run.id] ?? run
     }
 
     /// Evaluate the submitting device's access at launch, including after an image download.
@@ -152,6 +198,13 @@ extension Runtime {
             // It can be interrupted while Docker gets ready.
             guard processes[id] === process, var run = runs[id] else { return }
             let submission = run.submission
+            if run.isPersonalAgentMessage, submission.parent != nil {
+                try authorize(.submit(submission), device: device)
+                guard !paused, let agent = submission.agent.flatMap({ state.agents[$0] }),
+                      agent.provider == submission.provider, agent.model == submission.model else {
+                    throw RuntimeFailure("Agent configuration changed. Reload its profile.")
+                }
+            }
             let container = try container(
                 engine, id: id, provider: submission.provider, account: run.account, directory: directory,
                 key: (submission.workspace ?? submission.agent ?? id).uuidString, workspace: submission.workspace,
@@ -176,10 +229,16 @@ extension Runtime {
             case .sessionStarted(let info):
                 run.session = info.nativeSessionID
                 tool = nil
+            case .userInputAccepted, .thinkingDelta:
+                // Record the acknowledgement once without journaling private reasoning.
+                guard run.markAgentRead() else { return }
+                tool = nil
             case .textDelta(let text):
+                run.markAgentRead()
                 run.add(.text, text)
                 tool = nil
             case .toolCallStarted(let key, let name):
+                run.markAgentRead()
                 tool = process.toolEvents.start(id: key, name: name)
             case .toolCallInput(let key, let input):
                 let encoder = JSONEncoder()
@@ -218,6 +277,7 @@ extension Runtime {
         guard var run = runs[id], processes[id] != nil, run.phase.active, run.pending == nil,
               !Task.isCancelled else { return .deny }
         let request = RuntimeApproval(detail: detail, expires: .now.addingTimeInterval(600))
+        run.markAgentRead()
         run.phase = .waiting
         run.pending = request
         run.add(.status, detail)
@@ -266,7 +326,8 @@ extension Runtime {
         processes.removeValue(forKey: id)?.stop()
         Self.cleanSkills(for: id, under: root)
         decisions.removeValue(forKey: id)?.resume(returning: false)
-        guard var run = runs[id] else { return }
+        guard var run = runs[id], run.phase.active else { return }
+        if phase == .completed { run.markAgentRead() }
         run.phase = phase
         run.pending = nil
         run.failure = failure
@@ -277,11 +338,25 @@ extension Runtime {
         }
         run.add(.status, failure ?? phase.rawValue)
         try persist(run)
+        if let parent = run.submission.parent, followUps[parent]?.id == id {
+            followUps[parent] = nil
+        }
+        if let next = followUps.removeValue(forKey: id) {
+            // Dispatch on the next actor turn so a chain of failures cannot recurse.
+            Task { self.startFollowUp(after: run, id: next.id, device: next.device) }
+        }
         try enqueueHooks(for: run)
     }
 }
 
 extension RuntimeRun {
+    @discardableResult
+    fileprivate mutating func markAgentRead() -> Bool {
+        guard agentReadAt == nil, isPersonalAgentMessage else { return false }
+        agentReadAt = .now
+        return true
+    }
+
     mutating func add(_ kind: Event.Kind, _ text: String) {
         events.append(.init(id: events.count + 1, kind: kind, text: text))
     }

@@ -40,7 +40,7 @@ the Mac. OpenCode uses the ACP client. The runtime supplies per-job accounts,
 workspaces, container mounts, approval decisions and history. The SDK handles
 process I/O, provider messages and session resume.
 
-SwiftPM resolves [RxAgentSDK v1.11.0](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.0)
+SwiftPM resolves [RxAgentSDK v1.11.1](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.1)
 for both hosts. The Linux runtime links the `RxAgentHeadless` product and
 requires glibc 2.34 or later. The Swift 6.2 Ubuntu 22.04 image meets this requirement.
 
@@ -159,7 +159,11 @@ Choose an animated look or a symbol in **Appearance**. Runtimes with `agentAvata
 
 Paired devices need Projects and Execute to chat. Grant Agents in **Paired Devices and Permissions** to manage profiles, memory, schedules, hooks and subagent assignments. Invitations omit Agents by default. Deleting a profile removes its schedules and hooks and retains its files and run history. Finish or stop active runs and assignments first.
 
-Open an agent to chat. The phone button starts a turn-based voice call. Speech recognition and playback run on the Apple device. The transcript goes to the same Linux conversation. A pending approval returns you to the chat. Voice requires microphone access and a language supported by on-device dictation.
+When you reopen a personal chat from **Agents**, the app shows the last saved conversation while it checks for updates. You can read cached messages offline. Sending and approvals require a live connection.
+
+**Delivered** means the runtime has saved the message. **Read** shows when the provider first acknowledged it. Older hosts can show Read without a time once the provider responds. On hosts with `agentFollowUps`, you can send another message while the agent works. It waits for the preceding turn to finish and provide a session to resume.
+
+The phone button starts a turn-based voice call. Speech recognition and playback run on the Apple device. The transcript goes to the same Linux conversation. A pending approval returns you to the chat. Voice requires microphone access and a language supported by on-device dictation.
 
 From the agent’s actions menu, open **Memory**, **Subagents**, **Schedules**, **Hooks** or **Run History**.
 

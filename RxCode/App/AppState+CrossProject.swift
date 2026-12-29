@@ -52,7 +52,8 @@ extension AppState {
             fallbackAttemptIDs.removeValue(forKey: streamId)
         }
         updateState(sessionKey) {
-            $0.lastStreamEventDate = streamStart
+            $0.lastStreamEventAt = .now
+            $0.planRelaySessionKey = nil
             $0.replyEndedAt = nil
             $0.stalledReplyStreamId = nil
             $0.pendingAssistantMessageID = assistantMessageID
@@ -221,8 +222,10 @@ extension AppState {
                     }
                 }
                 lastEventTime = Date()
+                let eventInstant = SuspendingClock.now
                 updateState(sessionKey) {
-                    $0.lastStreamEventDate = lastEventTime
+                    guard $0.activeStreamId == streamId else { return }
+                    $0.lastStreamEventAt = eventInstant
                     if !Self.keepsReplyEnded(event) { $0.replyEndedAt = nil }
                 }
 
@@ -447,6 +450,7 @@ extension AppState {
                         }
                     }
                     for (id, name, input) in assistantToolUses {
+                        preparePlanRelayIfNeeded(toolName: name, sessionKey: sessionKey)
                         shellTrackerUpsertToolSpan(id: id, name: name, input: input, sessionKey: sessionKey)
                     }
                     if !snapshotPaths.isEmpty {
@@ -456,7 +460,7 @@ extension AppState {
                     if Self.keepsReplyEnded(event) {
                         updateState(sessionKey) { state in
                             guard state.replyEndedAt == nil, !state.hasUnfinishedToolCall else { return }
-                            state.replyEndedAt = lastEventTime
+                            state.replyEndedAt = eventInstant
                         }
                     }
                     recordStreamPartialResponseIfNeeded(streamId: streamId, sessionId: sessionKey)

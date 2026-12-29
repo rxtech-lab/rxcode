@@ -4,6 +4,35 @@ import Testing
 
 @Suite("Confirmation tool sync payloads")
 struct ConfirmationPayloadTests {
+    @Test("Relayed plans round trip alongside confirmations and older queues can omit them")
+    func relayedPlanQueue() throws {
+        let plan = RelayedPlanPayload(sessionID: "main", subagent: .init(sessionID: "helper", title: "Build"),
+                                      toolUseID: "plan", markdown: "# Run the tests")
+        let queue = ConfirmationQueuePayload(confirmations: [], relayedPlans: [plan])
+        let data = try JSONEncoder().encode(Payload.confirmationQueue(queue))
+        guard case .confirmationQueue(let decoded) = try JSONDecoder().decode(Payload.self, from: data) else {
+            Issue.record("Expected confirmation_queue")
+            return
+        }
+        #expect(decoded.relayedPlans == [plan])
+        let older = Data(#"{"confirmations":[]}"#.utf8)
+        #expect(try JSONDecoder().decode(ConfirmationQueuePayload.self, from: older).relayedPlans == nil)
+    }
+
+    @Test("Subagent prompts retain their source while older devices can omit it")
+    func subagentSource() throws {
+        let helper = SubagentPromptSource(sessionID: "helper", title: "Build")
+        let question = PendingQuestionPayload(toolUseID: "tool", sessionID: "agent", toolInputJSON: "{}", subagent: helper)
+        let confirmation = PendingConfirmationPayload(id: "prompt", sessionID: "agent", projectID: nil, title: "Continue?",
+            message: nil, confirmLabel: "Yes", cancelLabel: "No", isDestructive: false, subagent: helper)
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        #expect(try decoder.decode(PendingQuestionPayload.self, from: encoder.encode(question)) == question)
+        #expect(try decoder.decode(PendingConfirmationPayload.self, from: encoder.encode(confirmation)) == confirmation)
+        let older = Data(#"{"toolUseID":"a","sessionID":"s","toolInputJSON":"{}"}"#.utf8)
+        #expect(try decoder.decode(PendingQuestionPayload.self, from: older).subagent == nil)
+    }
+
     @Test("confirmation queue round trips through the tagged payload")
     func queueRoundTrip() throws {
         let pending = PendingConfirmationPayload(

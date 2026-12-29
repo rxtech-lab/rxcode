@@ -25,6 +25,18 @@ public struct PermissionResponsePayload: Codable, Sendable {
     }
 }
 
+/// A relayed prompt has one ID and one decision. Its primary session is the
+/// main chat so older devices can answer there too.
+public struct SubagentPromptSource: Codable, Sendable, Equatable {
+    public let sessionID: String
+    public let title: String
+
+    public init(sessionID: String, title: String) {
+        self.sessionID = sessionID
+        self.title = title
+    }
+}
+
 /// One `AskUserQuestion` tool call awaiting the user's answer, mirrored to
 /// mobile so it can render the question sheet. `toolInputJSON` is the raw,
 /// JSON-encoded `input` of the tool call — it decodes to `[String: JSONValue]`,
@@ -34,10 +46,12 @@ public struct PendingQuestionPayload: Codable, Sendable, Identifiable, Equatable
     public let toolUseID: String
     public let sessionID: String
     public let toolInputJSON: String
-    public init(toolUseID: String, sessionID: String, toolInputJSON: String) {
+    public let subagent: SubagentPromptSource?
+    public init(toolUseID: String, sessionID: String, toolInputJSON: String, subagent: SubagentPromptSource? = nil) {
         self.toolUseID = toolUseID
         self.sessionID = sessionID
         self.toolInputJSON = toolInputJSON
+        self.subagent = subagent
     }
 }
 
@@ -126,6 +140,7 @@ public struct PendingConfirmationPayload: Codable, Sendable, Identifiable, Equat
     /// Set for tool permission requests. Older phones ignore it and show the
     /// title and message in an alert.
     public let permission: PermissionDetailPayload?
+    public let subagent: SubagentPromptSource?
     public init(
         id: String,
         sessionID: String,
@@ -135,7 +150,8 @@ public struct PendingConfirmationPayload: Codable, Sendable, Identifiable, Equat
         confirmLabel: String,
         cancelLabel: String,
         isDestructive: Bool,
-        permission: PermissionDetailPayload? = nil
+        permission: PermissionDetailPayload? = nil,
+        subagent: SubagentPromptSource? = nil
     ) {
         self.id = id
         self.sessionID = sessionID
@@ -146,6 +162,23 @@ public struct PendingConfirmationPayload: Codable, Sendable, Identifiable, Equat
         self.cancelLabel = cancelLabel
         self.isDestructive = isDestructive
         self.permission = permission
+        self.subagent = subagent
+    }
+}
+
+/// An actionable plan from a helper. The main conversation can review it
+/// without fetching the helper's transcript. Decisions use the helper's ID.
+public struct RelayedPlanPayload: Codable, Sendable, Equatable {
+    public let sessionID: String
+    public let subagent: SubagentPromptSource
+    public let toolUseID: String
+    public let markdown: String
+
+    public init(sessionID: String, subagent: SubagentPromptSource, toolUseID: String, markdown: String) {
+        self.sessionID = sessionID
+        self.subagent = subagent
+        self.toolUseID = toolUseID
+        self.markdown = markdown
     }
 }
 
@@ -154,8 +187,10 @@ public struct PendingConfirmationPayload: Codable, Sendable, Identifiable, Equat
 /// queued or settled, so mobile mirrors it exactly.
 public struct ConfirmationQueuePayload: Codable, Sendable {
     public let confirmations: [PendingConfirmationPayload]
-    public init(confirmations: [PendingConfirmationPayload]) {
+    public let relayedPlans: [RelayedPlanPayload]?
+    public init(confirmations: [PendingConfirmationPayload], relayedPlans: [RelayedPlanPayload]? = nil) {
         self.confirmations = confirmations
+        self.relayedPlans = relayedPlans
     }
 }
 

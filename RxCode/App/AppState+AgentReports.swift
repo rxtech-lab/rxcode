@@ -34,9 +34,13 @@ extension AppState {
             markReportClosed(reportID, jobID: jobID)
             return
         }
+        // Only user decisions bypass an intermediate helper. Ordinary reports
+        // still go back to the thread that assigned the work.
+        let needsDecision = job.reports.first { $0.id == reportID }?.approvalID != nil
+        let relay = needsDecision ? helperPromptRelay(forSession: job.sessionKey) : nil
         await deliverAgentNotice(
             to: job.agentId,
-            preferredSession: job.parentSessionId,
+            preferredSession: relay?.conversation ?? job.parentSessionId,
             onDeletedOrigin: { [weak self] in
                 self?.markReportClosed(reportID, jobID: jobID)
             }
@@ -205,25 +209,54 @@ extension AppState {
     /// The main agent conversation that shows a prompt raised in `sessionKey`,
     /// when that thread is one of an agent's subagents. `nil` for every other
     /// thread, including the agent's own conversations.
-    func helperPromptRelay(forSession sessionKey: String?) -> (agentID: UUID, job: AgentJob?, conversation: String)? {
+    func helperPromptRelay(
+        forSession sessionKey: String?, createIfNeeded: Bool = false
+    ) -> (agentID: UUID, job: AgentJob?, conversation: String)? {
         guard let sessionKey, !sessionKey.hasPrefix("pet-") else { return nil }
         let resolved = resolveCurrentSessionId(sessionKey)
-        let job = activeAssignment(forSession: resolved).map(\.job).flatMap { $0.isAssignment ? $0 : nil }
-            ?? agentJobs
-                .filter { $0.isAssignment && $0.sessionKey.map(resolveCurrentSessionId) == resolved }
-                .max { $0.createdAt < $1.createdAt }
-        let agentID: UUID
-        if let job {
-            agentID = job.agentId
-        } else if let context = agentContext(forSession: sessionKey), context.role == .subagent {
-            agentID = context.agent.id
-        } else {
+        guard let owner = helperPromptOwner(resolved) else { return nil }
+        let agentID = owner.agentID
+        guard !agentsBeingDeleted.contains(agentID), !agentsClearingMessages.contains(agentID) else { return nil }
+
+        // Follow nested assignments to the originating conversation. Never
+        // redirect a deleted origin or cross into a different agent's chat.
+        var parent = owner.parent
+        var seen: Set<String> = [resolved]
+        while let key = parent.map(resolveCurrentSessionId) {
+            guard let ancestor = helperPromptOwner(key) else { break }
+            guard seen.insert(key).inserted, ancestor.agentID == agentID else { return nil }
+            parent = ancestor.parent
+        }
+        switch resolveAgentNoticeDestination(agentID, preferred: parent) {
+        case .resolved(let conversation):
+            guard !seen.contains(conversation), agentContext(forSession: conversation)?.agent.id == agentID else { return nil }
+            return (agentID, owner.job, conversation)
+        case .createPrimary:
+            // Schedules and project assignments can ask before the first chat.
+            // Only enqueueing a real prompt may create the conversation.
+            guard createIfNeeded, let agent = agentProfile(id: agentID) else { return nil }
+            let conversation = openAgentConversationThread(agent, messageID: UUID())
+            persistAgentHub(immediately: true)
+            return (agentID, owner.job, conversation)
+        case .deletedOrigin, .unavailable:
             return nil
         }
-        guard !agentsBeingDeleted.contains(agentID),
-              let conversation = agentNoticeDestination(agentID, preferred: job?.parentSessionId),
-              conversation != resolved else { return nil }
-        return (agentID, job, conversation)
+    }
+
+    private func helperPromptOwner(_ key: String) -> (agentID: UUID, job: AgentJob?, parent: String?)? {
+        if let job = activeAssignment(forSession: key)?.job, job.isAssignment {
+            return (job.agentId, job, job.parentSessionId)
+        }
+        // A normal project thread may once have hosted assigned work. A
+        // subsequent direct turn there must not share prompts with that agent.
+        let summary = allSessionSummaries.first { $0.id == key }
+        let context = agentContext(forSession: key)
+        guard context?.role == .subagent || summary?.threadLabel == AgentJob.subagentThreadLabel else { return nil }
+        let job = agentJobs.filter { $0.isAssignment && $0.sessionKey.map(resolveCurrentSessionId) == key }
+            .max { $0.createdAt < $1.createdAt }
+        let parent = job?.parentSessionId ?? summary?.parentThreadId
+        guard let id = job?.agentId ?? context?.agent.id ?? parent.flatMap({ agentContext(forSession: $0)?.agent.id }) else { return nil }
+        return (id, job, parent)
     }
 
     /// The subagent thread a relayed prompt came from, named for its card.
@@ -306,7 +339,7 @@ extension AppState {
             message: approval.isQuestion
                 ? String(localized: "“\(job.displayTitle)” has a question for you. Open it to answer.")
                 : String(localized: "“\(job.displayTitle)” needs your approval to use \(approval.title). Open it to decide."),
-            sessionId: job.sessionKey
+            sessionId: helperPromptRelay(forSession: job.sessionKey)?.conversation ?? job.sessionKey
         )
     }
 

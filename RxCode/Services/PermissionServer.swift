@@ -231,6 +231,13 @@ actor PermissionServer {
 
     // MARK: - Public API
 
+    /// Plan hooks bypass the normal queue. Return the exact pending request so
+    /// the card can check its session and resolve it by prompt UUID.
+    func pendingPlanRequest(toolUseId: String) -> PermissionRequest? {
+        guard let request = pending[toolUseId]?.request, Self.isExitPlanModeTool(request.toolName) else { return nil }
+        return request
+    }
+
     /// Called by the UI when the user answers an AskUserQuestion prompt.
     /// Stores the updated tool input (questions + answers) and resolves the pending hook as allow.
     func respondAskUserQuestion(toolUseId: String, updatedInput: JSONValue) async {

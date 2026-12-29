@@ -173,6 +173,178 @@ extension AgentHookTests {
         XCTAssertNil(state.mobilePendingRequests["own-edit"]?.relaySessionId)
     }
 
+    func testSubagentMobilePromptsUseTheMainConversationAndKeepOriginalDecisions() async throws {
+        let owner = try addAgent("Nova")
+        let helper = addConversation(to: try XCTUnwrap(state.agentProfile(id: owner.id)).subagentProjectId)
+        let source = SubagentPromptSource(sessionID: helper, title: "Chat")
+        let edit = PermissionRequest(id: "helper-edit", toolName: "Edit", toolInput: [:], runToken: "token", sessionId: helper)
+        let question = PermissionRequest(id: "helper-question", toolName: "AskUserQuestion", toolInput: [:],
+                                         runToken: "token", sessionId: helper)
+        state.queuePermissionRequest(edit)
+        state.queuePermissionRequest(question)
+        let confirmation = Task {
+            await self.state.requestAgentConfirmation(.init(title: "Continue?"), sessionKey: helper)
+        }
+        defer { confirmation.cancel() }
+        try await waitUntil("helper confirmation") { !self.state.agentPrompts.confirmations.isEmpty }
+
+        let prompts = state.mobilePendingConfirmationPayloads()
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertTrue(prompts.allSatisfy { $0.sessionID == owner.session && $0.projectID == owner.id && $0.subagent == source })
+        XCTAssertEqual(prompts.first { $0.permission != nil }?.id, edit.promptID.uuidString)
+        let questions = state.mobilePendingQuestionPayloads()
+        XCTAssertEqual(questions.map(\.toolUseID), [question.id])
+        XCTAssertEqual(questions.first?.sessionID, owner.session)
+        XCTAssertEqual(questions.first?.subagent, source)
+        XCTAssertEqual(state.mobilePendingRequests[question.id]?.sessionId, helper)
+        XCTAssertEqual(state.mobileAttentionKind(forSessionId: owner.session), .question)
+
+        await state.handleMobileQuestionAnswer(.init(toolUseID: question.id, answers: []))
+        XCTAssertTrue(state.mobilePendingQuestionPayloads().isEmpty)
+        await state.handleMobileConfirmationDecision(id: edit.promptID, confirmed: false)
+        XCTAssertEqual(state.mobileAttentionKind(forSessionId: owner.session), .permission)
+        let id = try XCTUnwrap(prompts.first { $0.permission == nil }.flatMap { UUID(uuidString: $0.id) })
+        await state.handleMobileConfirmationDecision(id: id, confirmed: true)
+        let confirmed = await confirmation.value
+        XCTAssertTrue(confirmed)
+        XCTAssertTrue(state.mobilePendingConfirmationPayloads().isEmpty)
+        XCTAssertNil(state.mobileAttentionKind(forSessionId: owner.session))
+        XCTAssertNil(state.mobileAttentionKind(forSessionId: helper))
+    }
+
+    func testApprovalWaitPausesOnlyTheRequestingWatchdogAndSurvivesPromotion() throws {
+        let owner = try addAgent("Nova")
+        let worker = addConversation(to: project.id)
+        let window = WindowState()
+        window.currentSessionId = owner.session
+        state.registerLiveWindow(window)
+        let turn = try XCTUnwrap(state.sessionStates[worker]?.activeStreamId)
+        var job = AgentJob(agentId: owner.id, kind: .subagent, title: "Tests", prompt: "Run tests",
+                           status: .running, sessionKey: worker, parentSessionId: owner.session)
+        job.projectGroupID = UUID()
+        job.record(.init(id: turn, kind: .assignment, text: job.prompt))
+        state.agentJobs.append(job)
+        let now = SuspendingClock.now
+        state.updateState(worker) {
+            $0.lastStreamEventAt = now - .seconds(1040)
+            $0.replyEndedAt = now - .seconds(1040)
+        }
+        let request = PermissionRequest(id: "run", toolName: "Bash", toolInput: [:], runToken: "token", sessionId: worker)
+        state.queuePermissionRequest(request)
+        XCTAssertEqual(state.projectAttention(projectId: owner.id, in: window).permissions, 1)
+        XCTAssertTrue(state.refreshWatchdogForPendingDecision(sessionID: worker, now: now))
+        XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: owner.session, now: now))
+        state.sessionIdRedirect[owner.session] = "promoted"
+        XCTAssertTrue(try XCTUnwrap(window.pendingPermissions.first).isRelayed(toSession: "promoted"))
+        state.clearResolvedPermissionRequests([request])
+        XCTAssertTrue(window.pendingPermissions.isEmpty)
+        XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: worker, now: now))
+        let resumed = state.stateForSession(worker)
+        XCTAssertFalse(AppState.isStalledAfterReply(resumed, provider: .claudeCode, now: now))
+        XCTAssertNil(AppState.timedOutSilence(resumed, now: now + .seconds(1)))
+        XCTAssertNotNil(AppState.timedOutSilence(resumed, now: now + .seconds(600)))
+    }
+
+    func testHelperViewsAreAvailableInMainChatAndRetainTheirSource() async throws {
+        let owner = try addAgent("Nova")
+        let helper = addConversation(to: try XCTUnwrap(state.agentProfile(id: owner.id)).subagentProjectId)
+        let other = try addAgent("Other")
+        for presentation in ["dialog", "inline"] {
+            _ = try await state.handleShowUI(arguments: .object([
+                "presentation": .string(presentation),
+                "spec": .object(["root": .string("text"), "elements": .object([
+                    "text": .object(["type": .string("Text"), "props": .object(["text": .string("Hello")])])
+                ])])
+            ]), sessionKey: helper)
+            let shown = try XCTUnwrap(state.agentPrompts.dialogs.first)
+            XCTAssertEqual(shown.sessionKey, helper)
+            XCTAssertEqual(shown.relaySessionKey, owner.session)
+            XCTAssertEqual(shown.inlineAtSource, presentation == "inline")
+            state.dismissAgentUIDialog(id: shown.id)
+            XCTAssertEqual(state.agentUIViews(forSession: owner.session).last?.id, shown.id)
+            XCTAssertTrue(state.agentUIViews(forSession: other.session).isEmpty)
+        }
+    }
+
+    func testOldPromptsDoNotDisableTimeoutOnALaterTurn() async throws {
+        let session = addConversation(to: project.id)
+        let confirmation = Task {
+            await self.state.requestAgentConfirmation(.init(title: "Confirm"), sessionKey: session)
+        }
+        defer { confirmation.cancel() }
+        try await waitUntil("confirmation") { !self.state.agentPrompts.confirmations.isEmpty }
+        let id = try XCTUnwrap(state.agentPrompts.confirmations.first?.id)
+        state.setAgentConfirmationMinimized(id: id, minimized: true)
+        XCTAssertTrue(state.refreshWatchdogForPendingDecision(sessionID: session, now: .now))
+        let question = PermissionRequest(id: "ask", toolName: "AskUserQuestion", toolInput: [:],
+                                         runToken: "token", sessionId: session)
+        state.queuePermissionRequest(question)
+        state.updateState(session) { $0.activeStreamId = UUID() }
+        state.queuePermissionRequest(question)
+        XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: session, now: .now))
+        state.clearResolvedPermissionRequests([question])
+        state.resolveAgentConfirmation(id: id, confirmed: false)
+        let answer = await confirmation.value
+        XCTAssertFalse(answer)
+        try await waitUntil("late reply queued behind the active turn") { self.queued(session).count == 1 }
+        XCTAssertTrue(try XCTUnwrap(queued(session).first).contains("rejected"))
+    }
+
+    func testNestedPromptsReachTheOriginAndNeverFollowUnrelatedProjectTurns() async throws {
+        let owner = try addAgent("Nova")
+        let first = addConversation(to: try XCTUnwrap(state.agentProfile(id: owner.id)).subagentProjectId)
+        let second = addConversation(to: project.id)
+        for (worker, parent) in [(first, owner.session), (second, first)] {
+            let turn = try XCTUnwrap(state.sessionStates[worker]?.activeStreamId)
+            var job = AgentJob(agentId: owner.id, kind: .subagent, title: "Worker", prompt: "Task",
+                               status: .running, sessionKey: worker, parentSessionId: parent)
+            job.record(.init(id: turn, kind: .assignment, text: job.prompt))
+            state.agentJobs.append(job)
+        }
+        XCTAssertEqual(state.helperPromptRelay(forSession: second)?.conversation, owner.session)
+        XCTAssertTrue(state.assignmentNeedsUser(promptID: "nested", sessionKey: second, title: "Edit", isQuestion: false))
+        try await waitUntil("nested notice in main chat") { !self.queued(owner.session).isEmpty }
+        XCTAssertTrue(try XCTUnwrap(queued(owner.session).first).contains("approval_id: nested"))
+        XCTAssertTrue(queued(first).isEmpty)
+        state.assignmentPromptsResolved(["nested"])
+        state.updateState(second) { $0.activeStreamId = UUID() }
+        XCTAssertNil(state.helperPromptRelay(forSession: second))
+        state.agentJobs[0].parentSessionId = "deleted"
+        XCTAssertNil(state.helperPromptRelay(forSession: first, createIfNeeded: true))
+    }
+
+    func testOnlyActionablePlansPauseTheWatchdog() async {
+        let session = addConversation(to: project.id)
+        state.beginToolCall(id: "old", name: "ExitPlanMode", for: session)
+        XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: session, now: .now))
+        await state.applyToolCallInput(id: "old", input: ["plan": .string("Draft")], for: session)
+        XCTAssertTrue(state.refreshWatchdogForPendingDecision(sessionID: session, now: .now))
+        state.beginToolCall(id: "new", name: "ExitPlanMode", for: session)
+        await state.applyToolCallInput(id: "new", input: ["plan": .string("Revised")], for: session)
+        state.updateState(session) { $0.planDecisionSummaries["new"] = "Accepted with Ask" }
+        XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: session, now: .now))
+    }
+
+    func testRelayedPlanDecisionsStayWithTheirSourceEvenWhenToolIDsMatch() async throws {
+        let owner = try addAgent("Nova")
+        let projectID = try XCTUnwrap(state.agentProfile(id: owner.id)).subagentProjectId
+        let helpers = [addConversation(to: projectID), addConversation(to: projectID)]
+        for helper in helpers {
+            state.beginToolCall(id: "plan", name: "ExitPlanMode", for: helper)
+            await state.applyToolCallInput(id: "plan", input: ["plan": .string("Build and test")], for: helper)
+        }
+        XCTAssertEqual(Set(state.relayedPlans(forSession: owner.session).map(\.sessionID)), Set(helpers))
+        XCTAssertTrue(state.relayedPlans(forSession: "unrelated").isEmpty)
+        let plans = try XCTUnwrap(state.mobileConfirmationQueuePayload().relayedPlans)
+        XCTAssertEqual(Set(plans.map(\.subagent.sessionID)), Set(helpers))
+        XCTAssertTrue(plans.allSatisfy { $0.sessionID == owner.session && $0.markdown == "Build and test" })
+        await state.handleMobilePlanDecision(.init(toolUseID: "plan", sessionID: helpers[0], action: .reject))
+        XCTAssertEqual(state.relayedPlans(forSession: owner.session).map(\.sessionID), [helpers[1]])
+        XCTAssertEqual(state.mobileConfirmationQueuePayload().relayedPlans?.map(\.subagent.sessionID), [helpers[1]])
+        XCTAssertEqual(state.sessionStates[helpers[0]]?.planDecisionSummaries["plan"], "Rejected")
+        XCTAssertNil(state.sessionStates[owner.session]?.planDecisionSummaries["plan"])
+    }
+
     func testCalendarOnlyCountsCurrentTimedEvents() {
         let now = Date.now
         let event = CalendarBusyEntry(start: now.addingTimeInterval(-60), end: now.addingTimeInterval(60))

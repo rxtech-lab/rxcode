@@ -11,10 +11,13 @@ struct PermissionQueueBanner: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     @Environment(ChatBridge.self) private var chatBridge
+    // Tool call IDs can repeat across sessions. Keep the source alongside the
+    // selected ID, separate from this conversation's own plan selection.
+    @State private var selectedHelperPlan: (sessionID: String, toolCallID: String)?
     var horizontalInset: CGFloat = 16
 
     private var sessionKey: String {
-        windowState.currentSessionId.map(appState.resolveCurrentSessionId) ?? windowState.newSessionKey
+        appState.resolveCurrentSessionId(windowState.currentSessionId ?? windowState.newSessionKey)
     }
 
     private var sessionState: SessionStreamState? {
@@ -23,7 +26,7 @@ struct PermissionQueueBanner: View {
 
     private var pendingRequests: [PermissionRequest] {
         windowState.pendingPermissions.filter {
-            $0.isShown(inSession: windowState.currentSessionId) && !ComputerUsePresentation.recognizes($0.toolName)
+            $0.isShown(inSession: sessionKey) && !ComputerUsePresentation.recognizes($0.toolName)
         }
     }
 
@@ -43,15 +46,7 @@ struct PermissionQueueBanner: View {
         chatBridge.pendingPlans.filter { !$0.isDecided && !$0.isStreaming }
     }
 
-    private var planCount: Int { pendingPlans.count }
-
-    private var totalCount: Int {
-        pendingRequests.count + planCount
-    }
-
-    private var isEmpty: Bool { totalCount == 0 }
-
-    private var bannerIcon: String {
+    private func bannerIcon(planCount: Int) -> String {
         if planCount > 0 && permissionCount == 0 && questionCount == 0 {
             return "doc.text.fill"
         }
@@ -61,7 +56,7 @@ struct PermissionQueueBanner: View {
         return "questionmark.circle.fill"
     }
 
-    private var bannerText: String {
+    private func bannerText(planCount: Int) -> String {
         // Single-category messaging when only one kind is pending.
         if planCount > 0, permissionCount == 0, questionCount == 0 {
             return countText(planCount, singular: "plan pending", plural: "plans pending")
@@ -72,14 +67,18 @@ struct PermissionQueueBanner: View {
         if permissionCount > 0, questionCount == 0, planCount == 0 {
             return countText(permissionCount, singular: "permission request pending", plural: "permission requests pending")
         }
-        return countText(totalCount, singular: "request pending", plural: "requests pending")
-    }
-
-    private var actionText: String {
-        permissionCount == 0 ? "Answer" : "Review"
+        return countText(pendingRequests.count + planCount, singular: "request pending", plural: "requests pending")
     }
 
     var body: some View {
+        let helperPlans = appState.relayedPlans(forSession: sessionKey)
+        let planCount = pendingPlans.count + helperPlans.count
+        let selected = selectedHelperPlan.flatMap { selection in
+            helperPlans.first {
+                $0.sessionID == appState.resolveCurrentSessionId(selection.sessionID)
+                    && $0.plan.toolCallId == selection.toolCallID
+            }
+        }
         VStack(spacing: 6) {
             if let restoreFailure = sessionState?.acpRestoreFailure {
                 ACPRestoreFailureBanner(
@@ -110,30 +109,60 @@ struct PermissionQueueBanner: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            if !isEmpty {
-                content
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            if !pendingRequests.isEmpty || planCount > 0 {
+                let title = bannerText(planCount: planCount)
+                PendingActionBanner(
+                    icon: bannerIcon(planCount: planCount),
+                    title: title,
+                    actionTitle: permissionCount == 0 && planCount == 0 ? "Answer" : "Review",
+                    horizontalInset: horizontalInset,
+                    action: { open(helperPlan: helperPlans.first) }
+                )
+                .help(title)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { selected != nil },
+            set: { if !$0 { selectedHelperPlan = nil } }
+        )) {
+            if let selected {
+                VStack(spacing: 0) {
+                    SubagentPromptSourceLabel(sessionKey: selected.sessionID)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                    PlanSheetView(
+                        plan: selected.plan,
+                        remainingCount: max(0, planCount - 1),
+                        onSubmit: { toolID, action in
+                            selectedHelperPlan = nil
+                            Task {
+                                await appState.respondToPlanDecision(
+                                    toolUseId: toolID, action: action, sessionID: selected.sessionID
+                                )
+                            }
+                        },
+                        onClose: { selectedHelperPlan = nil }
+                    )
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .onChange(of: selected?.plan.toolCallId) { _, id in
+            if id == nil { selectedHelperPlan = nil }
         }
     }
 
-    private var content: some View {
-        PendingActionBanner(
-            icon: bannerIcon,
-            title: bannerText,
-            actionTitle: actionText,
-            horizontalInset: horizontalInset,
-            action: open
-        )
-        .help(bannerText)
-    }
-
-    private func open() {
+    private func open(helperPlan: (sessionID: String, plan: PendingPlan)?) {
         // Prefer surfacing pending plans first — they typically block forward
         // progress on the conversation while questions/permissions are usually
         // about a single in-flight tool call.
         if let plan = pendingPlans.first {
             windowState.presentedPlanToolCallId = plan.toolCallId
+            return
+        }
+        if let helperPlan {
+            selectedHelperPlan = (helperPlan.sessionID, helperPlan.plan.toolCallId)
             return
         }
         windowState.presentedPermissionId = pendingRequests.first?.id

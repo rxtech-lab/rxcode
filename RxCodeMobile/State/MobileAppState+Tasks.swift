@@ -205,9 +205,7 @@ extension MobileAppState {
     }
 
     var isDesktopTaskSyncReady: Bool {
-        guard isPaired, hasReceivedInitialSnapshot, !desktopTaskUnavailable, !isResumingFromBackground else { return false }
-        if case .connected = connectionState { return true }
-        return false
+        hasReceivedInitialSnapshot && !isResumingFromBackground && isDesktopReachable
     }
 
     /// Changes whenever task boards should be (re)fetched automatically:

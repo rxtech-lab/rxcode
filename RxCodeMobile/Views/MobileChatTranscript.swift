@@ -59,7 +59,6 @@ struct MobileTranscriptList<Accessory: View>: View {
 struct MobileChatTranscriptSnapshot: Equatable {
     var peer: String = ""
     var agentConversation = false
-    var runtimeAgentWorking = false
     let sessionID: String
     var messages: [ChatMessage]
     var isLoadingHistory = false
@@ -83,9 +82,8 @@ struct MobileChatTranscriptSnapshot: Equatable {
 
     @MainActor var showsTyping: Bool {
         agentConversation && pendingMessages.isEmpty && permissions.isEmpty
-            && ((runtimeAgentWorking && messages.last?.role == .user) ||
-                (messages.last(where: { $0.role == .user })?.agentHasRead == true
-                 && ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: isStreaming)))
+            && messages.last(where: { $0.role == .user })?.agentHasRead == true
+            && ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: isStreaming)
     }
 
     @MainActor var items: [ChatTranscriptListItem] {
@@ -105,9 +103,6 @@ struct MobileChatTranscriptSnapshot: Equatable {
         rows += permissions.map {
             .accessory(.init(id: MobileChatTranscript.permissionAccessoryPrefix + $0.id, kind: .custom))
         }
-        if runtimeAgentWorking && showsTyping {
-            rows.append(.accessory(.init(id: ChatTranscriptListItem.agentTypingAccessoryID, kind: .streamingIndicator)))
-        }
         // Keep the footer identity stable as typing and loading indicators appear.
         rows.append(.accessory(.init(id: "mobile-bottom-spacer", kind: .custom)))
         #if DEBUG
@@ -124,7 +119,6 @@ struct MobileChatTranscript: View, Equatable {
     let loadMorePrevious: () async throws -> Void
     /// Read by the pending row itself so upload progress doesn't rebuild the list.
     var pendingAttachment: MobileAgentAttachmentDraft?
-    var agentActions: AgentConversationActions?
     /// Sends a decision on a permission card; returns whether it was sent.
     var respondToPermission: (PendingConfirmationPayload, MobilePermissionDecision) async -> Bool = { _, _ in false }
     @State private var photoWarmer = MobileChatPhotoWarmer()
@@ -185,7 +179,6 @@ struct MobileChatTranscript: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
-        .environment(\.agentConversationActions, agentActions)
         // Photos without a recorded size take their card shape from the copy
         // saved on this phone, such as one the user uploaded.
         .environment(\.agentImagePixelSize, { message, attachment in
@@ -240,8 +233,6 @@ struct MobileChatTranscript: View, Equatable {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .transition(.opacity)
-        case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
-            AgentTypingBubble()
         case .loadingNext, .streamingIndicator:
             MobileStreamingIndicator(isThinking: snapshot.isThinking)
                 .transition(.opacity)
@@ -257,7 +248,7 @@ struct MobileChatTranscript: View, Equatable {
                     if snapshot.showsEndLoading {
                         MobileStreamingIndicator(isThinking: snapshot.isThinking)
                             .padding(.bottom, 12)
-                    } else if !snapshot.runtimeAgentWorking && snapshot.showsTyping {
+                    } else if snapshot.showsTyping {
                         AgentTypingBubble()
                             .padding(.bottom, 12)
                     }

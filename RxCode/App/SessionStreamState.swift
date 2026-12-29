@@ -115,12 +115,14 @@ struct SessionStreamState {
     /// not surfaced, MCP child wedged, etc.) gets force-cleaned instead of
     /// leaving `isStreaming`/`activeStreamId` stuck — which would block every
     /// subsequent send into the thread.
-    var lastStreamEventDate: Date?
+    var lastStreamEventAt: SuspendingClock.Instant?
+    /// Main conversation that can review the active helper's plan.
+    var planRelaySessionKey: String?
     /// When the agent's latest message ended with no tool call left to run, so
     /// the turn was only waiting for its `result`. Any later content event
     /// clears it. The watchdog uses it to close a turn whose CLI hangs after
     /// replying instead of sending `result`.
-    var replyEndedAt: Date?
+    var replyEndedAt: SuspendingClock.Instant?
     /// The stream the watchdog stopped because its reply ended without a
     /// `result`. The failure that stop produces completes the turn normally.
     var stalledReplyStreamId: UUID?

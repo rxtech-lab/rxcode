@@ -60,6 +60,58 @@ final class PermissionSessionAllowTests: XCTestCase {
         XCTAssertTrue(app.mobilePendingRequests.isEmpty)
     }
 
+    @MainActor
+    func testPlanResponseOnlyResolvesTheOriginatingHelper() async throws {
+        let app = AppState(startBackgroundServices: false)
+        app.agentBackendOverrides[.claudeCode] = MockAgentBackend(provider: .claudeCode)
+        let server = app.permission
+        let window = WindowState()
+        app.sessionIdRedirect["pending-helper"] = "helper-a"
+        app.updateState("helper-a") { $0.providerSessionIds[AgentProvider.claudeCode.rawValue] = "native-helper" }
+
+        for source in ["pending-helper", "native-helper"] {
+            let id = "plan-\(source)"
+            let waiting = Task {
+                await server.requestDecision(toolUseId: id, sessionId: source, toolName: "ExitPlanMode",
+                                             toolInput: [:], mode: .plan)
+            }
+            defer { waiting.cancel() }
+            // Plan hooks wait silently, outside the normal permission stream.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while await server.pendingPlanRequest(toolUseId: id) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let original = await server.pendingPlanRequest(toolUseId: id)
+            let promptID = try XCTUnwrap(original?.promptID)
+
+            window.currentSessionId = "helper-b"
+            await app.respondToPlanDecision(toolUseId: id, action: .reject, in: window)
+            let stillPending = await server.pendingPlanRequest(toolUseId: id)
+            XCTAssertEqual(stillPending?.promptID, promptID)
+
+            window.currentSessionId = "helper-a"
+            await app.respondToPlanDecision(toolUseId: id, action: .reject, in: window)
+            let remaining = await server.pendingPlanRequest(toolUseId: id)
+            guard remaining == nil else { return XCTFail("The owning helper could not answer its plan") }
+            let decision = await waiting.value
+            XCTAssertEqual(decision, .deny)
+        }
+    }
+
+    func testPlanResponseCannotConsumeAnOrdinaryPermission() async {
+        let server = PermissionServer()
+        let (_, stream) = await server.subscribe()
+        let waiting = Task {
+            await server.requestDecision(toolUseId: "same-id", sessionId: "helper", toolName: "Edit",
+                                         toolInput: [:], mode: .default)
+        }
+        _ = await awaitRequests(stream, count: 1)
+        let plan = await server.pendingPlanRequest(toolUseId: "same-id")
+        XCTAssertNil(plan)
+        await server.respond(toolUseId: "same-id", decision: .deny)
+        _ = await waiting.value
+    }
+
     func testSessionToolAllowResolvesQueuedSiblingRequests() async {
         let server = PermissionServer()
         let (_, stream) = await server.subscribe()

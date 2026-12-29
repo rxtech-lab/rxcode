@@ -361,12 +361,16 @@ final class AppStateHookController: HookController {
     }
 
     func postQuestionNeeded(projectName: String?, projectId: UUID?, sessionId: String?) async {
-        await NotificationService.shared.postQuestionNeeded(projectName: projectName, projectId: projectId, sessionId: sessionId,
+        let relay = app?.helperPromptRelay(forSession: sessionId)
+        await NotificationService.shared.postQuestionNeeded(projectName: projectName, projectId: relay?.agentID ?? projectId,
+            sessionId: relay?.conversation ?? sessionId,
             workspaceID: app?.activeWorkspace.id)
     }
 
     func postPermissionNeeded(toolName: String, projectName: String?, projectId: UUID?, sessionId: String?) async {
-        await NotificationService.shared.postPermissionNeeded(toolName: toolName, projectName: projectName, projectId: projectId, sessionId: sessionId,
+        let relay = app?.helperPromptRelay(forSession: sessionId)
+        await NotificationService.shared.postPermissionNeeded(toolName: toolName, projectName: projectName, projectId: relay?.agentID ?? projectId,
+            sessionId: relay?.conversation ?? sessionId,
             workspaceID: app?.activeWorkspace.id)
     }
 

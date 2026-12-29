@@ -36,18 +36,21 @@ struct AgentPromptUIModifier: ViewModifier {
         if hostsChat,
            let request = appState.extensionEnablementRequests.first(where: {
                appState.resolveCurrentSessionId($0.sessionKey) == sessionKey
+                   || $0.relaySessionKey.map(appState.resolveCurrentSessionId) == sessionKey
            }) {
             return .enableExtension(request)
-        }
-        if scopedToSession {
-            return appState.agentPrompts.dialogs.first(where: {
-                !$0.isPetPresentation && appState.resolveCurrentSessionId($0.sessionKey) == sessionKey
-            }).map { .dialog($0) }
         }
         return appState.agentPrompts.dialogs.first(where: { dialog in
             guard !dialog.isPetPresentation else { return false }
             let dialogSession = appState.resolveCurrentSessionId(dialog.sessionKey)
+            // Keep a subagent's interactive UI in its own chat and the chat
+            // it was forwarded to, even if neither is currently on screen.
+            if let relay = dialog.relaySessionKey {
+                return hostsChat && (appState.resolveCurrentSessionId(relay) == sessionKey
+                    || (!dialog.inlineAtSource && dialogSession == sessionKey))
+            }
             if dialogSession == sessionKey { return true }
+            guard !scopedToSession else { return false }
             return !appState.registeredWindows().contains { candidate in
                 candidate !== windowState
                     && appState.resolveCurrentSessionId(candidate.currentSessionId ?? candidate.newSessionKey) == dialogSession
@@ -87,22 +90,29 @@ struct AgentPromptUIModifier: ViewModifier {
                                 .environment(windowState)
                         case .enableExtension(let request):
                             NavigationStack {
-                                SystemExtensionBrowser()
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .navigationTitle("Enable \(request.name)")
-                                    .toolbar {
-                                        Button("Cancel") {
-                                            appState.extensionEnablementRequests.removeAll { $0.id == request.id }
-                                        }
-                                        .keyboardShortcut(.cancelAction)
+                                VStack(spacing: 0) {
+                                    SubagentPromptSourceLabel(sessionKey: request.sessionKey)
+                                        .padding(.horizontal, 20)
+                                    SystemExtensionBrowser()
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                                .navigationTitle("Enable \(request.name)")
+                                .toolbar {
+                                    Button("Cancel") {
+                                        appState.extensionEnablementRequests.removeAll { $0.id == request.id }
                                     }
+                                    .keyboardShortcut(.cancelAction)
+                                }
                             }
                             .environment(appState)
+                            .environment(windowState)
                             .frame(minWidth: 540, minHeight: 480)
                         case .dialog(let dialog):
                             AgentUIDialogSheet(dialog: dialog) {
                                 appState.dismissAgentUIDialog(id: dialog.id)
                             }
+                            .environment(appState)
+                            .environment(windowState)
                         }
                     }
                     .id(prompt.id)
@@ -204,8 +214,11 @@ private struct AgentUIDialogSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                JSONUIRenderer(spec: dialog.spec)
-                    .padding(20)
+                VStack(alignment: .leading, spacing: 12) {
+                    SubagentPromptSourceLabel(sessionKey: dialog.sessionKey)
+                    JSONUIRenderer(spec: dialog.spec)
+                }
+                .padding(20)
             }
             .navigationTitle(dialog.title ?? String(localized: "Interactive View"))
             .toolbar {

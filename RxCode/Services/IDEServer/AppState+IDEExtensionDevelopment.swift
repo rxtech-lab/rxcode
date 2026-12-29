@@ -6,12 +6,16 @@ struct ExtensionEnablementRequest: Identifiable {
     let id = UUID()
     let name: String
     let sessionKey: String
+    var relaySessionKey: String?
 }
 
 extension AppState {
     func waitForExtensionEnablement(name: String, sessionKey: String, turnID: UUID,
                                     isEnabled: @MainActor () -> Bool) async throws {
-        let request = ExtensionEnablementRequest(name: name, sessionKey: sessionKey)
+        let request = ExtensionEnablementRequest(
+            name: name, sessionKey: sessionKey,
+            relaySessionKey: helperPromptRelay(forSession: sessionKey, createIfNeeded: true)?.conversation
+        )
         extensionEnablementRequests.append(request)
         defer { extensionEnablementRequests.removeAll { $0.id == request.id } }
         while true {

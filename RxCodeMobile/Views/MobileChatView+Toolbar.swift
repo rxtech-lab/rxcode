@@ -363,6 +363,7 @@ extension MobileChatView {
     /// the same review/accept/modify component the desktop uses.
     var planBanner: some View {
         Button {
+            MobileHaptics.buttonTap()
             presentedPlan = pendingPlans.first
         } label: {
             HStack(spacing: 10) {

@@ -6486,6 +6486,9 @@
     "From" : {
 
     },
+    "From subagent “%@”" : {
+
+    },
     "General" : {
 
     },
@@ -10803,6 +10806,9 @@
           }
         }
       }
+    },
+    "Question from “%@”" : {
+
     },
     "Queue a message..." : {
       "localizations" : {

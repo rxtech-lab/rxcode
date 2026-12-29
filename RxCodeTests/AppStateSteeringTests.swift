@@ -302,6 +302,28 @@ final class AppStateSteeringTests: XCTestCase {
         XCTAssertEqual(state.activeStreamId, streamId, "Steering must not start a new turn")
     }
 
+    func testReplyAfterSteeringStaysInOneMessageAcrossFlushes() async throws {
+        await mockBackend.setAcceptsSteering(true)
+        beginStreaming(messages: [ChatMessage(role: .assistant, content: "Working on it.", isStreaming: true)])
+        let steered = await appState.steerActiveStream(
+            text: "Include permissions.", attachments: [], sessionID: sessionKey, projectID: project.id,
+            fallbackProvider: .codex
+        )
+        XCTAssertTrue(steered)
+
+        appState.applyTextDelta("I’ll include the UI and", for: sessionKey)
+        appState.flushPendingUpdates(for: sessionKey)
+        let replyID = try XCTUnwrap(appState.stateForSession(sessionKey).messages.last?.id)
+        appState.applyTextDelta(" permission changes in this fix.", for: sessionKey)
+        appState.flushPendingUpdates(for: sessionKey, forceText: true)
+
+        let messages = appState.stateForSession(sessionKey).messages
+        XCTAssertEqual(messages.map(\.content), [
+            "Working on it.", "Include permissions.", "I’ll include the UI and permission changes in this fix."
+        ])
+        XCTAssertEqual(messages.last?.id, replyID)
+    }
+
     /// A steer that lands after the turn's last tool call is run by Claude
     /// Code as a turn of its own, after the first turn's `result`. That
     /// `result` must not end the stream — finalizing there kills the CLI

@@ -8,6 +8,36 @@ import SwiftUI
 extension AppState {
     // MARK: - Plan Decision Response
 
+    /// ExitPlanMode pauses on a plan card outside the permission queue.
+    func preparePlanRelayIfNeeded(toolName: String, sessionKey: String) {
+        guard ["exitplanmode", "exit_plan_mode"].contains(toolName.lowercased()) else { return }
+        if sessionStates[sessionKey]?.planRelaySessionKey == nil {
+            guard let relay = helperPromptRelay(forSession: sessionKey, createIfNeeded: true) else { return }
+            sessionStates[sessionKey]?.planRelaySessionKey = relay.conversation
+        }
+        broadcastMobileConfirmationQueue()
+    }
+
+    /// The watchdog and the presentation surfaces must agree about what
+    /// can be answered. An unfinished or replaced plan cannot block a turn.
+    static func actionablePlans(in state: SessionStreamState) -> [PendingPlan] {
+        let start = state.messages.lastIndex { $0.role == .user } ?? 0
+        return ChatBridge.pendingPlans(
+            in: Array(state.messages[start...]), planDecisionSummaries: state.planDecisionSummaries
+        ).filter { !$0.isDecided && !$0.isStreaming }
+    }
+
+    func relayedPlans(forSession sessionID: String) -> [(sessionID: String, plan: PendingPlan)] {
+        let target = resolveCurrentSessionId(sessionID)
+        var plans: [(sessionID: String, plan: PendingPlan)] = []
+        for (id, state) in sessionStates where state.isStreaming && state.planRelaySessionKey.map(resolveCurrentSessionId) == target {
+            for plan in Self.actionablePlans(in: state) {
+                plans.append((id, plan))
+            }
+        }
+        return plans.sorted { $0.sessionID < $1.sessionID }
+    }
+
     /// Resolve a Claude `ExitPlanMode` tool call based on the user's choice in the plan card.
     /// Drives both the PermissionServer hook response (allow/deny + optional reason or
     /// follow-up mode change) and the local UI bookkeeping (clear plan-mode pill, update
@@ -72,6 +102,7 @@ extension AppState {
             state.planDecisionSummaries[toolUseId] = summary
         }
         threadStore.setPlanDecision(sessionId: key, toolCallId: toolUseId, summary: summary)
+        if sessionStates[key]?.planRelaySessionKey != nil { broadcastMobileConfirmationQueue() }
 
         // Clear the plan-mode pill only when the user accepted — that's the
         // transition out of planning and into implementation. On a reject we stay
@@ -93,8 +124,16 @@ extension AppState {
             reregisterPermissionMode(in: window)
         }
 
-        let autoResolvedIds = await permission.respond(toolUseId: toolUseId, decision: decision)
-        clearAutoResolvedPermissions(autoResolvedIds)
+        // Independent helpers can reuse a tool ID. SDK prompts keep their
+        // original thread key, while Claude hooks use the native session ID.
+        if let request = await permission.pendingPlanRequest(toolUseId: toolUseId),
+           let source = request.sessionId {
+            let current = resolveCurrentSessionId(key)
+            if resolveCurrentSessionId(source) == current || source == resumeSessionId(for: .claudeCode, threadId: current) {
+                let resolved = await permission.respond(to: request, decision: decision)
+                clearResolvedPermissionRequests(resolved)
+            }
+        }
 
         // Fan the plan decision out to hooks (one site → fires once for desktop + mobile).
         switch action {

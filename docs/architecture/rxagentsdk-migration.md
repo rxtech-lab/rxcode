@@ -2,14 +2,14 @@
 
 RxCode delegates reusable agent lifecycle management, downloads, account handling,
 process ownership, and conversation execution to
-[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.0), pinned to **1.11.0**
-(`9677e4d861083ea9599ffe50640e8d76d4c04e03`) in both Swift packages, the app, and the MessageList simulator.
+[RxAgentSDK](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.1), pinned to **1.11.1**
+(`94b4254601362c90ee0d6f8f7417f068540ffaa3`) in both Swift packages, the app, and the MessageList simulator.
 The Linux host links `RxAgentHeadless` and supplies the account environment,
 working directory, isolation policy, and approval decisions for each job.
 
 ## Ownership Boundaries
 
-| RxAgentSDK (`v1.11.0`) owns | RxCode owns |
+| RxAgentSDK (`v1.11.1`) owns | RxCode owns |
 | --- | --- |
 | `RxAgentManagement` & `AgentManagementUI` (profiles, avatars, Live2D, `AgentClientManager`, `AgentClientSettingsView`, install/account/editor sheets) | Projects, worktrees, conversation persistence, and search |
 | Native & ACP discovery, version catalog, staged downloads/updates, and interrupted-install recovery (`AgentRuntimeInstaller`, `AgentVersionCatalog`, `NativeAgentRuntime`, `ACPClientRegistry`, `ACPClientStore`, `AntigravityRuntime`) | `DownloadCenter` presentation and `LegacyAgentConfigImporter` (strict non-secret ACP config migration) |
@@ -25,7 +25,7 @@ working directory, isolation policy, and approval decisions for each job.
    - Feeds Settings (`AgentSettingsTab` embedding `AgentClientSettingsView`), Onboarding (`OnboardingView`), the chat composer (`ChatModelControls` readiness & account sheets), and `SDKBackendFactory`.
    - Account switches bump `accountGenerationByClient` (discarding stale delayed discovery results), invalidate pooled connections, and refresh account-dependent models and rate limits without restarting RxCode.
 2. **Execution seam (`SDKAgentBackend` + `SDKBackendFactory`)**:
-   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.11.0` execution.
+   - Claude Code, ACP/Antigravity, and Codex default to `RxAgentSDK 1.11.1` execution.
    - Each provider can be rolled back independently for subsequent requests without affecting in-flight turns:
      - `UseAgentSDK.claudeCode` (`Bool`)
      - `UseAgentSDK.acp` (`Bool`)

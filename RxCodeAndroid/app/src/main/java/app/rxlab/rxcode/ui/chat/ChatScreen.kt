@@ -227,7 +227,9 @@ fun ChatScreen(
     }
     var minimumThreadLoadElapsed by remember(resolvedId) { mutableStateOf(false) }
     var threadLoadingOverlayVisible by remember(resolvedId) { mutableStateOf(true) }
-    val pendingQuestion = state.pendingQuestions.firstOrNull { it.sessionID == resolvedId }
+    val pendingQuestion = state.pendingQuestions.firstOrNull {
+        state.resolveSessionId(it.sessionID) == resolvedId || it.subagent?.sessionID?.let(state::resolveSessionId) == resolvedId
+    }
 
     val listState = rememberLazyListState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -522,7 +524,9 @@ fun ChatScreen(
             onDismiss = { viewModel.respondToPermission(allow = false, denyReason = "Dismissed") },
         )
     }
-    state.pendingConfirmations.firstOrNull { state.resolveSessionId(it.sessionID) == resolvedId }?.let { confirmation ->
+    state.pendingConfirmations.firstOrNull {
+        state.resolveSessionId(it.sessionID) == resolvedId || it.subagent?.sessionID?.let(state::resolveSessionId) == resolvedId
+    }?.let { confirmation ->
         val confirmationHaptics = rememberHaptics()
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -537,10 +541,11 @@ fun ChatScreen(
                 }
             }
         }
+        val message = listOfNotNull(confirmation.subagent?.let { "From subagent “${it.title}”" }, confirmation.message)
         AlertDialog(
             onDismissRequest = {},
             title = { Text(confirmation.title) },
-            text = confirmation.message?.let { message -> { Text(message) } },
+            text = if (message.isEmpty()) null else { { Text(message.joinToString("\n\n")) } },
             confirmButton = {
                 TextButton(
                     onClick = { respond(true) },

@@ -16,7 +16,8 @@ struct ConversationIndex {
     }
 
     mutating func update(_ id: UUID, run: UUID) {
-        if turns[id]?.last != run { turns[id, default: []].append(run) }
+        // An earlier turn can still receive events while its successor is queued.
+        if turns[id]?.last != run, turns[id]?.contains(run) != true { turns[id, default: []].append(run) }
         touch(id)
     }
 
@@ -58,7 +59,7 @@ struct ConversationIndex {
                 throw RuntimeFailure("Invalid history cursor")
             }
             offset = index
-            if event == last.events.count, !last.phase.active, index + 1 < ids.count {
+            if event == last.events.count, index + 1 < ids.count {
                 // Include the terminal status even if it arrived without another event.
                 // With a single-turn page, advancing requires skipping a fully read turn.
                 if limit == 1 { offset += 1; afterEvent = 0 }

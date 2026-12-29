@@ -22,7 +22,7 @@ let package = Package(
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.13.0"),
         .package(url: "https://github.com/rxtech-lab/RxAttachmentField.git", from: "0.1.0"),
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
-        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.0"),
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.1"),
         .package(url: "https://github.com/SDWebImage/libwebp-Xcode", from: "1.5.0"),
         .package(url: "https://github.com/rxtech-lab/RxMobileBridge.git", from: "0.1.2"),
     ],

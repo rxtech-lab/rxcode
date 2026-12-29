@@ -170,6 +170,9 @@ extension AppState {
             }
         }
         sessionStates[sessionKey]?.memoryProjectID = projectId
+        sessionStates[sessionKey]?.runtimeOrigin = agentProvider == .remote
+            ? RemoteAgentSelection(model).map { .init(machineID: $0.machineID, workspaceID: projectId) }
+            : nil
         let toolRole = agentToolRole(forSession: sessionKey, turnID: streamId)
         if includeIDEMCP {
             let acpID = acpSelectionParts(for: model)?.clientId
@@ -381,7 +384,7 @@ extension AppState {
 
 
             For disposable build, test and scratch files, create `\(path)` only if needed and use it instead of loose /tmp paths. \
-            RxCode can move this folder to Trash after the turn. Keep deliverables and persistent files elsewhere.
+            RxCode can permanently delete this folder after the turn. Keep deliverables and persistent files elsewhere.
             """
         }
         let extensionContext = bridge != nil && extensionDevelopmentWorkspaces[streamId] != nil

@@ -390,6 +390,10 @@ actor MarketplaceService {
         throw IDEToolError.handlerFailed("Full instructions are unavailable for '\(name)'.")
     }
 
+    func installedSkillRecords() throws -> [MarketplacePluginRecord] {
+        try loadConfig().plugins
+    }
+
     private func enabledSkillRecords(for provider: AgentProvider) throws -> [MarketplacePluginRecord] {
         try loadConfig().plugins.filter { $0.isEnabled(for: provider) }
     }

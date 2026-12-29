@@ -2,6 +2,14 @@ import Foundation
 import RuntimeProtocol
 import RxCodeCore
 
+extension PermissionMode {
+    /// Auto is the host default. For other modes the host forwards requests
+    /// to the app, which applies the user's local permission policy.
+    public nonisolated var runtimeOverride: RuntimePermissionMode? {
+        self == .auto ? nil : .ask
+    }
+}
+
 /// Runs one chat message on a paired runtime and follows it until it ends.
 ///
 /// Every run carries the conversation ID, so the runtime itself knows which run
@@ -11,6 +19,7 @@ public final class RemoteAgentTurn {
     public enum Event: Sendable, Equatable {
         case text(String)
         case tool(String)
+        case toolUpdate(RuntimeToolEvent)
     }
 
     typealias Request = @MainActor (RuntimeCommand) async throws -> RuntimeReply
@@ -20,6 +29,7 @@ public final class RemoteAgentTurn {
     private let conversation: UUID
     private let machineName: String
     private let request: Request
+    private let paged: Bool
     private let interval: Duration
     /// How long to keep trying to reach a runtime that stopped responding.
     private let patience: Duration
@@ -30,13 +40,14 @@ public final class RemoteAgentTurn {
         let name = RuntimeDirectory.shared.machines.first { $0.id == selection.machineID }?.name
         self.init(
             selection: selection, project: project, conversation: conversation,
-            machineName: name ?? String(localized: "Remote Runtime", bundle: .module)
+            machineName: name ?? String(localized: "Remote Runtime", bundle: .module),
+            paged: RuntimeDirectory.shared.statuses[selection.machineID]?.allows(.conversationHistory) == true
         ) { try await RemoteAgents.request($0, on: selection.machineID) }
     }
 
     init(
         selection: RemoteAgentSelection, project: UUID, conversation: UUID, machineName: String,
-        interval: Duration = .seconds(1), patience: Duration = .seconds(120), request: @escaping Request
+        paged: Bool = false, interval: Duration = .seconds(1), patience: Duration = .seconds(120), request: @escaping Request
     ) {
         self.selection = selection
         self.project = project
@@ -45,19 +56,23 @@ public final class RemoteAgentTurn {
         self.interval = interval
         self.patience = patience
         self.request = request
+        self.paged = paged
     }
 
     /// Cancelling the calling task interrupts the agent on the runtime.
     public func run(
-        prompt: String, onEvent: (Event) -> Void,
+        prompt: String, permissionMode: PermissionMode = .auto, replacing abandoned: UUID? = nil, onEvent: (Event) -> Void,
         approve: @escaping @MainActor (_ id: UUID, _ detail: String) async -> Bool
     ) async throws {
         guard prompt.utf8.count < 128_000 else {
             throw RuntimeFailure(String(localized: "This message is too long for a remote runtime. Shorten it and try again.", bundle: .module))
         }
+        let previous = try await resumableRun(replacing: abandoned)
         let submission = RuntimeSubmission(
-            workspace: project, parent: try await resumableRun(), provider: selection.client,
-            model: selection.model, prompt: prompt, taskID: conversation)
+            workspace: project, parent: previous?.latest.id, provider: selection.client,
+            model: selection.model, prompt: prompt, taskID: paged ? nil : conversation,
+            conversationID: paged ? previous?.id ?? conversation : nil,
+            permissionMode: permissionMode.runtimeOverride)
         defer { approval?.task.cancel() }
         do {
             // The runtime deduplicates submission IDs, so a lost reply is safe to retry.
@@ -73,25 +88,39 @@ public final class RemoteAgentTurn {
         }
     }
 
-    /// The last run of this conversation, when the selected client can continue it.
-    private func resumableRun() async throws -> UUID? {
-        func latest() async throws -> RuntimeRun? {
-            try await retrying { try await self.request(.runs) }.runs?
-                .filter { $0.submission.taskID == self.conversation }
-                .max { $0.created < $1.created }
+    /// A running turn can belong to any paired device. Only an explicit
+    /// replacement of that exact run is allowed to stop it.
+    private func resumableRun(replacing abandoned: UUID?) async throws -> RuntimeConversation? {
+        func latest() async throws -> RuntimeConversation? {
+            let history = try await retrying {
+                try await RuntimeHistory().refreshed(paged: self.paged, request: self.request)
+            }
+            let candidates = history.summaries.filter {
+                let message = $0.latest.submission
+                return message.workspace == project && message.provider == selection.client
+                    && message.agent == nil && message.delegatedBy == nil
+            }
+            if let explicit = candidates.first(where: { $0.contains(conversation) }) { return explicit }
+            let aliases = candidates.filter { $0.legacyTaskIDs.contains(conversation) }
+            guard aliases.count <= 1 else {
+                throw RuntimeFailure("Several older conversations match. Open the conversation on the runtime.")
+            }
+            return aliases.first
         }
-        guard var last = try await latest() else { return nil }
+        guard let thread = try await latest() else { return nil }
+        let last = thread.latest
         if last.phase.active {
-            // It outlived the app that started it. A new message replaces a running turn, as it does locally.
+            guard abandoned == last.id else {
+                throw RuntimeFailure("A turn is still running on \(machineName). Wait for it or stop it before sending.")
+            }
             do { _ = try await request(.interrupt(last.id)) } catch let error as RuntimeFailure {
-                // It may have finished in the meantime.
-                guard let now = try await latest(), !now.phase.active else { throw error }
-                last = now
+                guard let now = try await latest(), now.latest.id == last.id, !now.latest.phase.active else { throw error }
             }
         }
-        guard last.session != nil, last.submission.workspace == project, last.submission.agent == nil,
-              last.submission.provider == selection.client else { return nil }
-        return last.id
+        guard last.session != nil else {
+            throw RuntimeFailure("This turn has no resumable session. Start a new conversation.")
+        }
+        return thread
     }
 
     private func follow(
@@ -105,7 +134,9 @@ public final class RemoteAgentTurn {
                 seen = event.id
                 switch event.kind {
                 case .text: onEvent(.text(event.text))
-                case .tool: onEvent(.tool(event.text))
+                case .tool:
+                    if let tool = event.tool { onEvent(.toolUpdate(tool)) }
+                    else { onEvent(.tool(event.text)) }
                 case .status, .decision, .changes: break
                 }
             }
@@ -166,8 +197,10 @@ public final class RemoteAgentTurn {
     /// Finds the run by submission, because cancelling can beat the acknowledgement.
     private func stop(_ submission: UUID) {
         let request = request
+        let paged = paged
         Task {
-            guard let run = try? await request(.runs).runs?.first(where: { $0.submission.id == submission }),
+            guard let run = try? await RuntimeHistory().refreshed(paged: paged, request: request)
+                .runs.first(where: { $0.submission.id == submission }),
                   run.phase.active else { return }
             _ = try? await request(.interrupt(run.id))
         }

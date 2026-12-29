@@ -30,8 +30,6 @@ nonisolated struct FlowcyCloudBackend: Sendable {
         }
     }
 
-    func fetchModels() async throws -> [AgentModel] { try await transport.fetchModels() }
-
     /// MCP and background completions never receive workspace authority.
     func reply(model: String?, prompt: String) async throws -> String {
         let request = AgentSendRequest(threadID: AgentThreadID(UUID()), prompt: prompt,
@@ -68,18 +66,18 @@ private actor FlowcyTransport {
         self.token = token
     }
 
-    private func request(_ path: String, body: Data? = nil) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+    private func request(_ path: String, body: Data) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         for refresh in [false, true] {
             try Task.checkCancellation()
             guard let token = await token(refresh) else {
                 throw IDEToolError.handlerFailed("Sign in to Flowcy in Settings to use Cloud Chat.")
             }
             var request = URLRequest(url: baseURL.appendingPathComponent(path), timeoutInterval: 90)
-            request.httpMethod = body == nil ? "GET" : "POST"
+            request.httpMethod = "POST"
             request.httpBody = body
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.setValue(body == nil ? "application/json" : "application/x-ndjson", forHTTPHeaderField: "Accept")
-            if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+            request.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw IDEToolError.handlerFailed("Invalid Flowcy response.") }
             switch http.statusCode {
@@ -92,22 +90,6 @@ private actor FlowcyTransport {
             }
         }
         throw IDEToolError.handlerFailed("Flowcy sign-in expired.")
-    }
-
-    func fetchModels() async throws -> [AgentModel] {
-        nonisolated struct Catalog: Decodable {
-            struct Model: Decodable { let modelId: String; let alias: String }
-            let models: [Model]
-        }
-        let (bytes, _) = try await request("agent/models")
-        var data = Data()
-        for try await byte in bytes {
-            data.append(byte)
-            guard data.count <= 4_000_000 else { throw IDEToolError.handlerFailed("Flowcy model catalog is too large.") }
-        }
-        return try JSONDecoder().decode(Catalog.self, from: data).models.map {
-            AgentModel(provider: .flowcy, id: $0.modelId, displayName: $0.alias)
-        }
     }
 
     private struct ModelStep {

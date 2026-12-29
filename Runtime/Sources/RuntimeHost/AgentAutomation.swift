@@ -56,8 +56,6 @@ extension Runtime.State {
 }
 
 extension Runtime {
-    static let automationAccess: Set<RuntimePermission> = [.agents, .projects, .execute]
-
     func saveAutomation(_ rule: AgentAutomation, owner: String?) throws {
         guard state.agents[rule.agent] != nil,
             !rule.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -77,7 +75,8 @@ extension Runtime {
     /// Only this agent's own runs in the selected workspace can trigger it.
     /// A hook never triggers another hook.
     func enqueueHooks(for run: RuntimeRun) throws {
-        guard let agent = run.submission.agent, run.trigger?.isSchedule != false else { return }
+        guard let agent = run.submission.agent, run.submission.delegatedBy == nil,
+            run.trigger?.isSchedule != false else { return }
         var next = state
         var changed = false
         for (id, entry) in state.automations ?? [:] {
@@ -124,7 +123,7 @@ extension Runtime {
                 }
                 if !runs.values.contains(where: { $0.submission.id == entry.delivery }) {
                     _ = try submit(.init(id: entry.delivery, workspace: rule.workspace, agent: agent.id,
-                        provider: agent.provider, model: agent.model, prompt: prompt), automation: rule)
+                        provider: agent.provider, model: agent.model, prompt: prompt), device: entry.owner, automation: rule)
                 }
                 entry.rule.lastError = nil
             } catch {

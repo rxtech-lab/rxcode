@@ -118,7 +118,8 @@ struct RuntimeVoiceCall: View {
                 let last = timeline.last
                 let submission = RuntimeSubmission(workspace: workspace?.id, agent: agent.id,
                     parent: last?.session == nil ? nil : last?.id, provider: agent.provider,
-                    model: agent.model, prompt: prompt, taskID: last?.submission.taskID)
+                    model: agent.model, prompt: prompt, taskID: last?.submission.taskID,
+                    conversationID: last?.conversationID, permissionMode: last?.submission.permissionMode)
                 let run = try await submit(submission, machine)
                 timeline.append(run)
                 while timeline.last?.phase.active == true && !ended {

@@ -23,9 +23,31 @@ extension Runtime {
         }
         if item.kind == .mcp { try item.prepareServer() }
         else if item.mcpTransport != nil { throw RuntimeFailure("Skills cannot specify an MCP transport.") }
+        guard item.kind == .skill || item.skillBundle == nil else {
+            throw RuntimeFailure("Only skills accept bundles.")
+        }
+        try item.skillBundle?.validate(instructions: item.content)
         var next = state
+        item.previousSkillRevision = nil
+        if var previous = state.resources?[item.id], previous.kind == .skill, item.kind == .skill,
+           previous.provider == item.provider, previous.name == item.name,
+           previous.skillBundle != nil || item.skillBundle != nil {
+            if previous.content == item.content && previous.skillBundle == item.skillBundle {
+                item.previousSkillRevision = previous.previousSkillRevision
+            } else {
+                previous.previousSkillRevision = nil
+                item.previousSkillRevision = try previous.revision()
+                if next.previousSkills == nil { next.previousSkills = [:] }
+                next.previousSkills?[item.id] = previous
+            }
+        } else {
+            next.previousSkills?[item.id] = nil
+        }
         var resources = next.resources ?? [:]
         resources[item.id] = item
+        if item.skillBundle != nil, try JSONEncoder().encode(Array(resources.values)).count > 3_000_000 {
+            throw RuntimeFailure("Remove unused resources before installing another bundle.")
+        }
         next.resources = resources
         try commit(next)
     }
@@ -179,7 +201,7 @@ extension AgentProcess {
         let servers = resources.filter { $0.kind == .mcp }
         guard !servers.isEmpty else { return }
         var config: [String: Any] = [:]
-        var args = process.arguments ?? []
+        var args = arguments
         for server in servers {
             let transport = server.mcpTransport ?? .stdio
             let lines = server.content.components(separatedBy: "\n")
@@ -192,9 +214,9 @@ extension AgentProcess {
                 let prefix = "mcp_servers.\(server.name)"
                 if transport == .stdio {
                     let arguments = String(decoding: try encoder.encode(Array(lines.dropFirst())), as: UTF8.self)
-                    args += ["-c", "\(prefix).command=\(first)", "-c", "\(prefix).args=\(arguments)"]
+                    args += ["\(prefix).command=\(first)", "\(prefix).args=\(arguments)"]
                 } else {
-                    args += ["-c", "\(prefix).url=\(first)"]
+                    args += ["\(prefix).url=\(first)"]
                 }
             case .claude:
                 if transport == .stdio {
@@ -223,11 +245,9 @@ extension AgentProcess {
         switch provider {
         case .claude: args += ["--mcp-config", json]
         case .opencode:
-            var environment = process.environment ?? ProcessInfo.processInfo.environment
             environment["OPENCODE_CONFIG_CONTENT"] = json
-            process.environment = environment
         case .codex, .acp: break
         }
-        process.arguments = args
+        arguments = args
     }
 }

@@ -2,20 +2,48 @@ import RuntimeProtocol
 import SwiftUI
 
 enum AgentPage: String, CaseIterable, Identifiable {
-    case schedules, hooks, history
+    case subagents, memory, schedules, hooks, history
     var id: Self { self }
+
+    func isAvailable(on status: RuntimeStatus?) -> Bool {
+        guard let status else { return false }
+        switch self {
+        case .subagents: return status.allows(.subagents)
+        case .memory:
+            return status.allows(.agents) && (status.allows(.agentMemory) ||
+                (!status.supports(.agentMemory) && status.allows(.agentProfiles) && status.allows(.manageAgents)))
+        case .schedules, .hooks: return status.allows(.agentAutomation)
+        case .history: return status.allows(.conversations)
+        }
+    }
+
     var title: LocalizedStringKey {
         switch self {
-        case .schedules: "Scheduled Tasks"
+        case .subagents: "Subagents"
+        case .memory: "Memory"
+        case .schedules: "Schedules"
         case .hooks: "Hooks"
         case .history: "Run History"
         }
     }
     var symbol: String {
         switch self {
+        case .subagents: "person.2"
+        case .memory: "brain"
         case .schedules: "calendar"
         case .hooks: "bolt"
         case .history: "clock"
+        }
+    }
+
+    func conversations(for agent: UUID, in summaries: [RuntimeConversation]) -> [RuntimeConversation] {
+        summaries.filter { conversation in
+            let run = conversation.latest
+            return switch self {
+            case .subagents: run.submission.delegatedBy == agent
+            case .history: run.submission.delegatedBy == nil && run.submission.agent == agent
+            default: false
+            }
         }
     }
 }
@@ -35,37 +63,62 @@ extension AgentAutomation.Trigger {
     }
 }
 
+typealias RuntimeAgentRequest = @MainActor (RuntimeCommand) async throws -> RuntimeReply
+
 struct RuntimeAgentPage: View {
     @Environment(\.dismiss) private var dismiss
     let machine: ExecutionMachine
     let agent: RuntimeAgent
     let page: AgentPage
+    let directory: RuntimeDirectory
+    let request: RuntimeAgentRequest
     @State private var rules: [AgentAutomation] = []
-    @State private var runs: [RuntimeRun] = []
+    @State private var history = RuntimeHistory()
+    @State private var runRevision = 0
     @State private var folders: [RuntimeWorkspace] = []
     @State private var editing: AgentAutomation?
+    @State private var profiles: [RuntimeAgent] = []
+    @State private var memoryDraft: RuntimeAgent?
+    @State private var assigning = false
     @State private var error: String?
     @State private var loading = false
     @State private var notice: LocalizedStringKey?
     @State private var successes = 0
-    private var status: RuntimeStatus? { RuntimeDirectory.shared.statuses[machine.id] }
-    private var unavailable: String? {
-        if page == .history { return nil }
-        if status?.supports(.agentAutomation) != true { return "This runtime does not support scheduled tasks and hooks." }
-        if status?.allows(.agentAutomation) != true {
-            return "Ask the administrator for Agents, Projects and Execute permissions in Device Access."
-        }
-        return nil
+    private var status: RuntimeStatus? { directory.statuses[machine.id] }
+    private var profile: RuntimeAgent? { profiles.first { $0.id == agent.id } }
+    private var conversations: [RuntimeConversation] {
+        page.conversations(for: agent.id, in: history.summaries)
+    }
+    private var hasActiveAssignment: Bool {
+        page == .subagents && conversations.contains { $0.latest.phase.active }
+    }
+    private var helpers: [RuntimeAgent] {
+        profiles.filter { $0.id != agent.id && status?.installed.contains($0.provider) == true }
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let unavailable {
-                    ContentUnavailableView("Unavailable", systemImage: page.symbol, description: Text(unavailable))
+                if !page.isAvailable(on: status) {
+                    ContentUnavailableView("Unavailable", systemImage: page.symbol,
+                        description: Text("Check this runtime’s version and your permissions in Device Access."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if page == .history {
-                    MachineConversations(machine: machine, runs: runs, agents: [agent], folders: folders)
+                } else if page == .memory {
+                    memory
+                } else if page == .subagents && conversations.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Subagents Yet", systemImage: page.symbol)
+                    } description: {
+                        if helpers.isEmpty {
+                            Text("Create another agent on \(machine.name) with an installed coding client to assign work.")
+                        } else {
+                            Text("Assign a task to another agent on \(machine.name) and follow its progress here.")
+                        }
+                    } actions: { if !helpers.isEmpty { assign.buttonStyle(.glassProminent) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if page == .history || page == .subagents {
+                    MachineConversations(machine: machine, agents: page == .history ? [agent] : profiles,
+                                         folders: folders, summaries: conversations, title: page.title, directory: directory, request: request)
                 } else if rules.isEmpty {
                     ContentUnavailableView {
                         Label(page == .hooks ? "No hooks" : "No scheduled tasks", systemImage: page.symbol)
@@ -93,23 +146,87 @@ struct RuntimeAgentPage: View {
             .navigationTitle(page.title)
             .toolbar {
                 ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } } }
-                if page != .history && !rules.isEmpty { ToolbarItem { add } }
+                if page.isAvailable(on: status) {
+                    if page == .memory, let profile, profile.memory?.isEmpty == false {
+                        ToolbarItem { Button("Edit", systemImage: "pencil") { memoryDraft = profile } }
+                    } else if page == .subagents && !conversations.isEmpty {
+                        ToolbarItem { assign }
+                    } else if !rules.isEmpty { ToolbarItem { add } }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(item: $memoryDraft) { draft in
+                RuntimeMemoryEditor(agent: draft, machine: machine, directory: directory, request: request) { saved in
+                    profiles = [saved]
+                    notice = saved.memory == nil ? "Memory cleared" : "Memory saved"
+                    successes += 1
+                }
+            }
+            .sheet(isPresented: $assigning) {
+                RuntimeAssignmentEditor(machine: machine, owner: agent, helpers: helpers, folders: folders,
+                                        request: request) { run in
+                    // A poll that started before submission can still be in flight.
+                    runRevision += 1
+                    history.accepted(run)
+                    notice = "Task assigned"
+                    successes += 1
+                }
             }
             .sheet(item: $editing) { rule in
                 RuntimeRuleEditor(machine: machine, agent: agent, folders: folders,
-                    creating: !rules.contains { $0.id == rule.id }, rule: rule) { saved in
+                    creating: !rules.contains { $0.id == rule.id }, rule: rule, request: request) { saved in
                     rules.removeAll { $0.id == rule.id }
-                    if let saved { rules.append(saved) }
+                    if let saved {
+                        rules.append(saved)
+                        rules.sort { $0.nextFire < $1.nextFire }
+                    }
                     notice = saved == nil ? "Deleted" : "Saved"
                     successes += 1
                 }
             }
             .task { await load() }
+            .task(id: hasActiveAssignment) {
+                while hasActiveAssignment {
+                    do {
+                        try await Task.sleep(for: .seconds(3))
+                        if !loading && !assigning { try await refreshRuns() }
+                    } catch {
+                        if !Task.isCancelled { self.error = error.localizedDescription }
+                        return
+                    }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: assigning) { $1 }
+            .sensoryFeedback(.selection, trigger: memoryDraft?.id) { $1 != nil }
+            .sensoryFeedback(.selection, trigger: editing?.id) { $1 != nil }
         }
         .runtimeOperation(busy: loading, error: $error)
         .runtimeFeedback(activity: nil, notice: $notice, successes: successes)
         .runtimeSize()
+    }
+
+    @ViewBuilder private var memory: some View {
+        if let profile, let text = profile.memory, !text.isEmpty {
+            ScrollView {
+                MarkdownContentView(text: text)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No Memory Yet", systemImage: page.symbol)
+            } description: {
+                Text("Save facts and preferences that \(agent.name) should remember on \(machine.name).")
+            } actions: {
+                if let profile {
+                    Button("Add Memory", systemImage: "plus") { memoryDraft = profile }.buttonStyle(.glassProminent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var assign: some View {
+        Button("Assign Task", systemImage: "plus") { assigning = true }.disabled(helpers.isEmpty)
     }
 
     private var add: some View {
@@ -120,23 +237,35 @@ struct RuntimeAgentPage: View {
     }
 
     private func load() async {
-        guard unavailable == nil else { return }
+        guard page.isAvailable(on: status) else { return }
         loading = true
         defer { loading = false }
-        let directory = RuntimeDirectory.shared
         do {
-            if status?.allows(.projects) == true {
-                folders = try await directory.request(.workspaces, on: machine).workspaces ?? []
+            if page == .memory || page == .subagents {
+                profiles = try await request(.agents).agents ?? []
+                guard profile != nil else { throw RuntimeFailure("This agent is no longer available.") }
             }
-            if page == .history {
-                let all = try await directory.request(.runs, on: machine).runs ?? []
-                let parents = Set(all.compactMap { $0.submission.parent })
-                runs = all.reversed().filter { $0.submission.agent == agent.id && !parents.contains($0.id) }
+            if page == .memory { return }
+            if status?.allows(.projects) == true {
+                folders = try await request(.workspaces).workspaces ?? []
+            }
+            if page == .history || page == .subagents {
+                try await refreshRuns()
             } else {
-                let all = try await directory.request(.automations(agent.id), on: machine).automations ?? []
-                rules = all.filter { $0.trigger.isSchedule == (page == .schedules) }
+                let all = try await request(.automations(agent.id)).automations ?? []
+                rules = all.filter { $0.agent == agent.id && $0.trigger.isSchedule == (page == .schedules) }
+                    .sorted { $0.nextFire < $1.nextFire }
             }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func refreshRuns() async throws {
+        runRevision += 1
+        let revision = runRevision
+        let snapshot = try await history.refreshed(paged: status?.allows(.conversationHistory) == true, request: request)
+        try Task.checkCancellation()
+        guard revision == runRevision, page.isAvailable(on: status) else { return }
+        history = snapshot
     }
 }
 
@@ -147,6 +276,7 @@ struct RuntimeRuleEditor: View {
     let folders: [RuntimeWorkspace]
     let creating: Bool
     @State var rule: AgentAutomation
+    let request: RuntimeAgentRequest
     let saved: (AgentAutomation?) -> Void
     @State private var busy = false
     @State private var deleting = false
@@ -219,8 +349,7 @@ struct RuntimeRuleEditor: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await RuntimeDirectory.shared.request(
-                    remove ? .removeAutomation(rule.id) : .saveAutomation(rule), on: machine)
+                _ = try await request(remove ? .removeAutomation(rule.id) : .saveAutomation(rule))
                 saved(remove ? nil : rule)
                 dismiss()
             } catch { self.error = error.localizedDescription }

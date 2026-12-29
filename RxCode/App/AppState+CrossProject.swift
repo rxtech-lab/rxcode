@@ -35,6 +35,8 @@ extension AppState {
         // user's dropdown choice (e.g. `.auto`) should still drive the hook policy.
         let registerMode = sessionStates[internalSessionKey]?.permissionMode ?? hookSessionMode ?? permissionMode
         let streamStart = Date()
+        // Old sessions can still report models after a client switches accounts.
+        let clientGenerations = accountGenerationByClient
         let debugLogPrefix = streamDebugLogPrefixes[streamId]
         logger.info("[Stream:UI] starting processStream provider=\(agentProvider.rawValue, privacy: .public) stream=\(streamId) cli=\(cliSessionId ?? "new", privacy: .public) key=\(internalSessionKey, privacy: .public)")
         if let debugLogPrefix {
@@ -595,10 +597,12 @@ extension AppState {
                     broadcastMobileSessionStatus(sessionID: targetSession)
 
                 case .acpModelsDiscovered(let event):
+                    guard clientGenerations[event.clientId] == accountGenerationByClient[event.clientId] else { continue }
                     logger.info("[Stream:UI] event #\(eventCount) .acpModelsDiscovered clientId=\(event.clientId, privacy: .public) configId=\(event.config.configId, privacy: .public) models=\(event.config.options.count) [\(Self.acpModelListDescription(event.config.options), privacy: .public)]")
                     applyDiscoveredACPModels(clientId: event.clientId, config: event.config)
 
                 case .acpThinkingLevelsDiscovered(let clientId, let model, let levels):
+                    guard clientGenerations[clientId] == accountGenerationByClient[clientId] else { continue }
                     recordACPThinkingLevels(levels, clientId: clientId, model: model)
 
                 case .acpSteeringAvailable(let supported):

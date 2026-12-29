@@ -23,20 +23,10 @@ extension RemoteWorkspaceView {
             // task views must not issue requests or present alerts behind the cloud sheet.
             if shouldShowContent {
                 mainContent
-                    .overlay(alignment: .top) {
-                        if showReconnectOverlay {
-                            MobileReconnectOverlay(
-                                desktopName: state.activePairedDesktop?.displayName,
-                                isUnavailable: state.desktopTaskUnavailable,
-                                isRetrying: isRetryingConnection,
-                                onRetry: {
-                                    MobileHaptics.buttonTap()
-                                    Task { await retryConnection() }
-                                }
-                            )
-                            .padding(.top, 6)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                        }
+                    .workspaceReconnect(showReconnectOverlay, name: state.activePairedDesktop?.displayName,
+                                        unavailable: state.desktopTaskUnavailable, retrying: isRetryingConnection) {
+                        MobileHaptics.buttonTap()
+                        Task { await retryConnection() }
                     }
                     .animation(.spring(duration: 0.3), value: showReconnectOverlay)
             }

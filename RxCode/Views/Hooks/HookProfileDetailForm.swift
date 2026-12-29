@@ -297,7 +297,7 @@ struct HookProfileDetailForm: View {
         case .commitPush:
             return "Commit & Push runs after the session is finalized and saved."
         case .clearThreadTemporaryFiles:
-            return "After a successful turn, RxCode automatically moves this thread’s scratch folders and their contents to Trash. Other temporary files stay in place for manual review."
+            return "After a successful turn, RxCode permanently deletes this thread’s scratch folders and everything in them. Other temporary files stay available for manual review."
         case .sendMessage:
             return "Send Message runs after the session is finalized. It fires once per session and resets when you send a new message."
         case .command:
@@ -355,7 +355,7 @@ private struct HookLifecycleDiagram: View {
                 node("Thread saved", icon: "tray.and.arrow.down.fill", role: .neutral)
                 if action == .clearThreadTemporaryFiles {
                     connector("no queued messages or background tasks")
-                    node("Move scratch folders to Trash", icon: "trash", role: .hook)
+                    node("Permanently delete scratch folders", icon: "trash", role: .hook)
                 } else {
                     connector()
                     node("Hook runs", icon: "bolt.fill", role: .hook)

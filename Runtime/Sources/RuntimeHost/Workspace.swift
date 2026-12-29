@@ -120,6 +120,51 @@ enum Workspace {
         return existing
     }
 
+    // Checking a large file's digest must not block the runtime actor.
+    @concurrent static func transfer(_ root: URL, path: String, command: RuntimeCommand) async throws -> RuntimeReply {
+        try files(root, path: path, command: command)
+    }
+
+    private static func revision(_ info: stat) -> String {
+        #if canImport(Glibc)
+            let change = info.st_ctim
+            let modified = info.st_mtim
+        #else
+            let change = info.st_ctimespec
+            let modified = info.st_mtimespec
+        #endif
+        let token = "\(info.st_dev):\(info.st_ino):\(info.st_size):\(change.tv_sec):\(change.tv_nsec):\(modified.tv_sec):\(modified.tv_nsec)"
+        return Data(token.utf8).runtimeDigest
+    }
+
+    private static func transfer(_ file: FileHandle, info: stat, command: RuntimeCommand) throws -> RuntimeReply {
+        let size = Int64(info.st_size)
+        let token = revision(info)
+        let stale = RuntimeFailure("File changed. Reload before downloading.")
+        var reply = RuntimeReply()
+        switch command {
+        case .fileMetadata:
+            let checksum = try RuntimeFileMetadata.digest(of: file, size: size)
+            reply.fileMetadata = .init(size: size, revision: token, sha256: checksum)
+        case .readRange(_, _, let expected, let offset, let count):
+            guard expected == token else { throw stale }
+            guard (1...RuntimeFileMetadata.maximumChunk).contains(count), offset >= 0,
+                  offset < size, Int64(count) <= size - offset else {
+                throw RuntimeFailure("Invalid file range.")
+            }
+            try file.seek(toOffset: UInt64(offset))
+            guard let bytes = try file.read(upToCount: count), bytes.count == count else { throw stale }
+            reply.revision = token
+            reply.data = bytes
+        default: throw RuntimeFailure("Invalid file operation.")
+        }
+        var final = stat()
+        guard fstat(file.fileDescriptor, &final) == 0, final.st_nlink == 1, revision(final) == token else {
+            throw stale
+        }
+        return reply
+    }
+
     // Traverse from an opened directory, refusing symlinks at every level.
     // A concurrent rename cannot redirect the final open or replace to a symlink target.
     static func files(_ root: URL, path: String, command: RuntimeCommand) throws -> RuntimeReply {
@@ -169,11 +214,15 @@ enum Workspace {
             defer { try? file.close() }
             var meta = stat()
             guard fstat(source, &meta) == 0, meta.st_mode & S_IFMT == S_IFREG, meta.st_nlink == 1,
-                meta.st_size <= 2_000_000
-            else { throw invalid }
+                  meta.st_size >= 0 else { throw invalid }
+            switch command {
+            case .fileMetadata, .readRange: return try transfer(file, info: meta, command: command)
+            default: break
+            }
+            guard meta.st_size <= RuntimeFileMetadata.editorLimit else { throw invalid }
             mode = meta.st_mode & 0o777
-            let bytes = try file.read(upToCount: 2_000_001) ?? Data()
-            guard bytes.count <= 2_000_000 else { throw invalid }
+            let bytes = try file.read(upToCount: RuntimeFileMetadata.editorLimit + 1) ?? Data()
+            guard bytes.count <= RuntimeFileMetadata.editorLimit else { throw invalid }
             reply.revision = bytes.runtimeDigest
             reply.data = bytes
         } else if errno != ENOENT {

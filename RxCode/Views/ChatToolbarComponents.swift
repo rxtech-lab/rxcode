@@ -185,7 +185,7 @@ struct AgentModelMenuRows: View {
                     }
                 }
                 if section.provider == .flowcy, appState.isSignedIn {
-                    Button("Reload Flowcy Models") { Task { await appState.refreshFlowcyModels() } }
+                    Button("Reload Flowcy Models") { Task { await appState.refreshFlowcyModels(forceRefresh: true) } }
                         .disabled(appState.flowcyModelRequestID != nil)
                         .help(appState.flowcyModelError ?? "Refresh the model list from Flowcy.")
                 }

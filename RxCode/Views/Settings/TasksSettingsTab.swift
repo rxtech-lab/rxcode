@@ -72,6 +72,7 @@ struct TasksSettingsTab: View {
         }
         .formStyle(.grouped)
         .onAppear {
+            appState.refreshLocalModelCatalogs()
             configured = appState.configuredDefaultTaskAgent()
             autoClassify = appState.autoClassifiesQuickAddedTasks
         }

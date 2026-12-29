@@ -4,6 +4,25 @@ import Testing
 
 @testable import RuntimeHost
 
+@Test func catalogCachesForOneHourAndKeepsLastGoodModelsDuringRetries() {
+    let start = Date(timeIntervalSince1970: 1_000)
+    let models = [RuntimeModel(id: "a", name: "A")]
+    var catalog = ModelCatalog(source: "client")
+    #expect(catalog.needsProbe(at: start))
+    catalog.probe = UUID()
+    #expect(!catalog.needsProbe(at: start))
+    catalog.finish(models, at: start)
+    #expect(!catalog.needsProbe(at: start.addingTimeInterval(3_599)))
+    #expect(catalog.needsProbe(at: start.addingTimeInterval(3_600)))
+    for failure: [RuntimeModel]? in [nil, []] {
+        let now = catalog.expires
+        catalog.finish(failure, at: now)
+        #expect(catalog.models == models)
+        #expect(!catalog.needsProbe(at: now.addingTimeInterval(59)))
+        #expect(catalog.needsProbe(at: now.addingTimeInterval(60)))
+    }
+}
+
 extension Fixture {
     func models(_ provider: RuntimeProvider, _ key: RuntimeIdentity) async throws -> [RuntimeModel] {
         for _ in 0..<200 {
@@ -79,32 +98,40 @@ extension Fixture {
         #"""
         test "$1" = "acp" || exit 2
         echo start >> "$0.log"
+        \#(Fixture.rpcReply)
         read -r init
         echo 'not json'
-        echo '{"id":1,"result":{}}'
+        rpc_reply "$init" '{}'
         read -r session
         echo '{"id":9,"method":"fs/read_text_file","params":{}}'
         read -r refused
         case "$refused" in *32601*) ;; *) exit 3 ;; esac
-        echo '{"id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode","category":"mode","type":"select","options":[{"value":"plan"}]},{"id":"llm","category":"model","type":"select","currentValue":"a/one","options":[{"value":"a/one","name":"One"},{"name":"Group","options":[{"value":"b/two"},{"value":"a/one"},{"value":"--bad"}]}]}]}}'
+        rpc_reply "$session" '{"sessionId":"s","configOptions":[{"id":"mode","category":"mode","type":"select","options":[{"value":"plan"}]},{"id":"llm","category":"model","type":"select","currentValue":"a/one","options":[{"value":"a/one","name":"One"},{"name":"Group","options":[{"value":"b/two"},{"value":"a/one"},{"value":"--bad"}]}]}]}'
         read -r select || exit 0
         echo "$select" >> "$0.log"
         case "$select" in *session*set_config_option*) ;; *) exit 4 ;; esac
-        echo '{"id":3,"result":{}}'
+        rpc_reply "$select" '{}'
         read -r prompt
-        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+        rpc_reply "$prompt" '{"stopReason":"end_turn"}'
         """#)
     let key = RuntimeIdentity()
     let limited = RuntimeIdentity()
     for device in [key, limited] { _ = try await f.runtime.bootstrap(device.id, setup: UUID()) }
     _ = try await f.send(.grant(limited.id, [.status]), from: key)
     #expect(try await f.send(.status, from: limited).status?.models == nil)
+    #expect(try await f.send(.refreshModels(.opencode), from: limited).error != nil)
 
     let expected = [RuntimeModel(id: "a/one", name: "One"), RuntimeModel(id: "b/two", name: "b/two", group: "Group")]
     #expect(try await f.models(.opencode, key) == expected)
     #expect(try await f.models(.opencode, key) == expected)
     let log = f.root.appendingPathComponent("opencode.log")
     #expect(try String(contentsOf: log, encoding: .utf8) == "start\n")
+    let refreshed = try #require(try await f.send(.refreshModels(.opencode), from: key).status)
+    #expect(refreshed.allows(.modelRefresh))
+    #expect(refreshed.models?.first?.loading == true)
+    #expect(refreshed.models?.first?.models == expected)
+    #expect(try await f.models(.opencode, key) == expected)
+    #expect(try String(contentsOf: log, encoding: .utf8) == "start\nstart\n")
 
     let agent = RuntimeAgent(id: UUID(), name: "Test", instructions: "", provider: .opencode, model: "b/two")
     _ = try await f.send(.saveAgent(agent), from: key)
@@ -123,15 +150,16 @@ extension Fixture {
     let file = try f.client(
         "demo",
         """
+        \(Fixture.rpcReply)
         read -r init
-        echo '{"id":1,"result":{}}'
+        rpc_reply "$init" '{}'
         read -r session
-        echo '{"id":2,"error":{"code":-32000,"message":"Sign in"}}'
+        rpc_reply "$session" '{"code":-32000,"message":"Sign in"}' error
         read -r authenticate
         case "$authenticate" in *oauth*) ;; *) exit 3 ;; esac
-        echo '{"id":3,"result":{}}'
+        rpc_reply "$authenticate" '{}'
         read -r session
-        echo '{"id":4,"result":{"sessionId":"s","models":{"availableModels":[{"modelId":"pro","name":"Pro"}]}}}'
+        rpc_reply "$session" '{"sessionId":"s","models":{"availableModels":[{"modelId":"pro","name":"Pro"}]}}'
         read -r end
         """)
     var settings = ClientSettings()
@@ -175,15 +203,16 @@ func antigravityListsAndSelectsEffortVariants(native: Bool) async throws {
         "acp --process-per-session") ;;
         *) exit 2 ;;
         esac
+        \(Fixture.rpcReply)
         read -r init
-        echo '{"id":1,"result":{}}'
+        rpc_reply "$init" '{}'
         read -r session
-        echo '{"id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","category":"model","type":"select","options":[{"value":"neon","name":"Neon"}]}]}}'
+        rpc_reply "$session" '{"sessionId":"s","configOptions":[{"id":"model","category":"model","type":"select","options":[{"value":"neon","name":"Neon"}]}]}'
         read -r select || exit 0
         case "$select" in *\(native ? "set_model" : "set_config_option")*) ;; *) exit 3 ;; esac
-        echo '{"id":3,"result":{}}'
+        rpc_reply "$select" '{}'
         read -r prompt
-        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+        rpc_reply "$prompt" '{"stopReason":"end_turn"}'
         """)
     try await f.registerAntigravity(file)
     let key = RuntimeIdentity()

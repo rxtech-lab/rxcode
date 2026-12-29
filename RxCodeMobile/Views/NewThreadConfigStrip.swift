@@ -73,10 +73,17 @@ struct NewThreadConfigStrip: View {
             .environmentObject(state)
         }
         .sheet(item: $modelPicker) { snapshot in
-            MobileModelPicker(snapshot: snapshot) { model in
+            MobileModelPicker(snapshot: snapshot, sections: modelSections) { model in
                 applyModel(model)
             }
             .mobileSheetPresentation([.large])
+            .task {
+                if let runtime = state.runtimeSession {
+                    await runtime.loadModels()
+                } else {
+                    await state.requestSnapshot(reason: "new_thread_model_picker")
+                }
+            }
         }
         .sheet(isPresented: $showingThinkingLevels) {
             MobileThinkingLevelSheet(levels: reasoningLevels, selected: selectedEffort) { effort in
@@ -192,7 +199,6 @@ struct NewThreadConfigStrip: View {
             MobileHaptics.buttonTap()
             onPresentSettings()
             modelPicker = MobileModelPickerSnapshot(
-                sections: modelSections,
                 selectedProvider: selectedProvider,
                 selectedModelID: selectedModelID,
                 showsRuntimePicker: state.runtimeSession == nil

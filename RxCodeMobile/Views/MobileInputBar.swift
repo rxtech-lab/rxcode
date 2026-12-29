@@ -3,11 +3,8 @@ import RxCodeChatKit
 import SwiftUI
 import UIKit
 
-/// Liquid-glass message composer. Renders a send button while idle and a stop
-/// button while the desktop reports the session as streaming. Sending while
-/// streaming is allowed: the host view buffers the text into a local queue
-/// (mirroring the macOS app) and flushes the next entry when the current turn
-/// completes.
+/// Project chats show turn controls while streaming. Personal agents keep
+/// their messaging layout while a reply is in progress.
 struct MobileInputBar: View {
     @Binding var text: String
     var isStreaming: Bool
@@ -60,7 +57,7 @@ struct MobileInputBar: View {
     /// while streaming — the host enqueues the message instead.
     private var isSendDisabled: Bool { !hasText && !canSendWithoutText }
     private var isPreparingAttachments: Bool { attachmentDraft?.isPreparing == true }
-    private var showsStreamingGlow: Bool { isStreaming && !isAgentConversation }
+    private var showsStreamingControls: Bool { isStreaming && !isAgentConversation }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -82,7 +79,7 @@ struct MobileInputBar: View {
                     isEnabled: cloudMembers == nil && isInputFocused && voiceSession.mode == .idle
                 )
 
-            if isStreaming {
+            if showsStreamingControls {
                 stopButton
                     .transition(.scale.combined(with: .opacity))
             } else if let onResume {
@@ -97,7 +94,7 @@ struct MobileInputBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .mobileKeyboardAvoidanceFallback(isActive: isInputFocused)
-        .animation(.easeInOut(duration: 0.15), value: isStreaming)
+        .animation(.easeInOut(duration: 0.15), value: showsStreamingControls)
         .animation(.spring(duration: 0.35, bounce: 0.15), value: voiceSession.mode)
         .anchorPreference(key: MobileAgentMentionPreference.self, value: .bounds) { bounds in
             agentSuggestions(at: bounds)
@@ -117,7 +114,7 @@ struct MobileInputBar: View {
         .onChange(of: voiceSession.mode) { _, mode in
             if mode != .idle { isInputFocused = false }
         }
-        .onChange(of: showsStreamingGlow, initial: true) { _, newValue in
+        .onChange(of: showsStreamingControls, initial: true) { _, newValue in
             if newValue {
                 startBorderAnimation()
                 startShimmerAnimation()
@@ -229,17 +226,17 @@ struct MobileInputBar: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(showsStreamingGlow ? AnyShapeStyle(animatedBackgroundGradient) : AnyShapeStyle(.clear))
+                .fill(showsStreamingControls ? AnyShapeStyle(animatedBackgroundGradient) : AnyShapeStyle(.clear))
         )
         .glassEffect(in: .rect(cornerRadius: 24))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(animatedBorderGradient, lineWidth: 4)
                 .blur(radius: 8)
-                .opacity(showsStreamingGlow ? 0.6 : 0)
+                .opacity(showsStreamingControls ? 0.6 : 0)
         )
         .shadow(
-            color: showsStreamingGlow
+            color: showsStreamingControls
                 ? gradientColors[Int(borderAnimationProgress * 7) % 8].opacity(0.4)
                 : .clear,
             radius: 12,
@@ -274,7 +271,7 @@ struct MobileInputBar: View {
     private var placeholder: String {
         if attachmentDraft?.hasAttachments == true { return String(localized: "Add a caption or send") }
         if let prompt { return prompt }
-        return isStreaming
+        return showsStreamingControls
             ? String(localized: "Queue a message...")
             : String(localized: "Message…")
     }

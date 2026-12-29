@@ -59,7 +59,7 @@ struct FlowcyNewCloudAgentSheet: View {
                         Text(modelError).font(.caption).foregroundStyle(.secondary)
                         Button("Retry Loading Models") {
                             MobileHaptics.buttonTap()
-                            Task { await loadModels() }
+                            Task { await loadModels(forceRefresh: true) }
                         }
                     }
                 }
@@ -118,11 +118,11 @@ struct FlowcyNewCloudAgentSheet: View {
         .flowcyCloudFeedback(action)
     }
 
-    private func loadModels() async {
+    private func loadModels(forceRefresh: Bool = false) async {
         loadingModels = true
         modelError = nil
         defer { loadingModels = false }
-        do { models = try await agent.cloudModels() }
+        do { models = try await agent.cloudModels(forceRefresh: forceRefresh) }
         catch is CancellationError {}
         catch { modelError = error.localizedDescription }
     }

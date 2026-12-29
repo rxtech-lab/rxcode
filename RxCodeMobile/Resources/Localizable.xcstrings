@@ -159,6 +159,9 @@
         }
       }
     },
+    "%@ Default" : {
+
+    },
     "%@ gets a message in its conversation when a selected event happens. You can also ask it to start or stop following one." : {
 
     },
@@ -1420,6 +1423,9 @@
     "Allow Computer Use" : {
 
     },
+    "Allow Once" : {
+
+    },
     "Allowances for automation and release tools." : {
 
     },
@@ -2338,6 +2344,9 @@
         }
       }
     },
+    "Changes Unavailable" : {
+
+    },
     "Channel" : {
 
     },
@@ -2351,6 +2360,9 @@
 
     },
     "Check your connection and try again." : {
+
+    },
+    "Check your project and conversation access on %@." : {
 
     },
     "Checking account…" : {
@@ -2426,6 +2438,9 @@
           }
         }
       }
+    },
+    "Choose Model" : {
+
     },
     "Choose one" : {
       "localizations" : {
@@ -2797,6 +2812,9 @@
           }
         }
       }
+    },
+    "Coding Agent" : {
+
     },
     "Coding plan" : {
 
@@ -3326,6 +3344,12 @@
       }
     },
     "Conversation" : {
+
+    },
+    "Conversation changed." : {
+
+    },
+    "Conversation unavailable." : {
 
     },
     "Copied" : {
@@ -6904,6 +6928,9 @@
         }
       }
     },
+    "Install %@ on this runtime to continue." : {
+
+    },
     "Install a coding client on %@ before starting a thread." : {
 
     },
@@ -7135,6 +7162,9 @@
 
     },
     "Keep Editing" : {
+
+    },
+    "Keep Working" : {
 
     },
     "Key" : {
@@ -7455,6 +7485,9 @@
       }
     },
     "Loading messages from Mac…" : {
+
+    },
+    "Loading models" : {
 
     },
     "Loading models from %@…" : {
@@ -10852,6 +10885,9 @@
     "Recent Runs" : {
 
     },
+    "Reconnecting" : {
+
+    },
     "Reconnecting in %llds" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -11530,6 +11566,9 @@
     "Retry Loading Models" : {
 
     },
+    "Retry Message" : {
+
+    },
     "Retry portrait for %@" : {
 
     },
@@ -11675,6 +11714,9 @@
           }
         }
       }
+    },
+    "Run As" : {
+
     },
     "Run on First Available Mac" : {
 
@@ -11832,6 +11874,9 @@
 
     },
     "Runtime" : {
+
+    },
+    "Runtime Request Failed" : {
 
     },
     "Runtime Unavailable" : {
@@ -12660,7 +12705,7 @@
     "Send this assignment again?" : {
 
     },
-    "Sending to your Mac…" : {
+    "Sending decision…" : {
 
     },
     "Sending…" : {
@@ -13268,6 +13313,9 @@
           }
         }
       }
+    },
+    "Start a new thread to continue. The agent didn’t return a session." : {
+
     },
     "Start a thread from Projects." : {
 
@@ -14169,6 +14217,9 @@
     "The session on %@ hasn't started yet. Try again in a moment." : {
 
     },
+    "The turn changed. Review the queued messages in your draft before sending." : {
+
+    },
     "The workflow runs on the latest commit of this branch." : {
 
     },
@@ -14360,6 +14411,9 @@
         }
       }
     },
+    "This permission request is unavailable." : {
+
+    },
     "this project" : {
       "localizations" : {
         "en" : {
@@ -14432,6 +14486,9 @@
           }
         }
       }
+    },
+    "This queued message can no longer be edited." : {
+
     },
     "This relationship will be removed from the graph." : {
 
@@ -15701,6 +15758,9 @@
     "Waiting for a Tab" : {
 
     },
+    "Waiting for an authorized device to respond." : {
+
+    },
     "Waiting for Host Sync" : {
 
     },
@@ -15909,6 +15969,9 @@
           }
         }
       }
+    },
+    "Workspace Changes" : {
+
     },
     "Workspace Default follows Settings → Tasks on your Mac. Follow Agent uses the current conversation model. Changes apply only to new subagents." : {
 

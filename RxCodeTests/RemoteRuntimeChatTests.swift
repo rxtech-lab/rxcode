@@ -48,6 +48,25 @@ final class RemoteRuntimeChatTests: XCTestCase {
         XCTAssertFalse(appState.availableAgentModelSections(includeFlowcy: true).contains { $0.provider == .remote })
     }
 
+    func testRemoteReplyKeepsItsOriginalFileLocationWhenTheHostChanges() async throws {
+        let project = UUID()
+        let key = UUID().uuidString
+        appState.updateState(key) { $0.messages = [ChatMessage(role: .user, content: "Review the build.")] }
+        func reply(on machine: String) async throws -> ChatMessage {
+            _ = await appState.resolveStreamPreflight(
+                streamId: UUID(), prompt: "Review the build.", cwd: "/fixture", cliSessionId: nil,
+                sessionKey: key, agentProvider: .remote, model: "\(machine)::codex::", effort: nil,
+                permissionMode: .default, registerMode: .default, projectId: project,
+                includeIDEMCP: false, streamStart: .now)
+            var state = try XCTUnwrap(appState.sessionStates[key])
+            return state.makeStreamingAssistantMessage(content: "[Build](build.log)")
+        }
+        let first = try await reply(on: "first")
+        let second = try await reply(on: "second")
+        XCTAssertEqual(first.runtimeOrigin, .init(machineID: "first", workspaceID: project))
+        XCTAssertEqual(second.runtimeOrigin, .init(machineID: "second", workspaceID: project))
+    }
+
     func testReportsAnUnpairedRuntimeAndKeepsTheConversationID() async {
         let id = UUID().uuidString
         var request = BackendSendRequest(

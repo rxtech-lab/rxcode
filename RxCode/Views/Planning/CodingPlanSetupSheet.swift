@@ -27,6 +27,7 @@ struct PlanModelPicker: View {
         }
         .pickerStyle(.menu)
         .accessibilityLabel(title)
+        .onAppear { appState.refreshLocalModelCatalogs() }
     }
 }
 

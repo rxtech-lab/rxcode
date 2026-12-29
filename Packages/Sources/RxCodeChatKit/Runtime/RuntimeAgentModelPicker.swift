@@ -5,13 +5,9 @@ import SwiftUI
 extension AgentRuntimeSelection {
     func modelSections(fallback: [AgentModelSection]) -> [AgentModelSection] {
         guard let machine, let status else { return [] }
-        func native(_ provider: AgentProvider, _ ids: [String]) -> [AgentModel] {
-            let models = fallback.filter { $0.provider == provider }.flatMap(\.models)
-            return models.isEmpty ? ids.map { AgentModel(provider: provider, id: $0, displayName: $0) } : models
-        }
         return RemoteAgents.sections(on: machine, status: status,
-            codex: native(.codex, BuiltInModelIDs.fallbackCodexModels),
-            claude: native(.claudeCode, BuiltInModelIDs.availableModels))
+            codex: fallback.filter { $0.provider == .codex }.flatMap(\.models),
+            claude: fallback.filter { $0.provider == .claudeCode }.flatMap(\.models))
     }
 
     var modelKey: String {
@@ -33,7 +29,7 @@ extension AgentRuntimeSelection {
 public struct RuntimeAgentModelPicker: View {
     @Bindable private var selection: AgentRuntimeSelection
     private let sections: [AgentModelSection]
-    @State private var reload = 0
+    @State private var retrying = false
     @State private var error: String?
 
     public init(selection: AgentRuntimeSelection, sections: [AgentModelSection]) {
@@ -51,27 +47,22 @@ public struct RuntimeAgentModelPicker: View {
             AgentModelPicker(title: "Agent model", selection: $selection.modelKey, sections: choices,
                 missingLabel: selection.model.isEmpty ? client : "\(client) · \(selection.model)") { EmptyView() }
                 .accessibilityIdentifier("agent-model")
-                .task(id: "\(selection.machineID ?? ""):\(reload)") {
-                    error = nil
-                    do {
-                        // A cached status may have been read before sign-in or installation.
-                        if machine.relay != nil || machine.direct != nil {
-                            try await selection.directory.refresh(machine)
-                        }
-                        try Task.checkCancellation()
-                        try await RemoteAgents.loadModels(on: machine, directory: selection.directory)
-                    } catch {
-                        if !Task.isCancelled { self.error = error.localizedDescription }
-                    }
-                }
-            if loading {
+                .task(id: machine.id) { await load(machine) }
+            if loading || retrying {
                 ProgressView("Loading models…").controlSize(.small)
             }
             if let error {
                 Text(error).foregroundStyle(.secondary)
             }
-            if !loading && (error != nil || catalog?.models.isEmpty != false) {
-                Button("Reload Models", systemImage: "arrow.clockwise") { reload += 1 }
+            if !loading && !retrying && (error != nil || catalog?.models.isEmpty != false) {
+                Button("Reload Models", systemImage: "arrow.clockwise") {
+                    Task {
+                        retrying = true
+                        defer { retrying = false }
+                        await load(machine, reloading: selection.provider)
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: retrying) { $1 }
             }
             DisclosureGroup("Custom model ID") {
                 TextField(client, text: $selection.model, prompt: Text("Client default"))
@@ -79,6 +70,15 @@ public struct RuntimeAgentModelPicker: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
             }
+        }
+    }
+
+    private func load(_ machine: ExecutionMachine, reloading provider: RuntimeProvider? = nil) async {
+        error = nil
+        do {
+            try await RemoteAgents.loadModels(on: machine, directory: selection.directory, reloading: provider)
+        } catch {
+            if !Task.isCancelled, selection.machineID == machine.id { self.error = error.localizedDescription }
         }
     }
 }

@@ -77,6 +77,9 @@ extension AppState {
             guard let fromHex = notification.userInfo?["from"] as? String else { return }
             let activeSessionID = notification.userInfo?["activeSessionID"] as? String
             Task { @MainActor [weak self] in
+                if self?.isSignedIn == true { await self?.refreshFlowcyModels() }
+            }
+            Task { @MainActor [weak self] in
                 await self?.sendMobileSnapshot(toHex: fromHex, activeSessionID: activeSessionID)
             }
         }
@@ -550,6 +553,7 @@ extension AppState {
             _ = reasoningLevelsByProvider
             _ = codexLevelsByModel
             _ = acpThinkingLevelsByClient
+            _ = claudeEffortsByModel
             _ = claudeModels
             _ = codexModels
             _ = acpClients

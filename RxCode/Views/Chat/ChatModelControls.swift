@@ -1,4 +1,5 @@
 import AgentManagementUI
+import RxAuthSwift
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -99,11 +100,14 @@ struct ChatModelControls: View {
                     )
                 }
             }
+            .task { appState.refreshLocalModelCatalogs() }
+            .task(id: appState.rxUser?.id) {
+                if appState.isSignedIn { await appState.refreshFlowcyModels() }
+            }
             .task {
                 checkingMachines = true
-                await RemoteAgents.refresh()
-                checkingMachines = false
                 await RemoteAgents.loadModels()
+                checkingMachines = false
             }
         }
         .agentSettingsSheets(sheet: $accountSheet, onMessage: { _ in }, onError: { accountError = $0 })
@@ -136,9 +140,7 @@ struct ChatModelControls: View {
     }
 
     private func modelList(provider: AgentProvider, model: String, canGoBack: Bool) -> some View {
-        let sections = appState.availableAgentModelSections(in: windowState).map {
-            AgentModelSection(id: $0.id, title: $0.title, provider: $0.provider, iconURL: $0.iconURL, models: $0.models)
-        }
+        let sections = appState.availableAgentModelSections(in: windowState)
         return ComposerModelList(
             sections: sections, remote: machines.first { $0.id == machine }, refreshing: checkingMachines,
             selectedKey: AgentModel.key(for: model, provider: provider),
@@ -321,7 +323,7 @@ struct ComposerModelList: View {
                             }
                             if section.provider == .flowcy, appState.isSignedIn {
                                 Button("Reload Flowcy Models", systemImage: "arrow.clockwise") {
-                                    Task { await appState.refreshFlowcyModels() }
+                                    Task { await appState.refreshFlowcyModels(forceRefresh: true) }
                                 }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.plain)

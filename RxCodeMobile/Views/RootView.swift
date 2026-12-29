@@ -1,4 +1,5 @@
 import os.log
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
@@ -566,7 +567,7 @@ struct RemoteWorkspaceView: View {
         Group {
             if let runtime = state.runtimeSession {
                 if let id = UUID(uuidString: sessionID) {
-                    PairedRuntimeChat(session: runtime, runID: id)
+                    MobileRuntimeChatDestination(session: runtime, runID: id)
                 } else {
                     ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -631,6 +632,13 @@ struct RemoteWorkspaceView: View {
     func consumePendingDeepLink() {
         guard let link = state.pendingDeepLink else { return }
         state.pendingDeepLink = nil
+        if let session = state.runtimeSession {
+            guard let id = UUID(uuidString: link.sessionID), let conversation = session.projectConversation(for: id),
+                  let project = conversation.latest.submission.workspace,
+                  link.projectID == nil || link.projectID == project else { return }
+            navigate(toSession: conversation.id.uuidString, projectID: project)
+            return
+        }
         navigate(toSession: state.resolveSessionID(link.sessionID), projectID: link.projectID)
     }
 
@@ -678,15 +686,16 @@ struct RemoteWorkspaceCloseToolbar: ToolbarContent {
     /// Pushed screens keep the button on open Duo and iPad, where the workspace
     /// has room for it. Compact iPhones close from the root of each tab.
     var regularWidthOnly = false
+    @Environment(\.workspaceReconnecting) private var reconnecting
     @Environment(\.closeRemoteWorkspace) private var closeRemoteWorkspace
     @Environment(\.horizontalSizeClass) private var sizeClass
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.viewMacScreen) private var viewMacScreen
 
     var body: some ToolbarContent {
-        if let closeRemoteWorkspace, !regularWidthOnly || sizeClass != .compact {
+        if let closeRemoteWorkspace, !regularWidthOnly || sizeClass != .compact || reconnecting {
             ToolbarItem(placement: .topBarTrailing) {
-                if state.isPaired, let viewMacScreen {
+                if !reconnecting, state.isPaired, let viewMacScreen {
                     Menu {
                         Section(state.activePairedDesktop?.displayName ?? "Mac") {
                             Button("View Mac Screen", systemImage: "rectangle.on.rectangle") {

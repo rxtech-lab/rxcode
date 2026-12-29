@@ -19,7 +19,6 @@ struct MobileTaskRunDeviceSheet: View {
     }
 
     @State private var selectedID: String?
-    @State private var modelSections: [AgentModelSection] = []
     @State private var selectedModel: AgentModel?
     @State private var selectedEffort: String?
     @State private var loadedDesktopID: String?
@@ -33,6 +32,30 @@ struct MobileTaskRunDeviceSheet: View {
     }
 
     private var isWorking: Bool { progressMessage != nil }
+
+    private var hasLoadedDesktop: Bool {
+        guard let selectedID else { return false }
+        return loadedDesktopID == selectedID && state.activePairedDesktop?.id == selectedID
+    }
+
+    /// Follow model discoveries arriving after the initial settings snapshot.
+    /// Preserve a task's assignment while its provider is still loading.
+    private var modelSections: [AgentModelSection] {
+        guard hasLoadedDesktop else { return [] }
+        var sections = state.taskModelSections
+        if let model = selectedModel, !sections.lazy.flatMap(\.models).contains(where: { $0.key == model.key }) {
+            sections.append(AgentModelSection(
+                id: "assigned-model", title: model.provider.displayNameText,
+                provider: model.provider, models: [model]
+            ))
+        }
+        return sections
+    }
+
+    private var selectedModelName: String {
+        modelSections.lazy.flatMap(\.models).first { $0.key == selectedModel?.key }?.displayName
+            ?? String(localized: "Choose a Model")
+    }
 
     var body: some View {
         List {
@@ -59,29 +82,29 @@ struct MobileTaskRunDeviceSheet: View {
                     MobileHaptics.buttonTap()
                     if enabled { showingPlanSetup = true } else { planAgent.planMode = false }
                 }))
-                .disabled(loadedDesktopID == nil)
+                .disabled(!hasLoadedDesktop)
                 if planAgent.planMode {
                     Button("Configure Planner and Reviewers…") {
                         MobileHaptics.buttonTap()
                         showingPlanSetup = true
                     }
-                    .disabled(loadedDesktopID == nil)
+                    .disabled(!hasLoadedDesktop)
                 } else {
                     NavigationLink {
                         modelPicker
                     } label: {
-                        LabeledContent("Model", value: selectedModel?.displayName ?? String(localized: "Choose a Model"))
+                        LabeledContent("Model", value: selectedModelName)
                     }
-                    .disabled(loadedDesktopID != selectedID)
+                    .disabled(!hasLoadedDesktop)
                     .accessibilityIdentifier("task-run-model-picker")
-                    if let model = selectedModel, loadedDesktopID == selectedID {
+                    if let model = selectedModel, hasLoadedDesktop {
                         MobileTaskThinkingLevelRow(provider: model.provider, model: model.id, effort: selectedEffort) { effort in
                             selectedEffort = effort
                             MobileModelPreferences.remember(provider: model.provider, model: model.id, effort: effort)
                         }
                     }
                 }
-                if loadedDesktopID == nil, !isWorking {
+                if !hasLoadedDesktop, !isWorking {
                     Button("Reload Models") {
                         MobileHaptics.buttonTap()
                         Task { await loadModels() }
@@ -113,7 +136,7 @@ struct MobileTaskRunDeviceSheet: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Run") { run() }
-                    .disabled(selectedDesktop == nil || (planAgent.planMode ? !planAgent.hasPlanParticipants : selectedModel == nil) || loadedDesktopID != selectedID)
+                    .disabled(selectedDesktop == nil || !hasLoadedDesktop || (planAgent.planMode ? !planAgent.hasPlanParticipants : selectedModel == nil))
                     .accessibilityIdentifier("task-run-device-confirm")
             }
         }
@@ -130,7 +153,12 @@ struct MobileTaskRunDeviceSheet: View {
             if selectedID == nil { selectedID = state.defaultRunDesktop()?.id }
         }
         .task(id: selectedID) {
+            // Switching Macs already requests a fresh snapshot.
+            let refresh = !hasLoadedDesktop && selectedID == state.activePairedDesktop?.id
             await loadModels()
+            if refresh, hasLoadedDesktop, !Task.isCancelled {
+                await state.requestSnapshot(reason: "task_run_model_picker")
+            }
         }
         .sheet(isPresented: $showingPlanSetup) {
             MobileDebateSetup(projectID: request.task.projectId, agent: runAgent, action: .configure {
@@ -230,9 +258,8 @@ struct MobileTaskRunDeviceSheet: View {
     /// the chosen Mac has delivered its own settings snapshot.
     private func loadModels() async {
         // Keep the choice when returning from the model selection page.
-        if let selectedID, loadedDesktopID == selectedID { return }
+        if hasLoadedDesktop { return }
         loadedDesktopID = nil
-        modelSections = []
         selectedModel = nil
         selectedEffort = nil
         guard let desktop = selectedDesktop else { return }
@@ -244,8 +271,7 @@ struct MobileTaskRunDeviceSheet: View {
             guard state.activePairedDesktop?.id == desktop.id, let settings = state.desktopSettings else {
                 throw AutopilotRemoteError.server(String(localized: "This Mac hasn't shared its models yet. Reconnect and try again."))
             }
-            modelSections = state.taskModelSections
-            let models = modelSections.flatMap(\.models)
+            let models = state.taskModelSections.flatMap(\.models)
             var agent = planAgent
             if !agent.isAssigned, let remembered = MobileModelPreferences.selection(in: settings),
                models.contains(where: { $0.provider == remembered.provider && $0.id == remembered.model }) {
@@ -256,16 +282,8 @@ struct MobileTaskRunDeviceSheet: View {
             let modelID = agent.model.flatMap { $0.isEmpty ? nil : $0 }
                 ?? (provider == settings.selectedAgentProvider ? settings.selectedModel : nil)
             if let modelID, !modelID.isEmpty {
-                // Preserve the assignment even while a dynamic catalogue is incomplete.
-                let model = models.first { $0.provider == provider && $0.id == modelID }
+                selectedModel = models.first { $0.provider == provider && $0.id == modelID }
                     ?? AgentModel(provider: provider, id: modelID, displayName: modelID)
-                selectedModel = model
-                if !models.contains(where: { $0.key == model.key }) {
-                    modelSections.append(AgentModelSection(
-                        id: "assigned-model", title: provider.displayNameText,
-                        provider: provider, models: [model]
-                    ))
-                }
             } else {
                 selectedModel = models.first { $0.provider == provider }
             }
@@ -289,7 +307,7 @@ struct MobileTaskRunDeviceSheet: View {
     }
 
     private func run() {
-        guard let desktop = selectedDesktop, loadedDesktopID == desktop.id else { return }
+        guard let desktop = selectedDesktop, hasLoadedDesktop else { return }
         MobileHaptics.buttonTap()
         progressMessage = String(localized: "Starting on \(desktop.displayName)…")
         Task {

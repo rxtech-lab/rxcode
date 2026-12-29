@@ -263,7 +263,7 @@ private struct MobileAvatarStudio: View {
         Form {
             Picker("Designer", selection: $designerKey) {
                 Text("Mac Default").tag("")
-                ForEach(state.desktopSettings?.modelSections ?? []) { section in
+                ForEach(state.desktopSettings?.pickerSections ?? []) { section in
                     if section.provider != .flowcy {
                         Section(section.title) {
                             ForEach(section.models, id: \.key) { model in

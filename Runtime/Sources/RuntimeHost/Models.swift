@@ -254,22 +254,41 @@ private struct ModelConnection {
 }
 
 struct ModelCatalog {
+    static let timeToLive: TimeInterval = 60 * 60
     /// The client version and account these models belong to.
     let source: String
     var models: [RuntimeModel] = []
     var expires = Date.distantPast
     var probe: UUID?
+
+    func needsProbe(at now: Date) -> Bool {
+        probe == nil && now >= expires
+    }
+
+    mutating func finish(_ result: [RuntimeModel]?, at now: Date = .now) {
+        probe = nil
+        // Transient sign-in, container and empty responses must not erase a
+        // working catalog or suppress retries for a full hour.
+        guard let result, !result.isEmpty else {
+            expires = now.addingTimeInterval(60)
+            return
+        }
+        models = result
+        expires = now.addingTimeInterval(Self.timeToLive)
+    }
 }
 
 extension Runtime {
     /// Returns what is known now. With `refresh`, missing or old lists load in the
     /// background and clients follow them through the runtime status.
     func modelCatalogs(_ clients: [RuntimeClient], refresh: Bool) -> [RuntimeModelCatalog] {
-        clients.map { client in
-            let source = [client.active?.uuidString, client.version, client.path].map { $0 ?? "" }
+        let installed = Set(clients.map(\.id))
+        catalogs = catalogs.filter { installed.contains($0.key) }
+        return clients.map { client in
+            let source = [client.active?.uuidString, client.version, client.path, String(client.configured)].map { $0 ?? "" }
                 .joined(separator: "\n")
             if catalogs[client.id]?.source != source { catalogs[client.id] = ModelCatalog(source: source) }
-            if refresh, !removing(client.id), let catalog = catalogs[client.id], catalog.probe == nil, catalog.expires < .now {
+            if refresh, !removing(client.id), catalogs[client.id]?.needsProbe(at: .now) == true {
                 loadModels(client)
             }
             let catalog = catalogs[client.id]
@@ -286,7 +305,10 @@ extension Runtime {
         let directory = root.appendingPathComponent("model-probes/\(provider.rawValue)/\(account)", isDirectory: true)
         guard let environment = try? environment(provider, client.active),
             (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
-        else { return }
+        else {
+            catalogs[provider]?.finish(nil)
+            return
+        }
         let executable = URL(fileURLWithPath: client.path)
         let isolated = isolation.enabled
         let program = program(executable)
@@ -307,8 +329,7 @@ extension Runtime {
                         key: "models-" + provider.rawValue, programs: [program.mount])
                 else {
                     guard catalogs[provider]?.probe == id else { return }
-                    catalogs[provider]?.probe = nil
-                    catalogs[provider]?.expires = .now.addingTimeInterval(60)
+                    catalogs[provider]?.finish(nil)
                     return
                 }
                 probe.container = container
@@ -318,9 +339,7 @@ extension Runtime {
                 DispatchQueue.global(qos: .utility).async { [probe] in done.resume(returning: probe.run()) }
             }
             guard catalogs[provider]?.probe == id else { return }
-            catalogs[provider]?.probe = nil
-            catalogs[provider]?.expires = .now.addingTimeInterval(models?.isEmpty == false ? 600 : 60)
-            if let models { catalogs[provider]?.models = models }
+            catalogs[provider]?.finish(models)
         }
     }
 }

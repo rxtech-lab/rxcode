@@ -72,6 +72,17 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var isCompactBoundary: Bool
     /// Projects explicitly referenced by `@` mention in this message.
     public var referencedProjectIDs: [UUID]?
+    /// Keep Linux paths bound to the turn's original machine and project
+    /// even when the next turn uses a different model or host.
+    public struct RuntimeOrigin: Codable, Equatable, Sendable {
+        public let machineID: String
+        public let workspaceID: UUID
+        public init(machineID: String, workspaceID: UUID) {
+            self.machineID = machineID
+            self.workspaceID = workspaceID
+        }
+    }
+    public var runtimeOrigin: RuntimeOrigin?
 
     public init(
         id: UUID = UUID(),
@@ -115,7 +126,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, isStreaming, isResponseComplete, timestamp, attachmentPaths, duration, isError, isCompactBoundary
         case agentHasRead, agentReadAt, referencedProjectIDs, agentPhoto, deletedAgentBubbles, isBrowserScreenshot
-        case content, toolCalls
+        case content, toolCalls, runtimeOrigin
     }
 
     public init(from decoder: Decoder) throws {
@@ -124,6 +135,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         agentHasRead = try container.decodeIfPresent(Bool.self, forKey: .agentHasRead)
         agentReadAt = try container.decodeIfPresent(Date.self, forKey: .agentReadAt)
         referencedProjectIDs = try container.decodeIfPresent([UUID].self, forKey: .referencedProjectIDs)
+        runtimeOrigin = try container.decodeIfPresent(RuntimeOrigin.self, forKey: .runtimeOrigin)
         id = try container.decode(UUID.self, forKey: .id)
         role = try container.decode(Role.self, forKey: .role)
         isStreaming = try container.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
@@ -159,6 +171,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         try container.encodeIfPresent(agentHasRead, forKey: .agentHasRead)
         try container.encodeIfPresent(agentReadAt, forKey: .agentReadAt)
         try container.encodeIfPresent(referencedProjectIDs, forKey: .referencedProjectIDs)
+        try container.encodeIfPresent(runtimeOrigin, forKey: .runtimeOrigin)
         try container.encode(id, forKey: .id)
         try container.encode(role, forKey: .role)
         try container.encode(blocks, forKey: .blocks)

@@ -13,15 +13,22 @@ let crypto: [Target.Dependency] = []
 
 let package = Package(
     name: "RxCodeRuntime",
-    platforms: [.macOS(.v15), .iOS(.v18)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [
+        .library(name: "RxCodeRuntimeCore", targets: ["RxCodeRuntimeCore"]),
         .library(name: "RuntimeProtocol", targets: ["RuntimeProtocol"]),
         .executable(name: "rxcode", targets: ["rxcode"])
     ],
-    dependencies: dependencies,
+    dependencies: dependencies + [
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.0")
+    ],
     targets: [
         .target(name: "RuntimeProtocol", dependencies: crypto),
-        .target(name: "RuntimeHost", dependencies: ["RuntimeProtocol"]),
+        .target(name: "RxCodeRuntimeCore", dependencies: ["RuntimeProtocol"]),
+        .target(name: "RuntimeHost", dependencies: [
+            "RuntimeProtocol", "RxCodeRuntimeCore",
+            .product(name: "RxAgentHeadless", package: "RxAgentSDK"),
+        ]),
         .executableTarget(name: "rxcode", dependencies: ["RuntimeHost"]),
         .testTarget(name: "RuntimeTests", dependencies: ["RuntimeHost"])
     ]

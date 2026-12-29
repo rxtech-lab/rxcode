@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
@@ -10,6 +11,8 @@ struct ProjectChatsList: View {
     private static let defaultVisibleThreadCount = 5
 
     let project: Project
+    let remoteThreads: [DesktopRuntimeThread]
+    let onOpenRuntime: (RuntimeSidebarDestination) -> Void
     let onSelectSession: (String) -> Void
     let onRenameSession: (ChatSession) -> Void
     let onArchiveSession: (ChatSession) -> Void
@@ -32,10 +35,10 @@ struct ProjectChatsList: View {
 
     /// Build once per body evaluation. Row closures capture this immutable
     /// snapshot instead of filtering and grouping the full history per row.
-    private func historySnapshot() -> HistorySnapshot {
+    private func historySnapshot(_ history: DesktopProjectHistory) -> HistorySnapshot {
         let filterStart = DispatchTime.now().uptimeNanoseconds
         let allSessions = HistoryListView.filteredSummaries(
-            from: appState.allSessionSummaries,
+            from: history.summaries,
             projectId: project.id,
             showArchived: false
         )
@@ -80,7 +83,9 @@ struct ProjectChatsList: View {
 
     var body: some View {
         let _ = performance.record("list-body", project: project.id)
-        let snapshot = historySnapshot()
+        let history = DesktopProjectHistory(project: project.id, local: appState.allSessionSummaries,
+                                           nativeIDs: appState.remoteConversationIDs, threads: remoteThreads)
+        let snapshot = historySnapshot(history)
         let visibleCount = min(snapshot.sessions.count, snapshot.collapsedVisibleCount + additionalVisibleThreadCount)
         let visibleSessions = Array(snapshot.sessions.prefix(visibleCount))
         let hiddenThreadCount = snapshot.sessions.count - visibleCount
@@ -94,7 +99,7 @@ struct ProjectChatsList: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ForEach(visibleSessions) { summary in
-                    threadGroup(for: summary, childrenByParent: snapshot.childrenByParent)
+                    threadGroup(for: summary, childrenByParent: snapshot.childrenByParent, history: history)
                         .transition(.asymmetric(
                             insertion: .move(edge: .top).combined(with: .opacity),
                             removal: .move(edge: .top).combined(with: .opacity)
@@ -134,7 +139,8 @@ struct ProjectChatsList: View {
         }
     }
 
-    private func threadGroup(for root: ChatSession.Summary, childrenByParent: [String: [ChatSession.Summary]]) -> some View {
+    private func threadGroup(for root: ChatSession.Summary, childrenByParent: [String: [ChatSession.Summary]],
+                             history: DesktopProjectHistory) -> some View {
         var rows: [(item: ChildDisplayItem, depth: Int)] = []
         func append(_ item: ChildDisplayItem, depth: Int) {
             rows.append((item, depth))
@@ -145,10 +151,19 @@ struct ProjectChatsList: View {
         append(ChildDisplayItem(summary: root, titleOverride: nil, showLabelChip: true), depth: 0)
         return ForEach(rows, id: \.item.summary.id) { row in
             let item = row.item
-            chatRow(for: item.summary, indentLevel: row.depth, titleOverride: item.titleOverride,
-                    showLabelChip: item.showLabelChip,
-                    reviewDisclosure: disclosure(for: item.summary, children: childrenByParent[item.summary.id] ?? []))
+            let remote = history.remote[item.summary.id]
+            if let remote, history.remoteOnly.contains(item.summary.id) {
+                RuntimeSidebarThreadRow(thread: remote, showMachine: true) { open(remote) }
+            } else {
+                chatRow(for: item.summary, remote: remote, indentLevel: row.depth, titleOverride: item.titleOverride,
+                        showLabelChip: item.showLabelChip,
+                        reviewDisclosure: disclosure(for: item.summary, children: childrenByParent[item.summary.id] ?? []))
+            }
         }
+    }
+
+    private func open(_ thread: DesktopRuntimeThread) {
+        onOpenRuntime(.init(session: thread.session, workspace: project.id, conversation: thread.conversation.id))
     }
 
     private func isExpanded(_ id: String, children: [ChatSession.Summary]) -> Bool {
@@ -258,6 +273,7 @@ struct ProjectChatsList: View {
 
     private func chatRow(
         for summary: ChatSession.Summary,
+        remote: DesktopRuntimeThread?,
         indentLevel: Int = 0,
         titleOverride: String? = nil,
         showLabelChip: Bool = true,
@@ -266,7 +282,8 @@ struct ProjectChatsList: View {
         let start = DispatchTime.now().uptimeNanoseconds
         defer { performance.record("row-preparation", since: start, project: project.id) }
         let sessionId = summary.id
-        let status = appState.historyStatus(for: summary, in: windowState)
+        let live = appState.sessionActivity[sessionId]?.isStreaming == true
+        let status = (!live ? remote?.status : nil) ?? appState.historyStatus(for: summary, in: windowState)
         let progress = status == .streaming && summary.benchmarkID == nil ? appState.todoProgress(forSessionId: sessionId) : nil
         let linkedTask = appState.linkedTask(forSessionId: sessionId, projectId: summary.projectId)
 
@@ -277,7 +294,14 @@ struct ProjectChatsList: View {
             todoProgress: progress,
             linkedTask: linkedTask,
             isCreatingTask: creatingTaskSessionIds.contains(sessionId),
-            onSelect: { onSelectSession(sessionId) },
+            onSelect: {
+                if let remote, !live {
+                    appState.markCompletionRead(for: sessionId)
+                    open(remote)
+                } else {
+                    onSelectSession(sessionId)
+                }
+            },
             onOpenTask: {
                 if let linkedTask { taskSheet = .task(linkedTask) }
             },
@@ -332,7 +356,8 @@ struct ProjectChatsList: View {
             reviewDisclosure: reviewDisclosure,
             reviewPassed: appState.reviewPassedBySession[sessionId],
             hasFileChanges: appState.threadHasDiffPreview(sessionId: sessionId),
-            pullRequest: appState.pullRequest(forThread: summary, in: project)
+            pullRequest: appState.pullRequest(forThread: summary, in: project),
+            onOpenLocal: remote == nil || live ? nil : { onSelectSession(sessionId) }
         )
     }
 }

@@ -6,8 +6,7 @@ import RxCodeCore
 /// Chat lifetime is independent of tabs and the paired remote workspace.
 @MainActor @Observable
 final class FlowcyAgentState {
-    struct CloudModel: Identifiable { let id: String; let alias: String }
-    private(set) var models: [CloudModel] = []
+    private(set) var models: [CloudAgentModelOption] = []
     private(set) var loadingModels = false
     var selectedModelID: String? { didSet { persist() } }
     var modelError: String?
@@ -21,14 +20,9 @@ final class FlowcyAgentState {
         modelError = nil
         defer { if catalogRequest == request { loadingModels = false } }
         do {
-            let response = try await api.read("agent/models")
+            let options = try await cloudModels()
             guard account == accountID, catalogRequest == request else { return }
-            try Task.checkCancellation()
-            guard let entries = response["models"]?.arrayValue else { throw FlowcyError.protocolError }
-            models = try entries.map { entry in
-                guard let id = entry["modelId"]?.stringValue, let alias = entry["alias"]?.stringValue else { throw FlowcyError.protocolError }
-                return CloudModel(id: id, alias: alias)
-            }
+            models = options
             if !models.contains(where: { $0.id == selectedModelID }) { selectedModelID = nil }
         } catch is CancellationError {
         } catch {

@@ -69,15 +69,24 @@ extension MobileAppState {
             guard let task = taskBoardsByProject[project]?.board.tasks.first(where: { $0.id == payload.taskID }) else {
                 throw AutopilotRemoteError.emptyResponse
             }
-            var turns: [TaskRunTurn] = []
+            var details: [RuntimeRun] = []
             for run in runtimeTaskRuns(task) {
                 try Task.checkCancellation()
-                guard let detail = try await runtime.request(.fetch(run.id, after: 0)).runs?.first, detail.id == run.id else {
+                if runtime.status?.allows(.conversationHistory) == true {
+                    // New hosts return just the latest turn in each conversation summary.
+                    let history = try await runtime.history(for: run.conversationID ?? run.id, markRead: false)
+                    details += history.filter { $0.submission.workspace == project && $0.submission.taskID == task.id }
+                } else if let detail = try await runtime.request(.fetch(run.id, after: 0)).runs?.first, detail.id == run.id {
+                    details.append(detail)
+                } else {
                     throw AutopilotRemoteError.emptyResponse
                 }
                 try requireAccess()
+            }
+            var turns: [TaskRunTurn] = []
+            for detail in details.sorted(by: { $0.created < $1.created }) {
                 let answer = detail.events.filter { $0.kind == .text }.map(\.text).joined()
-                turns.append(TaskRunTurn(id: turns.count, prompt: run.submission.prompt,
+                turns.append(TaskRunTurn(id: turns.count, prompt: detail.submission.prompt,
                                          response: answer, didError: detail.phase == .failed))
             }
             return TaskBoardResultPayload(clientRequestID: payload.clientRequestID, projectID: project,

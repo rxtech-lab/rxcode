@@ -7,7 +7,10 @@ extension MobileChatView {
 
     @ToolbarContentBuilder
     var threadActionsToolbar: some ToolbarContent {
-        if threadExists {
+        if let runtimeChat {
+            ToolbarItem(placement: .principal) { navigationTitleView }
+            ToolbarItem(placement: .topBarTrailing) { MobileRuntimeThreadMenu(chat: runtimeChat) }
+        } else if threadExists {
             ToolbarItem(placement: .principal) {
                 navigationTitleView
             }

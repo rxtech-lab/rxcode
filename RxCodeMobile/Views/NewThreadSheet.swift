@@ -133,14 +133,11 @@ struct NewThreadSheet: View {
                              action: .create { createdDebateID = $0 })
                 .mobileSheetPresentation([.large])
         }
-        .task {
-            if let runtime = state.runtimeSession {
-                if selectedModelID == nil {
-                    selectedProvider = .remote
-                    selectedModelID = runtime.modelSections.first?.models.first?.id
-                }
-                await runtime.loadModels()
-            }
+        .task { await state.runtimeSession?.loadModels() }
+        .onChange(of: state.runtimeSession?.modelSections.first?.models.first?.id, initial: true) { _, first in
+            guard state.runtimeSession != nil, !hasPickedModelSettings else { return }
+            selectedProvider = .remote
+            selectedModelID = first
         }
         .onChange(of: state.desktopSettings, initial: true) { _, settings in
             seedConfigIfNeeded(settings)
@@ -195,7 +192,7 @@ struct NewThreadSheet: View {
     // MARK: - Actions
 
     private func seedConfigIfNeeded(_ settings: MobileSettingsSnapshot?) {
-        guard let settings else { return }
+        guard state.runtimeSession == nil, let settings else { return }
         if !didSeedPermissionMode {
             didSeedPermissionMode = true
             selectedPermissionMode = settings.permissionMode

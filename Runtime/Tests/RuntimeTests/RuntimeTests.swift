@@ -169,17 +169,18 @@ struct Fixture {
     let script = f.root.appendingPathComponent("opencode")
     try """
     #!/bin/sh
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"result":{}}'
+    rpc_reply "$init" '{}'
     read -r new
-    echo '{"id":2,"result":{"sessionId":"agent-session"}}'
+    rpc_reply "$new" '{"sessionId":"agent-session"}'
     read -r prompt
     case "$prompt" in *standing*) ;; *) exit 2 ;; esac
     echo '{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Working"}}}}'
     echo '{"method":"session/request_permission","id":22,"params":{"toolCall":{"title":"Edit file"},"options":[{"kind":"allow_once","optionId":"once"}]}}'
     read -r reply
     case "$reply" in *once*) echo approved > result ;; *) exit 3 ;; esac
-    echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    rpc_reply "$prompt" '{"stopReason":"end_turn"}'
     """.write(to: script, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
     let agent = RuntimeAgent(
@@ -236,10 +237,11 @@ struct Fixture {
     let script = f.root.appendingPathComponent("opencode")
     try """
     #!/bin/sh
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"result":{}}'
+    rpc_reply "$init" '{}'
     read -r new
-    echo '{"id":2,"result":{"sessionId":"interrupt-test"}}'
+    rpc_reply "$new" '{"sessionId":"interrupt-test"}'
     read -r prompt
     (sleep 1 && echo escaped > orphan) &
     echo '{"method":"session/request_permission","id":42,"params":{"toolCall":{"title":"Wait"},"options":[{"kind":"allow_once","optionId":"once"}]}}'
@@ -289,5 +291,84 @@ func interop() async throws {
         let reply = try JSONDecoder().decode(
             RuntimeEnvelope.self, from: Data(contentsOf: file("reply")))
         #expect(try a.open(reply, as: RuntimeReply.self, now: epoch).body.code == "Linux")
+    }
+}
+
+@Test func phoneProjectHandoffAndLostAcknowledgement() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    let script = f.root.appendingPathComponent("opencode")
+    try """
+    #!/bin/sh
+    \(Fixture.rpcReply)
+    read -r init
+    rpc_reply "$init" '{}'
+    read -r new
+    rpc_reply "$new" '{"sessionId":"project-session"}'
+    read -r prompt
+    echo '{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Working"}}}}'
+    echo '{"method":"session/request_permission","id":22,"params":{"toolCall":{"title":"Edit test"},"options":[{"kind":"allow_once","optionId":"once"}]}}'
+    read -r reply
+    rpc_reply "$prompt" '{"stopReason":"end_turn"}'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+    let phone = RuntimeIdentity(), mac = RuntimeIdentity(), project = UUID(), card = UUID()
+    for device in [phone, mac] { _ = try await f.runtime.bootstrap(device.id, setup: UUID()) }
+    try FileManager.default.createDirectory(at: f.root.appendingPathComponent("workspaces/test"),
+                                            withIntermediateDirectories: true)
+    _ = try await f.send(.link(id: project, folder: "test"), from: phone)
+    let start = RuntimeSubmission(workspace: project, provider: .opencode, prompt: "Phone", taskID: card)
+    let first = try #require(try await f.send(.submit(start), from: phone).runs?.first)
+    let id = try #require(first.conversationID)
+    #expect(id != card && id != first.id && id != start.id)
+    #expect(first.submission == start)
+    #expect(try await f.send(.submit(start), from: phone).runs?.first?.id == first.id)
+    let acknowledged = RuntimeSubmission(id: start.id, workspace: project, provider: .opencode,
+                                         prompt: start.prompt, taskID: card, conversationID: id)
+    #expect(try await f.send(.submit(acknowledged), from: phone).runs?.first?.id == first.id)
+    let mismatch = RuntimeSubmission(id: start.id, workspace: project, provider: .opencode,
+                                     prompt: "Different", taskID: card, conversationID: id)
+    #expect(try await f.send(.submit(mismatch), from: phone).error != nil)
+    _ = try await f.wait(first.id, for: .waiting)
+    let list = try await f.send(.conversations(after: nil, limit: 10), from: mac)
+    #expect(list.conversations?.map(\.id) == [id])
+    #expect(list.conversations?.first?.latest.events.isEmpty == true)
+    let reading = try await f.send(.history(id, after: nil, event: 0, limit: 5), from: mac)
+    let pending = try #require(reading.runs?.first?.pending)
+    #expect(reading.runs?.first?.events.first?.text == "Working")
+    let follow = RuntimeSubmission(workspace: project, parent: first.id, provider: .opencode,
+                                   prompt: "Mac", taskID: card, conversationID: id)
+    #expect(try await f.send(.submit(follow), from: mac).error != nil)
+    _ = try await f.send(.decide(first.id, approval: pending.id, allow: true), from: mac)
+    _ = try await f.wait(first.id, for: .completed)
+    let wrong = RuntimeSubmission(workspace: project, parent: first.id, provider: .opencode,
+                                  prompt: "Wrong", conversationID: UUID())
+    #expect(try await f.send(.submit(wrong), from: mac).error != nil)
+    let duplicate = RuntimeSubmission(workspace: project, provider: .opencode, prompt: "Duplicate", conversationID: id)
+    #expect(try await f.send(.submit(duplicate), from: mac).error != nil)
+    let race = RuntimeSubmission(workspace: project, parent: first.id, provider: .opencode,
+                                 prompt: "Phone follow-up", taskID: card, conversationID: id)
+    async let one = f.send(.submit(follow), from: mac)
+    async let two = f.send(.submit(race), from: phone)
+    let replies = try await [one, two]
+    #expect(replies.filter { $0.error == nil }.count == 1)
+    let accepted = replies.compactMap { $0.runs?.first }
+    let second = try #require(accepted.first)
+    let approval = try #require(try await f.wait(second.id, for: .waiting).pending)
+    _ = try await f.send(.decide(second.id, approval: approval.id, allow: true), from: phone)
+    _ = try await f.wait(second.id, for: .completed)
+    let delta = try await f.send(.conversations(after: list.cursor, limit: 5), from: phone)
+    #expect(delta.conversations?.first?.id == id)
+    #expect(delta.conversations?.first?.latest.id == second.id)
+    #expect(delta.conversations?.first?.title == "Phone")
+    #expect(try await f.send(.conversations(after: delta.cursor, limit: 5), from: mac).conversations?.isEmpty == true)
+    let restarted = try Runtime(root: f.root)
+    let all = try await restarted.execute(.conversations(after: delta.cursor, limit: 1), device: mac.id)
+    #expect(all.cursor?.epoch != delta.cursor?.epoch)
+    #expect(all.conversations?.first?.runIDs == [first.id, second.id])
+    #expect(try await restarted.execute(.submit(start), device: phone.id).runs?.first?.id == first.id)
+    _ = try await restarted.execute(.grant(phone.id, [.projects]))
+    for action in [RuntimeCommand.conversations(after: nil, limit: 2), .history(first.id, after: nil, event: 0, limit: 2)] {
+        await #expect(throws: RuntimeFailure.self) { try await restarted.execute(action, device: phone.id) }
     }
 }

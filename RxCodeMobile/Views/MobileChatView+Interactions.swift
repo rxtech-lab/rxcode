@@ -24,13 +24,13 @@ extension MobileChatView {
 
     func respondToPermission(_ confirmation: PendingConfirmationPayload, _ decision: MobilePermissionDecision) async -> Bool {
         do {
-            try await state.respondToConfirmation(
-                id: confirmation.id, confirmed: decision != .deny, always: decision == .allowAlways
-            )
+            try await source.decide(confirmation.id, decision: decision)
             return true
         } catch {
             MobileHaptics.connectionError()
-            confirmationError = String(localized: "Couldn’t send your decision to your Mac. Reconnect and try again.")
+            confirmationError = !usesRuntime
+                ? String(localized: "Couldn’t send your decision to your Mac. Reconnect and try again.")
+                : error.localizedDescription
             return false
         }
     }
@@ -40,7 +40,13 @@ extension MobileChatView {
     /// Swipe or menu Reply quotes a bubble above the composer; a tapback is
     /// sent to the agent right away.
     var agentConversationActions: AgentConversationActions {
-        AgentConversationActions(
+        if let runtimeAgent {
+            return AgentConversationActions(reply: { text in
+                MobileHaptics.buttonTap()
+                runtimeAgent.input.replyQuote.wrappedValue = AgentMessageMarkup.quote(text)
+            }, react: nil)
+        }
+        return AgentConversationActions(
             reply: { text in
                 MobileHaptics.buttonTap()
                 withAnimation(.snappy(duration: 0.2)) { agentReplyQuote = AgentMessageMarkup.quote(text) }

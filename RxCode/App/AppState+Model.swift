@@ -49,19 +49,27 @@ extension AppState {
         }
     }
 
-    func clearFlowcyModels() {
+    func clearFlowcyModels(keepingClientFor account: String? = nil) {
+        if cloudAgentClient?.accountID != account { cloudAgentClient = nil }
         flowcyModelRequestID = nil
         flowcyModelAccountID = nil
         flowcyModels = nil
         flowcyModelError = nil
     }
 
-    func refreshFlowcyModels() async {
+    func flowcyChatModels(forceRefresh: Bool = false) async throws -> [AgentModel] {
+        guard isSignedIn, let account = rxUser?.id else { throw CloudAgentClientError.signInRequired }
+        let options = try await makeCloudAPI(accountID: account).models(forceRefresh: forceRefresh)
+        guard isSignedIn, rxUser?.id == account else { throw CancellationError() }
+        return options.map { AgentModel(provider: .flowcy, id: $0.id, displayName: $0.name) }
+    }
+
+    func refreshFlowcyModels(forceRefresh: Bool = false) async {
         guard isSignedIn, let account = rxUser?.id else {
             clearFlowcyModels()
             return
         }
-        if flowcyModelAccountID != account { clearFlowcyModels() }
+        if flowcyModelAccountID != account { clearFlowcyModels(keepingClientFor: account) }
         guard flowcyModelRequestID == nil else { return }
         let requestID = UUID()
         flowcyModelRequestID = requestID
@@ -69,7 +77,7 @@ extension AppState {
         flowcyModelError = nil
         defer { if flowcyModelRequestID == requestID { flowcyModelRequestID = nil } }
         do {
-            let models = try await flowcyCloudBackend.fetchModels()
+            let models = try await flowcyChatModels(forceRefresh: forceRefresh)
             try Task.checkCancellation()
             guard flowcyModelRequestID == requestID, isSignedIn, rxUser?.id == account else { return }
             if models != flowcyModels {
@@ -92,16 +100,18 @@ extension AppState {
         return catalog.first?.id ?? AgentModel.flowcyDefaultID
     }
 
-    func availableAgentModelSections(includeFlowcy: Bool = false, includeAntigravitySetup: Bool = false) -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
-        var sections: [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] = [
-            ("claudeCode", AgentProvider.claudeCode.displayNameText, .claudeCode, nil, claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels),
-            ("codex", AgentProvider.codex.displayNameText, .codex, nil, Self.availableCodexModels(codexModels)),
+    func availableAgentModelSections(includeFlowcy: Bool = false, includeAntigravitySetup: Bool = false) -> [AgentModelSection] {
+        var sections: [AgentModelSection] = [
+            .init(id: "claudeCode", title: AgentProvider.claudeCode.displayNameText, provider: .claudeCode,
+                  models: claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels),
+            .init(id: "codex", title: AgentProvider.codex.displayNameText, provider: .codex,
+                  models: Self.availableCodexModels(codexModels)),
         ]
 
         // Surface Google Antigravity (official `agy` CLI) right alongside Claude Code and Codex.
         if let antigravity = primaryAntigravityClient, antigravity.enabled {
             if includeAntigravitySetup && !antigravitySignedIn {
-                sections.append(("antigravity:setup", "Google Antigravity", .acp, antigravity.iconURL, [
+                sections.append(.init(id: "antigravity:setup", title: "Google Antigravity", provider: .acp, iconURL: antigravity.iconURL, models: [
                     AgentModel(
                         provider: .acp,
                         id: Self.antigravitySetupSentinelID,
@@ -114,7 +124,7 @@ extension AppState {
             }
         } else if includeAntigravitySetup {
             let registryIcon = acpRegistry?.agents.first(where: { $0.id == "antigravity-acp" })?.icon
-            sections.append(("antigravity:setup", "Google Antigravity", .acp, registryIcon, [
+            sections.append(.init(id: "antigravity:setup", title: "Google Antigravity", provider: .acp, iconURL: registryIcon, models: [
                 AgentModel(
                     provider: .acp,
                     id: Self.antigravitySetupSentinelID,
@@ -128,12 +138,12 @@ extension AppState {
             let serverDefault = AgentModel(provider: .flowcy, id: AgentModel.flowcyDefaultID,
                                            displayName: "Server Default", description: "Use the default model for your Flowcy account.")
             let catalog = currentFlowcyModels ?? []
-            sections.append(("flowcy", AgentProvider.flowcy.displayNameText, .flowcy, nil, catalog + [serverDefault]))
+            sections.append(.init(id: "flowcy", title: AgentProvider.flowcy.displayNameText, provider: .flowcy, models: catalog + [serverDefault]))
         }
 
         // RxCode's own agent appears once a local model is downloaded.
         if !localModels.installed.isEmpty {
-            sections.append(("localAgent", AgentProvider.localAgent.displayNameText, .localAgent, nil,
+            sections.append(.init(id: "localAgent", title: AgentProvider.localAgent.displayNameText, provider: .localAgent, models:
                              localModels.installed.map {
                                  AgentModel(provider: .localAgent, id: $0.id, displayName: $0.displayName,
                                             description: Self.localModelDescription($0))
@@ -142,7 +152,7 @@ extension AppState {
 
         #if DEBUG
         if reminderRecordingTake != nil, localModels.installed.isEmpty {
-            sections.append(("localAgent", AgentProvider.localAgent.displayNameText, .localAgent, nil,
+            sections.append(.init(id: "localAgent", title: AgentProvider.localAgent.displayNameText, provider: .localAgent, models:
                              [AgentModel(provider: .localAgent, id: "recording-local", displayName: "Recording model")]))
         }
         #endif
@@ -159,13 +169,13 @@ extension AppState {
     private func appendACPClientSections(
         _ client: ACPClientSpec,
         displayTitleOverride: String?,
-        into sections: inout [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])]
+        into sections: inout [AgentModelSection]
     ) {
         let clientTitle = displayTitleOverride ?? client.displayName
         let options = client.modelOptions.flatMap { $0.isEmpty ? nil : $0 }
             ?? client.models.map { ACPModelOption(value: $0, name: $0) }
         guard !options.isEmpty else {
-            sections.append(("acp:\(client.id)", clientTitle, .acp, client.iconURL, [
+            sections.append(.init(id: "acp:\(client.id)", title: clientTitle, provider: .acp, iconURL: client.iconURL, models: [
                 AgentModel(provider: .acp, id: "\(client.id)::", displayName: "Default", description: "ACP client \(clientTitle)"),
             ]))
             return
@@ -189,7 +199,7 @@ extension AppState {
         }
         for group in groups {
             let id = group.id.map { "acp:\(client.id):group:\($0)" } ?? "acp:\(client.id)"
-            sections.append((id, group.title, .acp, client.iconURL, group.models))
+            sections.append(.init(id: id, title: group.title, provider: .acp, iconURL: client.iconURL, models: group.models))
         }
     }
 
@@ -222,16 +232,17 @@ extension AppState {
 
     /// The sections a window's model pickers offer: only models of the same
     /// studio once a studio thread has started, otherwise everything.
-    func availableAgentModelSections(in window: WindowState) -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
+    func availableAgentModelSections(in window: WindowState) -> [AgentModelSection] {
         let sections = availableAgentModelSections(includeFlowcy: true, includeAntigravitySetup: true)
             + RemoteAgents.sections(
                 codex: Self.availableCodexModels(codexModels),
                 claude: claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels
-            ).map { ($0.id, $0.title, $0.provider, $0.iconURL, $0.models) }
+            )
         guard let kind = lockedStudioKind(in: window) else { return sections }
         return sections.compactMap { section in
             let models = section.models.filter { localStudioKind($0.id, provider: $0.provider) == kind }
-            return models.isEmpty ? nil : (section.id, section.title, section.provider, section.iconURL, models)
+            return models.isEmpty ? nil : AgentModelSection(id: section.id, title: section.title, provider: section.provider,
+                                                             iconURL: section.iconURL, models: models)
         }
     }
 

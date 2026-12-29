@@ -11,6 +11,8 @@ public struct RemoteAgentChatActions {
     public let call: () -> Void
     public let newConversation: () -> Void
     public let history: () -> Void
+    public let subagents: (() -> Void)?
+    public let memory: (() -> Void)?
     public let schedules: (() -> Void)?
     public let hooks: (() -> Void)?
 }
@@ -52,17 +54,18 @@ extension RuntimeRun {
 }
 
 #if os(iOS)
-/// The mobile app owns the entire conversation layout, including navigation
-/// while the initial history is loading or unavailable.
-public enum RemoteAgentChatContent {
-    case placeholder(AnyView, isLoading: Bool)
-    case conversation(RemoteAgentInput)
-}
-
+/// The mobile app owns the same conversation layout throughout connection and sync.
 public struct RemoteAgentInput {
     public let actions: RemoteAgentChatActions
     public let messages: [ChatMessage]
-    public let controls: AnyView
+    public let approval: RuntimeApproval?
+    public let decide: ((Bool) -> Void)?
+    public let offline: Bool
+    public let busy: Bool
+    public let connectionNotice: String?
+    public let reconnect: (() -> Void)?
+    public let missingProvider: String?
+    public let retry: (() -> Void)?
     public let text: Binding<String>
     public let replyQuote: Binding<String?>
     public let isStreaming: Bool
@@ -72,12 +75,12 @@ public struct RemoteAgentInput {
 }
 
 extension EnvironmentValues {
-    @Entry var runtimeAgentChat: (@MainActor (RemoteAgentContact, RemoteAgentChatContent) -> AnyView)?
+    @Entry var runtimeAgentChat: (@MainActor (RemoteAgentContact, RemoteAgentInput) -> AnyView)?
 }
 
 extension View {
     public func remoteAgentChat<Chat: View>(
-        @ViewBuilder _ chat: @escaping @MainActor (RemoteAgentContact, RemoteAgentChatContent) -> Chat
+        @ViewBuilder _ chat: @escaping @MainActor (RemoteAgentContact, RemoteAgentInput) -> Chat
     ) -> some View {
         environment(\.runtimeAgentChat, { AnyView(chat($0, $1)) })
     }
@@ -93,6 +96,13 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let isStreaming: Bool
     let canSend: Bool
     let retryPrompt: String?
+    let approval: RuntimeApproval?
+    let decide: ((Bool) -> Void)?
+    let offline: Bool
+    let busy: Bool
+    let connectionNotice: String?
+    let reconnect: (() -> Void)?
+    let missingProvider: String?
     let send: (String) async -> Bool
     let stop: () -> Void
     @ViewBuilder var accessory: () -> Accessory
@@ -137,6 +147,9 @@ struct RuntimePersonalChat<Accessory: View>: View {
             .onAppear {
                 bridge.agentProvider = .remote
                 bridge.acceptsOnlyText = true
+            }
+            .onChange(of: canSend && retryPrompt == nil, initial: true) { _, enabled in
+                bridge.canSubmit = enabled
                 bridge.sendHandler = { [weak input = window, send] in
                     guard let window = input else { return }
                     let text = window.inputText
@@ -146,7 +159,6 @@ struct RuntimePersonalChat<Accessory: View>: View {
             }
             .onChange(of: messages, initial: true) { bridge.messages = messages }
             .onChange(of: isStreaming, initial: true) { bridge.isStreaming = isStreaming }
-            .onChange(of: canSend && retryPrompt == nil, initial: true) { _, enabled in bridge.canSubmit = enabled }
             .onChange(of: messages.isEmpty) { if messages.isEmpty { window.agentReplyQuote = nil } }
     }
     #else
@@ -158,11 +170,13 @@ struct RuntimePersonalChat<Accessory: View>: View {
     var body: some View {
         Group {
             if let chat {
-                chat(contact, .conversation(RemoteAgentInput(
-                    actions: actions, messages: messages, controls: AnyView(controls),
+                chat(contact, RemoteAgentInput(
+                    actions: actions, messages: messages, approval: approval, decide: decide,
+                    offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
+                    missingProvider: missingProvider, retry: retryAction,
                     text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
                     canSend: canSend && retryPrompt == nil, send: submit, stop: stop
-                )))
+                ))
             } else {
                 ChatTranscriptList(items: ChatTranscriptListItem.items(for: messages, agentConversation: true),
                     isStreaming: isStreaming, isAtBottom: $followingLatest) { _ in EmptyView() }
@@ -176,6 +190,17 @@ struct RuntimePersonalChat<Accessory: View>: View {
         }, react: nil))
         .sensoryFeedback(.selection, trigger: replyQuote)
         .onChange(of: messages.isEmpty) { if messages.isEmpty { replyQuote = nil } }
+    }
+
+    private var retryAction: (() -> Void)? {
+        guard let retryPrompt, canSend else { return nil }
+        return {
+            Task {
+                guard await send(retryPrompt), messageText(draft) == retryPrompt else { return }
+                draft = ""
+                replyQuote = nil
+            }
+        }
     }
 
     private func messageText(_ text: String) -> String {

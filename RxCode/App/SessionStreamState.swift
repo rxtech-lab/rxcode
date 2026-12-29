@@ -127,16 +127,16 @@ struct SessionStreamState {
     /// Stable ID reserved for the first assistant message of this stream (used by
     /// idempotent agent report delivery so retries cannot save duplicate replies).
     var pendingAssistantMessageID: UUID?
+    var runtimeOrigin: ChatMessage.RuntimeOrigin?
     /// Non-nil when the most recent turn ended with an error or interruption.
     var lastTurnError: String?
 
     mutating func makeStreamingAssistantMessage(content: String = "") -> ChatMessage {
         let id = pendingAssistantMessageID ?? UUID()
         pendingAssistantMessageID = nil
-        if content.isEmpty {
-            return ChatMessage(id: id, role: .assistant, isStreaming: true)
-        }
-        return ChatMessage(id: id, role: .assistant, content: content, isStreaming: true)
+        var message = ChatMessage(id: id, role: .assistant, content: content, isStreaming: true)
+        message.runtimeOrigin = runtimeOrigin
+        return message
     }
 
     // Pending text and tool results for the next stream flush.

@@ -10,7 +10,10 @@ public final class PairedRuntimeSession {
     let directory: RuntimeDirectory
     private let transport: @MainActor (RuntimeCommand) async throws -> RuntimeReply
     public private(set) var folders: [RuntimeWorkspace] = []
-    public private(set) var runs: [RuntimeRun] = []
+    private var snapshot = RuntimeHistory()
+    public var runs: [RuntimeRun] { snapshot.runs }
+    public var conversationSummaries: [RuntimeConversation] { snapshot.summaries }
+    public var agents: [RuntimeAgent] { directory.agents[initialMachine.id] ?? [] }
     public private(set) var hasLoaded = false
     public private(set) var error: String?
     public private(set) var revision = 0
@@ -37,13 +40,27 @@ public final class PairedRuntimeSession {
         .init(id: initialMachine.id, name: host?.name ?? initialMachine.name, isConnected: isOnline)
     }
     public var canStartThread: Bool { isOnline && status?.canRunProjects == true }
-    public var conversations: [RuntimeRun] { runs.conversationHeads }
+    public var conversations: [RuntimeRun] { conversationSummaries.map(\.latest) }
+
+    public func isUnread(_ thread: RuntimeConversation) -> Bool {
+        directory.isUnread(thread, on: machine.id)
+    }
+
+    public func history(for reference: UUID, updating timeline: [RuntimeRun] = [], markRead: Bool = true) async throws -> [RuntimeRun] {
+        guard let status, status.allows(.conversations) else { throw RuntimeFailure("Conversation unavailable") }
+        let result = try await RuntimeHistory.history(for: reference, updating: timeline,
+            paged: status.allows(.conversationHistory), request: request)
+        try Task.checkCancellation()
+        guard self.status?.allows(.conversations) == true else { throw RuntimeFailure("Conversation unavailable") }
+        if markRead, let last = result.last {
+            directory.markRead(last, on: machine.id)
+        }
+        return result
+    }
 
     public var modelSections: [AgentModelSection] {
         guard let host, let status, status.canRunProjects else { return [] }
-        return RemoteAgents.sections(on: host, status: status,
-            codex: BuiltInModelIDs.fallbackCodexModels.map { .init(provider: .codex, id: $0, displayName: $0) },
-            claude: BuiltInModelIDs.availableModels.map { .init(provider: .claudeCode, id: $0, displayName: $0) })
+        return RemoteAgents.sections(on: host, status: status)
     }
 
     public func loadModels() async {
@@ -56,14 +73,13 @@ public final class PairedRuntimeSession {
         if case .submit = command, let turn = reply.runs?.first {
             // A list already in flight may predate the submission.
             refreshID += 1
-            runs.removeAll { $0.id == turn.id }
-            runs.append(turn)
+            snapshot.accepted(turn)
             revision += 1
         }
         return reply
     }
 
-    public func refresh() async {
+    public func refresh(includeAgents: Bool = true) async {
         refreshID += 1
         let id = refreshID
         do {
@@ -72,21 +88,23 @@ public final class PairedRuntimeSession {
             }
             guard id == refreshID else { return }
             if !remote.allows(.projects) { folders = [] }
-            if !remote.allows(.conversations) { runs = [] }
+            if !remote.allows(.conversations) { snapshot = RuntimeHistory() }
             let projects = remote.allows(.projects) ? try await request(.workspaces).workspaces ?? [] : []
-            let history = remote.allows(.conversations) ? try await request(.runs).runs ?? [] : []
+            let history = remote.allows(.conversations)
+                ? try await snapshot.refreshed(paged: remote.allows(.conversationHistory), request: request)
+                : RuntimeHistory()
             guard id == refreshID, !Task.isCancelled else { return }
             folders = projects.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-            runs = history
+            snapshot = history
             hasLoaded = true
             error = nil
             revision += 1
-            if remote.allows(.agents) { _ = try? await request(.agents) }
+            if includeAgents && remote.allows(.agents) { _ = try? await request(.agents) }
         } catch {
             guard id == refreshID, !Task.isCancelled else { return }
             if status == nil {
                 folders = []
-                runs = []
+                snapshot = RuntimeHistory()
                 hasLoaded = false
             }
             self.error = error.localizedDescription
@@ -106,19 +124,10 @@ public final class PairedRuntimeSession {
         guard let run = try await request(.submit(message)).runs?.first, run.submission == message else {
             throw RuntimeFailure(String(localized: "Missing thread acknowledgement.", bundle: .module))
         }
-        return run.id
+        return run.conversationID ?? run.id
     }
 }
 
-extension Array where Element == RuntimeRun {
-    /// Each follow-up is a new run. Only the latest turn opens a resumable conversation.
-    var conversationHeads: [RuntimeRun] {
-        let parents = Set(compactMap { $0.submission.parent })
-        return filter { !parents.contains($0.id) }.sorted { $0.created > $1.created }
-    }
-}
-
-#if os(iOS)
 extension PairedRuntimeSession {
     @ViewBuilder public func addProject() -> some View {
         if let host, status?.allows(.modifyProjects) == true {
@@ -148,15 +157,18 @@ public struct PairedRuntimeChat: View {
     }
 
     public var body: some View {
-        let initial = session.runs.first { $0.id == runID }
+        let initial = runID.flatMap { id in session.conversationSummaries.first { $0.contains(id) }?.latest }
         let project = workspaceID ?? initial?.submission.workspace
         if let host = session.host, let folder = session.folders.first(where: { $0.id == project }),
-           session.status?.allows(.conversations) == true, runID == nil || initial != nil {
+           session.status?.allows(.conversations) == true, runID == nil || initial?.submission.workspace == project {
             let agents = session.directory.agents[host.id] ?? []
             RuntimeChat(machine: host, agent: agents.first { $0.id == initial?.submission.agent },
                         workspace: folder, initial: initial, task: task, availableAgents: agents,
                         request: { command, _ in try await session.request(command) }, directory: session.directory)
+                .id("\(host.id)/\(runID?.uuidString ?? folder.id.uuidString)")
+                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
+                #endif
         } else {
             ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right",
                 description: Text("Check your project and conversation access on \(session.machine.name)."))
@@ -164,4 +176,3 @@ public struct PairedRuntimeChat: View {
         }
     }
 }
-#endif

@@ -20,7 +20,8 @@ struct MachineView: View {
     private let directory = RuntimeDirectory.shared
     private var agents: [RuntimeAgent] { directory.agents[machine.id] ?? [] }
     @State private var folders: [RuntimeWorkspace] = []
-    @State private var runs: [RuntimeRun] = []
+    @State private var history = RuntimeHistory()
+    private var runs: [RuntimeRun] { history.runs }
     @State private var ports: [UInt16] = []
     @State private var loaded = false
     @State private var error: String?
@@ -135,7 +136,7 @@ struct MachineView: View {
             machine: machine, status: status, route: route,
             agents: loaded ? agents.count : nil,
             projects: loaded ? folders.count : nil,
-            conversations: loaded ? conversations.count : nil,
+            conversations: loaded ? history.summaries.count : nil,
             previews: ports.count,
             sending: profile?.displayName,
             rename: { renaming = true },
@@ -175,7 +176,7 @@ struct MachineView: View {
                 add: { linking = true }
             ).toolbar { done }
         case .conversations:
-            MachineConversations(machine: machine, runs: conversations, agents: agents, folders: folders)
+            MachineConversations(machine: machine, agents: agents, folders: folders, summaries: history.summaries)
                 .toolbar { done }
         case .previews:
             MachinePreviews(machine: machine, ports: ports).toolbar { done }
@@ -198,10 +199,6 @@ struct MachineView: View {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
     }
 
-    private var conversations: [RuntimeRun] {
-        runs.conversationHeads
-    }
-
     private func load(announce: Bool = false) async {
         notice = nil
         activity = "Connecting to \(machine.name)…"
@@ -212,11 +209,18 @@ struct MachineView: View {
                 ? try await directory.request(.preview(.list), on: machine).ports ?? [] : []
             folders = status?.allows(.projects) == true
                 ? try await directory.request(.workspaces, on: machine).workspaces ?? [] : []
-            runs = status?.allows(.conversations) == true
-                ? try await directory.request(.runs, on: machine).runs ?? [] : []
+            if status?.allows(.conversations) == true {
+                history = try await history.refreshed(paged: status?.allows(.conversationHistory) == true) {
+                    try await directory.request($0, on: machine)
+                }
+            } else { history = RuntimeHistory() }
             loaded = true
             if announce { succeed("Connection works") }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch {
+            if status?.allows(.conversations) != true { history = RuntimeHistory() }
+            if status?.allows(.projects) != true { folders = [] }
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 
     private var canUseTouchID: Bool {
@@ -412,7 +416,7 @@ struct MachineView: View {
         }
         activity = "Sending \(profile.displayName)…"
         do {
-            _ = try await directory.request(.saveAgent(agent), on: machine)
+            _ = try await directory.request(.saveAgentProfile(agent, expectedMemory: agent.memory), on: machine)
             await load()
             if error == nil { succeed("Agent sent") }
         } catch {

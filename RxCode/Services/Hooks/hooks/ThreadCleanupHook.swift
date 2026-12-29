@@ -20,9 +20,9 @@ final class ThreadCleanupHook: Hook {
             input: ["name": .string(hook.name), "trigger": .string(hook.trigger.displayName)]
         )
         let failed = result.skipped > 0
-        let folders = result.moved == 1 ? "scratch folder" : "scratch folders"
-        var message = "Moved \(result.moved) \(folders) to Trash."
-        if failed { message += " Skipped \(result.skipped) because they changed, are busy, or could not be moved." }
+        let folders = result.deleted == 1 ? "scratch folder" : "scratch folders"
+        var message = "Permanently deleted \(result.deleted) \(folders)."
+        if failed { message += " Skipped \(result.skipped) because they changed, are busy, or could not be deleted." }
         controller.completeCard(card, sessionKey: payload.sessionKey, result: message, isError: failed)
         return HookOutcome(control: .proceed, isError: failed)
     }

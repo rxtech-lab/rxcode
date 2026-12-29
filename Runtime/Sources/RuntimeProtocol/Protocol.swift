@@ -48,27 +48,42 @@ public struct RuntimeWorkspace: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
+public enum RuntimePermissionMode: String, Codable, Sendable {
+    case auto, ask
+}
+
 public struct RuntimeSubmission: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
     public let workspace: UUID?
     public let agent: UUID?
+    /// For assignments, the agent that owns the work. `agent` is the helper
+    /// running it and `parent` still refers to a previous turn in that session.
+    public let delegatedBy: UUID?
     public let parent: UUID?
     public let taskID: UUID?
+    /// Stable across turns. The original request stays unchanged for idempotent retries.
+    public let conversationID: UUID?
     public let provider: RuntimeProvider
     public let model: String?
     public let prompt: String
+    /// Omit the default for older peers. The host requires approval access for Auto.
+    public let permissionMode: RuntimePermissionMode?
     public init(
         id: UUID = UUID(), workspace: UUID? = nil, agent: UUID? = nil, parent: UUID? = nil,
-        provider: RuntimeProvider, model: String? = nil, prompt: String, taskID: UUID? = nil
+        provider: RuntimeProvider, model: String? = nil, prompt: String, taskID: UUID? = nil,
+        delegatedBy: UUID? = nil, conversationID: UUID? = nil, permissionMode: RuntimePermissionMode? = nil
     ) {
         self.id = id
         self.workspace = workspace
         self.agent = agent
+        self.delegatedBy = delegatedBy
         self.parent = parent
         self.taskID = taskID
+        self.conversationID = conversationID
         self.provider = provider
         self.model = model
         self.prompt = prompt
+        self.permissionMode = permissionMode
     }
 }
 
@@ -93,7 +108,9 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
         public let id: Int
         public let kind: Kind
         public let text: String
-        public init(id: Int, kind: Kind, text: String) {
+        public let tool: RuntimeToolEvent?
+        public init(id: Int, kind: Kind, text: String, tool: RuntimeToolEvent? = nil) {
+            self.tool = tool
             self.id = id
             self.kind = kind
             self.text = text
@@ -101,6 +118,8 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     }
     public let id: UUID
     public let submission: RuntimeSubmission
+    /// Assigned by the host, including when the sender omitted it.
+    public var conversationID: UUID?
     public let created: Date
     /// Assigned exclusively by the host so clients cannot impersonate background work.
     public var automationID: UUID?
@@ -159,6 +178,7 @@ public struct RuntimeStatus: Codable, Sendable {
     /// empty set means no features, while a missing set denotes a legacy runtime.
     public var capabilities: Set<String>?
     public var agentAutomation: Bool?
+    public var subagents: Bool?
     /// Whether a paired device can invite others. Absent on runtimes that only
     /// invite from the terminal, which can't decode `RuntimeCommand.invite`.
     public let invites: Bool?
@@ -218,18 +238,27 @@ public enum RuntimeCommand: Codable, Sendable {
     case join(invitation: UUID, proof: Data)
     case invite(RuntimeInvite)
     case status, workspaces, agents, runs
+    /// Explicit retry from a picker. Normal discovery uses the cached status.
+    case refreshModels(RuntimeProvider)
     /// A workspace without a saved board returns nil data and revision.
     case taskBoard(UUID)
     /// Pass the previous revision, or nil to create. Returns the new revision.
     case saveTaskBoard(UUID, data: Data, revision: String?)
     case saveAgent(RuntimeAgent)
+    /// Unchanged memory follows the latest revision on the host. Edits compare against the original.
+    case saveAgentProfile(RuntimeAgent, expectedMemory: String?)
+    /// Update only the memory field if it still matches the editor's original value.
+    case saveAgentMemory(UUID, memory: String?, expected: String?)
     case removeAgent(UUID)
     case automations(UUID)
     case saveAutomation(AgentAutomation)
     case removeAutomation(UUID)
     case resources
     case configure(RuntimeResource)
+    /// Nil revision creates a new item. A nil replacement removes a matching item.
+    case editResource(UUID, replacement: RuntimeResource?, revision: String?)
     case removeResource(UUID)
+    case rollbackSkill(UUID, revision: String)
     case install(RuntimeProvider)
     case uninstall(RuntimeProvider)
     case installRegistry(RuntimeProvider, version: String)
@@ -239,10 +268,14 @@ public enum RuntimeCommand: Codable, Sendable {
     case clone(id: UUID, repository: String, folder: String, branch: String?, credential: RuntimeGitCredential? = nil)
     case list(UUID, path: String)
     case read(UUID, path: String)
+    case fileMetadata(UUID, path: String)
+    case readRange(UUID, path: String, revision: String, offset: Int64, count: Int)
     case save(UUID, path: String, data: Data, revision: String?)
     case rename(UUID, path: String, name: String, revision: String)
     case delete(UUID, path: String, revision: String)
     case changes(UUID)
+    case conversations(after: RuntimeConversationCursor?, limit: Int)
+    case history(UUID, after: UUID?, event: Int, limit: Int)
     case submit(RuntimeSubmission)
     case fetch(UUID, after: Int)
     case decide(UUID, approval: UUID, allow: Bool)
@@ -269,7 +302,11 @@ public struct RuntimeReply: Codable, Sendable {
     public var agents: [RuntimeAgent]?
     public var automations: [AgentAutomation]?
     public var runs: [RuntimeRun]?
+    public var conversations: [RuntimeConversation]?
+    public var cursor: RuntimeConversationCursor?
+    public var more: Bool?
     public var files: [String]?
+    public var fileMetadata: RuntimeFileMetadata?
     public var data: Data?
     public var revision: String?
     public var devices: [String: Set<RuntimePermission>]?

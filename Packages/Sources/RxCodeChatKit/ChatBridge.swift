@@ -1,5 +1,6 @@
 import Foundation
 import RxCodeCore
+import RuntimeProtocol
 
 /// Per-window observable bridge between chat views (RxCodeChatKit) and the app-layer services.
 ///
@@ -14,6 +15,7 @@ public final class ChatBridge {
     public var messages: [ChatMessage] = []
     /// The active thread's checkout, used to resolve relative edit paths in chat.
     public var workingDirectory: String?
+    public var runtimeWorkspace: ((ChatMessage.RuntimeOrigin) -> RuntimeWorkspace?)?
     public var isStreaming: Bool = false
     public var interruptedSessionID: String?
     public var isThinking: Bool = false

@@ -11,9 +11,98 @@ import SwiftUI
 
 // MARK: - Conversation
 
-/// One agent's ongoing conversation. Like the Mac's Agents tab it never ends:
-/// every message continues the same thread, which the Mac shares too.
+/// Paired and runtime agents use one transcript, composer, and navigation bar.
+/// Each host owns its actions. A copied profile must never inherit another host's session or outbox.
 struct MobileAgentConversationView: View {
+    struct Paired {
+        let agent: AgentHubAgent
+        let action: Binding<MobileAgentAction?>
+        let onEdit: () -> Void
+        let onDelete: () -> Void
+        let onBack: () -> Void
+        let onOpen: () -> Void
+    }
+
+    enum Source {
+        case paired(Paired)
+        case runtime(MobileRuntimeAgentSource)
+    }
+
+    @EnvironmentObject private var state: MobileAppState
+    @Environment(\.dismiss) private var dismiss
+    let source: Source
+    @State private var startedSessionID: String?
+    @State private var showingRuntimeActions = false
+
+    private var paired: Paired? {
+        guard case .paired(let host) = source else { return nil }
+        return host
+    }
+
+    private var runtime: MobileRuntimeAgentSource? {
+        guard case .runtime(let host) = source else { return nil }
+        return host
+    }
+
+    private var sessionID: String? {
+        runtime?.contact.id ?? paired?.agent.primarySessionId ?? startedSessionID
+    }
+
+    var body: some View {
+        conversation
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
+            .toolbar {
+                MobileAgentToolbar(onBack: back) {
+                    switch source {
+                    case .paired(let host):
+                        MobileAssistantPicker(item: .init(agent: host.agent, state: state), onOpen: host.onOpen)
+                            .equatable()
+                    case .runtime(let host):
+                        MobileAgentTitleButton(name: host.contact.name, onOpen: { showingRuntimeActions = true }) {
+                            RemoteAgentAvatar(contact: host.contact, size: 40, activity: host.input.actions.activity)
+                                .clipShape(Circle())
+                        }
+                        .disabled(!host.contact.canEdit && !host.contact.canChat)
+                    }
+                }
+            }
+    }
+
+    private func back() {
+        if let paired {
+            paired.onBack()
+        } else {
+            MobileHaptics.buttonTap()
+            dismiss()
+        }
+    }
+
+    @ViewBuilder private var conversation: some View {
+        switch source {
+        case .paired(let host):
+            chat.modifier(PairedAgentControls(agent: host.agent, action: host.action,
+                                              onEdit: host.onEdit, onDelete: host.onDelete,
+                                              startedSessionID: $startedSessionID))
+        case .runtime(let host):
+            chat.modifier(RuntimeAgentControls(contact: host.contact, actions: host.input.actions,
+                                               showingActions: $showingRuntimeActions))
+        }
+    }
+
+    @ViewBuilder private var chat: some View {
+        if let sessionID {
+            MobileChatView(sessionID: sessionID, showsThreadToolbar: false,
+                           attachmentAgent: paired?.agent, runtimeAgent: runtime)
+                .id(sessionID)
+        } else if let paired {
+            MobileAgentFirstMessageView(agent: paired.agent) { startedSessionID = $0 }
+        }
+    }
+}
+
+private struct PairedAgentControls: ViewModifier {
     @EnvironmentObject private var state: MobileAppState
     let agent: AgentHubAgent
     /// An action picked in the agent actions sheet, performed here.
@@ -21,78 +110,75 @@ struct MobileAgentConversationView: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     /// The thread the first message started, until the Mac's hub update links it.
-    @State private var startedSessionID: String?
+    @Binding var startedSessionID: String?
     @State private var confirmsClear = false
     @State private var showingBrowser = false
 
     private var sessionID: String? { agent.primarySessionId ?? startedSessionID }
 
-    var body: some View {
-        Group {
-            if let sessionID {
-                MobileChatView(sessionID: sessionID, showsThreadToolbar: false, attachmentAgent: agent)
-                    .environment(\.agentAppDestination, { id, _ in
-                        AnyView(MobileAgentApps(owner: agent.id.uuidString, selected: id))
-                    })
-                    .agentMessageDeletion(conversationID: sessionID, enabled: state.isPaired) { [peer = state.pairedDesktopPubkey] deletion in
-                        guard state.pairedDesktopPubkey == peer else { throw CancellationError() }
-                        let result = try await state.performAgentRequest(.init(
-                            operation: .deleteMessage, messageDeletion: deletion,
-                            messageSessionID: state.resolveSessionID(sessionID)
-                        ))
-                        if state.pairedDesktopPubkey == peer {
-                            state.applyAgentMessageDeletion(deletion, session: result.sessionID ?? sessionID)
-                        }
-                    }
-                    .id(sessionID)
-            } else {
-                MobileAgentFirstMessageView(agent: agent) { startedSessionID = $0 }
-            }
-        }
-        .toolbar {
-            if agent.capacities?.contains("voiceChat") != false,
-               let desktop = state.activePairedDesktop, desktop.voiceCalls?.supports(.phone) == true,
-               let sessionID, let session = state.sessionSummary(sessionID: sessionID),
-               !session.isArchived, let provider = session.voiceProvider {
-                ToolbarItem(placement: .topBarTrailing) {
-                    MobileVoiceCallButton(target: .init(
-                        conversation: .thread(projectID: session.projectId, sessionID: session.id,
-                                              provider: provider, workspaceID: session.voiceWorkspaceID),
-                        title: session.title, agentProfileID: agent.id
-                    ), name: agent.profile.displayName, desktop: desktop, agent: agent)
+    func body(content: Content) -> some View {
+        content
+            .environment(\.agentAppDestination, { id, _ in
+                AnyView(MobileAgentApps(owner: agent.id.uuidString, selected: id))
+            })
+            .agentMessageDeletion(conversationID: sessionID, enabled: state.isPaired && sessionID != nil) {
+                [peer = state.pairedDesktopPubkey, sessionID] deletion in
+                guard let sessionID, state.pairedDesktopPubkey == peer else { throw CancellationError() }
+                let result = try await state.performAgentRequest(.init(
+                    operation: .deleteMessage, messageDeletion: deletion,
+                    messageSessionID: state.resolveSessionID(sessionID)
+                ))
+                if state.pairedDesktopPubkey == peer {
+                    state.applyAgentMessageDeletion(deletion, session: result.sessionID ?? sessionID)
                 }
             }
-        }
-        .sheet(isPresented: $showingBrowser) {
-            if let sessionID, let workspaceID = state.agentHub.workspaceID {
-                MobileLiveBrowserView(agentID: agent.id, threadID: sessionID, workspaceID: workspaceID)
-                    .id(sessionID)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RuntimeDestinationPicker(agent: agent.profile, config: agent.profile.agent)
+                }
+                if agent.capacities?.contains("voiceChat") != false,
+                   let desktop = state.activePairedDesktop, desktop.voiceCalls?.supports(.phone) == true,
+                   let sessionID, let session = state.sessionSummary(sessionID: sessionID),
+                   !session.isArchived, let provider = session.voiceProvider {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        MobileVoiceCallButton(target: .init(
+                            conversation: .thread(projectID: session.projectId, sessionID: session.id,
+                                                  provider: provider, workspaceID: session.voiceWorkspaceID),
+                            title: session.title, agentProfileID: agent.id
+                        ), name: agent.profile.displayName, desktop: desktop, agent: agent)
+                    }
+                }
             }
-        }
-        .onChange(of: sessionID) { showingBrowser = false }
-        .onChange(of: state.agentHub.workspaceID) { showingBrowser = false }
-        .onChange(of: state.agentHub.supportsLiveBrowser) {
-            if state.agentHub.supportsLiveBrowser != true { showingBrowser = false }
-        }
-        .onChange(of: action) { _, picked in
-            guard let picked else { return }
-            action = nil
-            perform(picked)
-        }
-        .confirmClearingAgentMessages(isPresented: $confirmsClear, agentName: agent.profile.displayName) {
-            var request = AgentRequestPayload(operation: .clearMessages, agentID: agent.id)
-            request.previousMessageClearID = agent.profile.lastMessageClearID
-            _ = try await state.performAgentRequest(request)
-            state.agentOutbox.removeAll(for: agent.id)
-            startedSessionID = nil
-        }
-        .onChange(of: agent.profile.lastMessageClearID) { startedSessionID = nil }
-        .onChange(of: state.agentOutbox.conversations[agent.id]) { _, session in
-            if let session { startedSessionID = session }
-        }
-        .onChange(of: agent.primarySessionId) { _, id in
-            if id != nil { startedSessionID = nil }
-        }
+            .sheet(isPresented: $showingBrowser) {
+                if let sessionID, let workspaceID = state.agentHub.workspaceID {
+                    MobileLiveBrowserView(agentID: agent.id, threadID: sessionID, workspaceID: workspaceID)
+                        .id(sessionID)
+                }
+            }
+            .onChange(of: sessionID) { showingBrowser = false }
+            .onChange(of: state.agentHub.workspaceID) { showingBrowser = false }
+            .onChange(of: state.agentHub.supportsLiveBrowser) {
+                if state.agentHub.supportsLiveBrowser != true { showingBrowser = false }
+            }
+            .onChange(of: action) { _, picked in
+                guard let picked else { return }
+                action = nil
+                perform(picked)
+            }
+            .confirmClearingAgentMessages(isPresented: $confirmsClear, agentName: agent.profile.displayName) {
+                var request = AgentRequestPayload(operation: .clearMessages, agentID: agent.id)
+                request.previousMessageClearID = agent.profile.lastMessageClearID
+                _ = try await state.performAgentRequest(request)
+                state.agentOutbox.removeAll(for: agent.id)
+                startedSessionID = nil
+            }
+            .onChange(of: agent.profile.lastMessageClearID) { startedSessionID = nil }
+            .onChange(of: state.agentOutbox.conversations[agent.id]) { _, session in
+                if let session { startedSessionID = session }
+            }
+            .onChange(of: agent.primarySessionId) { _, id in
+                if id != nil { startedSessionID = nil }
+            }
     }
 
     private func perform(_ action: MobileAgentAction) {
@@ -111,121 +197,56 @@ struct MobileAgentConversationView: View {
     }
 }
 
-/// Adapt the runtime's conversation and permissions to the mobile agent views.
-/// A profile can also exist on the Mac, so never use its Mac session or outbox.
-struct MobileRemoteAgentConversation: View {
-    @Environment(\.dismiss) private var dismiss
+private struct RuntimeAgentControls: ViewModifier {
     let contact: RemoteAgentContact
-    let content: RemoteAgentChatContent
-    @State private var showingActions = false
+    let actions: RemoteAgentChatActions
+    @Binding var showingActions: Bool
     @State private var editing = false
     @State private var pendingAction: (() -> Void)?
-
-    private var actions: RemoteAgentChatActions? {
-        guard case .conversation(let input) = content else { return nil }
-        return input.actions
-    }
-
-    private var canOpenActions: Bool {
-        switch content {
-        case .placeholder(_, let isLoading): contact.canEdit && !isLoading
-        case .conversation: contact.canEdit || contact.canChat
-        }
-    }
-
-    private func transcriptItems(_ input: RemoteAgentInput) -> [ChatTranscriptListItem] {
-        var items = ChatTranscriptListItem.items(for: input.messages, agentConversation: true)
-        if contact.canChat, input.actions.activity == .working, input.messages.last?.role == .user {
-            items.append(.accessory(.init(id: ChatTranscriptListItem.agentTypingAccessoryID, kind: .streamingIndicator)))
-        }
-        return items
-    }
 
     private var managed: LocalAgent {
         var ops = AgentOperations()
         if contact.canEdit { ops.register(.editAgent) { perform { editing = true } } }
-        if let actions, contact.canChat {
+        if contact.canChat {
             ops.register(.activity) { perform(actions.history) }
+            if let subagents = actions.subagents { ops.register(.subagents) { perform(subagents) } }
+            if let memory = actions.memory { ops.register(.memory) { perform(memory) } }
             if let schedules = actions.schedules { ops.register(.schedules) { perform(schedules) } }
             if let hooks = actions.hooks { ops.register(.events) { perform(hooks) } }
         }
         return LocalAgent(name: contact.name, avatar: contact.mobileAvatar, operations: ops)
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            switch content {
-            case .placeholder(let placeholder, _):
-                placeholder
-            case .conversation(let input):
-                if input.messages.isEmpty {
-                    MobileAgentIntroduction(profile: contact.profile, modelLabel: contact.modelLabel,
-                                            greeting: "Say hello to start the conversation.") {
-                        RemoteAgentAvatar(contact: contact, size: 72)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                } else {
-                    MobileAgentTranscript(
-                        items: transcriptItems(input),
-                        isStreaming: input.isStreaming, accessibilityIdentifier: "chat-message-list"
-                    ) { _ in EmptyView() }
-                }
-                input.controls
-                MobileAgentComposer(quote: input.replyQuote.wrappedValue, clearQuote: { input.replyQuote.wrappedValue = nil }) {
-                    MobileInputBar(
-                        text: input.text, isStreaming: input.isStreaming, onSend: input.send, onStop: input.stop,
-                        prompt: String(localized: "Message…"), clearsTextOnSend: false,
-                        messageHistory: { ComposerMessageHistory.agentMessages(in: input.messages) },
-                        sendEnabled: input.canSend
-                    )
-                }
-            }
-        }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
-        .toolbar {
-            MobileAgentToolbar(onBack: {
-                MobileHaptics.buttonTap()
-                dismiss()
-            }) {
-                MobileAgentTitleButton(name: contact.name, onOpen: { showingActions = true }) {
-                    RemoteAgentAvatar(contact: contact, size: 40, activity: actions?.activity ?? .idle)
-                        .clipShape(Circle())
-                }
-                .disabled(!canOpenActions)
-            }
-            if let actions, contact.canChat {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Voice Chat", systemImage: "phone") {
-                        MobileHaptics.buttonTap()
-                        actions.call()
-                    }
-                    .disabled(!actions.canCall)
-                }
-            }
-        }
-        .sheet(isPresented: $showingActions, onDismiss: {
-            pendingAction?()
-            pendingAction = nil
-        }) {
-            AgentActionsSheet(agent: managed, path: .constant([]), close: { showingActions = false }) {
-                if let actions, contact.canChat {
-                    Section {
-                        Button("New Conversation", systemImage: "square.and.pencil") {
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                if contact.canChat {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Voice Chat", systemImage: "phone") {
                             MobileHaptics.buttonTap()
-                            perform(actions.newConversation)
+                            actions.call()
                         }
-                        .disabled(!actions.canStart)
+                        .disabled(!actions.canCall)
                     }
                 }
-            } destination: { _ in EmptyView() }
-        }
-        .sheet(isPresented: $editing) { contact.mobileEditor }
+            }
+            .sheet(isPresented: $showingActions, onDismiss: {
+                pendingAction?()
+                pendingAction = nil
+            }) {
+                AgentActionsSheet(agent: managed, path: .constant([]), close: { showingActions = false }) {
+                    if contact.canChat {
+                        Section {
+                            Button("New Conversation", systemImage: "square.and.pencil") {
+                                MobileHaptics.buttonTap()
+                                perform(actions.newConversation)
+                            }
+                            .disabled(!actions.canStart)
+                        }
+                    }
+                } destination: { _ in EmptyView() }
+            }
+            .sheet(isPresented: $editing) { contact.mobileEditor }
     }
 
     private func perform(_ action: @escaping () -> Void) {

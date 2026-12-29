@@ -49,7 +49,7 @@ struct MobileAgentEditorSheet: View {
         originalPetLookId = draft.profile.petLookId
     }
 
-    private var modelSections: [AgentModelSection] { state.desktopSettings?.modelSections ?? [] }
+    private var modelSections: [AgentModelSection] { state.desktopSettings?.pickerSections ?? [] }
     private var supportsProfile: Bool { !runtime.isRemote || runtime.supportsProfile }
     private var canSave: Bool {
         guard action.status == nil, !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
@@ -100,6 +100,10 @@ struct MobileAgentEditorSheet: View {
             }
             .onChange(of: runtime.isRemote) { _, remote in
                 if remote, let studioDraft, profile.petLookId == studioDraft.id { profile.petLookId = nil }
+            }
+            .task(id: runtime.isRemote) {
+                guard !runtime.isRemote, state.isPaired else { return }
+                await state.requestSnapshot(reason: "agent_model_picker")
             }
             .task(id: cloud.activeAccountID) {
                 email = nil

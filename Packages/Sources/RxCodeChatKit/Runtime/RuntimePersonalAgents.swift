@@ -87,7 +87,8 @@ struct MachineAgents: View {
     static func latest(_ agent: RuntimeAgent, runs: [RuntimeRun]) -> RuntimeRun? {
         let parents = Set(runs.compactMap { $0.submission.parent })
         return runs.last { run in
-            run.submission.agent == agent.id && run.submission.workspace == nil && run.automationID == nil
+            run.submission.agent == agent.id && run.submission.delegatedBy == nil
+                && run.submission.workspace == nil && run.automationID == nil
                 && run.submission.provider == agent.provider && run.submission.model == agent.model
                 && !parents.contains(run.id) && (run.phase.active || run.session != nil)
         }
@@ -111,16 +112,6 @@ struct RuntimeModelFields: View {
     @Binding var provider: RuntimeProvider
     @Binding var model: String
 
-    private var models: [RuntimeModel] {
-        if let items = status?.catalog(provider)?.models, !items.isEmpty { return items }
-        let ids: [String] = switch provider {
-        case .codex: BuiltInModelIDs.fallbackCodexModels
-        case .claude: BuiltInModelIDs.availableModels.filter { $0 != "default" }
-        default: []
-        }
-        return ids.map { RuntimeModel(id: $0, name: $0) }
-    }
-
     var body: some View {
         Picker("Client", selection: $provider) {
             ForEach(status?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { option in
@@ -135,7 +126,7 @@ struct RuntimeModelFields: View {
                 #endif
             Menu {
                 Button("Default") { model = "" }
-                ForEach(RuntimeModelCatalog(provider: provider, models: models).groups) { group in
+                ForEach(status?.pickerCatalog(provider).groups ?? []) { group in
                     Section(group.title ?? "") {
                         ForEach(group.models) { item in
                             Button(item.shortName) { model = item.id }

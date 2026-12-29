@@ -17,6 +17,12 @@ public struct ThreadTemporaryFiles: Sendable {
             guard lstat(url.path, &info) == 0, info.st_uid == geteuid() else { return nil }
             let kind = info.st_mode & S_IFMT
             guard kind == S_IFDIR || (kind == S_IFREG && info.st_nlink == 1) else { return nil }
+            // rm -x skips nested mounts, but its starting directory could itself be a mount.
+            if kind == S_IFDIR {
+                var parent = stat()
+                guard stat(url.deletingLastPathComponent().path, &parent) == 0,
+                      parent.st_dev == info.st_dev else { return nil }
+            }
             let birth = info.st_birthtimespec
             let created = Date(timeIntervalSince1970: Double(birth.tv_sec) + Double(birth.tv_nsec) / 1e9)
             guard managed || (start <= created && created <= end) else { return nil }
@@ -113,8 +119,7 @@ public struct ThreadTemporaryFiles: Sendable {
         }.sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
     }
 
-    /// Manual cleanup requires confirmation. Opt-in hooks may select only managed
-    /// scratch folders. Recheck identities and protected paths before removing.
+    /// The IDE tool explicitly requests confirmation to move items to Trash.
     @concurrent public func moveToTrash(
         _ selected: [Item], messages: [ChatMessage], through end: Date,
         protectedPaths: [String] = [], activeThreads: [[ChatMessage]] = [],
@@ -126,8 +131,8 @@ public struct ThreadTemporaryFiles: Sendable {
         )
     }
 
-    /// Permanently deletes confirmed temporary items after rechecking identities
-    /// and protected paths.
+    /// Delete confirmed items or an opt-in hook's managed scratch folders.
+    /// Recheck identities and protected paths before permanent removal.
     @concurrent public func delete(
         _ selected: [Item], messages: [ChatMessage], through end: Date,
         protectedPaths: [String] = [], activeThreads: [[ChatMessage]] = [],
@@ -155,7 +160,7 @@ public struct ThreadTemporaryFiles: Sendable {
                   Item(url: item.url, managed: item.isManaged, since: .distantPast, until: .distantFuture) == item else { continue }
             do {
                 if permanently {
-                    try FileManager.default.removeItem(at: item.url)
+                    guard try await permanentlyDelete(item) else { continue }
                 } else {
                     try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
                 }
@@ -163,6 +168,24 @@ public struct ThreadTemporaryFiles: Sendable {
             } catch { continue }
         }
         return removed
+    }
+
+    private func permanentlyDelete(_ item: Item) async throws -> Bool {
+        // Pass the validated path directly and keep recursion on this filesystem.
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/rm")
+        process.arguments = ["-rf", "-x", "--", item.url.path]
+        process.standardError = FileHandle.nullDevice
+        return try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { finished in
+                continuation.resume(returning: finished.terminationReason == .exit && finished.terminationStatus == 0)
+            }
+            do {
+                try process.run()
+            } catch {
+                continuation.resume(throwing: error)
+            }
+        }
     }
 }
 #endif

@@ -156,8 +156,9 @@ final class MobileRuntimeTaskTests: XCTestCase {
         }
         await state.runtimeSession?.refresh()
         try await state.loadTaskBoard(projectID: project.id)
-        XCTAssertEqual(state.taskSessionID(task), followUp.id.uuidString)
-        XCTAssertEqual(state.taskLinkedSessions(task).map(\.id), [followUp.id.uuidString])
+        XCTAssertEqual(state.taskSessionID(task), first.id.uuidString)
+        XCTAssertEqual(state.taskLinkedSessions(task).map(\.id), [first.id.uuidString])
+        XCTAssertEqual(state.taskLinkedSessions(task).first?.title, "One")
         XCTAssertTrue(state.isTaskAgentRunning(task))
         let runs = try await state.fetchTaskRuns(task)
         XCTAssertEqual(runs?.map(\.prompt), ["One", "Two"])

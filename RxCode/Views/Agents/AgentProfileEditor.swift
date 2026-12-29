@@ -155,6 +155,7 @@ struct AgentProfileEditor: View {
                         RuntimeAgentModelPicker(selection: runtime, sections: sections)
                     } else {
                         AgentProfileModelPickers(profile: $profile, sections: sections)
+                            .onAppear { state.refreshLocalModelCatalogs() }
                     }
                 } header: {
                     Text("Model Selection")
@@ -669,14 +670,14 @@ struct CloudAgentProfileEditor: View {
             }
             if let modelLoadError {
                 LabeledContent("Models", value: modelLoadError)
-                Button("Reload Models") { Task { await loadModels() } }
+                Button("Reload Models") { Task { await loadModels(forceRefresh: true) } }
             }
         }
     }
 
-    private func loadModels() async {
+    private func loadModels(forceRefresh: Bool = false) async {
         do {
-            models = try await api.models()
+            models = try await api.models(forceRefresh: forceRefresh)
             modelLoadError = nil
         } catch {
             if !Task.isCancelled { modelLoadError = error.localizedDescription }

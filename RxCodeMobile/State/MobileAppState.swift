@@ -336,6 +336,7 @@ final class MobileAppState: ObservableObject {
     var usesCloudTasks = false
     /// A runtime workspace has its own state and never starts a Mac relay.
     let runtimeSession: PairedRuntimeSession?
+    @ObservationIgnored var runtimeChats: [UUID: MobileRuntimeChatSource] = [:]
     @ObservationIgnored var runtimeTaskRevisions: [UUID: String] = [:]
     @ObservationIgnored var runtimeTaskCalls: [UUID: (id: UUID, task: Task<TaskBoardResultPayload, Error>)] = [:]
     var cloudTaskProjects: [Project] = []

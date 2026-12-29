@@ -555,6 +555,8 @@ struct DesktopRemoteAgent: AgentInterface {
         var agent = self
         agent.operations.register(.voiceChat, enabled: actions.canCall, perform: actions.call)
         agent.operations.register(.activity, perform: actions.history)
+        if let subagents = actions.subagents { agent.operations.register(.subagents, perform: subagents) }
+        if let memory = actions.memory { agent.operations.register(.memory, perform: memory) }
         if let schedules = actions.schedules { agent.operations.register(.schedules, perform: schedules) }
         return agent
     }
@@ -625,13 +627,16 @@ struct AgentPageHeader<Content: View, Trailing: View>: View {
 
 extension AppState {
     func makeCloudAPI(accountID: String) -> CloudAgentClient {
+        if let cloudAgentClient, cloudAgentClient.accountID == accountID { return cloudAgentClient }
         let auth = rxAuth
-        return CloudAgentClient(accountID: accountID) { forceRefresh in
+        let client = CloudAgentClient(accountID: accountID) { forceRefresh in
             guard await MainActor.run(body: { auth.isAuthenticated && auth.user?.id == accountID }) else { return nil }
             let token = await auth.accessToken(forceRefresh: forceRefresh)
             guard await MainActor.run(body: { auth.isAuthenticated && auth.user?.id == accountID }) else { return nil }
             return token
         }
+        cloudAgentClient = client
+        return client
     }
 }
 

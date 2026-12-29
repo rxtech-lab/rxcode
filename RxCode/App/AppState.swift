@@ -115,6 +115,8 @@ final class AppState: IDEToolHandling {
     // MARK: - Session Summaries (shared — lightweight metadata for all projects)
 
     var sessionsRemovingWorktree: Set<String> = []
+    /// The remote provider ID can differ from the local thread ID after a provider switch.
+    var remoteConversationIDs: [String: UUID] = [:]
 
     var allSessionSummaries: [ChatSession.Summary] = [] {
         didSet {
@@ -223,6 +225,7 @@ final class AppState: IDEToolHandling {
 
     var claudeModels: [AgentModel] = []
     var codexModels: [AgentModel] = []
+    @ObservationIgnored var cloudAgentClient: CloudAgentClient?
     var flowcyModels: [AgentModel]?
     var flowcyModelAccountID: String?
     var flowcyModelRequestID: UUID?
@@ -849,7 +852,7 @@ final class AppState: IDEToolHandling {
 
     /// Explicit model capabilities take precedence over provider-wide levels.
     var claudeEffortsByModel: [String: [String]] = [:]
-    @ObservationIgnored var claudeCatalogTask: Task<Void, Never>?
+    @ObservationIgnored let localModelDiscovery = LocalModelDiscovery()
     /// Presence indicates support. The value is the model's advertised default.
     var fastModeDefaults: [AgentProvider: [String: Bool]] = [:]
     var codexLevelsByModel: [String: [ReasoningLevel]] = [:]
@@ -861,7 +864,6 @@ final class AppState: IDEToolHandling {
     /// the chat composer, and `SDKBackendFactory`.
     let agentClientManager: AgentClientManager
     @ObservationIgnored var acpCatalogProfiles: [String: ACPClientProfile] = [:]
-    @ObservationIgnored var acpCatalogTasks: [String: Task<Void, Never>] = [:]
     /// Non-secret legacy configuration notices identifying omitted fields that
     /// need user re-entry (never storing or displaying secret values).
     var incompleteMigratedClients: [LegacyAgentConfigImporter.IncompleteClientNotice] = []
@@ -1116,7 +1118,6 @@ final class AppState: IDEToolHandling {
 
     deinit {
         permissionRequestTask?.cancel()
-        for task in acpCatalogTasks.values { task.cancel() }
     }
 
     // MARK: - Relocated Stored Properties

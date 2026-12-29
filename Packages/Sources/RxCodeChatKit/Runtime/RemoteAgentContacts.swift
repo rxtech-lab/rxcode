@@ -42,11 +42,16 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
 
 extension RuntimeDirectory {
     var contacts: [RemoteAgentContact] {
-        machines.flatMap { machine in
-            (agents[machine.id] ?? []).map { agent in
+        machines.flatMap { machine -> [RemoteAgentContact] in
+            let live = (agents[machine.id] ?? []).map { agent in
                 RemoteAgentContact(machine: machine, agent: agent, status: statuses[machine.id],
                                    isConnected: routes[machine.id] != nil)
             }
+            guard let restored = restoredAgents[machine.id] else { return live }
+            let offline = restored.map {
+                RemoteAgentContact(machine: machine, agent: $0, status: nil, isConnected: false)
+            }
+            return (live + offline).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
     }
 }
@@ -119,16 +124,9 @@ public struct RemoteAgentAvatar: View {
 
 /// The agent tab owns navigation. Only editing and secondary actions present sheets.
 public struct RemoteAgentConversation: View {
-    #if os(iOS)
-    @Environment(\.runtimeAgentChat) private var chat
-    #endif
     @Environment(\.remoteProfileEditor) private var editor
     private let contact: RemoteAgentContact
-    @State private var initial: RuntimeRun?
-    @State private var loadedConversation: String?
-    @State private var failure: String?
     @State private var editing = false
-    @State private var retry = 0
 
     private let header: ((RemoteAgentChatActions?) -> AnyView)?
 
@@ -148,42 +146,10 @@ public struct RemoteAgentConversation: View {
                              model: contact.agent.model).id + ":" + contact.id
     }
 
-    @ViewBuilder private var placeholder: some View {
-        if !contact.isConnected || failure != nil {
-            ContentUnavailableView {
-                Label("Unable to connect", systemImage: "network.slash")
-            } description: {
-                Text(failure ?? contact.machineName)
-            } actions: {
-                Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
-            }
-        } else if !contact.canChat {
-            ContentUnavailableView("Chat unavailable", systemImage: "lock",
-                description: Text("This device needs access to run conversations on \(contact.machineName)."))
-        } else {
-            ProgressView()
-        }
-    }
-
     public var body: some View {
-        VStack(spacing: 0) {
-            if loadedConversation == conversationID && contact.status?.allows(.conversations) == true {
-                RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: initial,
-                            agentHeader: header)
-            } else {
-                header?(nil)
-                let content = placeholder.frame(maxWidth: .infinity, maxHeight: .infinity)
-                #if os(iOS)
-                if let chat {
-                    chat(contact, .placeholder(AnyView(content), isLoading: contact.canChat && failure == nil))
-                } else {
-                    content
-                }
-                #else
-                content
-                #endif
-            }
-        }
+        RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: nil,
+                    agentHeader: header, directoryContact: contact)
+        .id(conversationID)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(macOS)
         .navigationTitle(contact.name)
@@ -197,17 +163,5 @@ public struct RemoteAgentConversation: View {
         .sheet(isPresented: $editing) { editor?(contact) }
         .sensoryFeedback(.selection, trigger: editing) { $1 }
         #endif
-        .task(id: [conversationID, String(contact.canChat), String(retry)]) {
-            let directory = RuntimeDirectory.shared
-            do {
-                if !contact.isConnected && retry > 0 { try await directory.refreshAgents(contact.machine) }
-                guard contact.canChat, loadedConversation != conversationID else { return }
-                failure = nil
-                let runs = try await directory.request(.runs, on: contact.machine).runs ?? []
-                try Task.checkCancellation()
-                initial = MachineAgents.latest(contact.agent, runs: runs)
-                loadedConversation = conversationID
-            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
-        }
     }
 }

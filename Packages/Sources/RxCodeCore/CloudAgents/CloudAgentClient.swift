@@ -25,6 +25,31 @@ public enum CloudAgentClientError: LocalizedError, Equatable, Sendable {
     }
 }
 
+/// Copies of the account's client share a catalog. Signing out drops the client
+/// and its cache, so a late response cannot populate the next session.
+actor CloudModelCatalog {
+    private var models: [CloudAgentModelOption] = []
+    private var expires = Date.distantPast
+    private var pending: Task<[CloudAgentModelOption], Error>?
+    private let now: @Sendable () -> Date
+
+    init(now: @escaping @Sendable () -> Date = { .now }) {
+        self.now = now
+    }
+
+    func load(forceRefresh: Bool, fetch: @escaping @Sendable () async throws -> [CloudAgentModelOption]) async throws -> [CloudAgentModelOption] {
+        if let pending { return try await pending.value }
+        if !forceRefresh, now() < expires { return models }
+        let task = Task { try await fetch() }
+        pending = task
+        defer { pending = nil }
+        let result = try await task.value
+        models = result
+        expires = result.isEmpty ? .distantPast : now().addingTimeInterval(ModelDiscoveryPolicy.timeToLive)
+        return result
+    }
+}
+
 public struct CloudAgentClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://www.flowcy.dev")!
 
@@ -33,6 +58,7 @@ public struct CloudAgentClient: Sendable {
     let webSocketBaseURL: URL
     private let baseURL: URL
     private let token: @Sendable (Bool) async -> String?
+    private let modelCatalog = CloudModelCatalog()
 
     public init(
         baseURL: URL = CloudAgentClient.defaultBaseURL,
@@ -70,20 +96,31 @@ public struct CloudAgentClient: Sendable {
         try await request(["contacts"], as: CloudContactsPayload.self)
     }
 
-    public func models() async throws -> [CloudAgentModelOption] {
-        let response = try await request(
+    public func models(forceRefresh: Bool = false) async throws -> [CloudAgentModelOption] {
+        try Task.checkCancellation()
+        let models = try await modelCatalog.load(forceRefresh: forceRefresh) { try await self.fetchChatModels() }
+        try Task.checkCancellation()
+        return models
+    }
+
+    private func fetchChatModels() async throws -> [CloudAgentModelOption] {
+        let data = try await authenticatedData(
             ["api", "v1", "agent", "models"],
             cloudPath: false,
-            query: [URLQueryItem(name: "label", value: "chat")],
-            as: ModelsResponse.self
+            query: [URLQueryItem(name: "label", value: "chat")]
         )
+        guard data.count <= 4_000_000, let response = try? JSONDecoder().decode(ModelsResponse.self, from: data) else {
+            throw CloudAgentClientError.invalidResponse
+        }
+        var seen = Set<String>()
         return response.models.compactMap { model in
-            guard let id = [model.id, model.modelId].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+            guard let id = [model.modelId, model.id].compactMap({ $0 }).first(where: { !$0.isEmpty }),
+                  seen.insert(id).inserted else {
                 return nil
             }
             return CloudAgentModelOption(
                 id: id,
-                name: [model.name, model.alias].compactMap({ $0 }).first(where: { !$0.isEmpty }) ?? id,
+                name: [model.alias, model.name].compactMap({ $0 }).first(where: { !$0.isEmpty }) ?? id,
                 provider: model.provider
             )
         }

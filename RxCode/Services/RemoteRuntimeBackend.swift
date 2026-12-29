@@ -1,5 +1,6 @@
 import Foundation
 import RxAgentCore
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 
@@ -23,17 +24,26 @@ nonisolated enum RemoteRuntimeBackend {
     @MainActor
     private static func run(_ turn: AgentSendRequest, selection: RemoteAgentSelection, project: UUID,
                             conversation: UUID, into output: AsyncStream<AgentEvent>.Continuation) async throws {
+        var tools = Set<String>()
         try await RemoteAgentTurn(selection: selection, project: project, conversation: conversation)
-            .run(prompt: turn.prompt) { event in
+            .run(prompt: turn.prompt, permissionMode: .init(turn.permissionMode)) { event in
                 switch event {
                 case .text(let text): output.yield(.textDelta(text))
                 case .tool(let name):
-                    // The runtime reports that a tool ran, but not its input or output.
-                    let id = UUID().uuidString
-                    output.yield(.messageEnded(id: nil, usage: nil))
-                    output.yield(.toolCallStarted(id: id, name: name))
-                    output.yield(.toolCallInput(id: id, input: [:]))
-                    output.yield(.toolCallResult(id: id, content: "", isError: false))
+                    // Older hosts report a label without a success or failure.
+                    output.yield(.textDelta("\n\n\(name) · Tool outcome unavailable on this runtime.\n\n"))
+                case .toolUpdate(let tool):
+                    if tools.insert(tool.id).inserted {
+                        output.yield(.messageEnded(id: nil, usage: nil))
+                        output.yield(.toolCallStarted(id: tool.id, name: tool.name))
+                    }
+                    if let json = tool.inputJSON,
+                       let input = try? JSONDecoder().decode([String: RxAgentCore.JSONValue].self, from: Data(json.utf8)) {
+                        output.yield(.toolCallInput(id: tool.id, input: input))
+                    }
+                    if let failed = tool.failed {
+                        output.yield(.toolCallResult(id: tool.id, content: tool.output ?? tool.name, isError: failed))
+                    }
                 }
             } approve: { id, detail in
                 // Not "Bash": rules that allow a command on this Mac must not apply to a server.

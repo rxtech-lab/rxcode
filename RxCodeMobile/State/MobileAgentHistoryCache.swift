@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OSLog
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 
@@ -10,6 +11,38 @@ nonisolated struct MobileAgentHistory: Codable, Sendable {
     var messages: [ChatMessage] = []
     var nextPageBefore: UUID?
     var relay: MobileAgentRelayHistory?
+
+    static func merging(_ incoming: ChatMessage, into cached: ChatMessage) -> ChatMessage {
+        var message = !incoming.isResponseComplete && cached.isResponseComplete ? cached : incoming
+        message.mergeAgentBubbleDeletions(cached.deletedAgentBubbles)
+        message.mergeAgentBubbleDeletions(incoming.deletedAgentBubbles)
+        if cached.agentHasRead == true {
+            message.agentHasRead = true
+            message.agentReadAt = cached.agentReadAt ?? message.agentReadAt
+        }
+        return message
+    }
+
+    /// Events arriving during the cache read may skip entire turns. They
+    /// update individual messages, unlike a contiguous page from the Mac.
+    mutating func mergeLive(_ live: [ChatMessage]) {
+        var updates = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        for index in messages.indices {
+            if let update = updates.removeValue(forKey: messages[index].id) {
+                messages[index] = Self.merging(update, into: messages[index])
+            }
+        }
+        let additions = live.compactMap { updates.removeValue(forKey: $0.id) }
+        guard let first = additions.first else { return }
+        nextPageBefore = first.id
+        for message in additions {
+            if let last = messages.last, message.timestamp < last.timestamp {
+                MobileAgentRelayHistory.insert(message, in: &messages)
+            } else {
+                messages.append(message)
+            }
+        }
+    }
 
     mutating func apply(_ page: [ChatMessage], hasMore: Bool, before anchor: UUID? = nil) {
         let end: Int
@@ -35,21 +68,16 @@ nonisolated struct MobileAgentHistory: Codable, Sendable {
         // A disjoint tail stays visible alongside the cache while we fill the gap.
         if !hasMore {
             nextPageBefore = nil
-        } else if overlap.map({ previous[$0].id }) != first.id
+        } else if prefix.isEmpty || overlap.map({ previous[$0].id }) != first.id
                     || (nextPageBefore != nil && !prefix.contains { $0.id == nextPageBefore }) {
+            // Replay may already have delivered this entire page. Without
+            // an earlier cached prefix, the Mac's hasMore still applies.
             nextPageBefore = first.id
         }
         let cachedByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         let refreshed = page.map { incoming in
             guard let cached = cachedByID[incoming.id] else { return incoming }
-            var message = !incoming.isResponseComplete && cached.isResponseComplete ? cached : incoming
-            message.mergeAgentBubbleDeletions(cached.deletedAgentBubbles)
-            message.mergeAgentBubbleDeletions(incoming.deletedAgentBubbles)
-            if cached.agentHasRead == true {
-                message.agentHasRead = true
-                message.agentReadAt = cached.agentReadAt ?? message.agentReadAt
-            }
-            return message
+            return Self.merging(incoming, into: cached)
         }
         let suffix = liveSuffix ?? messages[end...]
         messages = prefix + refreshed + suffix.filter { !ids.contains($0.id) }
@@ -156,6 +184,13 @@ extension MobileAppState {
         var history = saved ?? MobileAgentHistory()
         if let savedRelay = saved?.relay {
             var relay = savedRelay
+            // Older caches can have a valid replay cursor but no paging
+            // anchor and only hidden activity. Recover from a fresh page.
+            if relay.snapshotRevision != nil, history.nextPageBefore == nil,
+               !history.messages.contains(where: { $0.role == .user }),
+               ChatTranscriptListItem.items(for: history.messages, agentConversation: true).isEmpty {
+                relay.needsSnapshot = true
+            }
             if let live = agentRelayHistory[session] {
                 relay.messageRevisions.merge(live.messageRevisions, uniquingKeysWith: max)
                 if let revision = live.streamingRevision { _ = relay.acceptStreamingRevision(revision) }
@@ -165,7 +200,7 @@ extension MobileAppState {
         // Live events received during the read take precedence. Subscribing
         // next will establish which part of the transcript is complete.
         if let live = messagesBySession[session], !live.isEmpty {
-            history.apply(live, hasMore: true)
+            history.mergeLive(live)
         }
         if saved != nil || messagesBySession[session] != nil {
             messagesBySession[session] = history.messages

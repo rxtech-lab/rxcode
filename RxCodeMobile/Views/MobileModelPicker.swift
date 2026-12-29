@@ -3,10 +3,9 @@ import OSLog
 import RxCodeCore
 import SwiftUI
 
-/// Freeze the catalog for one presentation so sync traffic cannot reset scrolling.
+/// Keep the presentation and selection stable while the host finishes discovery.
 struct MobileModelPickerSnapshot: Identifiable {
     let id = UUID()
-    let sections: [AgentModelSection]
     let selectedProvider: AgentProvider?
     let selectedModelID: String?
     var showsRuntimePicker = true
@@ -15,14 +14,15 @@ struct MobileModelPickerSnapshot: Identifiable {
 struct MobileModelPicker: View {
     @Environment(\.dismiss) private var dismiss
     let snapshot: MobileModelPickerSnapshot
+    let sections: [AgentModelSection]
     let onSelect: (AgentModel) -> Void
     @State private var search = ""
     private static let logger = Logger(subsystem: "com.idealapp.RxCodeMobile", category: "ModelPicker")
 
     private var filteredSections: [AgentModelSection] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return snapshot.sections }
-        return snapshot.sections.compactMap { section in
+        guard !query.isEmpty else { return sections }
+        return sections.compactMap { section in
             let models = section.models.filter {
                 section.title.localizedCaseInsensitiveContains(query)
                     || $0.displayName.localizedCaseInsensitiveContains(query)
@@ -39,7 +39,7 @@ struct MobileModelPicker: View {
             List {
                 if snapshot.showsRuntimePicker { RuntimeDestinationPicker() }
                 ForEach(filteredSections) { section in
-                    Section(section.title) {
+                    Section {
                         ForEach(section.models, id: \.key) { model in
                             Button {
                                 MobileHaptics.buttonTap()
@@ -55,6 +55,13 @@ struct MobileModelPicker: View {
                                     }
                                 }
                                 .contentShape(Rectangle())
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text(section.title)
+                            if RemoteAgents.isLoadingModels(for: section.models.first) {
+                                ProgressView().controlSize(.small).accessibilityLabel("Loading models")
                             }
                         }
                     }
@@ -80,7 +87,7 @@ struct MobileModelPicker: View {
             }
         }
         .onAppear {
-            Self.logger.debug("PERFORMANCE: mobile model picker opened sections=\(snapshot.sections.count, privacy: .public) models=\(snapshot.sections.reduce(0) { $0 + $1.models.count }, privacy: .public)")
+            Self.logger.debug("PERFORMANCE: mobile model picker opened sections=\(sections.count, privacy: .public) models=\(sections.reduce(0) { $0 + $1.models.count }, privacy: .public)")
         }
     }
 }

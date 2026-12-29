@@ -32,8 +32,9 @@ func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
     if acp:
         init = json.loads(input())
         assert init["params"]["clientCapabilities"]["_meta"]["terminal-auth"]
-        print(json.dumps({"id":1,"result":{"authMethods":[{"id":"oauth-personal","name":"Google"}]}}))
-        assert json.loads(input())["params"]["methodId"] == "oauth-personal"
+        print(json.dumps({"id":init["id"],"result":{"authMethods":[{"id":"oauth-personal","name":"Google"}]}}))
+        auth = json.loads(input())
+        assert auth["params"]["methodId"] == "oauth-personal"
     if name == "gemini":
         assert os.getenv("DISPLAY") and not os.getenv("NO_BROWSER")
     server = socket.socket()
@@ -60,7 +61,7 @@ func remoteBrowserLogin(_ provider: RuntimeProvider) async throws {
     if name == "codex":
         receive("/success?test=verified",ok)
     if acp:
-        print(json.dumps({"id":2,"result":{}}))
+        print(json.dumps({"id":auth["id"],"result":{}}))
     '
     """#)
   if command == "antigravity" {
@@ -132,8 +133,9 @@ extension Fixture {
   let f = try Fixture()
   defer { f.cleanup() }
   let file = try f.client("demo", """
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"error":{"code":-32602,"message":"secret-value"}}'
+    rpc_reply "$init" '{"code":-32602,"message":"secret-value"}' error
     """)
   var config = ClientSettings()
   config.release = .init(name: "Demo", version: "1", executable: file, arguments: [], environment: [:])

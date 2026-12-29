@@ -25,12 +25,9 @@ struct MobileRuntimeWorkspace: View {
             Group {
                 if session.hasLoaded {
                     RemoteWorkspaceView()
-                        .overlay(alignment: .top) {
-                            if session.error != nil {
-                                MobileReconnectOverlay(desktopName: session.machine.name,
-                                    isUnavailable: !session.isOnline, isRetrying: retrying) { retry(session) }
-                                    .padding(.top, 6)
-                            }
+                        .workspaceReconnect(session.error != nil, name: session.machine.name,
+                                            unavailable: !session.isOnline, retrying: retrying) {
+                            retry(session)
                         }
                 } else {
                     NavigationStack {
@@ -67,6 +64,9 @@ struct MobileRuntimeWorkspace: View {
                 state.applyRuntimeProjects(session)
             }
             .onChange(of: session.status?.allows(.taskBoards)) { _, _ in
+                state.applyRuntimeProjects(session)
+            }
+            .onChange(of: session.status?.allows(.conversations)) { _, _ in
                 state.applyRuntimeProjects(session)
             }
             .task(id: scenePhase) {
@@ -116,20 +116,46 @@ extension MobileAppState {
             taskBoardsByProject[id] = nil
             runtimeTaskRevisions[id] = nil
         }
-        let conversations = session.conversations
-        let summaries = conversations.compactMap { run -> SessionSummary? in
-            guard let project = run.submission.workspace, projectIDs.contains(project) else { return nil }
+        let conversations = session.status?.allows(.conversations) == true && session.isPaired
+            ? session.conversationSummaries.filter { $0.latest.submission.workspace.map(projectIDs.contains) == true }
+            : []
+        let summaries = conversations.compactMap { conversation -> SessionSummary? in
+            let run = conversation.latest
+            guard let project = run.submission.workspace else { return nil }
             let submission = run.submission
+            let model = RemoteAgentSelection(machineID: session.machine.id, client: submission.provider, model: submission.model)
             return SessionSummary(
-                id: run.id.uuidString, projectId: project, title: String(submission.prompt.prefix(240)),
+                id: conversation.id.uuidString, projectId: project, title: conversation.title,
                 updatedAt: run.created, isPinned: false, isArchived: false, isStreaming: run.phase.active,
                 attention: run.phase == .waiting ? .permission : nil,
+                hasUncheckedCompletion: run.phase == .completed && session.isUnread(conversation),
                 isInterrupted: run.phase == .interrupted || run.phase == .failed,
                 threadLabel: submission.provider.name,
-                chatModel: .init(provider: .remote, model: submission.model ?? "default")
+                chatModel: .init(provider: .remote, model: model.id)
             )
         }
         if sessions != summaries { sessions = summaries }
-        applyRuntimeBriefingThreads(conversations.compactMap(\.briefingThread))
+        let visible = Set(conversations.map(\.id))
+        for (key, chat) in runtimeChats {
+            if !visible.contains(key) || !chat.hasAccess {
+                chat.revoke()
+                runtimeChats[key] = nil
+            } else if !chat.queue.isEmpty {
+                // A queue must still advance after navigating back to the sidebar.
+                Task { await chat.refresh(markRead: false) }
+            }
+        }
+        // A briefing caches the response to a particular run. Only navigation
+        // maps that run to the stable identity of the enclosing conversation.
+        applyRuntimeBriefingThreads(conversations.compactMap(\.latest.briefingThread))
+    }
+}
+
+extension PairedRuntimeSession {
+    func projectConversation(for id: UUID) -> RuntimeConversation? {
+        guard isPaired, status?.allows(.conversations) == true else { return nil }
+        return conversationSummaries.first {
+            $0.latest.submission.workspace != nil && $0.contains(id)
+        }
     }
 }

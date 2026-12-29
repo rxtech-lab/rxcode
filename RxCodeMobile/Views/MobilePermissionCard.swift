@@ -70,7 +70,7 @@ struct MobilePermissionCard: View {
         .opacity(isSending ? 0.45 : 1)
         .overlay {
             if isSending {
-                ProgressView("Sending to your Mac…")
+                ProgressView("Sending decision…")
                     .font(.footnote)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)

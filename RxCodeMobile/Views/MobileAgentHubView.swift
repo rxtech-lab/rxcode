@@ -105,31 +105,19 @@ struct MobileAssistantView: View {
         let selectedAgent = selectedAgent
         Group {
             if let agent = selectedAgent {
-                MobileAgentConversationView(
+                MobileAgentConversationView(source: .paired(.init(
                     agent: agent,
                     action: $agentAction,
                     onEdit: { editing = MobileAgentEditorDraft(profile: agent.profile, isNew: false) },
-                    onDelete: { deleting = agent }
-                )
+                    onDelete: { deleting = agent },
+                    onBack: { selection = "" },
+                    onOpen: { showingAgentActions = true }
+                )))
                 .id(agent.id)
                 .id(state.pairedDesktopPubkey)
             } else {
                 directory
                     .toolbar { FlowcyRemoteToolbar() }
-            }
-        }
-        .runtimeAgentUpdates()
-        .toolbar {
-            if let selectedAgent {
-                ToolbarItem(placement: .topBarTrailing) {
-                    RuntimeDestinationPicker(agent: selectedAgent.profile, config: selectedAgent.profile.agent)
-                }
-                MobileAgentToolbar(onBack: { selection = "" }) {
-                    MobileAssistantPicker(item: .init(agent: selectedAgent, state: state)) {
-                        showingAgentActions = true
-                    }
-                    .equatable()
-                }
             }
         }
         .navigationDestination(item: chatPresentation) { chat in

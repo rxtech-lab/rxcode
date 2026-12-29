@@ -75,6 +75,13 @@ struct MessageBubble: View {
                     if !displayed.text.isEmpty {
                         textBubble(displayText: displayed.text)
                     }
+                } else if let origin = message.runtimeOrigin {
+                    RuntimeProjectReply(message: message, machineID: origin.machineID,
+                                        workspace: chatBridge.runtimeWorkspace?(origin))
+                } else if chatBridge.agentProvider == .remote {
+                    // Old transcripts did not record the originating machine.
+                    // A model selected later must not redirect their links.
+                    RuntimeProjectReply(message: message, machineID: "", workspace: nil)
                 } else if message.isCompactBoundary {
                     compactBoundaryBubble
                 } else if message.isError {

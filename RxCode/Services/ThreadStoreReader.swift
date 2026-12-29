@@ -10,6 +10,7 @@ import os
 /// values that can cross back to the main actor.
 nonisolated struct ThreadStartupSnapshot: Sendable {
     var summaries: [ChatSession.Summary] = []
+    var remoteConversationIDs: [String: UUID] = [:]
     var branches: [String: [String]] = [:]
     var reviewVerdicts: [String: Bool] = [:]
     var fileEditPresence: [String: ThreadFileEditPresence] = [:]
@@ -78,6 +79,12 @@ nonisolated struct ThreadStoreReader: Sendable {
             let threads = Self.threads(in: context)
             return ThreadStartupSnapshot(
                 summaries: threads.map { $0.toSummary() },
+                remoteConversationIDs: threads.reduce(into: [:]) { ids, row in
+                    if row.agentProviderRaw == AgentProvider.remote.rawValue,
+                       let value = row.providerSessionIds[AgentProvider.remote.rawValue] {
+                        ids[row.id] = UUID(uuidString: value)
+                    }
+                },
                 branches: Self.threadBranches(for: threads, in: context),
                 reviewVerdicts: Self.reviewVerdicts(in: context),
                 fileEditPresence: ThreadStore.fileEditPresence(in: context),

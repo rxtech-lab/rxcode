@@ -57,6 +57,7 @@ struct CodingPlanReviewersSheet: View {
         .sheet(isPresented: $editingHost) {
             DebateHostSheet(host: room.plan.configuration.hostOverride, planner: room.plan.configuration.planner,
                             sections: appState.codingModelSections, save: updateHost)
+                .onAppear { appState.refreshLocalModelCatalogs() }
                 .frame(minWidth: 420, idealWidth: 480, minHeight: 380, idealHeight: 480, maxHeight: .infinity)
         }
         .sheet(item: $editingReviewer) { reviewer in

@@ -1,5 +1,9 @@
 import Foundation
 
+public enum ModelDiscoveryPolicy {
+    public static let timeToLive: TimeInterval = 60 * 60
+}
+
 public enum AgentProvider: String, Codable, CaseIterable, Sendable, Hashable {
     case claudeCode
     case codex

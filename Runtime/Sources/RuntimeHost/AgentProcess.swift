@@ -1,312 +1,183 @@
 import Foundation
 import RuntimeProtocol
+import RxAgentClients
+import RxAgentCore
+import RxAgentProcess
+import RxCodeRuntimeCore
+import Synchronization
 
-#if canImport(Glibc)
-    import Glibc
-#else
-    import Darwin
-#endif
-
-/// Owned and driven exclusively by Runtime. A pipe reader on a dedicated queue
-/// applies backpressure and never runs blocking I/O on the actor's executor.
+/// The runtime owns the job and its isolation. The SDK owns the provider protocol.
 final class AgentProcess {
     typealias Object = [String: Any]
-    enum Output {
-        case text(String)
-        case tool(String)
-        case session(String)
-        case approve(String, Data, Data)
-        case end(Bool)
-    }
+    var arguments = [String]()
+    var environment = [String: String]()
     var mcpServers: [Object] = []
     var authenticationMethod: String?
-    let process = Process()
-    /// Nil when the agent runs directly on the server.
+    var toolEvents = ToolEvents()
     private(set) var container: Container?
-    private let input = Pipe()
-    private let output = Pipe()
-    private let submission: RuntimeSubmission
+    private let executable: URL
     private let directory: URL
+    private let submission: RuntimeSubmission
     private let instructions: String
     private let resume: String?
-    private var session: String?
-    private var receivedDelta = false
-    private var group: Int32?
+    private let job = JobLauncher()
+    private var task: Task<Void, Never>?
 
     init(
         executable: URL, directory: URL, submission: RuntimeSubmission, instructions: String,
         resume: String?
     ) {
+        self.executable = executable
         self.directory = directory
         self.submission = submission
         self.instructions = instructions
         self.resume = resume
-        process.executableURL = executable
-        process.currentDirectoryURL = directory
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        switch submission.provider {
-        case .codex: process.arguments = ["app-server", "--listen", "stdio://"]
-        case .claude:
-            var args = [
-                "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
-                "--include-partial-messages", "--permission-prompt-tool", "stdio",
-            ]
-            if let resume { args += ["--resume", resume] }
-            if let model = submission.model { args += ["--model", model] }
-            if !instructions.isEmpty { args += ["--append-system-prompt", instructions] }
-            process.arguments = args
-        case .acp: break
-        case .opencode: process.arguments = ["acp"]
-        }
     }
 
-    /// Call last, after the arguments and environment are complete.
     func enter(_ container: Container) {
         self.container = container
-        container.wrap(process)
     }
 
-    private func encode(_ object: Object) throws -> Data {
-        try JSONSerialization.data(withJSONObject: object) + Data([10])
-    }
-    func send(_ bytes: Data) throws { try input.fileHandleForWriting.write(contentsOf: bytes) }
-    private func rpc(_ id: Int, _ method: String, _ params: Object) throws {
-        try send(encode(["jsonrpc": "2.0", "id": id, "method": method, "params": params]))
+    private func makeClient() -> any AgentClient {
+        let launcher = job.launcher(container: container)
+        switch submission.provider {
+        case .codex:
+            // Container isolation replaces the Codex namespace sandbox. Keep
+            // untrusted command approvals even when that sandbox is unavailable.
+            var client = CodexClient(
+                binaryPath: executable.path,
+                approvalPolicy: container == nil ? .onRequest : .untrusted,
+                sandbox: container == nil ? .workspaceWrite : .dangerFullAccess,
+                configOverrides: arguments, environment: environment)
+            client.processLauncher = launcher
+            return client
+        case .claude:
+            var client = ClaudeCodeClient(
+                binaryPath: executable.path, extraArguments: arguments,
+                environment: environment, preapprovedTools: [])
+            client.usesStdioPermissions = true
+            client.processLauncher = launcher
+            return client
+        case .opencode, .acp:
+            let provider = submission.provider
+            var client = ACPClient(
+                binaryFile: executable, args: provider == .opencode ? ["acp"] : arguments,
+                env: environment, id: provider.isAntigravity ? .antigravity : AgentClientID(provider.rawValue),
+                displayName: provider.name, readTextFileCapability: false, writeTextFileCapability: false)
+            client.processLauncher = launcher
+            client.sessionPolicy = .singleJob(mcpServers: mcpServers.map { JSONValue(any: $0) })
+            client.authenticationMethodID = authenticationMethod
+            return client
+        }
     }
 
-    func start(runtime: Runtime, id: UUID) throws {
-        try process.run()
-        findGroup()
-        let reader = output.fileHandleForReading
-        DispatchQueue.global(qos: .utility).async {
-            var buffer = Data()
-            while true {
-                let chunk = reader.availableData
-                if chunk.isEmpty { break }
-                buffer.append(chunk)
-                if buffer.count > 4_194_304 { break }
-                while let index = buffer.firstIndex(of: 10) {
-                    let line = Data(buffer[..<index])
-                    buffer.removeSubrange(...index)
-                    let done = DispatchSemaphore(value: 0)
-                    Task {
-                        await runtime.receive(line, for: id)
-                        done.signal()
-                    }
-                    done.wait()
+    func start(runtime: Runtime, run: RuntimeRun, permissionMode: PermissionMode) {
+        let id = run.id
+        let client = makeClient()
+        let permissions = JobPermissions(runtime: runtime, id: id)
+        let request = AgentSendRequest(
+            turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
+            resumeSessionID: resume, prompt: submission.prompt, workingDirectory: directory,
+            model: submission.model, permissionMode: permissionMode, contextText: instructions,
+            permissions: permissions)
+        task = Task {
+            guard !Task.isCancelled else { return }
+            for await event in client.send(request) {
+                guard !Task.isCancelled else { break }
+                if case .permissionRequested(let request) = event {
+                    await permissions.delivered(request.id)
+                } else {
+                    await runtime.receive(event, for: id)
                 }
             }
-            Task { await runtime.exited(id) }
+            await permissions.close()
+            if Task.isCancelled { await client.cancel(turn: id) }
+            await client.endSession(thread: request.threadID)
+            await runtime.exited(id)
         }
-        switch submission.provider {
-        case .codex: try rpc(1, "initialize", ["clientInfo": ["name": "rxcode", "version": "1.0.0"]])
-        case .opencode, .acp:
-            try rpc(1, "initialize", ["protocolVersion": 1, "clientCapabilities": Object()])
-        case .claude:
-            try send(
-                encode(["type": "user", "message": ["role": "user", "content": submission.prompt]]))
-        }
-    }
-
-    /// The process can need a moment after it starts to lead its own group, so check again later.
-    /// The group outlives it if it exits before the programs it started.
-    private func findGroup() {
-        let pid = process.processIdentifier
-        if group == nil, getpgid(pid) == pid { group = pid }
     }
 
     func stop() {
-        findGroup()
-        try? input.fileHandleForWriting.close()
-        if let group, group > 1, group != getpgrp() {
-            kill(-group, SIGKILL)
-        } else if process.isRunning {
-            kill(process.processIdentifier, SIGKILL)
-        }
+        task?.cancel()
+        job.stop()
         container?.remove()
     }
+}
 
-    private func promptACP() throws {
-        guard let session else { throw RuntimeFailure("Missing ACP session") }
-        let text = instructions.isEmpty ? submission.prompt : instructions + "\n\n" + submission.prompt
-        try rpc(
-            4, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": text]]])
+/// An interrupt may arrive while a client prepares its arguments. Serialize
+/// cancellation with spawn so no late process can outlive the accepted run.
+private final class JobLauncher: Sendable {
+    private enum State { case ready, running(ManagedProcess), stopped }
+    private let state = Mutex(State.ready)
+
+    func launcher(container: Container?) -> AgentProcessLauncher {
+        AgentProcessLauncher { [self] binary, arguments, environment, directory in
+            let command = Process()
+            command.executableURL = URL(fileURLWithPath: binary)
+            command.arguments = arguments
+            command.environment = environment
+            command.currentDirectoryURL = URL(fileURLWithPath: directory)
+            container?.wrap(command)
+            guard let executable = command.executableURL, let env = command.environment else {
+                throw RuntimeFailure("Missing job launch configuration")
+            }
+            return try state.withLock { state in
+                guard case .ready = state else { throw CancellationError() }
+                let process = try ManagedProcess.launch(
+                    executable: executable.path, arguments: command.arguments ?? [], environment: env,
+                    workingDirectory: directory, maximumLineBytes: 4_194_304)
+                state = .running(process)
+                return process
+            }
+        }
     }
 
-    func decode(_ line: Data) throws -> Output? {
-        findGroup()
-        // Clients can print log lines between messages.
-        guard !line.isEmpty, let frame = try? JSONSerialization.jsonObject(with: line) as? Object else {
-            return nil
+    func stop() {
+        state.withLock { state in
+            if case .running(let child) = state {
+                // Each SDK process leads its own group. Stop the group before
+                // publishing the final workspace state, including on interrupt.
+                ProcessSpawner.signal(SIGKILL, pgid: child.pid, escapees: [])
+            }
+            state = .stopped
         }
-        let params = frame["params"] as? Object ?? [:]
-        let method = frame["method"] as? String ?? ""
-        let result = frame["result"] as? Object ?? [:]
-        if frame["error"] != nil { return .end(false) }
-        if submission.provider == .claude { return try claude(frame) }
-        if let request = frame["id"], !method.isEmpty {
-            func response(_ result: Object) throws -> Data {
-                try encode(["jsonrpc": "2.0", "id": request, "result": result])
-            }
-            switch method {
-            case "session/request_permission":
-                let options = params["options"] as? [Object] ?? []
-                let tool = params["toolCall"] as? Object ?? [:]
-                let denied = try response(["outcome": ["outcome": "cancelled"]])
-                guard
-                    let once = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"]
-                        as? String,
-                    (tool["kind"] as? String) != "question"
-                else {
-                    try send(denied)
-                    return nil
-                }
-                return try .approve(
-                    tool["title"] as? String ?? "Allow tool once?",
-                    response(["outcome": ["outcome": "selected", "optionId": once]]), denied)
-            case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-                let detail = params["command"] as? String ?? params["reason"] as? String ?? method
-                return try .approve(
-                    detail, response(["decision": "accept"]), response(["decision": "decline"]))
-            default:
-                try send(
-                    encode([
-                        "jsonrpc": "2.0", "id": request,
-                        "error": ["code": -32601, "message": "Unsupported request"],
-                    ]))
-                return nil
-            }
-        }
-        if let id = frame["id"] as? Int {
-            if id == 1, case .acp = submission.provider {
-                let capabilities = result["agentCapabilities"] as? Object
-                let transports = capabilities?["mcpCapabilities"] as? Object
-                for server in mcpServers {
-                    guard let type = server["type"] as? String, transports?[type] as? Bool != true else { continue }
-                    let name = server["name"] as? String ?? "this server"
-                    throw RuntimeFailure(
-                        "\(submission.provider.name) does not support \(type.uppercased()) MCP. Disable \(name) or choose a compatible client.")
-                }
-            }
-            switch (submission.provider, id) {
-            case (.codex, 1):
-                try send(encode(["method": "initialized", "params": Object()]))
-                // Docker blocks the namespaces that Codex's own sandbox needs, so the container
-                // replaces it. Without that sandbox, "on-request" would never ask for approval.
-                let contained = container != nil
-                var thread: Object = [
-                    "cwd": directory.path, "approvalPolicy": contained ? "untrusted" : "on-request",
-                    "sandbox": contained ? "danger-full-access" : "workspace-write",
-                    "developerInstructions": instructions,
-                ]
-                if let resume { thread["threadId"] = resume }
-                try rpc(2, resume == nil ? "thread/start" : "thread/resume", thread)
-            case (.codex, 2):
-                guard let thread = (result["thread"] as? Object)?["id"] as? String else {
-                    return .end(false)
-                }
-                var turn: Object = [
-                    "threadId": thread, "input": [["type": "text", "text": submission.prompt]],
-                ]
-                if let model = submission.model { turn["model"] = model }
-                try rpc(3, "turn/start", turn)
-                return .session(thread)
-            case (.acp, 1) where authenticationMethod != nil:
-                try rpc(5, "authenticate", ["methodId": authenticationMethod ?? ""])
-            case (.opencode, 1), (.acp, 1), (.acp, 5):
-                var params: Object = ["cwd": directory.path, "mcpServers": mcpServers]
-                if let resume { params["sessionId"] = resume }
-                try rpc(2, resume == nil ? "session/new" : "session/load", params)
-            case (.opencode, 2), (.acp, 2):
-                guard let key = result["sessionId"] as? String ?? resume else { return .end(false) }
-                session = key
-                if let model = submission.model {
-                    let selector = ACPModels(result)
-                    // Antigravity's native list includes effort variants in availableModels.
-                    // Only base IDs belong to its config option.
-                    if let selector, let configID = selector.configID,
-                        !submission.provider.isAntigravity || selector.options.contains(where: { $0.id == model })
-                    {
-                        try rpc(
-                            3, "session/set_config_option",
-                            ["sessionId": key, "configId": configID, "value": model])
-                    } else {
-                        try rpc(3, "session/set_model", ["sessionId": key, "modelId": model])
-                    }
-                } else {
-                    try promptACP()
-                }
-                return .session(key)
-            case (.opencode, 3), (.acp, 3): try promptACP()
-            case (.opencode, 4), (.acp, 4): return .end(result["stopReason"] as? String == "end_turn")
-            default: break
-            }
-        }
-        switch method {
-        case "item/agentMessage/delta":
-            if let text = params["delta"] as? String { return .text(text) }
-        case "turn/completed":
-            return .end((params["turn"] as? Object)?["status"] as? String == "completed")
-        case "item/started":
-            if let type = (params["item"] as? Object)?["type"] as? String, type != "agentMessage" {
-                return .tool(type)
-            }
-        case "session/update":
-            guard session != nil, let update = params["update"] as? Object else { break }
-            if update["sessionUpdate"] as? String == "agent_message_chunk",
-                let text = (update["content"] as? Object)?["text"] as? String
-            {
-                return .text(text)
-            }
-            if let title = update["title"] as? String { return .tool(title) }
-        default: break
-        }
-        return nil
+    }
+}
+
+/// The SDK reads stdout while it awaits approval. Wait for its matching stream
+/// event so the journal includes all earlier text before exposing a decision.
+private actor JobPermissions: PermissionResolving {
+    let runtime: Runtime
+    let id: UUID
+
+    private var ready = Set<String>()
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+    private var closed = false
+
+    init(runtime: Runtime, id: UUID) {
+        self.runtime = runtime
+        self.id = id
     }
 
-    private func claude(_ frame: Object) throws -> Output? {
-        switch frame["type"] as? String {
-        case "system":
-            if let session = frame["session_id"] as? String { return .session(session) }
-        case "stream_event":
-            if let event = frame["event"] as? Object,
-                let text = (event["delta"] as? Object)?["text"] as? String
-            {
-                receivedDelta = true
-                return .text(text)
-            }
-        case "assistant":
-            let blocks = (frame["message"] as? Object)?["content"] as? [Object] ?? []
-            if let tool = blocks.first(where: { $0["type"] as? String == "tool_use" })?["name"] as? String {
-                return .tool(tool)
-            }
-            if !receivedDelta { return .text(blocks.compactMap { $0["text"] as? String }.joined()) }
-        case "control_request":
-            guard let id = frame["request_id"], let request = frame["request"] as? Object else {
-                return .end(false)
-            }
-            func reply(_ value: Object) throws -> Data {
-                try encode([
-                    "type": "control_response",
-                    "response": ["subtype": "success", "request_id": id, "response": value],
-                ])
-            }
-            let deny = try reply(["behavior": "deny", "message": "Declined"])
-            guard request["subtype"] as? String == "can_use_tool",
-                let name = request["tool_name"] as? String,
-                name != "AskUserQuestion", let input = request["input"] as? Object
-            else {
-                try send(deny)
-                return nil
-            }
-            let detail = input["command"] as? String ?? input["file_path"] as? String ?? ""
-            return try .approve(
-                name + " " + detail, reply(["behavior": "allow", "updatedInput": input]), deny)
-        case "result": return .end(frame["is_error"] as? Bool == false)
-        default: break
+    func delivered(_ key: String) {
+        if let waiter = waiting.removeValue(forKey: key) { waiter.resume() }
+        else { ready.insert(key) }
+    }
+
+    func close() {
+        closed = true
+        for waiter in waiting.values { waiter.resume() }
+        waiting.removeAll()
+    }
+
+    func resolve(_ request: PermissionRequest) async -> PermissionDecision {
+        guard !closed, waiting[request.id] == nil else { return .deny }
+        if ready.remove(request.id) == nil {
+            await withCheckedContinuation { waiting[request.id] = $0 }
         }
-        return nil
+        guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
+        let detail = request.command ?? request.toolInput["file_path"]?.stringValue
+            ?? request.toolInput["reason"]?.stringValue
+        return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
     }
 }

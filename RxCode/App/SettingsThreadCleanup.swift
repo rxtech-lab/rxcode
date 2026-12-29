@@ -22,6 +22,11 @@ struct SettingsThreadCleanup {
         let state: AppState
         let projects: [Project]
         let summaries: [ChatSession.Summary]
+
+        func available(_ id: String) -> Bool {
+            !Task.isCancelled && state.resolveCurrentSessionId(id) == id
+                && state.sessionStates[id]?.blocksThreadCleanup != true
+        }
     }
 
     private let workspaces: [Workspace]
@@ -81,7 +86,11 @@ struct SettingsThreadCleanup {
                   let workspace = workspaces.first(where: { $0.state.activeWorkspace.id == thread.id.workspace }),
                   let summary = workspace.summaries.first(where: { $0.id == thread.id.session }),
                   let scope = await scope(for: summary, in: workspace) else { continue }
-            deleted.formUnion(await scope.delete(remaining).map(\.id))
+            let removed = await scope.delete(remaining) { workspace.available(summary.id) }
+            if !removed.isEmpty {
+                deleted.formUnion(removed.map(\.id))
+                workspace.state.notifyThreadCleanupChanged(for: summary.id)
+            }
         }
         return deleted
     }
@@ -89,17 +98,12 @@ struct SettingsThreadCleanup {
     private func scope(for summary: ChatSession.Summary, in workspace: Workspace) async -> AppState.CleanupScope? {
         let state = workspace.state
         let id = summary.id
-        func available() -> Bool {
-            guard !Task.isCancelled, state.resolveCurrentSessionId(id) == id else { return false }
-            guard let session = state.sessionStates[id] else { return true }
-            return !session.blocksThreadCleanup
-        }
-        guard available() else { return nil }
+        guard workspace.available(id) else { return nil }
         var messages = state.sessionStates[id]?.messages ?? []
         if messages.isEmpty {
             let cwd = summary.worktreePath ?? workspace.projects.first { $0.id == summary.projectId }?.path ?? ""
             guard let saved = await state.persistence.loadFullSession(summary: summary, cwd: cwd),
-                  available() else { return nil }
+                  workspace.available(id) else { return nil }
             messages = saved.messages
         }
         let active = workspaces.flatMap { workspace in

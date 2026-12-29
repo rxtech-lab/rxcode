@@ -10,6 +10,46 @@ import XCTest
 
 @MainActor
 final class RuntimeVisualTests: XCTestCase {
+    func testRuntimeFilePreview() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let workspace = RuntimeWorkspace(id: UUID(), path: "/srv/project", branch: "main", revision: nil, dirty: false)
+        let directory = RuntimeDirectory()
+        directory.updateStatus(.init(name: machine.name, system: "Linux", architecture: "arm64", version: "test",
+            cores: 8, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [],
+            permissions: [.status, .projects, .modify], lingers: nil), on: machine, route: "Direct")
+        let reference = try XCTUnwrap(RuntimeFileReference(
+            machineID: machine.id, workspace: workspace, link: .init(path: "Release notes.md")))
+        let bytes = Data("""
+        # Release notes
+
+        The build is ready for review. Check [the test results](reports/tests.md) before publishing.
+
+        ## Changes
+
+        - Restored recent conversations after reconnecting.
+        - Added read-only previews for files in this project.
+        - Preserved the original filename on download.
+
+        ## Verification
+
+        ```sh
+        swift test --package-path Runtime
+        ```
+        """.utf8)
+        var opened = false
+        let preview = RuntimeFilePreview(reference: reference, machine: machine, directory: directory) { command in
+            guard case .read(workspace.id, reference.path) = command else { throw RuntimeFailure("Unexpected operation") }
+            opened = true
+            var reply = RuntimeReply()
+            reply.data = bytes
+            reply.revision = bytes.runtimeDigest
+            return reply
+        }
+        try await capture("Runtime file preview", delay: .seconds(1), view:
+            Color.clear.sheet(isPresented: .constant(true)) { preview })
+        XCTAssertTrue(opened)
+    }
+
     func testRemoteThreadIcon() async throws {
         let project = UUID()
         func card(_ provider: AgentProvider, _ title: String) -> MobileThreadCard {
@@ -134,7 +174,15 @@ final class RuntimeVisualTests: XCTestCase {
         reviewer.symbol = "hammer.fill"
         reviewer.colorHex = AgentProfile.palette[2]
         reviewer.petLookId = MobilePetPreset.cat.rawValue
-        let remote = RemoteAgentContact(machine: machine, agent: reviewer, status: agentHost, isConnected: true)
+        let suite = "UnifiedAgentDirectory.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let live = RuntimeDirectory(defaults: defaults)
+        try live.recordContact(with: machine, hostName: machine.name)
+        live.updateStatus(agentHost, on: machine, route: "Direct")
+        live.updateAgents([reviewer], on: machine)
+        let remote = try XCTUnwrap(live.contacts.first)
+        XCTAssertTrue(remote.canChat)
         var destination: FlowcyAgentView.Destination?
         let row = FlowcyAgentView.RemoteAgentRow(contact: remote) { destination = $0 }
         try row.inspect().find(ViewType.Button.self).tap()
@@ -144,12 +192,30 @@ final class RuntimeVisualTests: XCTestCase {
             [{"id":"nova","name":"Nova","slug":"nova","instructions":"","status":"active","initials":"N",
               "tag":"Cloud","avatarStatus":"ready"}]
             """.utf8))
-        let directory = FlowcyAgentView(
-            macAgents: [.init(agent: local, state: state)], remoteAgents: [remote], desktopName: "Mac Studio",
-            onSelectMac: { _ in }, onNewAgent: {}, onOpen: { _ in }
-        )
-        try await capture("Unified agent directory", view: directory.mobileRuntimeAgentViews()
-            .environmentObject(state).environment(cloud))
+        func directory(_ runtime: RuntimeDirectory) -> some View {
+            FlowcyAgentView(
+                macAgents: [.init(agent: local, state: state)], remoteAgents: runtime.contacts, desktopName: "Mac Studio",
+                onSelectMac: { _ in }, onNewAgent: {}, onOpen: { _ in }
+            )
+            .mobileRuntimeAgentViews()
+            .environmentObject(state).environment(cloud)
+        }
+        try await capture("Unified agent directory", view: directory(live))
+
+        let reopened = RuntimeDirectory(defaults: defaults)
+        let cached = try XCTUnwrap(reopened.contacts.first)
+        XCTAssertEqual(cached.id, remote.id)
+        XCTAssertEqual(cached.name, reviewer.name)
+        XCTAssertEqual(cached.profile.petLookId, reviewer.petLookId)
+        XCTAssertFalse(cached.isConnected)
+        XCTAssertFalse(cached.canChat)
+        XCTAssertFalse(cached.canEdit)
+        try await capture("Cached agent directory", view: directory(reopened))
+        let offlineChat = RemoteAgentConversation(contact: cached)
+        let offlineWidth = try await captureAgent("Cached agent chat", chat: offlineChat)
+        let liveChat = RuntimeChat(machine: machine, agent: reviewer, workspace: nil, initial: nil, directory: live)
+        let liveWidth = try await captureAgent("Connected agent chat", chat: liveChat)
+        XCTAssertEqual(offlineWidth, liveWidth, accuracy: 1)
     }
 
     func testRemoteAgentUsesAnimatedPresetsAndFallsBackToItsSymbol() async throws {
@@ -186,6 +252,13 @@ final class RuntimeVisualTests: XCTestCase {
         try directory.recordContact(with: machine, hostName: machine.name)
         directory.updateStatus(agentHost, on: machine, route: "Direct")
         let selection = AgentRuntimeSelection(directory: directory, machineID: nil)
+        let sections = RemoteAgents.sections(on: machine, status: agentHost)
+        XCTAssertEqual(sections.map(\.models).map(\.count), [2, 2, 2])
+        let picker = MobileModelPickerSnapshot(selectedProvider: .remote, selectedModelID: sections.first?.models.last?.id,
+                                              showsRuntimePicker: false)
+        try await capture("Remote Models", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            MobileModelPicker(snapshot: picker, sections: sections) { _ in }
+        })
         let state = MobileAppState()
         state.isPaired = false
         let draft = MobileAgentEditorDraft(profile: .init(name: "Reviewer", petLookId: MobilePetPreset.cat.rawValue), isNew: true)
@@ -219,10 +292,50 @@ final class RuntimeVisualTests: XCTestCase {
 
     func testRuntimePersonalAgent() async throws {
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Home Server")
-        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes.", provider: .codex, model: nil)
+        let suite = "RuntimeAgentPages.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        directory.updateStatus(agentHost, on: machine, route: "Direct")
+        var agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review changes.", provider: .codex, model: nil)
+        agent.memory = "Check the macOS and iOS builds.\n\nAlways flag changes to the pairing protocol."
+        let helper = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Check the release.",
+                                  provider: .claude, model: "sonnet")
+        var assignment = RuntimeRun(submission: .init(agent: helper.id, provider: helper.provider, model: helper.model,
+            prompt: "Verify that older clients can still pair with the updated runtime.", delegatedBy: agent.id))
+        assignment.phase = .running
+        let cursor = RuntimeConversationCursor(epoch: UUID(), revision: 1)
+        let request: RuntimeAgentRequest = { command in
+            var reply = RuntimeReply()
+            switch command {
+            case .agents: reply.agents = [agent, helper]
+            case .workspaces: reply.workspaces = []
+            case .runs: reply.runs = [assignment]
+            case .conversations(let after, _):
+                reply.cursor = cursor
+                reply.conversations = after == cursor ? [] : RuntimeConversation.group([assignment])
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            return reply
+        }
+        for page in [AgentPage.memory, .schedules, .subagents] {
+            XCTAssertTrue(page.isAvailable(on: agentHost))
+        }
+        try await capture("Remote Memory", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            RuntimeMemoryEditor(agent: agent, machine: machine, directory: directory, request: request) { _ in }
+        })
+        try await capture("Remote Assignment", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            RuntimeAgentPage(machine: machine, agent: agent, page: .subagents, directory: directory, request: request)
+        })
+        try await capture("Remote Schedule", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
+            RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
+                rule: .init(agent: agent.id, trigger: .daily, prompt: "Review overnight builds and report any failures.",
+                            nextFire: .now.addingTimeInterval(3_600)), request: request) { _ in }
+        })
         try await capture("Runtime hook", view: Color.clear.sheet(isPresented: .constant(true)) {
             RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
-                rule: .init(agent: agent.id, trigger: .failed, prompt: "Identify the failure and suggest a fix.")) { _ in }
+                rule: .init(agent: agent.id, trigger: .failed, prompt: "Identify the failure and suggest a fix."),
+                request: request) { _ in }
         })
     }
 
@@ -236,7 +349,7 @@ final class RuntimeVisualTests: XCTestCase {
         var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review changes.", provider: .codex, model: nil)
         agent.petLookId = MobilePetPreset.cat.rawValue
         let intro = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil, directory: directory)
-        try await captureAgent("Remote agent introduction", chat: intro)
+        let idleWidth = try await captureAgent("Remote agent introduction", chat: intro)
         var turn = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, prompt: "What should I check before merging?"))
         turn.phase = .running
         let working = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { [turn] _, _ in
@@ -244,7 +357,9 @@ final class RuntimeVisualTests: XCTestCase {
             reply.runs = [turn]
             return reply
         }, directory: directory)
-        try await captureAgent("Remote agent working", chat: working)
+        let workingWidth = try await captureAgent("Remote agent working", chat: working, hasMessages: true)
+        // A project Stop button beside the agent composer would shrink the field.
+        XCTAssertEqual(workingWidth, idleWidth, accuracy: 1)
         turn.phase = .completed
         turn.session = "fixture"
         let events: [RuntimeRun.Event] = [
@@ -254,28 +369,36 @@ final class RuntimeVisualTests: XCTestCase {
             .init(id: 4, kind: .status, text: "completed")
         ]
         let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn, request: { command, _ in
-            guard case .fetch(let id, let offset) = command, id == turn.id else { throw RuntimeFailure("Unexpected command") }
             var reply = RuntimeReply()
+            guard case .history(let id, _, let offset, _) = command, id == turn.id else {
+                throw RuntimeFailure("Unexpected command")
+            }
             var update = turn
             update.events = Array(events.dropFirst(offset))
             reply.runs = [update]
             return reply
         }, directory: directory)
-        try await captureAgent("Personal agent", chat: chat)
+        let completedWidth = try await captureAgent("Personal agent", chat: chat, hasMessages: true)
+        XCTAssertEqual(completedWidth, idleWidth, accuracy: 1)
     }
 
-    private func captureAgent(_ name: String, chat: RuntimeChat) async throws {
+    private func captureAgent(_ name: String, chat: some View, hasMessages: Bool = false) async throws -> CGFloat {
+        var fieldWidth: CGFloat = 0
         try await capture(name, delay: .milliseconds(900), view: chat
             .mobileRuntimeAgentViews()
             .environment(MobileCloudState())
             .environmentObject(MobileAppState())) { window in
+            let field = try XCTUnwrap(self.firstSubview(MentionChipTextView.self, in: window))
+            XCTAssertEqual(field.accessibilityLabel, String(localized: "Message…"), name)
+            fieldWidth = field.bounds.width
+            XCTAssertGreaterThan(fieldWidth, 0, name)
             let bar = try XCTUnwrap(self.firstSubview(UINavigationBar.self, in: window))
             let item = try XCTUnwrap(bar.topItem)
             XCTAssertTrue(item.title?.isEmpty ?? true, "Unexpected navigation title in \(name)")
             // SwiftUI can install toolbar groups instead of individual UIKit buttons.
             XCTAssertTrue(!item.leadingItemGroups.isEmpty || item.leftBarButtonItems?.isEmpty == false,
                           "Missing agent controls in \(name)")
-            if chat.initial != nil {
+            if hasMessages {
                 let list = try XCTUnwrap(self.firstSubview(UICollectionView.self, in: window))
                 // A second runtime header pushes the transcript below the navigation bar.
                 let top = list.convert(list.bounds, to: window).minY
@@ -283,6 +406,7 @@ final class RuntimeVisualTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(list.numberOfItems(inSection: 0), 4, name)
             }
         }
+        return fieldWidth
     }
 
     private func firstSubview<T: UIView>(_ type: T.Type, in view: UIView) -> T? {

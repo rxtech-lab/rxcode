@@ -40,6 +40,7 @@
         "MobileAgentConversationUITests/testLongPressShowsCompleteTapbackAndSeparateReactionPicker()",
         "MobileAgentConversationUITests/testMessageStaysInTheConversationUntilTheMacConfirmsIt()",
         "MobileAgentConversationUITests/testWorkingAgentReceivesFollowupAndHistorySurvivesRelaunch()",
+        "MobileAgentConversationUITests/testAgentHistoryStaysVisibleWhileLoadingEarlierMessages()",
         "MobileAgentScreenUITests/testWatchCodexFromActiveThread()",
         "MobileAgentScreenUITests/testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription()",
         "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",

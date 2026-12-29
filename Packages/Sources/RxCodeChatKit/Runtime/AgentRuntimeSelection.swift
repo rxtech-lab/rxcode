@@ -125,8 +125,10 @@ public final class AgentRuntimeSelection {
               original.map({ $0.machine.id == machine.id && $0.agent.id == agent.id }) ?? true else {
             throw RuntimeFailure(issue ?? String(localized: "Check the runtime, name and coding client.", bundle: .module))
         }
-        _ = try await directory.request(.saveAgent(agent), on: machine)
-        return RemoteAgentContact(machine: machine, agent: agent, status: directory.statuses[machine.id], isConnected: true)
+        let command = RuntimeCommand.saveAgentProfile(agent, expectedMemory: original?.agent.memory)
+        let reply = try await directory.request(command, on: machine)
+        let saved = reply.agents?.first { $0.id == agent.id } ?? agent
+        return RemoteAgentContact(machine: machine, agent: saved, status: directory.statuses[machine.id], isConnected: true)
     }
 
     public func delete() async throws {

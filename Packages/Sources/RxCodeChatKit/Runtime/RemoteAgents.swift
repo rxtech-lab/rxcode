@@ -6,11 +6,11 @@ import SwiftUI
 /// A model picker choice that runs on a paired runtime, stored as `<runtime>::<client>::<model>`.
 public nonisolated struct RemoteAgentSelection: Hashable, Sendable {
     public let machineID: String
-    let client: RuntimeProvider
+    public let client: RuntimeProvider
     /// Nil lets the client on the server choose.
     public let model: String?
 
-    init(machineID: String, client: RuntimeProvider, model: String? = nil) {
+    public init(machineID: String, client: RuntimeProvider, model: String? = nil) {
         self.machineID = machineID
         self.client = client
         self.model = model
@@ -67,7 +67,7 @@ public enum RemoteAgents {
     /// Editing a personal agent only requires agent management access, even if this
     /// device cannot start a project. Never substitute a local ACP client identifier.
     static func sections(
-        on machine: ExecutionMachine, status: RuntimeStatus, codex: [AgentModel], claude: [AgentModel],
+        on machine: ExecutionMachine, status: RuntimeStatus, codex: [AgentModel] = [], claude: [AgentModel] = [],
         includeHost: Bool = false
     ) -> [AgentModelSection] {
         status.installed.flatMap { client -> [AgentModelSection] in
@@ -81,19 +81,8 @@ public enum RemoteAgents {
             }
             let standard = choice(nil, includeHost ? String(localized: "Default", bundle: .module)
                                   : String(localized: "\(name) Default", bundle: .module))
-            let catalog = status.catalog(client)
-            let groups = catalog?.groups ?? []
-            var models = groups.filter { $0.title == nil }.flatMap(\.models).map { choice($0.id, $0.shortName) }
-            if catalog == nil {
-                let fallback: [AgentModel] = switch client {
-                case .codex: codex
-                case .claude: claude
-                case .opencode, .acp: []
-                }
-                models = fallback.filter { !$0.id.isEmpty && $0.id != "default" }.map {
-                    choice($0.id, $0.displayName, detail: $0.description)
-                }
-            }
+            let groups = status.pickerCatalog(client, codex: codex, claude: claude).groups
+            let models = groups.filter { $0.title == nil }.flatMap(\.models).map { choice($0.id, $0.shortName) }
             return [AgentModelSection(id: section, title: title, provider: .remote, models: [standard] + models)]
                 + groups.compactMap { group in
                     guard let name = group.title else { return nil }
@@ -156,8 +145,7 @@ public enum RemoteAgents {
         return RuntimeDirectory.shared.statuses[selection.machineID]?.catalog(selection.client)?.loading == true
     }
 
-    /// Follows the runtimes whose clients are still listing their models. A client gets 30 seconds
-    /// on the runtime, so this ends shortly after. Cancelling it leaves the runtime working.
+    /// Start discovery independently on every host, including those with no prior status.
     public static func loadModels() async {
         await withTaskGroup(of: Void.self) { group in
             for machine in RuntimeDirectory.shared.machines {
@@ -166,14 +154,20 @@ public enum RemoteAgents {
         }
     }
 
-    static func loadModels(on machine: ExecutionMachine, directory: RuntimeDirectory = .shared) async throws {
-        for _ in 0..<35 {
-            guard directory.statuses[machine.id]?.models?.contains(where: \.loading) == true else { return }
-            try await Task.sleep(for: .seconds(1))
-            try await directory.refresh(machine)
-        }
-        if directory.statuses[machine.id]?.models?.contains(where: \.loading) == true {
-            throw RuntimeFailure(String(localized: "Model discovery timed out on \(machine.name).", bundle: .module))
+    static func loadModels(
+        on machine: ExecutionMachine, directory: RuntimeDirectory = .shared, reloading provider: RuntimeProvider? = nil
+    ) async throws {
+        guard machine.relay != nil || machine.direct != nil else { return }
+        let status = directory.statuses[machine.id]
+        let retry = status?.allows(.modelRefresh) == true ? provider : nil
+        try await directory.modelDiscovery.load(on: machine, reloading: retry) { command in
+            guard let status = try await directory.request(command, on: machine).status else {
+                throw RuntimeFailure("Missing runtime status")
+            }
+            if status.models?.contains(where: \.loading) != true {
+                try directory.recordContact(with: machine, hostName: status.name)
+            }
+            return status
         }
     }
 
@@ -200,6 +194,22 @@ extension RuntimeStatus {
 
     func catalog(_ client: RuntimeProvider) -> RuntimeModelCatalog? {
         models?.first { $0.provider == client }
+    }
+
+    /// Only legacy hosts omit a provider catalog. An empty list from a current
+    /// host must not be populated with models from a different account.
+    func pickerCatalog(_ client: RuntimeProvider, codex: [AgentModel] = [], claude: [AgentModel] = []) -> RuntimeModelCatalog {
+        if let catalog = catalog(client) { return catalog }
+        let fallback: [AgentModel]
+        let ids: [String]
+        switch client {
+        case .codex: (fallback, ids) = (codex, BuiltInModelIDs.fallbackCodexModels)
+        case .claude: (fallback, ids) = (claude, BuiltInModelIDs.availableModels)
+        case .opencode, .acp: (fallback, ids) = ([], [])
+        }
+        let native = fallback.isEmpty ? ids.map { RuntimeModel(id: $0, name: $0) }
+            : fallback.map { RuntimeModel(id: $0.id, name: $0.displayName) }
+        return RuntimeModelCatalog(provider: client, models: native.filter { !$0.id.isEmpty && $0.id != "default" })
     }
 }
 

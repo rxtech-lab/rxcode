@@ -5,6 +5,17 @@ import Testing
 @testable import RuntimeHost
 
 extension Fixture {
+  /// Match the numeric request ID on the compact JSON frames in these fixtures.
+  /// Authentication, model selection and restore can each change request ordering.
+  static let rpcReply = #"""
+  rpc_reply() {
+      number=${1#*'"id":'}
+      number=${number%%[!0-9]*}
+      test -n "$number" || exit 91
+      printf '{"id":%s,"%s":%s}\n' "$number" "${3:-result}" "$2"
+  }
+  """#
+
   func client(_ name: String, _ body: String) throws -> URL {
     let file = root.appendingPathComponent(name)
     try Data(("#!/bin/sh\n" + body + "\n").utf8).write(to: file)
@@ -76,16 +87,17 @@ func pairedSignIn(_ provider: RuntimeProvider) async throws {
     "demo",
     """
     test "$1" = "--acp" || exit 2
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"result":{"authMethods":[{"id":"token","type":"env_var","varName":"TEST_TOKEN"},{"id":"oauth","name":"Browser"}]}}'
+    rpc_reply "$init" '{"authMethods":[{"id":"token","type":"env_var","varName":"TEST_TOKEN"},{"id":"oauth","name":"Browser"}]}'
     read -r next
     case "$next" in
-        *authenticate*) echo '{"id":2,"result":{}}'; exit 0 ;;
+        *authenticate*) rpc_reply "$next" '{}'; exit 0 ;;
     esac
     test "$TEST_TOKEN" = "private-value" || exit 3
-    echo '{"id":2,"result":{"sessionId":"demo"}}'
+    rpc_reply "$next" '{"sessionId":"demo"}'
     read -r prompt
-    echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    rpc_reply "$prompt" '{"stopReason":"end_turn"}'
     """)
   var settings = ClientSettings()
   settings.release = .init(

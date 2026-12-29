@@ -130,6 +130,50 @@ struct RemoteAgentTests {
         #expect(label == "Open · Gemini CLI")
     }
 
+    private func catalogStatus(loading: Bool) -> RuntimeStatus {
+        RuntimeStatus(name: "Server", system: "Linux", architecture: "arm64", version: "1", cores: 1, memory: 1,
+            uptime: 1, availableDisk: nil, active: 0, pending: 0, installed: [.codex],
+            permissions: [.projects, .execute], lingers: nil, models: [
+                .init(provider: .codex, models: loading ? [] : [.init(id: "m", name: "Model")], loading: loading)
+            ])
+    }
+
+    @Test func simultaneousPickersShareOnePoller() async throws {
+        let machine = ExecutionMachine(id: "server", direct: nil, relay: nil, name: "Server")
+        let discovery = RuntimeModelDiscovery()
+        var polls = 0
+        let request: @MainActor (RuntimeCommand) async throws -> RuntimeStatus = { command in
+            guard case .status = command else { throw RuntimeFailure("Unexpected command") }
+            polls += 1
+            return catalogStatus(loading: polls == 1)
+        }
+        let first = Task { try await discovery.load(on: machine, interval: .milliseconds(5), request: request) }
+        try await discovery.load(on: machine, interval: .milliseconds(5), request: request)
+        try await first.value
+        #expect(polls == 2)
+    }
+
+    @Test func failedDiscoveryAllowsExplicitProviderRetry() async throws {
+        let machine = ExecutionMachine(id: "server", direct: nil, relay: nil, name: "Server")
+        let discovery = RuntimeModelDiscovery()
+        do {
+            try await discovery.load(on: machine) { _ in throw URLError(.timedOut) }
+            Issue.record("Expected the connection error")
+        } catch let error as URLError {
+            #expect(error.code == .timedOut)
+        }
+        var commands = [String]()
+        try await discovery.load(on: machine, reloading: .codex, interval: .milliseconds(1)) { command in
+            switch command {
+            case .refreshModels(.codex): commands.append("reload")
+            case .status: commands.append("status")
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            return catalogStatus(loading: commands.count == 1)
+        }
+        #expect(commands == ["reload", "status"])
+    }
+
     @Test func listsModelsReportedByTheRuntime() {
         let gemini = RuntimeProvider.acp("gemini")
         let status = RuntimeStatus(
@@ -325,13 +369,26 @@ struct RemoteAgentTests {
         #expect(runtime.submitted.map(\.parent) == [nil, runtime.runs[0].id, nil, nil])
     }
 
+    @Test func remoteCodingTurnsDefaultToAutoAndRespectExplicitAsk() async throws {
+        let runtime = runtime()
+        try await runtime.turn(project, conversation).run(prompt: "One") { _ in } approve: { _, _ in false }
+        try await runtime.turn(project, conversation).run(prompt: "Two", permissionMode: .default) { _ in } approve: { _, _ in false }
+        try await runtime.turn(project, conversation).run(prompt: "Three", permissionMode: .auto) { _ in } approve: { _, _ in false }
+        #expect(runtime.submitted.map(\.permissionMode) == [nil, .ask, nil])
+    }
+
     @Test func replacesARunThatOutlivedTheApp() async throws {
         let runtime = runtime()
         var left = RuntimeRun(submission: .init(workspace: project, provider: .codex, prompt: "Old", taskID: conversation))
         left.phase = .running
         left.session = "native"
         runtime.runs = [left]
-        try await runtime.turn(project, conversation).run(prompt: "New") { _ in } approve: { _, _ in false }
+        await #expect(throws: RuntimeFailure.self) {
+            try await runtime.turn(project, conversation).run(prompt: "Observe") { _ in } approve: { _, _ in false }
+        }
+        #expect(runtime.interrupted.isEmpty)
+        #expect(runtime.submitted.isEmpty)
+        try await runtime.turn(project, conversation).run(prompt: "New", replacing: left.id) { _ in } approve: { _, _ in false }
         #expect(runtime.interrupted == [left.id])
         #expect(runtime.submitted.first?.parent == left.id)
     }

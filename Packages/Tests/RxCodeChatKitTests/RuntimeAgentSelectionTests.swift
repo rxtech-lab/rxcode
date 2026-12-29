@@ -10,6 +10,10 @@ struct RuntimeAgentSelectionTests {
     private let lab = ExecutionMachine(id: "lab", direct: nil, relay: nil, name: "Lab")
 
     private func withDirectory(_ check: (RuntimeDirectory) throws -> Void) throws {
+        try withDirectory { directory, _ in try check(directory) }
+    }
+
+    private func withDirectory(_ check: (RuntimeDirectory, UserDefaults) throws -> Void) throws {
         let suite = "RuntimeAgentSelectionTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -17,7 +21,7 @@ struct RuntimeAgentSelectionTests {
         for machine in [build, lab] {
             try directory.recordContact(with: machine, hostName: machine.name)
         }
-        try check(directory)
+        try check(directory, defaults)
     }
 
     private func status(
@@ -30,8 +34,66 @@ struct RuntimeAgentSelectionTests {
             permissions: permissions, lingers: nil, capabilities: capabilities)
     }
 
+    @Test func relaunchShowsOfflineContactsUntilProfilesArrive() throws {
+        try withDirectory { directory, defaults in
+            let host = status(build, installed: [.acp("gemini")])
+            directory.updateStatus(host, on: build, route: "Direct")
+            var scout = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Private instructions",
+                                     provider: .acp("gemini"), model: "gemini/example")
+            scout.memory = "Private memory"
+            scout.personality = "Private personality"
+            scout.tone = "concise"
+            scout.symbol = "hammer.fill"
+            scout.colorHex = "#123456"
+            directory.rememberAvatar("cat-buddy", for: scout.id, on: build)
+            directory.updateAgents([scout], on: build)
+            let original = try #require(directory.contacts.first)
+
+            let reopened = RuntimeDirectory(defaults: defaults)
+            let cached = try #require(reopened.contacts.first)
+            #expect(cached.id == original.id && cached.name == scout.name)
+            #expect(cached.agent.provider == scout.provider && cached.agent.model == scout.model)
+            #expect(cached.colorHex == scout.colorHex && cached.agent.symbol == scout.symbol)
+            #expect(cached.agent.petLookId == "cat-buddy" && cached.agent.tone == scout.tone)
+            #expect(cached.agent.instructions.isEmpty && cached.agent.memory == nil && cached.agent.personality == nil)
+            #expect(!cached.isConnected && !cached.canChat && !cached.canEdit)
+            #expect(reopened.routes.isEmpty && reopened.statuses.isEmpty && reopened.agents.isEmpty)
+
+            reopened.updateStatus(host, on: build, route: "Direct")
+            let pending = try #require(reopened.contacts.first)
+            #expect(!pending.isConnected && !pending.canChat && !pending.canEdit)
+            let renamed = RuntimeAgent(id: scout.id, name: "Reviewer", instructions: "Review changes",
+                                       provider: .claude, model: nil)
+            reopened.updateAgents([renamed], on: build)
+            let live = try #require(reopened.contacts.first)
+            #expect(live.id == cached.id && live.name == renamed.name && live.agent.instructions == renamed.instructions)
+            #expect(live.isConnected && live.canChat && live.canEdit)
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.name) == [renamed.name])
+        }
+    }
+
+    @Test func singleAgentChangesBeforeSyncPreserveUnrelatedCachedContacts() throws {
+        try withDirectory { directory, defaults in
+            let scout = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+            let planner = RuntimeAgent(id: UUID(), name: "Planner", instructions: "", provider: .claude, model: nil)
+            directory.updateStatus(status(build), on: build, route: "Direct")
+            directory.updateAgents([scout, planner], on: build)
+            let reopened = RuntimeDirectory(defaults: defaults)
+            reopened.updateStatus(status(build), on: build, route: "Direct")
+            reopened.updateAgents([scout], on: build, changedID: scout.id)
+            #expect(reopened.contacts.map(\.name) == ["Planner", "Scout"])
+            #expect(reopened.contacts.map(\.canEdit) == [false, true])
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.name) == ["Planner", "Scout"])
+            reopened.updateAgents([], on: build, changedID: scout.id)
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.name) == ["Planner"])
+            reopened.updateAgents([], on: build)
+            #expect(reopened.contacts.isEmpty)
+            #expect(RuntimeDirectory(defaults: defaults).contacts.isEmpty)
+        }
+    }
+
     @Test func copiedProfilesRemainDistinctAcrossHostsAndRenames() throws {
-        try withDirectory { directory in
+        try withDirectory { directory, defaults in
             let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
             for host in [build, lab] {
                 directory.updateStatus(status(host), on: host, route: "Direct")
@@ -42,8 +104,10 @@ struct RuntimeAgentSelectionTests {
             try directory.rename(build.id, to: "Work")
             let renamed = try #require(directory.contacts.first { $0.id == original.id })
             #expect(renamed.machineName == "Work")
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.machineName) == [lab.name, "Work"])
             directory.updateAgents([], on: build)
             #expect(directory.contacts.map(\.machineName) == [lab.name])
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.machineName) == [lab.name])
         }
     }
 
@@ -90,7 +154,7 @@ struct RuntimeAgentSelectionTests {
     }
 
     @Test func revokingAgentListingClearsContactsAndRejectsStaleReplies() throws {
-        try withDirectory { directory in
+        try withDirectory { directory, defaults in
             let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
             directory.updateStatus(status(build, permissions: RuntimePermission.invited), on: build, route: "Direct")
             directory.updateAgents([agent], on: build)
@@ -103,11 +167,12 @@ struct RuntimeAgentSelectionTests {
             #expect(directory.contacts.isEmpty)
             directory.updateAgents([agent], on: build)
             #expect(directory.contacts.isEmpty)
+            #expect(RuntimeDirectory(defaults: defaults).contacts.isEmpty)
         }
     }
 
     @Test func rejectedStatusInvalidatesOnlyThatHostUntilItReconnects() throws {
-        try withDirectory { directory in
+        try withDirectory { directory, defaults in
             let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
             for host in [build, lab] {
                 directory.updateStatus(status(host), on: host, route: "Direct")
@@ -123,6 +188,7 @@ struct RuntimeAgentSelectionTests {
             #expect(directory.routes[build.id] == nil && directory.statuses[build.id] == nil)
             directory.updateAgents([agent], on: build)
             #expect(directory.contacts.map(\.machineName) == [lab.name])
+            #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.machineName) == [lab.name])
             var restored = RuntimeReply()
             restored.status = status(build)
             try directory.applyStatusReply(restored, on: build, route: "Direct")
@@ -138,6 +204,95 @@ struct RuntimeAgentSelectionTests {
         #expect(!status(build, capabilities: [.conversations]).canRunProjects)
         #expect(!status(build, installed: [], capabilities: features).canRunProjects)
         #expect(!status(build, permissions: [.projects], capabilities: features).canRunProjects)
+    }
+
+    @Test func personalPagesRequireTheirHostFeatureAndDevicePermissions() {
+        let features = Set(RuntimeCapability.allCases)
+        let admin = status(build, capabilities: features)
+        let guest = status(build, permissions: RuntimePermission.invited, capabilities: features)
+        let legacy = status(build, capabilities: [.agents, .manageAgents, .agentProfiles, .agentAutomation])
+        for page in [AgentPage.subagents, .memory, .schedules, .hooks] {
+            #expect(page.isAvailable(on: admin))
+            #expect(!page.isAvailable(on: guest))
+            #expect(!page.isAvailable(on: nil))
+        }
+        #expect(AgentPage.history.isAvailable(on: guest))
+        #expect(AgentPage.memory.isAvailable(on: legacy))
+        #expect(AgentPage.schedules.isAvailable(on: legacy))
+        #expect(!AgentPage.subagents.isAvailable(on: legacy))
+    }
+
+    @Test func assignmentsStayOutOfTheHelpersPersonalChat() {
+        let owner = UUID()
+        let helper = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "", provider: .claude, model: nil)
+        let personal = RuntimeRun(submission: .init(agent: helper.id, provider: .claude, prompt: "Hello"))
+        let assignment = RuntimeRun(submission: .init(agent: helper.id, provider: .claude,
+                                                     prompt: "Review", delegatedBy: owner))
+        let followUp = RuntimeRun(submission: .init(agent: helper.id, parent: assignment.id, provider: .claude,
+                                                   prompt: "Continue", delegatedBy: owner))
+        let other = RuntimeRun(submission: .init(agent: helper.id, provider: .claude,
+                                                prompt: "Build", delegatedBy: UUID()))
+        let runs = [personal, assignment, followUp, other]
+        let summaries = RuntimeConversation.group(runs)
+        let delegated = AgentPage.subagents.conversations(for: owner, in: summaries)
+        #expect(delegated.map(\.id) == [assignment.id])
+        #expect(delegated.first?.title == "Review")
+        #expect(delegated.first?.latest.id == followUp.id)
+        #expect(AgentPage.history.conversations(for: helper.id, in: summaries).map(\.id) == [personal.id])
+        #expect(MachineAgents.latest(helper, runs: runs)?.id == personal.id)
+    }
+
+    @Test func memoryEditsIncludeTheOriginalValueAndPreserveLegacyFields() async throws {
+        let suite = "RuntimeAgentMemory.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review", provider: .codex, model: nil)
+        var updated = agent
+        updated.memory = "Check both builds."
+        directory.updateStatus(status(build, capabilities: [.agents, .agentMemory]), on: build, route: "Direct")
+        let profileEdit = RuntimeCommand.saveAgentProfile(updated, expectedMemory: "Previous")
+        guard case .saveAgentProfile(let draft, let expected) = directory.transportCommand(profileEdit, on: build) else {
+            throw RuntimeFailure("Expected a conditional profile edit")
+        }
+        #expect(draft == updated && expected == "Previous")
+        let saved = try await directory.saveMemory(updated.memory, for: agent, on: build) { command in
+            guard case .saveAgentMemory(let id, let value, let expected) = command else {
+                throw RuntimeFailure("Expected a memory-only edit")
+            }
+            #expect(id == agent.id && expected == nil && value == updated.memory)
+            var reply = RuntimeReply()
+            reply.agents = [updated]
+            return reply
+        }
+        #expect(saved == updated)
+        directory.updateStatus(status(build), on: build, route: "Direct")
+        guard case .saveAgent(let legacyDraft) = directory.transportCommand(profileEdit, on: build) else {
+            throw RuntimeFailure("Expected a legacy profile edit")
+        }
+        #expect(legacyDraft == updated)
+        directory.rememberAvatar("cat-buddy", for: agent.id, on: build)
+        directory.updateAgents([updated], on: build)
+        var latest = updated
+        latest.tone = "concise"
+        var written: RuntimeAgent?
+        let legacy: RuntimeAgentRequest = { command in
+            var reply = RuntimeReply()
+            switch command {
+            case .agents: reply.agents = [latest]
+            case .saveAgent(let profile): written = profile
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            return reply
+        }
+        do {
+            _ = try await directory.saveMemory("Outdated", for: agent, on: build, request: legacy)
+            Issue.record("Stale drafts must not replace a newer memory")
+        } catch is RuntimeFailure {}
+        #expect(written == nil)
+        let cleared = try await directory.saveMemory(nil, for: updated, on: build, request: legacy)
+        #expect(written == cleared && cleared.memory == nil)
+        #expect(cleared.tone == latest.tone && cleared.petLookId == "cat-buddy")
     }
 
     @Test func draftOnlyTransportsSupportedProfileFields() throws {

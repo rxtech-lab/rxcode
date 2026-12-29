@@ -10,18 +10,18 @@ import Testing
     try """
     #!/bin/sh
     test "$1" = acp || exit 1
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"result":{}}'
+    rpc_reply "$init" '{}'
     read -r new
-    echo '{"id":2,"result":{"sessionId":"scheduled"}}'
+    rpc_reply "$new" '{"sessionId":"scheduled"}'
     read -r prompt
     case "$prompt" in *apricot*) ;; *) exit 1 ;; esac
     echo '{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Done"}}}}'
-    echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    rpc_reply "$prompt" '{"stopReason":"end_turn"}'
     """.write(to: client, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: client.path)
-    var agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .acp("antigravity"), model: nil)
-    agent.memory = "apricot"
+    let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .acp("antigravity"), model: nil)
     let phone = RuntimeIdentity()
     _ = try await f.runtime.bootstrap(phone.id, setup: UUID())
     #expect(try await f.send(.saveAgent(agent), from: phone).error == nil)
@@ -30,6 +30,8 @@ import Testing
     for rule in [task, hook] {
         #expect(try await f.send(.saveAutomation(rule), from: phone).error == nil)
     }
+    // The scheduled run and its hook both need the latest memory, even after a restart.
+    #expect(try await f.send(.saveAgentMemory(agent.id, memory: "apricot", expected: nil), from: phone).error == nil)
     try await f.runtime.runAutomations(now: task.nextFire.addingTimeInterval(-1))
     #expect(await f.runtime.runs.isEmpty)
     try await f.runtime.runAutomations()

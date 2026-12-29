@@ -1,16 +1,25 @@
 import Foundation
 import RuntimeProtocol
+import RxAgentCore
+import RxCodeRuntimeCore
 
 extension Runtime {
     func persist(_ run: RuntimeRun) throws {
         try JSONEncoder().encode(run).write(
             to: tasks.appendingPathComponent(run.id.uuidString + ".json"), options: .atomic)
         runs[run.id] = run
+        if let id = run.conversationID { conversations.update(id, run: run.id) }
     }
 
-    func submit(_ submission: RuntimeSubmission, automation: AgentAutomation? = nil) throws -> RuntimeRun {
+    func submit(_ submission: RuntimeSubmission, device: String?, automation: AgentAutomation? = nil) throws -> RuntimeRun {
         if let previous = runs.values.first(where: { $0.submission.id == submission.id }) {
-            guard previous.submission == submission else {
+            let original = previous.submission
+            let assignedRetry = original.conversationID == nil && submission.conversationID == previous.conversationID
+            let retry = RuntimeSubmission(id: original.id, workspace: original.workspace, agent: original.agent,
+                parent: original.parent, provider: original.provider, model: original.model, prompt: original.prompt,
+                taskID: original.taskID, delegatedBy: original.delegatedBy, conversationID: previous.conversationID,
+                permissionMode: original.permissionMode)
+            guard original == submission || (assignedRetry && retry == submission) else {
                 throw RuntimeFailure("Submission ID already in use")
             }
             return previous
@@ -31,6 +40,15 @@ extension Runtime {
                 throw RuntimeFailure("Agent configuration changed. Reload its profile.")
             }
         }
+        var instructions = profile?.prompt ?? ""
+        if let owner = submission.delegatedBy {
+            guard let delegator = state.agents[owner], let profile, profile.id != owner,
+                submission.taskID == nil, automation == nil,
+                !submission.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw RuntimeFailure("Choose a different agent and provide an assignment.") }
+            // Only the helper's profile and memory are part of the assignment.
+            instructions += "\nYou are working as a subagent for \(delegator.name)."
+        }
         let directory: URL
         if let workspace = submission.workspace {
             directory = try folder(workspace)
@@ -46,18 +64,25 @@ extension Runtime {
         let config = settings(submission.provider)
         var account = config.active
         var resume: String?
+        let conversationID: UUID
         if let parent = submission.parent {
-            guard let last = runs[parent], !last.phase.active,
-                last.submission.workspace == submission.workspace,
-                last.submission.provider == submission.provider, last.submission.agent == submission.agent,
-                let session = last.session, !runs.values.contains(where: { $0.submission.parent == parent })
+            guard let last = runs[parent], let id = last.conversationID,
+                conversations.turns[id]?.last == parent
             else {
-                throw RuntimeFailure("This conversation cannot be resumed. Refresh or start a new one.")
+                throw RuntimeFailure("This conversation changed. Refresh before sending again.")
             }
+            try ConversationState.validate(submission, after: last)
+            conversationID = id
             account = last.account
-            resume = session
+            resume = last.session
+        } else {
+            conversationID = submission.conversationID ?? UUID()
+            guard conversations.turns[conversationID] == nil, runs[conversationID] == nil else {
+                throw RuntimeFailure("This conversation already exists. Refresh before sending again.")
+            }
         }
         var run = RuntimeRun(submission: submission)
+        run.conversationID = conversationID
         run.automationID = automation?.id
         run.trigger = automation?.trigger
         run.account = account
@@ -76,25 +101,29 @@ extension Runtime {
                 return contained
             }
         }
-        let skills = resources.filter { $0.kind == .skill }.map {
-            "\nSkill: " + $0.name + "\n" + $0.content
-        }.joined()
+        let skills: String
+        do {
+            skills = try skillInstructions(resources, for: run.id, mounts: &programs)
+        } catch {
+            try finish(run.id, phase: .failed, failure: "Could not prepare the installed skills.")
+            return runs[run.id] ?? run
+        }
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
-            instructions: (profile?.prompt ?? "") + skills,
+            instructions: instructions + skills,
             resume: resume)
         processes[run.id] = process
         do {
-            process.process.environment = try environment(submission.provider, account)
+            process.environment = try environment(submission.provider, account)
             if case .acp = submission.provider {
-                process.process.arguments = arguments(submission.provider)
+                process.arguments = arguments(submission.provider)
                 process.authenticationMethod = config.methods[account?.uuidString ?? "default"]
             }
             try process.apply(available, provider: submission.provider)
             if isolation.enabled {
-                Task { await launch(process, run.id, directory: directory, programs: programs) }
+                Task { await launch(process, run.id, device: device, directory: directory, programs: programs) }
             } else {
-                try process.start(runtime: self, id: run.id)
+                process.start(runtime: self, run: run, permissionMode: permissionMode(for: submission, device: device))
                 run.phase = .running
                 try persist(run)
             }
@@ -102,10 +131,17 @@ extension Runtime {
         return runs[run.id] ?? run
     }
 
+    /// Evaluate the submitting device's access at launch, including after an image download.
+    private func permissionMode(for submission: RuntimeSubmission, device: String?) -> PermissionMode {
+        if submission.permissionMode == .ask { return .default }
+        if let device, state.devices[device]?.contains(.approve) != true { return .default }
+        return .auto
+    }
+
     /// Starts an accepted run in its own container. The first one can wait for a download,
     /// so this doesn't hold up the reply to the device.
     private func launch(
-        _ process: AgentProcess, _ id: UUID, directory: URL, programs: [Container.Mount]
+        _ process: AgentProcess, _ id: UUID, device: String?, directory: URL, programs: [Container.Mount]
     ) async {
         do {
             let engine = try await engine {
@@ -121,7 +157,7 @@ extension Runtime {
                 key: (submission.workspace ?? submission.agent ?? id).uuidString, workspace: submission.workspace,
                 programs: programs)
             process.enter(container)
-            try process.start(runtime: self, id: id)
+            process.start(runtime: self, run: run, permissionMode: permissionMode(for: submission, device: device))
             run.phase = .running
             try persist(run)
         } catch {
@@ -132,40 +168,79 @@ extension Runtime {
         }
     }
 
-    func receive(_ line: Data, for id: UUID) {
+    func receive(_ event: AgentEvent, for id: UUID) {
         guard var run = runs[id], let process = processes[id], run.phase.active else { return }
         do {
-            guard let output = try process.decode(line) else { return }
-            switch output {
-            case .end(let ok):
-                try finish(id, phase: ok ? .completed : .failed)
+            let tool: RuntimeToolEvent?
+            switch event {
+            case .sessionStarted(let info):
+                run.session = info.nativeSessionID
+                tool = nil
+            case .textDelta(let text):
+                run.add(.text, text)
+                tool = nil
+            case .toolCallStarted(let key, let name):
+                tool = process.toolEvents.start(id: key, name: name)
+            case .toolCallInput(let key, let input):
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                tool = process.toolEvents.input(id: key, json: try encoder.encode(input))
+            case .toolCallResult(let key, let output, let failed):
+                tool = process.toolEvents.result(id: key, output: output, failed: failed)
+            case .turnEnded(let result):
+                guard !result.isBackgroundFollowUp else { return }
+                if run.session == nil, let session = result.nativeSessionID {
+                    run.session = session
+                    try persist(run)
+                }
+                try finish(id, phase: result.isError ? .failed : .completed)
                 return
-            case .session(let key): run.session = key
-            case .text(let text): run.add(.text, text)
-            case .tool(let text): run.add(.tool, text)
-            case .approve(let detail, let yes, let no):
-                guard run.pending == nil else {
-                    try process.send(no)
-                    return
+            case .failed(let error):
+                // Raw provider errors and stderr can contain account credentials.
+                if case .protocolViolation(let message) = error,
+                   message.hasPrefix(run.submission.provider.name + " does not support "),
+                   message.contains(" MCP. Disable ") {
+                    try finish(id, phase: .failed, failure: message)
+                } else {
+                    exited(id)
                 }
-                let request = RuntimeApproval(detail: detail, expires: .now.addingTimeInterval(600))
-                run.phase = .waiting
-                run.pending = request
-                decisions[id] = (yes, no)
-                run.add(.status, detail)
-                Task {
-                    try? await Task.sleep(for: .seconds(600))
-                    try? self.decide(id, request.id, allow: false, expired: true)
-                }
+                return
+            default: return
+            }
+            if let tool {
+                run.events.append(.init(id: run.events.count + 1, kind: .tool, text: tool.name, tool: tool))
             }
             try persist(run)
-        } catch { try? finish(id, phase: .failed, failure: (error as? RuntimeFailure)?.message) }
+        } catch { try? finish(id, phase: .failed) }
+    }
+
+    func requestApproval(_ id: UUID, detail: String) async -> PermissionDecision {
+        guard var run = runs[id], processes[id] != nil, run.phase.active, run.pending == nil,
+              !Task.isCancelled else { return .deny }
+        let request = RuntimeApproval(detail: detail, expires: .now.addingTimeInterval(600))
+        run.phase = .waiting
+        run.pending = request
+        run.add(.status, detail)
+        do { try persist(run) } catch {
+            try? finish(id, phase: .failed)
+            return .deny
+        }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(600))
+            try self.decide(id, request.id, allow: false, expired: true)
+        }
+        defer { timer.cancel() }
+        let allowed = await withTaskCancellationHandler {
+            await withCheckedContinuation { decisions[id] = $0 }
+        } onCancel: {
+            Task { try? await self.decide(id, request.id, allow: false) }
+        }
+        return allowed ? .allow : .deny
     }
 
     func decide(_ id: UUID, _ approval: UUID, allow: Bool, expired: Bool = false) throws {
         guard var run = runs[id], let request = run.pending, request.id == approval,
-            let process = processes[id],
-            let responses = decisions[id], expired || request.expires > Date()
+            processes[id] != nil, let decision = decisions[id], expired || request.expires > Date()
         else {
             throw RuntimeFailure("Approval expired or already answered")
         }
@@ -174,10 +249,7 @@ extension Runtime {
         run.add(.decision, expired ? "Timed out" : allow ? "Allowed once" : "Denied")
         try persist(run)
         decisions[id] = nil
-        do { try process.send(allow ? responses.0 : responses.1) } catch {
-            try finish(id, phase: .interrupted)
-            throw error
-        }
+        decision.resume(returning: allow && !expired)
     }
 
     func exited(_ id: UUID) {
@@ -192,7 +264,8 @@ extension Runtime {
 
     func finish(_ id: UUID, phase: RuntimeRun.Phase, failure: String? = nil) throws {
         processes.removeValue(forKey: id)?.stop()
-        decisions[id] = nil
+        Self.cleanSkills(for: id, under: root)
+        decisions.removeValue(forKey: id)?.resume(returning: false)
         guard var run = runs[id] else { return }
         run.phase = phase
         run.pending = nil

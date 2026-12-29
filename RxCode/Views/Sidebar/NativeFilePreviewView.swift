@@ -2,6 +2,7 @@ import SwiftUI
 import Quartz
 import WebKit
 import UniformTypeIdentifiers
+import RxCodeChatKit
 
 struct NativeFilePreviewView: View {
     let fileURL: URL
@@ -18,7 +19,7 @@ struct NativeFilePreviewView: View {
             } else if isPDF && !finishedLoadingPDF {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                QuickLookFilePreview(fileURL: fileURL, capture: capture)
+                QuickLookFilePreview(fileURL: fileURL) { capture.view = $0 }
             }
         }
         .visualPreviewComments(for: fileURL, capture: capture)
@@ -50,35 +51,6 @@ private struct PDFFilePreview: NSViewRepresentable {
 
     func updateNSView(_ view: PDFView, context: Context) {
         if view.document !== document { view.document = document }
-    }
-}
-
-/// Delegates Office, image, audio, video, and installed format support to macOS.
-private struct QuickLookFilePreview: NSViewRepresentable {
-    let fileURL: URL
-    let capture: PreviewCapture
-
-    func makeNSView(context: Context) -> QLPreviewView {
-        let view = QLPreviewView(frame: .zero, style: .normal)!
-        capture.view = view
-        view.autostarts = false
-        view.shouldCloseWithWindow = false
-        view.previewItem = fileURL as NSURL
-        return view
-    }
-
-    func updateNSView(_ view: QLPreviewView, context: Context) {
-        if view.previewItem?.previewItemURL != fileURL {
-            view.previewItem = fileURL as NSURL
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: QLPreviewView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
-        view.close()
     }
 }
 

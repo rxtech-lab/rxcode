@@ -75,7 +75,7 @@ struct MobileDebateImplementSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .interactiveDismissDisabled(starting)
         .sheet(item: $modelPicker) { snapshot in
-            MobileModelPicker(snapshot: snapshot, onSelect: selectModel)
+            MobileModelPicker(snapshot: snapshot, sections: sections, onSelect: selectModel)
                 .mobileSheetPresentation([.large])
         }
         .task { await loadModels() }
@@ -85,7 +85,6 @@ struct MobileDebateImplementSheet: View {
         Button {
             MobileHaptics.buttonTap()
             modelPicker = MobileModelPickerSnapshot(
-                sections: sections,
                 selectedProvider: model?.provider,
                 selectedModelID: model?.id
             )

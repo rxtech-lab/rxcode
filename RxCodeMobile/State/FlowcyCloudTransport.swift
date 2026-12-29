@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 nonisolated protocol FlowcyCloudTransport: Sendable {
     func contacts() async throws -> CloudContactsPayload
-    func models() async throws -> [CloudAgentModelOption]
+    func models(forceRefresh: Bool) async throws -> [CloudAgentModelOption]
     func createAgent(name: String, bio: String?, instructions: String, modelId: String?,
                      avatarPrompt: String?, generateAvatar: Bool?) async throws -> CloudAgentContact
     func createGroup(title: String, agentIds: [String], maxExchangeTurns: Int?) async throws -> CloudConversation

@@ -18,8 +18,17 @@ public struct ChatMessageBubble: View {
 }
 
 #if !os(macOS)
+public extension EnvironmentValues {
+    @Entry var runtimeMarkdownBaseURL: URL?
+}
+
 private struct CompactChatMessageBubble: View {
     let message: ChatMessage
+    @Environment(\.runtimeMarkdownBaseURL) private var runtimeBase
+
+    private func markdown(_ text: String) -> String {
+        runtimeBase == nil ? ChatImageLink.markdown(text) : RuntimeMarkdown.links(text)
+    }
 
     private enum RenderBlock: Identifiable {
         case text(MessageBlock)
@@ -50,6 +59,17 @@ private struct CompactChatMessageBubble: View {
                     if !displayed.text.isEmpty {
                         userTextBubble(displayed.text)
                     }
+                } else if runtimeBase != nil {
+                    ForEach(message.blocks) { block in
+                        if let tool = block.toolCall {
+                            RuntimeToolRow(tool: tool, isStreaming: message.isStreaming, base: runtimeBase)
+                        } else if let text = block.text {
+                            assistantText(text)
+                        }
+                    }
+                } else if let origin = message.runtimeOrigin {
+                    // A Mac-synced reply cannot assume this device has the same pairing.
+                    RuntimeProjectReply(message: message, machineID: origin.machineID, workspace: nil)
                 } else if message.isCompactBoundary {
                     compactBoundaryBubble
                 } else if message.isError {
@@ -107,7 +127,7 @@ private struct CompactChatMessageBubble: View {
             if let taskPrompt = TaskPromptContent.task(in: text) {
                 TaskPromptView(content: taskPrompt, style: .userBubble)
             } else {
-                MarkdownContentView(text: ChatImageLink.markdown(text), style: .rxCodeChatUser, expandsHorizontally: false)
+                MarkdownContentView(text: markdown(text), baseURL: runtimeBase, style: .rxCodeChatUser, expandsHorizontally: false)
             }
         }
         .bubbleStyle(.user)
@@ -115,7 +135,7 @@ private struct CompactChatMessageBubble: View {
     }
 
     private func assistantText(_ text: String) -> some View {
-        MarkdownContentView(text: ChatImageLink.markdown(text))
+        MarkdownContentView(text: markdown(text), baseURL: runtimeBase)
             .foregroundStyle(ClaudeTheme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 2)

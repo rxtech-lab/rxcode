@@ -105,7 +105,7 @@ private actor RuntimeConnection {
         let data = try JSONEncoder().encode(key.seal(command, to: machine.id, request: id))
         let timeout: TimeInterval
         switch command {
-        case .clone, .install: timeout = 50
+        case .clone, .install, .fileMetadata: timeout = 50
         default: timeout = 6
         }
         if let direct = machine.direct {
@@ -137,6 +137,18 @@ private actor RuntimeConnection {
     }
 }
 
+private extension RuntimeAgent {
+    /// Only cache fields used by the directory. Instructions, personality and memory stay on the host.
+    var contactSummary: RuntimeAgent {
+        var summary = RuntimeAgent(id: id, name: name, instructions: "", provider: provider, model: model)
+        summary.symbol = symbol
+        summary.colorHex = colorHex
+        summary.petLookId = petLookId
+        summary.tone = tone
+        return summary
+    }
+}
+
 @MainActor @Observable
 final class RuntimeDirectory {
     static let shared = RuntimeDirectory()
@@ -146,15 +158,45 @@ final class RuntimeDirectory {
     private(set) var statusErrors: [String: String] = [:]
     private(set) var routes: [String: String] = [:]
     private(set) var agents: [String: [RuntimeAgent]] = [:]
+    /// Keep offline rows separate from editable profiles, even after the status request succeeds.
+    private(set) var restoredAgents: [String: [RuntimeAgent]] = [:]
     @ObservationIgnored private var agentRevisions: [String: Int] = [:]
     @ObservationIgnored private var connections: [String: RuntimeConnection] = [:]
+    @ObservationIgnored let modelDiscovery = RuntimeModelDiscovery()
 
     private let defaults: UserDefaults
+    private var readRevision = 0
+
+    private func receiptsKey(_ machine: String) -> String { "rxcode.runtimeRead.\(machine)" }
+    private func contactsKey(_ machine: String) -> String { "rxcode.runtimeContacts.v1.\(machine)" }
+
+    func isUnread(_ thread: RuntimeConversation, on machine: String) -> Bool {
+        _ = readRevision
+        return (defaults.dictionary(forKey: receiptsKey(machine))?[thread.id.uuidString] as? String)
+            != thread.latest.id.uuidString + "/" + thread.latest.phase.rawValue
+    }
+
+    func markRead(_ turn: RuntimeRun, on machine: String) {
+        guard statuses[machine]?.allows(.conversations) == true else { return }
+        let key = receiptsKey(machine)
+        var receipts = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+        let id = (turn.conversationID ?? turn.id).uuidString
+        let value = turn.id.uuidString + "/" + turn.phase.rawValue
+        guard receipts[id] != value else { return }
+        receipts[id] = value
+        defaults.set(receipts, forKey: key)
+        readRevision += 1
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.storage) {
             machines = (try? JSONDecoder().decode([ExecutionMachine].self, from: data)) ?? []
+        }
+        for machine in machines {
+            if let data = defaults.data(forKey: contactsKey(machine.id)) {
+                restoredAgents[machine.id] = try? JSONDecoder().decode([RuntimeAgent].self, from: data)
+            }
         }
     }
 
@@ -195,20 +237,35 @@ final class RuntimeDirectory {
             return reply
         }
         if let access = reply.gitAccess { throw GitAccessRequired(access: access) }
-        if let error = reply.error { throw RuntimeFailure(error) }
+        if let error = reply.error {
+            if error == "Device is not paired" || error == "Device lacks permission" {
+                statuses[machine.id] = nil
+                clearAgents(on: machine)
+                defaults.removeObject(forKey: receiptsKey(machine.id))
+            }
+            throw RuntimeFailure(error)
+        }
         routes[machine.id] = route
         if let status = reply.status { updateStatus(status, on: machine, route: route) }
         // A list fetched before an edit must not overwrite the accepted change.
         switch command {
         case .agents where revision == agentRevisions[machine.id, default: 0]:
-            updateAgents(reply.agents ?? [], on: machine)
-        case .saveAgent(let agent):
+            guard let list = reply.agents else { throw RuntimeFailure("Missing runtime agent list") }
+            updateAgents(list, on: machine)
+        case .saveAgent(let agent), .saveAgentProfile(let agent, _):
             rememberAvatar(agent.petLookId, for: agent.id, on: machine)
             let others = (agents[machine.id] ?? []).filter { $0.id != agent.id }
-            updateAgents(others + [agent], on: machine)
+            let accepted = reply.agents?.first { $0.id == agent.id } ?? agent
+            updateAgents(others + [accepted], on: machine, changedID: agent.id)
+        case .saveAgentMemory(let id, _, _):
+            if let saved = reply.agents?.first(where: { $0.id == id }),
+               var profiles = agents[machine.id], let index = profiles.firstIndex(where: { $0.id == id }) {
+                profiles[index].memory = saved.memory
+                updateAgents(profiles, on: machine, changedID: id)
+            }
         case .removeAgent(let id):
             rememberAvatar(nil, for: id, on: machine)
-            updateAgents((agents[machine.id] ?? []).filter { $0.id != id }, on: machine)
+            updateAgents((agents[machine.id] ?? []).filter { $0.id != id }, on: machine, changedID: id)
         default: break
         }
         return reply
@@ -223,6 +280,7 @@ final class RuntimeDirectory {
             statuses[machine.id] = nil
             routes[machine.id] = nil
             clearAgents(on: machine)
+            defaults.removeObject(forKey: receiptsKey(machine.id))
             throw RuntimeFailure(reason)
         }
         updateStatus(status, on: machine, route: route)
@@ -231,6 +289,8 @@ final class RuntimeDirectory {
     private func clearAgents(on machine: ExecutionMachine) {
         agentRevisions[machine.id, default: 0] += 1
         agents[machine.id] = nil
+        restoredAgents[machine.id] = nil
+        defaults.removeObject(forKey: contactsKey(machine.id))
     }
 
     func updateStatus(_ status: RuntimeStatus, on machine: ExecutionMachine, route: String) {
@@ -238,6 +298,7 @@ final class RuntimeDirectory {
         statuses[machine.id] = status
         routes[machine.id] = route
         if !status.allows(.agents) { clearAgents(on: machine) }
+        if !status.allows(.conversations) { defaults.removeObject(forKey: receiptsKey(machine.id)) }
     }
 
     // Older servers discard avatar IDs. Keep the choice on this device only after
@@ -247,11 +308,16 @@ final class RuntimeDirectory {
     }
 
     func transportCommand(_ command: RuntimeCommand, on machine: ExecutionMachine) -> RuntimeCommand {
-        guard case .saveAgent(var agent) = command, statuses[machine.id]?.allows(.agentAvatars) != true else {
-            return command
+        switch command {
+        case .saveAgent(var agent), .saveAgentProfile(var agent, _):
+            let status = statuses[machine.id]
+            if status?.allows(.agentAvatars) != true { agent.petLookId = nil }
+            if case .saveAgentProfile(_, let expected) = command, status?.allows(.agentMemory) == true {
+                return .saveAgentProfile(agent, expectedMemory: expected)
+            }
+            return .saveAgent(agent)
+        default: return command
         }
-        agent.petLookId = nil
-        return .saveAgent(agent)
     }
 
     func rememberAvatar(_ look: String?, for agent: UUID, on machine: ExecutionMachine) {
@@ -262,7 +328,7 @@ final class RuntimeDirectory {
         defaults.set(looks, forKey: key)
     }
 
-    func updateAgents(_ values: [RuntimeAgent], on machine: ExecutionMachine) {
+    func updateAgents(_ values: [RuntimeAgent], on machine: ExecutionMachine, changedID: UUID? = nil) {
         guard statuses[machine.id]?.allows(.agents) == true else { return }
         agentRevisions[machine.id, default: 0] += 1
         var updated = values
@@ -272,7 +338,23 @@ final class RuntimeDirectory {
                 updated[index].petLookId = looks[updated[index].id.uuidString]
             }
         }
-        agents[machine.id] = updated.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        updated.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard agents[machine.id] != updated || restoredAgents[machine.id] != nil else { return }
+        agents[machine.id] = updated
+
+        // A save or delete can finish before the first full list. Keep other offline rows until then.
+        if let changedID {
+            restoredAgents[machine.id]?.removeAll { $0.id == changedID }
+        } else {
+            restoredAgents[machine.id] = nil
+        }
+        let summaries = updated.map(\.contactSummary) + (restoredAgents[machine.id] ?? [])
+        let key = contactsKey(machine.id)
+        if summaries.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(summaries) {
+            defaults.set(data, forKey: key)
+        }
     }
 
     func refreshAgents(_ machine: ExecutionMachine) async throws {
@@ -317,6 +399,7 @@ final class RuntimeDirectory {
     func forget(_ machine: ExecutionMachine) async throws {
         let key = try identity(machine.id)
         _ = try await request(.revoke(key.id), on: machine)
+        modelDiscovery.cancel(on: machine.id)
         await connections.removeValue(forKey: machine.id)?.close()
         machines.removeAll { $0.id == machine.id }
         #if os(macOS)
@@ -329,9 +412,10 @@ final class RuntimeDirectory {
         routes[machine.id] = nil
         statuses[machine.id] = nil
         statusErrors[machine.id] = nil
-        agents[machine.id] = nil
+        clearAgents(on: machine)
         agentRevisions[machine.id] = nil
         defaults.removeObject(forKey: avatarKey(machine))
+        defaults.removeObject(forKey: receiptsKey(machine.id))
         defaults.set(try JSONEncoder().encode(machines), forKey: Self.storage)
     }
 }

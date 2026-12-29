@@ -243,6 +243,7 @@ struct TaskFormSheet: View {
                 .environment(windowState)
         }
         .onAppear {
+            appState.refreshLocalModelCatalogs()
             loadDraft()
             if isExistingRecord {
                 AnalyticsService.shared.log(isStory ? .projectStoryOpened : .projectTaskOpened)

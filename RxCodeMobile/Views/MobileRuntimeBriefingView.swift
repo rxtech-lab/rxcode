@@ -14,7 +14,9 @@ struct MobileRuntimeBriefingView: View {
     var body: some View {
         if session.status?.allows(.conversations) == true {
             MobileBriefingView(onOpenSession: { id in
-                if let run = UUID(uuidString: id) { onOpenRun(run) }
+                if let run = UUID(uuidString: id), let conversation = session.projectConversation(for: run) {
+                    onOpenRun(conversation.id)
+                }
             }, onNewThread: onNewThread)
             .task(id: state.threadSummaries) {
                 let latest = state.briefingGroups.sorted { $0.updatedAt > $1.updatedAt }

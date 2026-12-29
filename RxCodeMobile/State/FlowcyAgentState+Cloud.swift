@@ -92,8 +92,8 @@ extension FlowcyAgentState {
         }
     }
 
-    func cloudModels() async throws -> [CloudAgentModelOption] {
-        try await performCloudAction { try await $0.models() }
+    func cloudModels(forceRefresh: Bool = false) async throws -> [CloudAgentModelOption] {
+        try await performCloudAction { try await $0.models(forceRefresh: forceRefresh) }
     }
 
     func createCloudAgent(name: String, bio: String?, instructions: String, modelID: String?,

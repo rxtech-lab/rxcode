@@ -45,10 +45,11 @@ extension Fixture {
 }
 
 private let session = """
+    \(Fixture.rpcReply)
     read -r init
-    echo '{"id":1,"result":{}}'
+    rpc_reply "$init" '{}'
     read -r new
-    echo '{"id":2,"result":{"sessionId":"s"}}'
+    rpc_reply "$new" '{"sessionId":"s"}'
     read -r prompt
     """
 
@@ -56,7 +57,7 @@ private let session = """
     let f = try Fixture(isolated: true)
     defer { f.cleanup() }
     try f.docker(hasImage: false)
-    _ = try f.client("opencode", session + "\necho '{\"id\":4,\"result\":{\"stopReason\":\"end_turn\"}}'")
+    _ = try f.client("opencode", session + "\nrpc_reply \"$prompt\" '{\"stopReason\":\"end_turn\"}'")
     let agent = try await f.agent()
     let id = try await f.start(agent)
     let run = try await f.wait(id, for: .completed)

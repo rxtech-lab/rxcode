@@ -68,13 +68,14 @@ import Testing
     _ = try f.client(
         "opencode",
         """
+        \(Fixture.rpcReply)
         read -r init
-        echo '{"id":1,"result":{}}'
+        rpc_reply "$init" '{}'
         read -r new
-        echo '{"id":2,"result":{"sessionId":"demo"}}'
+        rpc_reply "$new" '{"sessionId":"demo"}'
         read -r prompt
         printf '%s' "$prompt" > received
-        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+        rpc_reply "$prompt" '{"stopReason":"end_turn"}'
         """)
     let agent = try await f.agent(.opencode)
     var skill = RuntimeResource(
@@ -120,14 +121,14 @@ func marketplaceMCPLaunch(_ provider: RuntimeProvider) throws {
     let client = AgentProcess(executable: URL(fileURLWithPath: "/bin/echo"), directory: URL(fileURLWithPath: "/"),
         submission: .init(provider: provider, prompt: "test"), instructions: "", resume: nil)
     try client.apply([remote, local], provider: provider)
-    let args = client.process.arguments ?? []
+    let args = client.arguments
     switch provider {
     case .codex:
         #expect(args.contains(#"mcp_servers.remote.url="https://example.org/mcp""#))
         #expect(args.contains(#"mcp_servers.local.command="/bin/echo""#))
         #expect(args.contains(#"mcp_servers.local.args=["one argument"]"#))
     case .claude, .opencode:
-        let json = try #require(provider == .claude ? args.last : client.process.environment?["OPENCODE_CONFIG_CONTENT"])
+        let json = try #require(provider == .claude ? args.last : client.environment["OPENCODE_CONFIG_CONTENT"])
         let payload = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: [String: AgentProcess.Object]])
         let servers = try #require(payload[provider == .claude ? "mcpServers" : "mcp"])
         #expect(servers["remote"]?["url"] as? String == remote.content)
@@ -148,13 +149,14 @@ func marketplaceChecksACPCapabilities(_ supported: Bool) async throws {
     let file = try f.client(
         "demo",
         """
+        \(Fixture.rpcReply)
         read -r init
-        echo '{"id":1,"result":{"agentCapabilities":{"mcpCapabilities":{"sse":\(supported)}}}}'
+        rpc_reply "$init" '{"agentCapabilities":{"mcpCapabilities":{"sse":\(supported)}}}'
         read -r new
         case "$new" in *'"type":"sse"'*) ;; *) exit 1 ;; esac
-        echo '{"id":2,"result":{"sessionId":"demo"}}'
+        rpc_reply "$new" '{"sessionId":"demo"}'
         read -r prompt
-        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+        rpc_reply "$prompt" '{"stopReason":"end_turn"}'
         """)
     var settings = ClientSettings()
     settings.release = .init(name: "Demo", version: "1", executable: file, arguments: [], environment: [:])

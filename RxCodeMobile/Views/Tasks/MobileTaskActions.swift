@@ -295,7 +295,7 @@ extension View {
         sheet(item: runtimeTask) { task in
             if let session {
                 NavigationStack {
-                    PairedRuntimeChat(session: session, workspaceID: task.projectId, task: task)
+                    MobileRuntimeChatDestination(session: session, workspaceID: task.projectId, task: task)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") {

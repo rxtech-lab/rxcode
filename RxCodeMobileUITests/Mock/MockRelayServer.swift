@@ -51,6 +51,21 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
     var dynamicSessions: [SessionSummary] = []
     var dynamicThreadSummaries: [MobileThreadSummary] = []
     var dynamicMessagesBySession: [String: [ChatMessage]] = [:]
+    /// Set before starting to serve the fixture as the latest page and let
+    /// the test control when the Mac returns the earlier conversation.
+    var holdsOlderMessages = false
+    private var pendingHistoryRequest: LoadMoreMessagesRequestPayload?
+    var requestedHistoryAnchor: UUID? { queue.sync { pendingHistoryRequest?.beforeMessageID } }
+
+    func sendOlderMessages(_ messages: [ChatMessage]) {
+        queue.sync {
+            guard let connection, let request = pendingHistoryRequest else { return }
+            pendingHistoryRequest = nil
+            send(.moreMessages(.init(clientRequestID: request.clientRequestID, sessionID: request.sessionID,
+                                     messages: messages, hasMore: false)), on: connection)
+        }
+    }
+
     private var editsBySession: [String: [SyncFileEdit]] = [:]
     private(set) var chatSelections: [String: MobileChatModel] = [:]
     func chatSelection(in sessionID: String) -> MobileChatModel? { queue.sync { chatSelections[sessionID] } }
@@ -520,6 +535,10 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
                 turnEdits: editsBySession[request.sessionID] ?? [], uncommitted: []
             )), on: connection)
         case .loadMoreMessages(let request):
+            if holdsOlderMessages {
+                pendingHistoryRequest = request
+                return
+            }
             // The fixture window is the whole thread, so there is nothing older.
             send(.moreMessages(MoreMessagesPayload(
                 clientRequestID: request.clientRequestID,

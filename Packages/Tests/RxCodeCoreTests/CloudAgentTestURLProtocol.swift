@@ -46,6 +46,14 @@ final class CloudAgentTestURLProtocol: URLProtocol, @unchecked Sendable {
 
     private func response(for request: Request) -> (status: Int, body: String) {
         switch request.path {
+        case "/api/v1/agent/models":
+            if request.authorization == "Bearer other" {
+                return (200, #"{"models":[{"modelId":"private"}]}"#)
+            }
+            return (200, """
+                {"models":[{"id":"db-row","modelId":"first","alias":"First","provider":"gateway"},
+                    {"id":"second","name":"Second"},{"id":"first"},{"modelId":""}]}
+                """)
         case "/api/v1/mcp-marketplace":
             if request.query?.contains("cursor=next") == true {
                 return (200, """

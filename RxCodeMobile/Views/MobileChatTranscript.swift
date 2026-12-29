@@ -59,8 +59,10 @@ struct MobileTranscriptList<Accessory: View>: View {
 struct MobileChatTranscriptSnapshot: Equatable {
     var peer: String = ""
     var agentConversation = false
+    var runtimeAgentWorking = false
     let sessionID: String
     var messages: [ChatMessage]
+    var isLoadingHistory = false
     var isLoadingPrevious: Bool
     var showsEndLoading: Bool
     /// Messages that have not reached the Mac, in the order they were sent.
@@ -81,8 +83,9 @@ struct MobileChatTranscriptSnapshot: Equatable {
 
     @MainActor var showsTyping: Bool {
         agentConversation && pendingMessages.isEmpty && permissions.isEmpty
-            && messages.last(where: { $0.role == .user })?.agentHasRead == true
-            && ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: isStreaming)
+            && ((runtimeAgentWorking && messages.last?.role == .user) ||
+                (messages.last(where: { $0.role == .user })?.agentHasRead == true
+                 && ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: isStreaming)))
     }
 
     @MainActor var items: [ChatTranscriptListItem] {
@@ -90,16 +93,20 @@ struct MobileChatTranscriptSnapshot: Equatable {
         let start = CACurrentMediaTime()
         #endif
         var rows: [ChatTranscriptListItem] = [.accessory(.init(id: "mobile-top-padding", kind: .topPadding))]
-        if isLoadingPrevious {
+        let content = ChatTranscriptListItem.items(for: messages, agentConversation: agentConversation)
+        if isLoadingPrevious && (!agentConversation || !content.isEmpty) {
             rows.append(.accessory(.init(id: "mobile-loading-previous", kind: .loadingPrevious)))
         }
-        rows += ChatTranscriptListItem.items(for: messages, agentConversation: agentConversation)
+        rows += content
         rows += pendingMessages.map { pending in
             .accessory(.init(id: pending.isAttachment ? MobileChatTranscript.pendingAttachmentAccessoryID : "mobile-outgoing-text",
                              kind: pending.isAttachment ? .custom : .outgoingText, pendingUserMessageID: pending.id))
         }
         rows += permissions.map {
             .accessory(.init(id: MobileChatTranscript.permissionAccessoryPrefix + $0.id, kind: .custom))
+        }
+        if runtimeAgentWorking && showsTyping {
+            rows.append(.accessory(.init(id: ChatTranscriptListItem.agentTypingAccessoryID, kind: .streamingIndicator)))
         }
         // Keep the footer identity stable as typing and loading indicators appear.
         rows.append(.accessory(.init(id: "mobile-bottom-spacer", kind: .custom)))
@@ -157,16 +164,26 @@ struct MobileChatTranscript: View, Equatable {
                                         usesBubbleStyle: true, remotePhoto: reference)
                     .id(message.id))
             } : nil,
-            loadLinkedImage: { messageID, path in
+            loadLinkedImage: state.runtimeSession == nil && state.pairedDesktopPubkey == snapshot.peer ? { messageID, path in
                 guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
                 let request = AgentRequestPayload.ChatImage(sessionID: snapshot.sessionID, messageID: messageID,
                                                            path: path, isLinkPreview: true)
                 let data = try await MobileChatImage.fetch(request, state: state)
                 guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
                 return data
-            }
+            } : nil
         ) { accessory in
             accessoryContent(accessory)
+        }
+        .overlay {
+            // A history page can consist entirely of private tool activity.
+            // Keep the composer and any already visible bubbles available.
+            if snapshot.agentConversation, snapshot.isLoadingHistory || snapshot.isLoadingPrevious,
+               snapshot.permissions.isEmpty, !items.contains(where: { !$0.isMessageListAccessory }) {
+                ProgressView("Loading chat…")
+                    .accessibilityIdentifier("agent-history-loading")
+                    .allowsHitTesting(false)
+            }
         }
         .environment(\.agentConversationActions, agentActions)
         // Photos without a recorded size take their card shape from the copy
@@ -223,6 +240,8 @@ struct MobileChatTranscript: View, Equatable {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .transition(.opacity)
+        case .streamingIndicator where accessory.id == ChatTranscriptListItem.agentTypingAccessoryID:
+            AgentTypingBubble()
         case .loadingNext, .streamingIndicator:
             MobileStreamingIndicator(isThinking: snapshot.isThinking)
                 .transition(.opacity)
@@ -238,7 +257,7 @@ struct MobileChatTranscript: View, Equatable {
                     if snapshot.showsEndLoading {
                         MobileStreamingIndicator(isThinking: snapshot.isThinking)
                             .padding(.bottom, 12)
-                    } else if snapshot.showsTyping {
+                    } else if !snapshot.runtimeAgentWorking && snapshot.showsTyping {
                         AgentTypingBubble()
                             .padding(.bottom, 12)
                     }

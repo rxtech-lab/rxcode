@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeCore
 import RxCodeChatKit
 import SwiftUI
@@ -41,6 +42,7 @@ struct ProjectTreeView: View {
     @State private var archiveSession: ChatSession? = nil
 
     @State private var showAllChatsSheet = false
+    @State private var runtimeChat: RuntimeSidebarDestination?
 
     /// Identity for the dirty-flag refresh task — changes whenever a project is
     /// added/removed or its path changes, re-running `refreshProjectGitDirty`.
@@ -49,16 +51,18 @@ struct ProjectTreeView: View {
     }
 
     var body: some View {
+        let machines = RemoteAgents.machines
+        let remote = appState.core.runtimeHistory.projects
         VStack(alignment: .leading, spacing: 0) {
             SidebarNavigationSection()
 
             ClaudeThemeDivider()
 
-            if appState.projects.isEmpty {
+            if appState.projects.isEmpty && remote.isEmpty {
                 SidebarActivitySection()
                 emptyState
             } else {
-                projectList
+                projectList(remote: remote)
             }
 
             if let project = windowState.selectedProject, appState.sourceControlPath(in: windowState) != nil {
@@ -71,6 +75,10 @@ struct ProjectTreeView: View {
         // turn finishes (a commit/agent run may have cleaned the tree).
         .task(id: gitDirtyRefreshKey) {
             await appState.refreshProjectGitDirty()
+        }
+        .task(id: machines.map(\.id)) {
+            guard !AppSupport.isTestProcess else { return }
+            await appState.core.runtimeHistory.observe(machines)
         }
         // `isStreamingActivity`, not `isStreaming(in:)`: the latter reads
         // `sessionStates`, which re-rendered this whole tree (and every row's
@@ -165,6 +173,9 @@ struct ProjectTreeView: View {
         .sheet(isPresented: $showAllChatsSheet) {
             AllChatsHistorySheet(isPresented: $showAllChatsSheet)
         }
+        .sheet(item: $runtimeChat) { destination in
+            RuntimeSidebarChat(destination: destination)
+        }
         .onChange(of: windowState.selectedProject?.id) { _, newId in
             if let newId { expandedProjectIds.insert(newId) }
         }
@@ -224,15 +235,19 @@ struct ProjectTreeView: View {
 
     // MARK: - Project List
 
-    private var projectList: some View {
-        ScrollView {
+    private func projectList(remote: [DesktopRuntimeProject]) -> some View {
+        let local = Set(appState.projects.map(\.id))
+        let linked = Dictionary(grouping: remote, by: \.workspace.id)
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 SidebarActivitySection()
 
-                header
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
+                if !local.isEmpty {
+                    header
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
+                }
 
                 ForEach(appState.projects) { project in
                     ProjectTreeRow(
@@ -266,6 +281,8 @@ struct ProjectTreeView: View {
                     if expandedProjectIds.contains(project.id) {
                         ProjectChatsList(
                             project: project,
+                            remoteThreads: linked[project.id, default: []].flatMap(\.threads),
+                            onOpenRuntime: { runtimeChat = $0 },
                             onSelectSession: { id in
                                 appState.selectSession(id: id, in: windowState)
                             },
@@ -285,6 +302,9 @@ struct ProjectTreeView: View {
                             removal: .move(edge: .top).combined(with: .opacity)
                         ))
                     }
+                }
+                RuntimeSidebarProjects(projects: remote.filter { !local.contains($0.workspace.id) }) {
+                    runtimeChat = $0
                 }
             }
             .padding(.bottom, 8)

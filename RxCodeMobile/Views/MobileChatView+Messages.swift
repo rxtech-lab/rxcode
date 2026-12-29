@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
@@ -64,7 +65,7 @@ extension MobileChatView {
     // MARK: - Message paging
 
     func loadMorePreviousMessages() async throws {
-        _ = await state.loadMoreMessages(sessionID: sessionID)
+        await source.loadMore()
     }
 
     func establishInitialPackageScroll(reason: String) {
@@ -110,7 +111,7 @@ extension MobileChatView {
     func handleSend(
         _ trimmed: String, referencedProjectIDs: [UUID] = [], referencedCloudProjectIDs: [String] = []
     ) async -> Bool {
-        if let attachmentAgent {
+        if let attachmentAgent, !usesRuntime {
             // Listed at once, and kept there until the Mac confirms it.
             state.agentOutbox.send(
                 trimmed, to: attachmentAgent.id,
@@ -129,10 +130,8 @@ extension MobileChatView {
         isPinningLatestTurnToTop = false
         canReleasePinnedTurnByScroll = false
         autoScrollEnabled = false
-        let sent = await state.sendUserMessage(
-            trimmed, sessionID: sessionID,
-            referencedProjectIDs: referencedProjectIDs, referencedCloudProjectIDs: referencedCloudProjectIDs
-        )
+        let sent = await source.send(trimmed, projects: referencedProjectIDs,
+                                     cloudProjects: referencedCloudProjectIDs, resume: false)
         if !sent { awaitingSentUserMessage = false }
         return sent
     }
@@ -180,11 +179,16 @@ extension MobileChatView {
 
     func handleStop() {
         guard !sessionID.isEmpty else { return }
-        Task { await state.cancelStream(sessionID: sessionID) }
+        if let runtimeChat, let turn = runtimeChat.latest {
+            if turn.submission.delegatedBy != nil { pendingAssignmentStop = turn.id }
+            else { Task { await runtimeChat.stop(turn.id) } }
+        } else {
+            Task { await source.stop() }
+        }
     }
 
     func removeQueued(_ queued: QueuedUserMessage) {
-        Task { await state.removeQueuedMessage(sessionID: sessionID, queuedID: queued.id) }
+        Task { await source.removeQueued(queued.id) }
     }
 }
 

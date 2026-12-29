@@ -91,11 +91,11 @@ struct ModelPickerSheet: View {
         .background(ClaudeTheme.background)
         .focusable()
         .focused($isFocused)
+        .task { appState.refreshLocalModelCatalogs() }
         .task(id: appState.rxUser?.id) {
             if appState.isSignedIn { await appState.refreshFlowcyModels() }
         }
         .task {
-            await RemoteAgents.refresh()
             await RemoteAgents.loadModels()
         }
         .onKeyPress(.upArrow) {

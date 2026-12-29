@@ -3,6 +3,7 @@ import os
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
+import RuntimeProtocol
 import SwiftUI
 
 extension AppState {
@@ -10,6 +11,11 @@ extension AppState {
     /// the bridge's state properties in sync with the underlying `sessionStates`.
     func setupChatBridge(_ bridge: ChatBridge, for window: WindowState) {
         registerLiveWindow(window)
+        bridge.runtimeWorkspace = { [weak self] origin in
+            guard let session = self?.core.runtimeHistory.sessions.first(where: { $0.machine.id == origin.machineID }),
+                  session.status?.allows(.projects) == true else { return nil }
+            return session.folders.first { $0.id == origin.workspaceID }
+        }
         window.submitQuestionAnswersHandler = { [weak self, weak window] toolUseId, answers in
             guard let self, let window else { return }
             Task { await self.respondToAskUserQuestion(toolUseId: toolUseId, answers: answers, in: window) }

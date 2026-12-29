@@ -1,17 +1,23 @@
 /// Features implemented by a runtime. A feature never grants access on its own:
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
-    case agents, manageAgents, agentProfiles, agentAvatars, deleteAgents, agentAutomation
+    case fileRanges
+    case conversationHistory, toolDetails, permissionModes
+    case resourceRevisions, skillBundles
+    case agents, manageAgents, agentProfiles, agentAvatars, deleteAgents, agentAutomation, agentMemory, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
-    case clients, resources, marketplaceResources, isolation, maintenance, devices, invites
+    case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
 
-    var permissions: Set<RuntimePermission> {
+    package var permissions: Set<RuntimePermission> {
         switch self {
-        case .agents, .projects, .taskBoards: [.projects]
+        case .agents, .projects, .taskBoards, .fileRanges: [.projects]
         case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
-        case .conversations: [.projects, .execute]
-        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources: [.agents]
-        case .agentAutomation: [.projects, .agents, .execute]
+        case .toolDetails, .conversationHistory, .conversations: [.projects, .execute]
+        case .modelRefresh: [.status, .execute]
+        case .permissionModes: [.execute]
+        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
+        case .agentMemory: [.projects, .agents]
+        case .agentAutomation, .subagents: [.projects, .agents, .execute]
         case .approvals: [.approve]
         case .previews: [.previews]
         case .isolation, .maintenance: [.maintenance]
@@ -25,10 +31,12 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
+        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
+        case .subagents: return subagents == true
         case .isolation: return isolation != nil
         case .invites: return invites == true
-        case .agentAvatars, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
+        case .toolDetails, .conversationHistory, .agentMemory, .agentAvatars, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
         default: return true
         }
     }

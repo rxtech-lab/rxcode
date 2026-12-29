@@ -1,9 +1,49 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import RxCodeCore
 
 @Suite("Cloud Agent API")
 struct CloudAgentClientTests {
+    @Test func modelListsAreSharedByClientAndIsolatedAcrossAccounts() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CloudAgentTestURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let base = URL(string: "https://models.example")!
+        let api = CloudAgentClient(baseURL: base, session: session, accountID: "one") { _ in "one" }
+        let other = CloudAgentClient(baseURL: base, session: session, accountID: "other") { _ in "other" }
+        async let chat = api.models()
+        async let profile = api.models()
+        let (options, same) = try await (chat, profile)
+        #expect(options == same)
+        #expect(options.map(\.id) == ["first", "second"])
+        #expect(options.map(\.name) == ["First", "Second"])
+        #expect(options.first?.provider == "gateway")
+        #expect(try await api.models() == options)
+        #expect(try await other.models().map(\.id) == ["private"])
+        #expect(try await api.models(forceRefresh: true) == options)
+        let calls = CloudAgentTestURLProtocol.requests.withLock { $0.filter { $0.host == "models.example" } }
+        #expect(calls.map(\.authorization) == ["Bearer one", "Bearer other", "Bearer one"])
+        #expect(calls.allSatisfy { $0.query == "label=chat" })
+    }
+
+    @Test func cloudModelsExpireAtOneHourAndFailuresCanRetry() async throws {
+        let now = Mutex(Date(timeIntervalSince1970: 0))
+        let catalog = CloudModelCatalog(now: { now.withLock { $0 } })
+        let first = [CloudAgentModelOption(id: "first", name: "First", provider: nil)]
+        let next = [CloudAgentModelOption(id: "next", name: "Next", provider: nil)]
+        #expect(try await catalog.load(forceRefresh: false) { first } == first)
+        now.withLock { $0.addTimeInterval(3_599) }
+        #expect(try await catalog.load(forceRefresh: false) { next } == first)
+        now.withLock { $0.addTimeInterval(1) }
+        await #expect(throws: URLError.self) {
+            try await catalog.load(forceRefresh: false) { throw URLError(.timedOut) }
+        }
+        #expect(try await catalog.load(forceRefresh: false) { [] }.isEmpty)
+        #expect(try await catalog.load(forceRefresh: false) { next } == next)
+    }
+
     @Test func socketPosesAreConversationScopedOrderedAndEphemeral() throws {
         var state = CloudConversationPoses(conversationId: "group")
         let now = try Date.ISO8601FormatStyle().parse("2026-12-12T09:00:00Z")

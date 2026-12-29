@@ -227,18 +227,18 @@ extension MobileAppState {
 
     /// The chat thread a task was dispatched into, if it still exists.
     func taskSessionID(_ task: ProjectTask) -> String? {
-        if runtimeSession != nil { return runtimeTaskRuns(task).last?.id.uuidString }
+        if runtimeSession != nil { return taskLinkedSessions(task).first?.id }
         return taskSnapshots[task.projectId]?.sessionID(for: task.id)
     }
 
     /// Connected chats remain available after a task leaves its run column.
     /// Cloud cards use the Mac's IDs recorded when this phone dispatched them.
     func taskLinkedSessions(_ task: ProjectTask) -> [MobileTaskLinkedSession] {
-        if runtimeSession != nil {
-            let runs = runtimeTaskRuns(task)
-            let parents = Set(runs.compactMap { $0.submission.parent })
-            return runs.reversed().filter { !parents.contains($0.id) }.map {
-                MobileTaskLinkedSession(id: $0.id.uuidString, title: $0.submission.prompt, kind: .run)
+        if let runtimeSession {
+            let ids = Set(runtimeTaskRuns(task).map(\.id))
+            return runtimeSession.conversationSummaries.compactMap { conversation in
+                guard !ids.isDisjoint(with: conversation.runIDs) else { return nil }
+                return MobileTaskLinkedSession(id: conversation.id.uuidString, title: conversation.title, kind: .run)
             }
         }
         if let links = taskSnapshots[task.projectId]?.taskLinkedSessions[task.id.uuidString] {

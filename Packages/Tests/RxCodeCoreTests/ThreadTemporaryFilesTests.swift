@@ -71,9 +71,12 @@ struct ThreadTemporaryFilesTests {
         try directory(root.appending(component: "rx-legacy"))
         let selection = await service.candidates(messages: messages, through: .now, managedOnly: true)
         #expect(selection.map(\.url.path) == [folder.path])
-        let moved = await service.moveToTrash(selection, messages: messages, through: .now, canMove: { false })
-        #expect(moved.isEmpty)
+        let deleted = await service.delete(selection, messages: messages, through: .now, canDelete: { false })
+        #expect(deleted.isEmpty)
         #expect(FileManager.default.fileExists(atPath: folder.path))
+        #expect(await service.delete(selection, messages: messages, through: .now) == selection)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(FileManager.default.fileExists(atPath: root.appending(component: "rx-legacy").path))
     }
 
     @Test func rejectsReplacedItemsAndCrossThreadSelections() async throws {

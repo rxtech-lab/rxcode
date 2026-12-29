@@ -7,14 +7,10 @@ struct RuntimeFiles: View {
     var path = ""
     @State private var names: [String]?
     @State private var failure: String?
-    @State private var editing: Entry?
+    @State private var creating = false
+    @State private var preview: RuntimeFileReference?
     @State private var revision = UUID()
-    @Environment(\.dismiss) private var dismiss
-
-    private struct Entry: Identifiable {
-        let id = UUID()
-        let name: String
-    }
+    private var allowed: Bool { RuntimeDirectory.shared.statuses[machine.id]?.allows(.projects) == true }
 
     var body: some View {
         List {
@@ -27,13 +23,19 @@ struct RuntimeFiles: View {
                             Label(String(name.dropLast()), systemImage: "folder")
                         }
                     } else {
-                        Button(name, systemImage: "doc") { editing = Entry(name: name) }
+                        Button(name, systemImage: "doc") {
+                            preview = RuntimeFileReference(
+                                machineID: machine.id, workspace: workspace, link: .init(path: path + name))
+                        }
                     }
                 }
             }
         }
         .overlay {
-            if let failure {
+            if !allowed {
+                ContentUnavailableView("Project access required", systemImage: "lock")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let failure {
                 ContentUnavailableView(
                     "Folder unavailable", systemImage: "exclamationmark.triangle", description: Text(failure)
                 )
@@ -48,32 +50,49 @@ struct RuntimeFiles: View {
         .navigationTitle(path.isEmpty ? "Files" : path)
         .toolbar {
             ToolbarItem {
-                Button("New File", systemImage: "plus") { editing = Entry(name: "") }
+                Button("New File", systemImage: "plus") { creating = true }
                     .disabled(
                         RuntimeDirectory.shared.statuses[machine.id]?.allows(.modifyProjects) != true)
             }
             ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { revision = UUID() } }
         }
         .task(id: revision) {
+            guard allowed else { return }
             failure = nil
             do {
                 let directory = path.isEmpty ? "" : String(path.dropLast())
-                names = try await RuntimeDirectory.shared.request(
+                let reply = try await RuntimeDirectory.shared.request(
                     .list(workspace.id, path: directory), on: machine
-                ).files
+                )
+                guard allowed, !Task.isCancelled else { return }
+                names = reply.files
             } catch { failure = error.localizedDescription }
         }
-        .sheet(item: $editing, onDismiss: { revision = UUID() }) { entry in
-            RuntimeFileEditor(machine: machine, workspace: workspace, path: path, original: entry.name)
+        .onChange(of: allowed) { _, permitted in
+            if !permitted {
+                names = nil
+                preview = nil
+                creating = false
+            }
+            revision = UUID()
         }
+        .sheet(isPresented: $creating, onDismiss: { revision = UUID() }) {
+            RuntimeFileEditor(machine: machine, workspace: workspace, path: path, original: "")
+        }
+        .sheet(item: $preview, onDismiss: { revision = UUID() }) { reference in
+            RuntimeFilePreview(reference: reference, machine: machine)
+        }
+        .sensoryFeedback(.selection, trigger: preview?.id) { $1 != nil }
+        .sensoryFeedback(.selection, trigger: creating) { $1 }
     }
 }
 
-private struct RuntimeFileEditor: View {
+struct RuntimeFileEditor: View {
     let machine: ExecutionMachine
     let workspace: RuntimeWorkspace
     let path: String
     let original: String
+    var onSave: () -> Void = {}
     @State private var name = ""
     @State private var content = ""
     @State private var revision: String?
@@ -178,6 +197,7 @@ private struct RuntimeFileEditor: View {
             defer { busy = false }
             do {
                 _ = try await directory.request(command, on: machine)
+                onSave()
                 dismiss()
             } catch { failure = error.localizedDescription }
         }

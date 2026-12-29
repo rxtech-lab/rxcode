@@ -243,6 +243,16 @@
     "%@ uninstalled" : {
 
     },
+    "%@ uses this memory in chats and scheduled tasks on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ uses this memory in chats and scheduled tasks on %2$@."
+          }
+        }
+      }
+    },
     "%@ will be permanently deleted. This cannot be undone. The prompt will remain in this thread." : {
 
     },
@@ -949,6 +959,9 @@
     "Add MCP Server…" : {
 
     },
+    "Add Memory" : {
+
+    },
     "Add Model" : {
 
     },
@@ -1379,7 +1392,13 @@
     "Aspect Ratio" : {
 
     },
+    "Assign" : {
+
+    },
     "Assign a task" : {
+
+    },
+    "Assign a task to another agent on %@ and follow its progress here." : {
 
     },
     "Assign an address to receive email for %@." : {
@@ -1388,10 +1407,16 @@
     "Assign Email Address…" : {
 
     },
+    "Assign Task" : {
+
+    },
     "Assign work with @" : {
 
     },
     "Assigned" : {
+
+    },
+    "Assigning agent" : {
 
     },
     "Assistant: %@" : {
@@ -1661,7 +1686,13 @@
         }
       }
     },
+    "Cancel Assignment" : {
+
+    },
     "Cancel Reply" : {
+
+    },
+    "Cancel this assignment?" : {
 
     },
     "Captured %@" : {
@@ -1722,7 +1753,13 @@
     "Check the runtime, name and coding client." : {
 
     },
+    "Check this runtime’s version and your permissions in Device Access." : {
+
+    },
     "Check your project and conversation access on %@." : {
+
+    },
+    "Check your runtime connection and the workspace path." : {
 
     },
     "Checking Docker…" : {
@@ -1741,6 +1778,9 @@
 
     },
     "Choose a server to view its details and install it." : {
+
+    },
+    "Choose Agent" : {
 
     },
     "Choose among %lld options" : {
@@ -1785,7 +1825,16 @@
     "Clear" : {
 
     },
+    "Clear Memory" : {
+
+    },
+    "Clear Memory…" : {
+
+    },
     "Clear Search" : {
+
+    },
+    "Clear this agent’s memory?" : {
 
     },
     "Click to preview" : {
@@ -2649,6 +2698,9 @@
     "Couldn’t Save Address" : {
 
     },
+    "Couldn’t save file" : {
+
+    },
     "Couldn’t Save Host" : {
 
     },
@@ -2690,6 +2742,9 @@
 
     },
     "Create an agent to choose the events it follows." : {
+
+    },
+    "Create another agent on %@ with an installed coding client to assign work." : {
 
     },
     "Create new file" : {
@@ -3247,7 +3302,13 @@
     "Done" : {
 
     },
+    "Download" : {
+
+    },
     "Download %@" : {
+
+    },
+    "Downloading from %@" : {
 
     },
     "Downloading…" : {
@@ -3458,6 +3519,9 @@
 
     },
     "Edit Host" : {
+
+    },
+    "Edit Memory" : {
 
     },
     "Edit message..." : {
@@ -3958,6 +4022,9 @@
     "Exported Files" : {
 
     },
+    "Facts and preferences" : {
+
+    },
     "Failed" : {
 
     },
@@ -3977,6 +4044,12 @@
 
     },
     "File on %@" : {
+
+    },
+    "File saved" : {
+
+    },
+    "File unavailable" : {
 
     },
     "Files" : {
@@ -4963,6 +5036,9 @@
     "Keep this window open. Never share the code." : {
 
     },
+    "Keep Working" : {
+
+    },
     "Keep your agents running while your Mac is offline." : {
 
     },
@@ -5065,6 +5141,9 @@
 
     },
     "Loading events…" : {
+
+    },
+    "Loading file…" : {
 
     },
     "Loading mailbox…" : {
@@ -5448,7 +5527,13 @@
     "Memory" : {
 
     },
+    "Memory cleared" : {
+
+    },
     "Memory of the local model process, including model weights, cache, and runtime overhead. Excludes other apps and system memory." : {
+
+    },
+    "Memory saved" : {
 
     },
     "Message" : {
@@ -5866,6 +5951,9 @@
     "No MCP servers yet" : {
 
     },
+    "No Memory Yet" : {
+
+    },
     "No Model Settings Yet" : {
 
     },
@@ -5873,6 +5961,9 @@
 
     },
     "No Parameters" : {
+
+    },
+    "No preview available. Save the original file to open it in another app." : {
 
     },
     "No projects yet" : {
@@ -5935,6 +6026,9 @@
 
     },
     "No skills yet" : {
+
+    },
+    "No Subagents Yet" : {
 
     },
     "No subject" : {
@@ -6232,6 +6326,9 @@
           }
         }
       }
+    },
+    "Outcome unknown" : {
+
     },
     "Output" : {
 
@@ -6602,6 +6699,9 @@
 
     },
     "Project" : {
+
+    },
+    "Project access required" : {
 
     },
     "Project folder unavailable" : {
@@ -7259,6 +7359,9 @@
     "Resume" : {
 
     },
+    "Resume Download" : {
+
+    },
     "Resume the interrupted conversation" : {
 
     },
@@ -7654,6 +7757,16 @@
         }
       }
     },
+    "Save facts and preferences that %@ should remember on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save facts and preferences that %1$@ should remember on %2$@."
+          }
+        }
+      }
+    },
     "Save in Keychain (unlock with Touch ID)" : {
 
     },
@@ -7661,6 +7774,9 @@
 
     },
     "Save Schedule" : {
+
+    },
+    "Save to Files" : {
 
     },
     "Saved" : {
@@ -7711,7 +7827,7 @@
     "Scan with Camera on your phone or tablet, or choose Pair Runtime in RxCode." : {
 
     },
-    "Scheduled Tasks" : {
+    "Schedules" : {
 
     },
     "Scope" : {
@@ -8706,7 +8822,6 @@
 
     },
     "Subagent" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8728,7 +8843,13 @@
         }
       }
     },
+    "Subagent folder" : {
+
+    },
     "Subagent model" : {
+
+    },
+    "Subagents" : {
 
     },
     "Submit feedback/bug report" : {
@@ -8801,6 +8922,9 @@
 
     },
     "Tapback" : {
+
+    },
+    "Task assigned" : {
 
     },
     "Task execution unavailable" : {
@@ -8900,6 +9024,9 @@
     "The audio file is no longer on this device." : {
 
     },
+    "The file is outside this workspace." : {
+
+    },
     "The image file is no longer on this device." : {
 
     },
@@ -8963,6 +9090,9 @@
 
     },
     "The setup agent reads each prompt and chooses these settings within the ranges below, starting from the values you set." : {
+
+    },
+    "The subagent uses its own model and memory. Only the task instructions are shared." : {
 
     },
     "The token is sent encrypted and saved on %@ in a file only its Linux user can read. Agents on that runtime can use it." : {
@@ -9143,6 +9273,9 @@
           }
         }
       }
+    },
+    "This runtime supports files up to 2 MB. Update it to download larger files." : {
+
     },
     "This selects a separate %@ profile on %@. Choose Sign In after adding it. Existing conversations keep their original account." : {
       "localizations" : {
@@ -9335,6 +9468,9 @@
 
     },
     "Tool Calls" : {
+
+    },
+    "Tool outcome unavailable on this runtime." : {
 
     },
     "Tools & MCP" : {
@@ -9808,6 +9944,9 @@
     "Verdict score %@" : {
 
     },
+    "Verifying file…" : {
+
+    },
     "Version, model, and account status" : {
       "localizations" : {
         "en" : {
@@ -10037,6 +10176,9 @@
 
     },
     "What should the agent do?" : {
+
+    },
+    "What should the subagent do?" : {
 
     },
     "What should we build in %@?" : {

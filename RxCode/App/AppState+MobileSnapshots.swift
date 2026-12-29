@@ -123,6 +123,9 @@ extension AppState {
     }
 
     func sendMobileSnapshot(toHex hex: String, activeSessionID: String?) async {
+        // A mobile picker uses this same Mac catalog. Keep the snapshot responsive
+        // while expired providers load. The observer pushes any changed results.
+        refreshLocalModelCatalogs()
         await sendAgentHub(to: hex)
         // Populate the OpenAI summarization model list so mobile's model
         // picker has options. Fetched at most once — a prior failure (no API
@@ -539,15 +542,7 @@ extension AppState {
 
     func mobileSettingsSnapshot() -> MobileSettingsSnapshot {
         // Tasks launched from mobile run on this Mac, including local agents.
-        let sections = availableAgentModelSections(includeFlowcy: true).map {
-            AgentModelSection(
-                id: $0.id,
-                title: $0.title,
-                provider: $0.provider,
-                iconURL: $0.iconURL,
-                models: $0.models
-            )
-        }
+        let sections = availableAgentModelSections(includeFlowcy: true)
         let models = sections.flatMap(\.models)
         var levelsByModel: [String: [ReasoningLevel]] = [:]
         for model in models {

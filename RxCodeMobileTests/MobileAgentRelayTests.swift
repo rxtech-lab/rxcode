@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import XCTest
@@ -45,6 +46,54 @@ final class MobileAgentRelayTests: XCTestCase {
 
         XCTAssertTrue(history.acceptStreamingRevision(4))
         XCTAssertFalse(history.apply(page([finish]), session: "agent-session", messages: &messages))
+    }
+
+    func testSnapshotMatchingHiddenRelayTailStillLoadsEarlierChat() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let selected = try XCTUnwrap(target(visible: true, supported: true))
+        let state = makeState(cache, selected)
+        let session = selected.session
+        await state.restoreThreadHistory(session: session, peer: selected.peer)
+
+        let earlier = ChatMessage(role: .user, content: "How did the build go?")
+        let tool = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        let subscription = try XCTUnwrap(state.agentRelaySubscription)
+        XCTAssertTrue(state.applyAgentRelayPage(page([entry(tool, revision: 1)]), to: subscription))
+        XCTAssertTrue(ChatTranscriptListItem.items(for: state.messages(sessionID: session), agentConversation: true).isEmpty)
+        state.applyThreadHistoryPage([tool], hasMore: true, session: session, agentRelayRevision: 1)
+        XCTAssertTrue(state.hasMoreMessages(sessionID: session))
+        XCTAssertEqual(state.threadHistoryAnchors[session], tool.id)
+
+        let reopened = makeState(cache, selected)
+        await reopened.restoreThreadHistory(session: session, peer: selected.peer)
+        XCTAssertTrue(reopened.hasMoreMessages(sessionID: session))
+        reopened.applyThreadHistoryPage([earlier], hasMore: false, session: session, before: tool.id)
+        XCTAssertEqual(reopened.messages(sessionID: session), [earlier, tool])
+        XCTAssertFalse(reopened.hasMoreMessages(sessionID: session))
+        _ = await cache.load(MobileAgentHistory.self, peer: selected.peer, session: session)
+    }
+
+    func testReopeningHiddenOnlyCacheWithNoAnchorRequiresNewSnapshot() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let selected = try XCTUnwrap(target(visible: true, supported: true))
+        let state = makeState(cache, selected)
+        let tool = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        var relay = try XCTUnwrap(state.agentRelayHistory[selected.session])
+        relay.cursor = "already-replayed"
+        relay.snapshotRevision = 1
+        cache.save(MobileAgentHistory(messages: [tool], relay: relay), peer: selected.peer, session: selected.session)
+
+        await state.restoreThreadHistory(session: selected.session, peer: selected.peer)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.needsSnapshot, true)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.cursor, relay.cursor)
+        state.applyThreadHistoryPage([tool], hasMore: true, session: selected.session, agentRelayRevision: 1)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.needsSnapshot, false)
+        XCTAssertEqual(state.threadHistoryAnchors[selected.session], tool.id)
+        _ = await cache.load(MobileAgentHistory.self, peer: selected.peer, session: selected.session)
     }
 
     func testCheckpointSurvivesReopenAndRejectsPreviousSubscriptionAfterSwitch() async throws {

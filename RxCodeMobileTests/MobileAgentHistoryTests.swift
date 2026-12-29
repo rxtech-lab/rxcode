@@ -70,6 +70,21 @@ final class MobileAgentHistoryTests: XCTestCase {
         XCTAssertEqual(history.messages, [read])
     }
 
+    func testSparseLiveActivityCannotReplaceInterveningCachedMessages() {
+        let question = ChatMessage(role: .user, content: "How did it go?")
+        let reply = ChatMessage(role: .assistant, content: "The build passed.", isResponseComplete: true)
+        var history = MobileAgentHistory(messages: [question, reply])
+        var read = question
+        read.markAgentRead()
+        let next = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        history.mergeLive([read, next])
+        XCTAssertEqual(history.messages, [read, reply, next])
+        XCTAssertEqual(history.nextPageBefore, next.id)
+        history.apply([question, reply], hasMore: false, before: next.id)
+        XCTAssertEqual(history.messages, [read, reply, next])
+        XCTAssertNil(history.nextPageBefore)
+    }
+
     @MainActor
     func testProjectChatRestoresCompletedReplyFromDiskAndKeepsItOnRefresh() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

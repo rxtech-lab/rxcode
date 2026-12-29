@@ -112,12 +112,12 @@ extension AppState {
     // MARK: - PR model selection
 
     /// PR drafts use text generation, so media and decision studios are excluded.
-    func pullRequestModelSections() -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
+    func pullRequestModelSections() -> [AgentModelSection] {
         availableAgentModelSections(includeFlowcy: isSignedIn).compactMap { section in
             guard section.provider == .localAgent else { return section }
             let models = section.models.filter { localStudioKind($0.id, provider: .localAgent) == .chat }
             guard !models.isEmpty else { return nil }
-            return (section.id, section.title, section.provider, section.iconURL, models)
+            return AgentModelSection(id: section.id, title: section.title, provider: section.provider, iconURL: section.iconURL, models: models)
         }
     }
 

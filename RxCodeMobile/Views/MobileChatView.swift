@@ -1,12 +1,12 @@
 import Combine
 import OSLog
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
-/// Read-write chat view. User messages are forwarded to the desktop and the
-/// desktop agent's stream is mirrored back as `session_update` payloads.
+/// Shared project and agent layout. The selected source owns all chat transport.
 struct MobileChatView: View {
     static let logger = Logger(
         subsystem: "com.idealapp.RxCodeMobile",
@@ -25,6 +25,9 @@ struct MobileChatView: View {
     /// conversation in the Agent tab, where the title is the agent picker.
     var showsThreadToolbar = true
     var attachmentAgent: AgentHubAgent?
+    var runtimeChat: MobileRuntimeChatSource?
+    var runtimeAgent: MobileRuntimeAgentSource?
+    var usesRuntime: Bool { runtimeChat != nil || runtimeAgent != nil }
     /// Shared by the composer and the transcript, which shows an attachment
     /// as a pending bubble until the Mac's copy of the message arrives.
     @State private var attachmentDraft = MobileAgentAttachmentDraft()
@@ -43,6 +46,7 @@ struct MobileChatView: View {
     struct WatchedTurn: Identifiable { let id: UUID }
     @State var watchedTurn: WatchedTurn?
     @State var showingChanges = false
+    @State var pendingAssignmentStop: UUID?
     /// The question request whose sheet is currently presented, if any.
     @State var presentedQuestion: PendingQuestionPayload?
     /// The plan whose review sheet is currently presented, if any.
@@ -150,7 +154,14 @@ struct MobileChatView: View {
     private static let pinToTopAnimationSeconds: Double = 0.32
 
     var body: some View {
-        if state.sessionSummary(sessionID: sessionID)?.threadLabel == ChatSession.codingPlanLabel {
+        if let runtime = state.runtimeSession, !usesRuntime {
+            if let id = UUID(uuidString: sessionID) {
+                MobileRuntimeChatDestination(session: runtime, runID: id)
+            } else {
+                ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if !usesRuntime, state.sessionSummary(sessionID: sessionID)?.threadLabel == ChatSession.codingPlanLabel {
             MobileDebateView(sessionID: resolvedSessionID)
                 .id("\(state.pairedDesktopPubkey)/\(resolvedSessionID)")
         } else {
@@ -162,7 +173,8 @@ struct MobileChatView: View {
     }
 
     private var activeAgentRelayTarget: MobileAgentRelayTarget? {
-        MobileAgentRelayTarget(
+        guard !usesRuntime else { return nil }
+        return MobileAgentRelayTarget(
             session: resolvedSessionID, peer: state.pairedDesktopPubkey, account: agentTabActivity?.account,
             producerAccountTag: state.agentHub.agentRelayAccountTag, relayURL: state.relayURL,
             isVisibleAgentChat: isAgentConversation && attachmentAgent != nil && agentTabActivity?.isVisible == true,
@@ -170,7 +182,9 @@ struct MobileChatView: View {
         )
     }
 
-    private var legacySubscriptionSession: String? {
+    private var subscriptionSession: String? {
+        if runtimeAgent != nil { return nil }
+        if runtimeChat != nil { return scenePhase == .active ? sessionID : nil }
         guard !MobileDraftSessionID.isDraft(resolvedSessionID), activeAgentRelayTarget == nil else { return nil }
         if isAgentConversation, attachmentAgent != nil, agentTabActivity?.isVisible == false { return nil }
         return resolvedSessionID
@@ -196,14 +210,15 @@ struct MobileChatView: View {
                 if showsThreadToolbar { threadActionsToolbar }
             }
             .task(id: sessionID) {
+                guard !usesRuntime else { return }
                 AnalyticsService.shared.log(.threadOpened, parameters: [
                     "session_id": sessionID,
                 ])
                 await runThreadLoadingGate()
             }
-            .task(id: legacySubscriptionSession) {
-                guard let session = legacySubscriptionSession else { return }
-                await state.subscribe(to: session, automaticallyLoadHistory: isAgentConversation)
+            .task(id: subscriptionSession) {
+                guard subscriptionSession != nil else { return }
+                await source.subscribe(agent: isAgentConversation)
                 if !isAgentConversation { await refreshDiffBanner() }
             }
             .task(id: activeAgentRelayTarget) {
@@ -211,7 +226,7 @@ struct MobileChatView: View {
                 await state.followAgentRelay(target)
             }
             .onChange(of: isThreadLoadingMessages) { _, isLoading in
-                handleThreadLoadingChange(isLoading)
+                if !usesRuntime { handleThreadLoadingChange(isLoading) }
             }
             .onChange(of: isStreaming) { _, streaming in
                 // A finished turn may have edited files — refresh the diff
@@ -222,11 +237,11 @@ struct MobileChatView: View {
             .sheet(isPresented: $showingQueueSheet) {
                 QueuedMessagesSheet(
                     messages: queuedMessages,
-                    sendMode: state.sessions.first { $0.id == resolvedSessionID }?.queuedSendMode
-                        ?? (isStreaming ? .steer : .wait),
+                    sendMode: runtimeChat == nil ? state.sessions.first { $0.id == resolvedSessionID }?.queuedSendMode
+                        ?? (isStreaming ? .steer : .wait) : .wait,
                     onRemove: removeQueued,
                     onAction: { message, text, interrupt in
-                        try await state.queueMessageAction(sessionID: sessionID, queuedID: message.id, text: text, interrupt: interrupt)
+                        try await source.editQueued(message.id, text: text, interrupt: interrupt)
                     }
                 )
             }
@@ -260,12 +275,17 @@ struct MobileChatView: View {
                     .mobileSheetPresentation([.large])
             }
             .sheet(item: $presentedFileLink) { link in
-                MobileRemoteFilePreviewSheet(link: link)
-                    .environmentObject(state)
-                    .mobileSheetPresentation([.large])
+                if let chat = runtimeChat {
+                    chat.session.filePreview(in: chat.workspaceID, link: link)
+                } else {
+                    MobileRemoteFilePreviewSheet(link: link)
+                        .environmentObject(state)
+                        .mobileSheetPresentation([.large])
+                }
             }
             .jsonUIMiniAppPresentation()
             .environment(\.onJSONUIAction) { action in
+                guard !usesRuntime else { return }
                 MobileHaptics.buttonTap()
                 presentedCardDetail = MobileCardDetailTarget(
                     action: action,
@@ -408,10 +428,12 @@ struct MobileChatView: View {
             MobileChatTranscript(
                 state: state,
                 snapshot: MobileChatTranscriptSnapshot(
-                    peer: state.pairedDesktopPubkey,
+                    peer: source.peer,
                     agentConversation: isAgentConversation,
+                    runtimeAgentWorking: runtimeAgent?.input.actions.activity == .working,
                     sessionID: resolvedSessionID,
                     messages: messages,
+                    isLoadingHistory: isAgentConversation && (shouldShowThreadLoading || isThreadLoadingMessages),
                     isLoadingPrevious: isLoadingMore,
                     showsEndLoading: shouldShowEndLoadingIndicator,
                     pendingMessages: pendingMessages,
@@ -421,8 +443,7 @@ struct MobileChatView: View {
                     shouldScrollToBottom: packageShouldScrollToBottom,
                     scrollToBottomAnimated: packageScrollAnimated,
                     hasMorePrevious: didSettleInitialScroll
-                        && state.hasMoreMessages(sessionID: sessionID)
-                        && !state.isLoadingMoreMessages(sessionID: sessionID),
+                        && source.hasMore && !source.isLoadingMore,
                     tailSpacer: isAgentConversation ? MobileTranscriptLayout.agentTail : minTailSpacer
                 ),
                 isAtBottom: $isNearBottom,
@@ -432,6 +453,7 @@ struct MobileChatView: View {
                 respondToPermission: respondToPermission
             )
             .equatable()
+            .environment(\.runtimeMarkdownBaseURL, runtimeChat?.markdownBaseURL)
             .background {
                 #if DEBUG
                 MobileChatFrameMonitor(messageCount: messages.count, isStreaming: isStreaming)
@@ -591,18 +613,7 @@ struct MobileChatView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 if !isPhone { modelControls }
-                MobileChatComposer(
-                    sessionID: sessionID,
-                    attachment: attachmentDraft,
-                    attachmentAgent: attachmentAgent,
-                    replyQuote: $agentReplyQuote,
-                    isStreaming: !isAgentConversation && isStreaming,
-                    onSend: handleSend,
-                    onStop: handleStop,
-                    onResume: !isAgentConversation && state.sessionSummary(sessionID: sessionID)?.isInterrupted == true ? {
-                        Task { await state.sendUserMessage("Resume", sessionID: sessionID, resumeInterruptedTurn: true) }
-                    } : nil
-                )
+                composer
             }
             .animation(.easeInOut(duration: 0.2), value: queuedMessages.count)
             .animation(.easeInOut(duration: 0.2), value: sessionQuestions.count)
@@ -633,7 +644,23 @@ struct MobileChatView: View {
                         .transition(.identity)
                         .zIndex(3)
                 }
-            } else if !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
+            } else if let runtimeAgent, messages.isEmpty {
+                let contact = runtimeAgent.contact
+                MobileAgentIntroduction(profile: contact.profile, modelLabel: contact.modelLabel,
+                                        greeting: "Say hello to start the conversation.") {
+                    RemoteAgentAvatar(contact: contact, size: 72)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 110)
+                .allowsHitTesting(false)
+            } else if !isAgentConversation, messages.isEmpty, !isStreaming,
+                      runtimeChat != nil || MobileDraftSessionID.isDraft(sessionID) || state.messagesBySession[resolvedSessionID] != nil {
+                let offline = runtimeChat?.offline == true
+                ContentUnavailableView(offline ? "Reconnecting" : "New Conversation",
+                                       systemImage: offline ? "network.slash" : "bubble.left.and.bubble.right")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            } else if !usesRuntime, !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {
                     Label("Unable to Load Conversation", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -641,7 +668,7 @@ struct MobileChatView: View {
                 } actions: {
                     Button("Retry") {
                         MobileHaptics.buttonTap()
-                        Task { await state.subscribe(to: resolvedSessionID, automaticallyLoadHistory: isAgentConversation) }
+                        Task { await source.subscribe(agent: isAgentConversation) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -652,13 +679,58 @@ struct MobileChatView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-screen")
         .environment(\.openURL, OpenURLAction { url in
+            if runtimeAgent != nil {
+                return ["https", "http", "mailto"].contains(url.scheme?.lowercased()) ? .systemAction : .discarded
+            }
             if state.openLinkedThread(url) { return .handled }
+            if let runtimeChat {
+                if let link = runtimeChat.session.fileLink(url) {
+                    MobileHaptics.buttonTap()
+                    presentedFileLink = link
+                    return .handled
+                }
+                return ["https", "http", "mailto"].contains(url.scheme?.lowercased()) ? .systemAction : .discarded
+            }
             if let link = LocalFileLink.parse(url) {
                 presentedFileLink = link
                 return .handled
             }
             return .systemAction
         })
+    }
+
+    @ViewBuilder
+    private var composer: some View {
+        if let runtimeChat { MobileRuntimeChatStatus(chat: runtimeChat) }
+        MobileChatComposer(
+            sessionID: sessionID,
+            attachment: attachmentDraft,
+            attachmentAgent: attachmentAgent,
+            replyQuote: runtimeAgent?.input.replyQuote ?? $agentReplyQuote,
+            isStreaming: isStreaming,
+            onSend: handleSend,
+            onStop: handleStop,
+            onResume: canResume ? {
+                Task { _ = await source.send("Resume", projects: [], cloudProjects: [], resume: true) }
+            } : nil,
+            runtimeChat: runtimeChat,
+            runtimeAgent: runtimeAgent?.input
+        )
+        .confirmationDialog("Cancel this assignment?", isPresented: Binding(
+            get: { pendingAssignmentStop != nil }, set: { if !$0 { pendingAssignmentStop = nil } }
+        ), titleVisibility: .visible, presenting: pendingAssignmentStop) { id in
+            Button("Cancel Assignment", role: .destructive) {
+                Task { await runtimeChat?.stop(id) }
+            }
+            Button("Keep Working", role: .cancel) {}
+        }
+    }
+
+    private var canResume: Bool {
+        if let runtimeChat {
+            return runtimeChat.canSend && runtimeChat.latest?.phase == .interrupted
+        }
+        return !isAgentConversation && state.sessionSummary(sessionID: sessionID)?.isInterrupted == true
     }
 
     /// What the user sent that the transcript doesn't have from the Mac yet.

@@ -126,4 +126,105 @@
             #expect(expired.error != nil)
         }
     }
+
+    /// Run with Integration/direct-handoff.sh. Both client keys stay in this process.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RXCODE_DIRECT_HANDOFF"] != nil))
+    func directProjectHandoff() async throws {
+        let directory = try #require(ProcessInfo.processInfo.environment["RXCODE_DIRECT_HANDOFF"])
+        let root = URL(fileURLWithPath: directory)
+        let endpoint = try #require(URL(string: "http://127.0.0.1:38151/runtime"))
+        let phone = RuntimeIdentity(), mac = RuntimeIdentity()
+        func waitForFile(_ name: String) async throws -> URL {
+            let file = root.appendingPathComponent(name)
+            for _ in 0..<300 {
+                if FileManager.default.fileExists(atPath: file.path) { return file }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw RuntimeFailure("Timed out waiting for \(name)")
+        }
+        try Data(phone.id.utf8).write(to: root.appendingPathComponent("phone"), options: .atomic)
+        try Data(mac.id.utf8).write(to: root.appendingPathComponent("public"), options: .atomic)
+        let key = try await waitForFile("paired")
+        let server = try String(contentsOf: key, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        func send(_ command: RuntimeCommand, from client: RuntimeIdentity) async throws -> RuntimeReply {
+            let id = UUID()
+            var request = URLRequest(url: endpoint, timeoutInterval: 15)
+            request.httpMethod = "POST"
+            request.httpBody = try JSONEncoder().encode(client.seal(command, to: server, request: id))
+            let (bytes, response) = try await URLSession.shared.data(for: request)
+            try #require((response as? HTTPURLResponse)?.statusCode == 200)
+            let envelope = try JSONDecoder().decode(RuntimeEnvelope.self, from: bytes)
+            try #require(envelope.from == server)
+            let packet = try client.open(envelope, as: RuntimeReply.self)
+            try #require(packet.id == id)
+            return packet.body
+        }
+        func wait(_ id: UUID, for phase: RuntimeRun.Phase, from client: RuntimeIdentity) async throws -> RuntimeRun {
+            for _ in 0..<100 {
+                let result = try await send(.fetch(id, after: 0), from: client)
+                let run = try #require(result.runs?.first)
+                if run.phase == phase { return run }
+                try #require(run.phase.active, "Unexpected \(run.phase) with \(run.events)")
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw RuntimeFailure("Timed out waiting for \(phase)")
+        }
+
+        let project = UUID(), card = UUID()
+        // The entire runtime is disposable and only runs a scripted ACP fixture.
+        try #require(try await send(.isolate(false, image: nil), from: mac).error == nil)
+        let linked = try await send(.link(id: project, folder: "demo"), from: phone)
+        try #require(linked.workspaces?.first?.id == project)
+        let start = RuntimeSubmission(workspace: project, provider: .opencode, prompt: "Phone", taskID: card)
+        let first = try #require(try await send(.submit(start), from: phone).runs?.first)
+        let id = try #require(first.conversationID)
+        #expect(id != card && id != first.id && id != start.id)
+        #expect(try await send(.submit(start), from: phone).runs?.first?.id == first.id)
+        _ = try await wait(first.id, for: .waiting, from: mac)
+        let list = try await send(.conversations(after: nil, limit: 10), from: mac)
+        #expect(list.conversations?.map(\.id) == [id])
+        #expect(list.conversations?.first?.latest.events.isEmpty == true)
+        let reading = try await send(.history(id, after: nil, event: 0, limit: 5), from: mac)
+        let pending = try #require(reading.runs?.first?.pending)
+        #expect(reading.runs?.first?.events.first?.text == "Working")
+        let follow = RuntimeSubmission(workspace: project, parent: first.id, provider: .opencode,
+                                       prompt: "Mac", taskID: card, conversationID: id)
+        #expect(try await send(.submit(follow), from: mac).error != nil)
+        let decision = RuntimeCommand.decide(first.id, approval: pending.id, allow: true)
+        try #require(try await send(decision, from: mac).error == nil)
+        #expect(try await send(decision, from: phone).error != nil)
+        _ = try await wait(first.id, for: .completed, from: phone)
+        let second = try #require(try await send(.submit(follow), from: mac).runs?.first)
+        let stale = RuntimeSubmission(workspace: project, parent: first.id, provider: .opencode,
+                                      prompt: "Stale", taskID: card, conversationID: id)
+        #expect(try await send(.submit(stale), from: phone).error != nil)
+        let waiting = try await wait(second.id, for: .waiting, from: phone)
+        let approval = try #require(waiting.pending)
+        let answer = RuntimeCommand.decide(second.id, approval: approval.id, allow: true)
+        try #require(try await send(answer, from: phone).error == nil)
+        _ = try await wait(second.id, for: .completed, from: mac)
+        let delta = try await send(.conversations(after: list.cursor, limit: 5), from: phone)
+        #expect(delta.conversations?.first?.id == id)
+        #expect(delta.conversations?.first?.latest.id == second.id)
+        #expect(delta.conversations?.first?.title == "Phone")
+        let proof = Data("approved\napproved\n".utf8)
+        let info = try await send(.fileMetadata(project, path: "proof.txt"), from: mac)
+        let metadata = try #require(info.fileMetadata)
+        #expect(metadata.sha256 == proof.runtimeDigest)
+        let range = RuntimeCommand.readRange(project, path: "proof.txt", revision: metadata.revision,
+                                              offset: 0, count: proof.count)
+        #expect(try await send(range, from: phone).data == proof)
+
+        try Data().write(to: root.appendingPathComponent("restart"))
+        _ = try await waitForFile("restarted")
+        let recovered = try await send(.conversations(after: delta.cursor, limit: 1), from: mac)
+        #expect(recovered.cursor?.epoch != delta.cursor?.epoch)
+        #expect(recovered.conversations?.first?.runIDs == [first.id, second.id])
+        #expect(try await send(.submit(start), from: phone).runs?.first?.id == first.id)
+        try #require(try await send(.grant(phone.id, [.projects]), from: mac).error == nil)
+        #expect(try await send(.history(id, after: nil, event: 0, limit: 5), from: phone).error != nil)
+        #expect(try await send(range, from: phone).data == proof)
+        try #require(try await send(.grant(phone.id, []), from: mac).error == nil)
+        #expect(try await send(range, from: phone).error != nil)
+    }
 #endif

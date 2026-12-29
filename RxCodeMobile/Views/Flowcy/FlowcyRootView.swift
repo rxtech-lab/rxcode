@@ -175,13 +175,14 @@ struct RootView: View {
         .onChange(of: selected) { _, _ in MobileHaptics.buttonTap() }
     }
 
-    /// Cloud conversations and paired Mac agents share this navigation stack.
+    /// Keep discovery running while a restored chat covers the agent directory.
     private var agentContent: some View {
         NavigationStack(path: $agentChatPath) {
             MobileAssistantView(onPair: { showingPairing = true }, onOpenRemote: openRemote)
                 .id(agent.activeAccountID)
                 .navigationDestination(for: String.self) { MobileChatView(sessionID: $0) }
         }
+        .runtimeAgentUpdates()
         .environment(\.showsTranscriptMessageSlider, false)
         .environment(\.isAgentConversation, true)
         .environment(\.mobileAgentTabActivity, MobileAgentTabActivity(
@@ -243,8 +244,12 @@ extension View {
     func mobileRuntimeAgentViews() -> some View {
         remoteAgentEditor { $0.mobileEditor }
             .remoteAgentAvatar { $0.mobileAvatar }
-            .remoteAgentChat { contact, content in
-                MobileRemoteAgentConversation(contact: contact, content: content)
+            .runtimeProjectChat { session, workspaceID, runID, task in
+                MobileRuntimeHistoryChat(session: session, workspaceID: workspaceID, runID: runID, task: task)
+            }
+            .remoteAgentChat { contact, input in
+                MobileAgentConversationView(source: .runtime(.init(contact: contact, input: input)))
+                    .id(contact.id)
             }
     }
 }

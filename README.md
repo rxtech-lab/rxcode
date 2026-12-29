@@ -158,7 +158,7 @@ If macOS blocks the first launch, open **System Settings -> Privacy & Security**
 
 ## Build From Source
 
-Open the project in Xcode:
+Open the project in Xcode. SwiftPM resolves the shared SDK automatically.
 
 ```bash
 open RxCode.xcodeproj

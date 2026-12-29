@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -99,9 +100,15 @@ struct SettingsView: View {
         case .message: ChatSettingsTab(scrollRequest: scrollRequest)
         case .commands: CommandsSettingsTab()
         case .lint: LintSettingsTab()
-        case .skills: RuntimeSettings(.skills) { SkillMarketView(isEmbedded: true) }
+        case .skills:
+            RuntimeSettings(.skills) {
+                SkillMarketView(isEmbedded: true).modifier(RuntimeShareControl(kind: .skill))
+            }
         case .extensions: ExtensionsSettingsTab()
-        case .mcp: RuntimeSettings(.mcp) { MCPSettingsTab() }
+        case .mcp:
+            RuntimeSettings(.mcp) {
+                MCPSettingsTab().modifier(RuntimeShareControl(kind: .mcp))
+            }
         case .mobile: MobileSettingsTab()
         case .flowcy: AutopilotSettingsTab()
         case .tasks: TasksSettingsTab()

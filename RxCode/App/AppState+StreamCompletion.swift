@@ -166,6 +166,7 @@ extension AppState {
     /// provider that has never run on this thread, start a fresh one).
     func recordProviderSessionId(_ provider: AgentProvider, nativeId: String, threadId: String) {
         guard !nativeId.isEmpty else { return }
+        if provider == .remote { remoteConversationIDs[threadId] = UUID(uuidString: nativeId) }
         updateState(threadId) { state in
             state.providerSessionIds[provider.rawValue] = nativeId
         }
@@ -267,6 +268,9 @@ extension AppState {
 
     func promoteStreamingThread(from oldID: String, to newID: String, cwd: String, in window: WindowState) {
         guard oldID != newID else { return }
+        if let remoteID = remoteConversationIDs.removeValue(forKey: oldID) {
+            remoteConversationIDs[newID] = remoteID
+        }
         if var state = sessionStates.removeValue(forKey: oldID) {
             state.supersededTranscriptIDs.insert(oldID)
             sessionStates[newID] = state

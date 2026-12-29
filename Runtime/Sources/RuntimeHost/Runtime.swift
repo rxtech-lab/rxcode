@@ -7,6 +7,7 @@ public actor Runtime {
         var schedule: RuntimeSchedule?
         var lastCheck: Date?
         var resources: [UUID: RuntimeResource]?
+        var previousSkills: [UUID: RuntimeResource]?
         var clients: [String: ClientSettings]?
         /// Nil keeps the default, which is to run jobs in Docker.
         var isolated: Bool?
@@ -24,8 +25,9 @@ public actor Runtime {
     let taskBoards: URL
     var state: State
     var runs = [UUID: RuntimeRun]()
+    var conversations = ConversationIndex()
     var processes = [UUID: AgentProcess]()
-    var decisions = [UUID: (Data, Data)]()
+    var decisions = [UUID: CheckedContinuation<Bool, Never>]()
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
@@ -80,6 +82,7 @@ public actor Runtime {
         where file.pathExtension == "json" {
             var run = try JSONDecoder().decode(RuntimeRun.self, from: Data(contentsOf: file))
             if run.phase.active {
+                Self.cleanSkills(for: run.id, under: root)
                 run.phase = .interrupted
                 run.pending = nil
                 run.events.append(
@@ -89,6 +92,10 @@ public actor Runtime {
                 try JSONEncoder().encode(run).write(to: file, options: .atomic)
             }
             runs[run.id] = run
+        }
+        for thread in RuntimeConversation.group(Array(runs.values)).reversed() {
+            for id in thread.runIDs { runs[id]?.conversationID = thread.id }
+            conversations.record(thread.id, turns: thread.runIDs)
         }
     }
 
@@ -199,6 +206,19 @@ public actor Runtime {
         guard let access = state.devices[device], access.isSuperset(of: command.permissions) else {
             throw RuntimeFailure("Device lacks permission")
         }
+        switch command {
+        case .history(let reference, _, _, _):
+            let id = runs[reference]?.conversationID ?? reference
+            if let head = conversations.turns[id]?.last, runs[head]?.submission.delegatedBy != nil,
+               !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
+                throw RuntimeFailure("Device lacks permission")
+            }
+        case .fetch(let id, _), .interrupt(let id), .decide(let id, _, _):
+            if runs[id]?.submission.delegatedBy != nil, !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
+                throw RuntimeFailure("Device lacks permission")
+            }
+        default: break
+        }
     }
 
     public func execute(_ command: RuntimeCommand, device: String? = nil) async throws -> RuntimeReply {
@@ -226,6 +246,9 @@ public actor Runtime {
         case .invite(let action):
             guard let device else { throw RuntimeFailure("Paired device required") }
             reply = try invite(action, from: device)
+        case .refreshModels(let provider):
+            catalogs[provider]?.expires = .distantPast
+            fallthrough
         case .status:
             let info = ProcessInfo.processInfo
             #if arch(arm64)
@@ -243,10 +266,12 @@ public actor Runtime {
             if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
-                .agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .agentAutomation,
+                .fileRanges,
+                .agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .agentAutomation, .agentMemory, .subagents,
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
-                .clients, .resources, .marketplaceResources, .isolation, .devices, .invites,
+                .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
+            features.formUnion([.conversationHistory, .toolDetails, .skillBundles, .permissionModes])
             if canUpdate { features.insert(.maintenance) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
@@ -261,11 +286,12 @@ public actor Runtime {
                     ? modelCatalogs(clients, refresh: device != nil && !paused) : nil,
                 isolation: isolation, invites: true, capabilities: features)
             reply.status?.agentAutomation = true
+            reply.status?.subagents = true
         case .devices: reply.devices = state.devices
         case .grant(let key, let permissions):
             guard state.devices[key] != nil else { throw RuntimeFailure("Unknown device") }
             next.devices[key] = permissions
-            if !permissions.isSuperset(of: Self.automationAccess) { next.disableRules(of: key) }
+            if !permissions.isSuperset(of: RuntimeCapability.agentAutomation.permissions) { next.disableRules(of: key) }
             try commit(next)
         case .revoke(let key):
             next.devices.removeValue(forKey: key)
@@ -275,7 +301,32 @@ public actor Runtime {
         case .resources:
             reply.resources = (state.resources ?? [:]).values.sorted { $0.name < $1.name }
         case .configure(let item): try configure(item)
+        case .editResource(let id, let replacement, let revision):
+            let current = state.resources?[id]
+            guard try current?.revision() == revision, current != nil || replacement != nil else {
+                throw RuntimeFailure("This resource changed. Reload it before trying again.")
+            }
+            if let replacement {
+                guard replacement.id == id, current == nil || (current?.kind == replacement.kind
+                    && current?.provider == replacement.provider && current?.name == replacement.name)
+                else { throw RuntimeFailure("Choose the same resource and coding client.") }
+                try configure(replacement)
+                reply.resources = state.resources?[id].map { [$0] }
+            } else {
+                next.previousSkills?[id] = nil
+                next.resources?[id] = nil
+                try commit(next)
+            }
+        case .rollbackSkill(let id, let revision):
+            guard let current = state.resources?[id], current.kind == .skill,
+                  try current.revision() == revision, let previous = state.previousSkills?[id],
+                  try previous.revision() == current.previousSkillRevision else {
+                throw RuntimeFailure("This skill has changed or has no previous version.")
+            }
+            try configure(previous)
+            reply.resources = state.resources?[id].map { [$0] }
         case .removeResource(let id):
+            next.previousSkills?[id] = nil
             next.resources?[id] = nil
             try commit(next)
         case .login(let operation):
@@ -295,13 +346,22 @@ public actor Runtime {
             next.automations?[id] = nil
             try commit(next)
         case .removeAgent(let id):
-            guard !runs.values.contains(where: { $0.submission.agent == id && $0.phase.active }) else {
+            guard !runs.values.contains(where: {
+                $0.phase.active && ($0.submission.agent == id || $0.submission.delegatedBy == id)
+            }) else {
                 throw RuntimeFailure("Finish this agent’s active runs before deleting it.")
             }
             next.agents[id] = nil
             next.automations = next.automations?.filter { $0.value.rule.agent != id }
             try commit(next)
-        case .saveAgent(let profile):
+        case .saveAgent(var profile), .saveAgentProfile(var profile, _):
+            if case .saveAgentProfile(_, let expected) = command, let current = state.agents[profile.id] {
+                if profile.memory == expected {
+                    profile.memory = current.memory
+                } else if current.memory != expected && current.memory != profile.memory {
+                    throw RuntimeFailure("Memory changed on another device. Reload before saving.")
+                }
+            }
             guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, profile.name.count <= 128,
                 (profile.symbol?.count ?? 0) <= 128, (profile.colorHex?.count ?? 0) <= 10,
                 profile.petLookId.map({ $0.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }) ?? true,
@@ -312,6 +372,17 @@ public actor Runtime {
             }
             next.agents[profile.id] = profile
             try commit(next)
+            if case .saveAgentProfile = command { reply.agents = [profile] }
+        case .saveAgentMemory(let id, let memory, let expected):
+            guard var profile = state.agents[id] else { throw RuntimeFailure("Unknown agent") }
+            guard profile.memory == expected else {
+                throw RuntimeFailure("Memory changed on another device. Reload before saving.")
+            }
+            profile.memory = memory
+            guard profile.prompt.utf8.count <= 65_000 else { throw RuntimeFailure("Agent memory is too long") }
+            next.agents[id] = profile
+            try commit(next)
+            reply.agents = [profile]
         case .workspaces:
             reply.workspaces = try state.folders.map {
                 Workspace.info(id: $0.key, root: try folder($0.key))
@@ -333,6 +404,9 @@ public actor Runtime {
             try authorize(command, device: device)
             try register(id, name)
             reply.workspaces = [Workspace.info(id: id, root: try folder(id))]
+        case .fileMetadata(let id, let path), .readRange(let id, let path, _, _, _):
+            reply = try await Workspace.transfer(folder(id), path: path, command: command)
+            try authorize(command, device: device)
         case .list(let id, let path), .read(let id, let path), .save(let id, let path, _, _),
             .rename(let id, let path, _, _), .delete(let id, let path, _):
             reply = try Workspace.files(folder(id), path: path, command: command)
@@ -343,13 +417,24 @@ public actor Runtime {
                     dir, [["status", "--short"], ["diff", "--no-ext-diff", "--no-textconv"]]
                 ).joined(separator: "\n")
             reply.data = Data(changes.utf8)
+        case .conversations(let cursor, let limit):
+            let assignments = device.map {
+                state.devices[$0]?.isSuperset(of: RuntimeCapability.subagents.permissions) == true
+            } ?? true
+            reply = try conversations.page(after: cursor, limit: limit, assignments: assignments, runs: runs)
+        case .history(let reference, let after, let event, let limit):
+            reply = try conversations.history(reference, after: after, event: event, limit: limit, runs: runs)
         case .runs:
-            reply.runs = runs.values.sorted { $0.created < $1.created }.map { run in
+            let assignments = device.map {
+                state.devices[$0]?.isSuperset(of: RuntimeCapability.subagents.permissions) == true
+            } ?? true
+            let visible = runs.values.filter { assignments || $0.submission.delegatedBy == nil }
+            reply.runs = visible.sorted { $0.created < $1.created }.map { run in
                 var summary = run
                 summary.events = []
                 return summary
             }
-        case .submit(let submission): reply.runs = [try submit(submission)]
+        case .submit(let submission): reply.runs = [try submit(submission, device: device)]
         case .fetch(let id, let after):
             guard var run = runs[id] else { throw RuntimeFailure("Unknown run") }
             if after > 0 && after <= run.events.count { run.events = Array(run.events.dropFirst(after)) }
@@ -381,8 +466,9 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
+        case .fileMetadata, .readRange: false
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
-            .runs, .taskBoard,
+            .runs, .conversations, .history, .taskBoard,
             .automations, .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
         default: true
@@ -390,16 +476,20 @@ extension RuntimeCommand {
     }
     var permissions: Set<RuntimePermission> {
         switch self {
-        case .automations, .saveAutomation, .removeAutomation: Runtime.automationAccess
+        case .fileMetadata, .readRange: RuntimeCapability.fileRanges.permissions
+        case .automations, .saveAutomation, .removeAutomation: RuntimeCapability.agentAutomation.permissions
+        case .saveAgentMemory, .saveAgentProfile: RuntimeCapability.agentMemory.permissions
         case .removeAgent: [.agents]
         case .preview: [.previews]
         case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
         case .status: [.status]
+        case .refreshModels: RuntimeCapability.modelRefresh.permissions
         case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]
+        case .submit(let submission) where submission.delegatedBy != nil: RuntimeCapability.subagents.permissions
         case .submit, .interrupt: [.projects, .execute]
-        case .fetch, .runs: [.projects, .execute]
+        case .fetch, .runs, .conversations, .history: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .configure, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
+        case .resources, .rollbackSkill, .configure, .editResource, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .saveTaskBoard, .rename, .delete, .link, .clone: [.projects, .modify]
         case .devices, .revoke, .grant, .join, .invite: [.devices]
         }

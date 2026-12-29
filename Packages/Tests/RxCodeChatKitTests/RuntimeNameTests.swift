@@ -77,7 +77,8 @@ import RxMobileVoice
     try await capture(Form { RuntimeAgentModelPicker(selection: selection, sections: []) }.formStyle(.grouped),
         size: CGSize(width: 620, height: 360), name: "runtime-models")
     try await capture(RuntimeRuleEditor(machine: machine, agent: agent, folders: [], creating: true,
-        rule: .init(agent: agent.id, trigger: .daily, prompt: "Summarize open issues and prioritize blockers.")) { _ in },
+        rule: .init(agent: agent.id, trigger: .daily, prompt: "Summarize open issues and prioritize blockers."),
+        request: { _ in throw RuntimeFailure("Unexpected command") }) { _ in },
         size: CGSize(width: 620, height: 640), name: "runtime-schedule")
     var chat = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, prompt: "Hi"))
     chat.phase = .completed

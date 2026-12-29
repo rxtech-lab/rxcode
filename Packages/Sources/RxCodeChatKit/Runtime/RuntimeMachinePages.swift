@@ -202,31 +202,44 @@ struct MachineProjects: View {
 
 struct MachineConversations: View {
     let machine: ExecutionMachine
-    let runs: [RuntimeRun]
     let agents: [RuntimeAgent]
     let folders: [RuntimeWorkspace]
+    let summaries: [RuntimeConversation]
+    var title: LocalizedStringKey = "Conversations"
+    var directory: RuntimeDirectory = .shared
+    var request: RuntimeAgentRequest?
 
     var body: some View {
         Group {
-            if runs.isEmpty {
+            if summaries.isEmpty {
                 ContentUnavailableView(
                     "No conversations yet", systemImage: "bubble.left.and.bubble.right",
                     description: Text("Open a project or an agent to start working on \(machine.name)."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Form {
-                    ForEach(runs) { run in
+                    ForEach(summaries) { conversation in
+                        let run = conversation.latest
                         NavigationLink {
                             RuntimeChat(
                                 machine: machine, agent: agents.first { $0.id == run.submission.agent },
-                                workspace: folders.first { $0.id == run.submission.workspace }, initial: run)
+                                workspace: folders.first { $0.id == run.submission.workspace }, initial: run,
+                                request: { command, host in
+                                    if let request { return try await request(command) }
+                                    return try await directory.request(command, on: host)
+                                }, directory: directory)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
+                                if run.submission.delegatedBy != nil {
+                                    let helper = agents.first { $0.id == run.submission.agent }
+                                    Label(helper?.name ?? "Subagent", systemImage: "person.2")
+                                        .font(.headline)
+                                }
                                 if let trigger = run.trigger {
                                     Label(trigger.label, systemImage: trigger.isSchedule ? "calendar" : "bolt")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
-                                Text(run.submission.prompt).lineLimit(2)
+                                Text(conversation.title).lineLimit(2)
                                 HStack(spacing: 4) {
                                     Text(verbatim: "\(run.submission.provider.name) ·")
                                     Text(verbatim: run.phase.rawValue.capitalized)
@@ -242,7 +255,7 @@ struct MachineConversations: View {
                 .formStyle(.grouped)
             }
         }
-        .navigationTitle("Conversations")
+        .navigationTitle(title)
     }
 
     private func color(_ phase: RuntimeRun.Phase) -> Color {

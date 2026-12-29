@@ -5,6 +5,64 @@ import XCTest
 
 extension MobileAgentConversationUITests {
     @MainActor
+    func testAgentHistoryStaysVisibleWhileLoadingEarlierMessages() throws {
+        continueAfterFailure = false
+        let agent = AgentProfile(name: "Nova")
+        let thread = UUID().uuidString
+        let session = SessionSummary(id: thread, projectId: agent.id, title: agent.name, updatedAt: .now,
+                                     isPinned: false, isArchived: false)
+        let hub = AgentHubSnapshot(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: thread)])
+        let prompt = ChatMessage(role: .user, content: "How did the build go?")
+        let reply = ChatMessage(role: .assistant, content: "The build passed.", isResponseComplete: true)
+        let hidden = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        let server = MockRelayServer(fixtures: .init(projects: [], sessions: [session], branchBriefings: [],
+            briefingPlans: [], briefingDocuments: [], threadSummaries: [],
+            messagesBySession: [thread: [hidden]], agentHub: hub))
+        server.holdsOlderMessages = true
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-flowcy.assistant.selection", agent.id.uuidString]
+        defer { app.terminate() }
+        func openChat(waitingFor anchor: UUID) {
+            app.launch()
+            let tab = app.buttons["Agent"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 15))
+            tab.tap()
+            let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                server.requestedHistoryAnchor == anchor
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 10), .completed)
+            XCTAssertTrue(app.textViews["chat-input"].isHittable)
+        }
+        let progress = app.descendants(matching: .any)["agent-history-loading"].firstMatch
+        let saved = app.staticTexts[prompt.content].firstMatch
+        openChat(waitingFor: hidden.id)
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        keepScreenshot("Loading earlier agent messages", in: app)
+        server.sendOlderMessages([prompt, reply])
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertFalse(progress.exists)
+
+        // The new page doesn't overlap the saved transcript. Its older page
+        // must not be needed to show the previous conversation after launch.
+        app.terminate()
+        let followup = ChatMessage(role: .user, content: "Did the tests pass?")
+        let latest = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "tests", name: "Read"))])
+        server.setMessages([latest], for: thread)
+        openChat(waitingFor: latest.id)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.isHittable)
+        XCTAssertTrue(app.staticTexts[reply.content].firstMatch.isHittable)
+        XCTAssertFalse(progress.exists)
+        keepScreenshot("Saved agent messages during refresh", in: app)
+        server.sendOlderMessages([prompt, reply, hidden, followup])
+        XCTAssertTrue(app.staticTexts[followup.content].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: prompt.content).count, 1)
+    }
+
+    @MainActor
     func testLongPressShowsCompleteTapbackAndSeparateReactionPicker() throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Tapback Agent")
@@ -197,6 +255,7 @@ extension MobileAgentConversationUITests {
 
         XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 5))
         XCTAssertFalse(typing.exists)
+        keepScreenshot("Local agent working", in: app)
         let bubble = app.descendants(matching: .any)["agent-bubble-outgoing"].firstMatch
         let deliveredSize = bubble.frame.size
         let readAt = Date()

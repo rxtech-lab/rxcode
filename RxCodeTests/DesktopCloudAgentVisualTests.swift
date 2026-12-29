@@ -11,6 +11,59 @@ import XCTest
 final class DesktopCloudAgentVisualTests: XCTestCase {
     private var captureScreenshots = false
 
+    func testRuntimeFilePreview() async throws {
+        captureScreenshots = true
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let workspace = RuntimeWorkspace(id: UUID(), path: "/srv/project", branch: "main", revision: nil, dirty: false)
+        let directory = RuntimeDirectory()
+        directory.updateStatus(.init(name: machine.name, system: "Linux", architecture: "arm64", version: "test",
+            cores: 8, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [],
+            permissions: [.status, .projects, .modify], lingers: nil), on: machine, route: "Direct")
+        let reference = try XCTUnwrap(RuntimeFileReference(
+            machineID: machine.id, workspace: workspace, link: .init(path: "Release notes.md")))
+        let bytes = Data("""
+        # Release notes
+
+        The build is ready for review. Check [the test results](reports/tests.md) before publishing.
+
+        ## Changes
+
+        - Restored recent conversations after reconnecting.
+        - Added read-only previews for files in this project.
+        - Preserved the original filename on download.
+
+        ## Verification
+
+        ```sh
+        swift test --package-path Runtime
+        ```
+        """.utf8)
+        var opened = false
+        let preview = RuntimeFilePreview(reference: reference, machine: machine, directory: directory) { command in
+            guard case .read(workspace.id, reference.path) = command else { throw RuntimeFailure("Unexpected operation") }
+            opened = true
+            var reply = RuntimeReply()
+            reply.data = bytes
+            reply.revision = bytes.runtimeDigest
+            return reply
+        }
+        let host = NSHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
+            preview.frame(width: 680, height: 570)
+        })
+        let window = NSWindow(contentViewController: host)
+        window.setContentSize(.init(width: 800, height: 700))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(opened)
+        let frame = try XCTUnwrap(window.attachedSheet?.contentView?.superview)
+        try attachScreenshot(of: frame, named: "macOS Runtime file preview")
+    }
+
     func testRemoteAgentCreationAndTeam() async throws {
         captureScreenshots = true
         let suite = "test.runtime.\(UUID().uuidString)"
@@ -66,31 +119,38 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         let state = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         state.agentProfiles = [AgentProfile(name: "Planner", instructions: "Plan workspace tasks.")]
         presentation.page = .team
-        let content = HStack(spacing: 0) {
-            AgentHubSidebar(
-                page: Bindable(presentation).page, onNew: { presentation.isPresented = true }, onNewCloud: {},
-                onNewCloudGroup: {}, onGroup: { _ in }, localAgent: { $0.managedAgent() }, onRemoteAccess: {},
-                cloud: cloud, onSelectCloud: { _ in }, cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in },
-                groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) }, remoteAgents: [remote]
-            )
-            .frame(width: 272)
-            Rectangle().fill(ClaudeTheme.divider).frame(width: 1)
-            AgentTeamOverview(
-                sidebarVisible: .constant(true), onSelect: { _ in }, onNew: { presentation.isPresented = true },
-                cloud: cloud, onNewCloud: {}, onNewGroup: {}, onSignIn: {}, onSelectCloud: { _ in },
-                cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in }, onSelectGroup: { _ in },
-                localAgent: { $0.managedAgent() }, groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) },
-                remoteAgents: [remote]
-            )
+        func team(_ remote: DesktopRemoteAgent) -> some View {
+            HStack(spacing: 0) {
+                AgentHubSidebar(
+                    page: Bindable(presentation).page, onNew: { presentation.isPresented = true }, onNewCloud: {},
+                    onNewCloudGroup: {}, onGroup: { _ in }, localAgent: { $0.managedAgent() }, onRemoteAccess: {},
+                    cloud: cloud, onSelectCloud: { _ in }, cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in },
+                    groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) }, remoteAgents: [remote]
+                )
+                .frame(width: 272)
+                Rectangle().fill(ClaudeTheme.divider).frame(width: 1)
+                AgentTeamOverview(
+                    sidebarVisible: .constant(true), onSelect: { _ in }, onNew: { presentation.isPresented = true },
+                    cloud: cloud, onNewCloud: {}, onNewGroup: {}, onSignIn: {}, onSelectCloud: { _ in },
+                    cloudAgent: { $0.managedAgent(api: $1) }, onRetryAvatar: { _ in }, onSelectGroup: { _ in },
+                    localAgent: { $0.managedAgent() }, groupActions: { _ in .init(rename: {}, editMembers: {}, delete: {}) },
+                    remoteAgents: [remote]
+                )
+            }
+            .frame(width: 1240, height: 750)
+            .background(ClaudeTheme.background)
+            .sheet(isPresented: Bindable(presentation).isPresented) {
+                AgentProfileEditor(profile: AgentProfile(name: "Scout", petLookId: "cat-buddy"), runtime: runtime)
+            }
+            .environment(state)
+            .environment(WindowState())
         }
-        .frame(width: 1240, height: 750)
-        .background(ClaudeTheme.background)
-        .sheet(isPresented: Bindable(presentation).isPresented) {
-            AgentProfileEditor(profile: AgentProfile(name: "Scout", petLookId: "cat-buddy"), runtime: runtime)
-        }
-        .environment(state)
-        .environment(WindowState())
-        let host = NSHostingController(rootView: content)
+        let cached = try XCTUnwrap(RuntimeDirectory(defaults: defaults).contacts.first)
+        XCTAssertEqual(cached.id, contact.id)
+        let offline = DesktopRemoteAgent(contact: cached, select: {}, edit: { XCTFail("Offline profile is read-only") })
+        XCTAssertFalse(offline.supports(.chat))
+        XCTAssertFalse(offline.supports(.editAgent))
+        let host = NSHostingController(rootView: team(offline))
         let window = NSWindow(contentViewController: host)
         window.isReleasedWhenClosed = false
         window.orderBack(nil)
@@ -99,10 +159,39 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
             window.close()
         }
         try await Task.sleep(for: .milliseconds(300))
+        try attachScreenshot(of: host.view, named: "macOS Cached Remote Agents")
+        host.rootView = team(remote)
+        try await Task.sleep(for: .milliseconds(300))
         try attachScreenshot(of: host.view, named: "macOS Remote Agents")
         try await checkSheet(in: window, presentation: presentation, named: "macOS New Remote Agent",
                              minimumSize: NSSize(width: 820, height: 600))
         XCTAssertTrue(runtime.canSave)
+    }
+
+    func testCachedAgentOpensTheSharedComposerWhileReconnecting() async throws {
+        captureScreenshots = true
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        var agent = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "", provider: .codex, model: nil)
+        agent.petLookId = "cat-buddy"
+        let contact = RemoteAgentContact(machine: machine, agent: agent, status: nil, isConnected: false)
+        let remote = DesktopRemoteAgent(contact: contact, select: {}, edit: { XCTFail("Unexpected edit") })
+        let chat = RemoteAgentConversation(contact: contact) { actions in
+            remote.header(sidebarVisible: .constant(true), actions: actions)
+        }
+        .frame(width: 1120, height: 690)
+        .environment(AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false))
+        .environment(WindowState())
+        let host = NSHostingController(rootView: chat)
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(450))
+        func hasComposer(_ view: NSView) -> Bool {
+            (view as? NSTextView)?.isEditable == true || view.subviews.contains(where: hasComposer)
+        }
+        XCTAssertTrue(hasComposer(host.view))
+        try attachScreenshot(of: host.view, named: "macOS Cached Agent Chat")
     }
 
     func testRemotePersonalChat() async throws {
@@ -126,6 +215,13 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
                                  provider: .acp("gemini-cli"), model: "gemini-pro")
         agent.petLookId = "cat-buddy"
         agent.tone = AgentTone.friendly.rawValue
+        agent.memory = """
+        ## Release reviews
+
+        - Check the macOS and iOS builds.
+        - Flag changes to the pairing protocol.
+        - Summarize any remaining risks before recommending a merge.
+        """
         directory.updateAgents([agent], on: machine)
         let contact = try XCTUnwrap(directory.contacts.first)
         let presentation = DesktopCloudAgentSheetState()
@@ -138,14 +234,24 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
                        .init(id: 2, kind: .text, text: "Try the **model picker**. "),
                        .init(id: 3, kind: .text, text: "Switch clients, save the agent, then reopen it to check the selection."),
                        .init(id: 4, kind: .status, text: "completed")]
-        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: turn,
-            agentHeader: { AnyView(remote.header(sidebarVisible: .constant(true), actions: $0)) },
+        var live = turn
+        live.phase = .running
+        live.events.removeLast()
+        var activity: AgentActivity?
+        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: live,
+            agentHeader: { actions in
+                activity = actions?.activity
+                XCTAssertNotNil(actions?.memory)
+                XCTAssertNotNil(actions?.schedules)
+                XCTAssertNotNil(actions?.subagents)
+                return AnyView(remote.header(sidebarVisible: .constant(true), actions: actions))
+            },
             request: { command, _ in
-                guard case .fetch(let id, let offset) = command, id == turn.id else {
+                guard case .history(let id, _, let offset, _) = command, id == turn.id else {
                     throw RuntimeFailure("Unexpected command")
                 }
-                var update = turn
-                update.events = Array(turn.events.dropFirst(offset))
+                var update = live
+                update.events = Array(live.events.dropFirst(offset))
                 var reply = RuntimeReply()
                 reply.runs = [update]
                 return reply
@@ -167,10 +273,57 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
             window.close()
         }
         try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(activity, .working)
+        try attachScreenshot(of: host.view, named: "macOS Remote Chat Working")
+        XCTAssertNotNil(accessibilityElement(in: window) { $0.accessibilityIdentifier?() == "agent-voice-call" })
+        XCTAssertNil(accessibilityElement(in: window) { element in
+            guard element.accessibilityRole?() == .button else { return false }
+            let labels = [element.accessibilityLabel?(), element.accessibilityTitle?()]
+            return labels.contains("Interrupt") || labels.contains("Stop")
+        })
+        live = turn
+        let deadline = ContinuousClock.now + .seconds(3)
+        while activity != .idle, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(activity, .idle)
         try attachScreenshot(of: host.view, named: "macOS Remote Chat")
         try await checkSheet(in: window, presentation: presentation, named: "macOS Remote Models",
                              minimumSize: NSSize(width: 820, height: 600))
         XCTAssertEqual(selection.draft(contact.profile).model, agent.model)
+
+        let helper = RuntimeAgent(id: UUID(), name: "Reviewer", instructions: "Review the release.",
+                                  provider: .claude, model: "sonnet")
+        var review = RuntimeRun(submission: .init(agent: helper.id, provider: helper.provider, model: helper.model,
+            prompt: "Check that older clients can still pair with the updated runtime.", delegatedBy: agent.id))
+        review.phase = .running
+        var notes = RuntimeRun(submission: .init(agent: helper.id, provider: helper.provider, model: helper.model,
+            prompt: "Review the release notes against the merged changes.", delegatedBy: agent.id))
+        notes.phase = .completed
+        let request: RuntimeAgentRequest = { command in
+            var reply = RuntimeReply()
+            switch command {
+            case .agents: reply.agents = [agent, helper]
+            case .workspaces: reply.workspaces = []
+            case .runs: reply.runs = [turn, notes, review]
+            case .automations(let id):
+                XCTAssertEqual(id, agent.id)
+                reply.automations = [
+                    .init(agent: id, trigger: .daily, prompt: "Check overnight builds and list any failures.",
+                          nextFire: .now.addingTimeInterval(3_600)),
+                    .init(agent: id, trigger: .weekly, prompt: "Summarize release blockers for the team.",
+                          nextFire: .now.addingTimeInterval(86_400))
+                ]
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            return reply
+        }
+        for (page, name) in [(AgentPage.memory, "Memory"), (.schedules, "Schedule"), (.subagents, "Assignment")] {
+            XCTAssertTrue(page.isAvailable(on: status))
+            try await checkAgentSheet("macOS Remote \(name)", minimumSize: NSSize(width: 560, height: 520)) {
+                RuntimeAgentPage(machine: machine, agent: agent, page: page, directory: directory, request: request)
+            }
+        }
     }
 
     func testSharedAgentComposerAndLocalMailbox() async throws {
@@ -439,18 +592,8 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(300))
         try attachScreenshot(of: host.view, named: "macOS Unified Agents Sidebar")
-        var role: CFTypeRef?
-        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
         func element(_ identifier: String) -> AnyObject? {
-            var nodes: [AnyObject] = [window, host.view]
-            var visited = Set<ObjectIdentifier>()
-            while let node = nodes.popLast() {
-                guard visited.insert(ObjectIdentifier(node)).inserted else { continue }
-                if node.accessibilityIdentifier?() == identifier { return node }
-                nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
-                if let view = node as? NSView { nodes.append(contentsOf: view.subviews) }
-            }
-            return nil
+            accessibilityElement(in: window) { $0.accessibilityIdentifier?() == identifier }
         }
 
         let cases: [(String, String, AgentHubPage)] = [
@@ -577,6 +720,21 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(sheet.contentLayoutRect.height, minimumSize.height)
         XCTAssertGreaterThanOrEqual(sheet.contentLayoutRect.width, minimumSize.width)
         try attachScreenshot(of: sheetContent.superview ?? sheetContent, named: name)
+    }
+
+    private func accessibilityElement(in window: NSWindow, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        var nodes: [AnyObject] = [window]
+        if let content = window.contentView { nodes.append(content) }
+        var visited = Set<ObjectIdentifier>()
+        while let node = nodes.popLast() {
+            guard visited.insert(ObjectIdentifier(node)).inserted else { continue }
+            if matches(node) { return node }
+            nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
+            if let view = node as? NSView { nodes.append(contentsOf: view.subviews) }
+        }
+        return nil
     }
 
     private func attachScreenshot(of view: NSView, named name: String) throws {

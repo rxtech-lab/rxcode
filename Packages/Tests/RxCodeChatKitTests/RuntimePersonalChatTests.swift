@@ -14,7 +14,8 @@ struct RuntimePersonalChatTests {
     }
 
     #if os(macOS)
-    @Test func composerSendsAFollowUpToTheSelectedAgent() async throws {
+    @Test(arguments: [false, true])
+    func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool) async throws {
         let suite = "RuntimePersonalChat.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -24,16 +25,24 @@ struct RuntimePersonalChatTests {
         let status = RuntimeStatus(name: host.name, system: "Linux", architecture: "arm64", version: "test",
             cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [agent.provider],
             permissions: Set(RuntimePermission.allCases), lingers: nil, capabilities: Set(RuntimeCapability.allCases))
+        try directory.recordContact(with: host, hostName: host.name)
         directory.updateStatus(status, on: host, route: "Direct")
+        directory.updateAgents([agent], on: host)
+        let live = try #require(directory.contacts.first)
+        let cached = try #require(RuntimeDirectory(defaults: defaults).contacts.first)
         var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model, prompt: "Hi"))
         first.phase = .completed
         first.session = "chat"
         var sent: [RuntimeSubmission] = []
-        let view = RuntimeChat(machine: host, agent: agent, workspace: nil, initial: first, request: { command, machine in
+        var view = RuntimeChat(machine: host, agent: agent, workspace: nil, initial: startOffline ? nil : first,
+                               directoryContact: startOffline ? cached : nil, request: { command, machine in
             #expect(machine.id == host.id)
             var reply = RuntimeReply()
             switch command {
-            case .fetch(let id, _) where id == first.id:
+            case .conversations:
+                reply.cursor = RuntimeConversationCursor(epoch: UUID(), revision: 1)
+                reply.conversations = RuntimeConversation.group([first])
+            case .history(let id, _, _, _) where id == first.id:
                 reply.runs = [first]
             case .submit(let submission):
                 sent.append(submission)
@@ -59,7 +68,17 @@ struct RuntimePersonalChatTests {
         let field = try #require(editor(in: controller.view))
         field.insertText("Review @main", replacementRange: field.selectedRange())
         try await Task.sleep(for: .milliseconds(150))
-        field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        if startOffline {
+            field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(sent.isEmpty)
+            view.directoryContact = live
+            controller.rootView = view.frame(width: 850, height: 600)
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(editor(in: controller.view)?.string == "Review @main")
+        }
+        let ready = try #require(editor(in: controller.view))
+        ready.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         let deadline = ContinuousClock.now + .seconds(2)
         // Return resets the input method and replaces the underlying NSTextView.
         while editor(in: controller.view)?.string.isEmpty != true, ContinuousClock.now < deadline {
@@ -73,6 +92,7 @@ struct RuntimePersonalChatTests {
         #expect(message.provider == agent.provider)
         #expect(message.model == agent.model)
         #expect(message.parent == first.id)
+        #expect(message.permissionMode == nil)
     }
     #endif
 

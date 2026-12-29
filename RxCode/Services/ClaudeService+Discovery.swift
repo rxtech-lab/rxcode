@@ -42,12 +42,14 @@ extension ClaudeCodeServer {
         }
     }
 
-    func modelCatalog(binary: String) async -> ModelCatalog? {
+    func modelCatalog(binary: String, accountDirectory: URL?) async -> ModelCatalog? {
+        let runtime = NativeAgentRuntime(.claude, binaryPath: binary, accountDirectory: accountDirectory)
+        guard let environment = try? await runtime.environment() else { return nil }
         guard let process = try? ManagedProcess.launch(
             executable: binary,
             arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                         "--no-session-persistence", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#],
-            environment: await resolvedEnvironment(), workingDirectory: FileManager.default.temporaryDirectory.path
+            environment: environment, workingDirectory: FileManager.default.temporaryDirectory.path
         ) else { return nil }
         let timeout = Task {
             try await Task.sleep(for: .seconds(10))

@@ -16,6 +16,7 @@ struct AgentHubView: View {
     @State private var page: AgentHubPage = .team
     @State private var draft: AgentProfile?
     @State private var editingRemote: RemoteAgentContact?
+    @State private var remotePage: AgentCapacity?
     @State private var deleting: AgentProfile?
     @State private var archiving: CloudAgentContact?
     @State private var deletingGroup: CloudConversation?
@@ -237,7 +238,21 @@ struct AgentHubView: View {
         case .remoteAgent(let id):
             if let agent = remoteAgents.first(where: { $0.contact.id == id }) {
                 RemoteAgentConversation(contact: agent.contact) { actions in
-                    agent.header(sidebarVisible: $showsSidebar, actions: actions)
+                    agent.header(sidebarVisible: $showsSidebar, actions: actions) { remotePage = $0 }
+                }
+                .sheet(item: $remotePage) { page in
+                    NavigationStack {
+                        Group {
+                            if page == .apps {
+                                DesktopAgentApps(owner: agent.contact.appOwner, runtime: agent.contact)
+                            } else if page == .email {
+                                LocalAgentMailboxView(id: agent.contact.mailboxID, name: agent.name, api: cloudAPI)
+                                    .id(cloudAccountID)
+                            }
+                        }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { remotePage = nil } } }
+                    }
+                    .frame(minWidth: 540, idealWidth: 620, minHeight: 480, idealHeight: 640, maxHeight: .infinity)
                 }
                 .id(id)
             } else {
@@ -550,30 +565,31 @@ struct DesktopRemoteAgent: AgentInterface {
     }
     /// Runtime actions operate on the displayed conversation, including its
     /// current turn and any approvals. Only advertise actions the host supports.
-    private func withActions(_ actions: RemoteAgentChatActions?) -> Self {
+    private func withActions(_ actions: RemoteAgentChatActions?, show: @escaping (AgentCapacity) -> Void) -> Self {
         guard let actions, contact.canChat else { return self }
         var agent = self
         agent.operations.register(.voiceChat, enabled: actions.canCall, perform: actions.call)
         agent.operations.register(.activity, perform: actions.history)
+        agent.operations.register(.apps) { show(.apps) }
+        agent.operations.register(.email) { show(.email) }
         if let subagents = actions.subagents { agent.operations.register(.subagents, perform: subagents) }
         if let memory = actions.memory { agent.operations.register(.memory, perform: memory) }
         if let schedules = actions.schedules { agent.operations.register(.schedules, perform: schedules) }
+        if let hooks = actions.hooks { agent.operations.register(.events, perform: hooks) }
         return agent
     }
 
     @ViewBuilder
-    func header(sidebarVisible: Binding<Bool>, actions: RemoteAgentChatActions?) -> some View {
+    func header(sidebarVisible: Binding<Bool>, actions: RemoteAgentChatActions?,
+                show: @escaping (AgentCapacity) -> Void = { _ in }) -> some View {
         let activity = actions?.activity ?? .idle
-        DesktopAgentHeader(agent: withActions(actions), sidebarVisible: sidebarVisible,
+        DesktopAgentHeader(agent: withActions(actions, show: show), sidebarVisible: sidebarVisible,
                            subtitle: contact.modelLine, pose: activity.avatarPose, tint: contact.tint,
                            status: activity.avatarStatus, reconnecting: !contact.isConnected,
                            additionalActions: actions.map { controls in
                                AnyView(Group {
                                    Button("New Conversation", systemImage: "square.and.pencil",
                                           action: controls.newConversation).disabled(!controls.canStart)
-                                   if let hooks = controls.hooks {
-                                       Button("Hooks", systemImage: "bolt", action: hooks)
-                                   }
                                })
                            }) {
             DesktopRemoteTag()

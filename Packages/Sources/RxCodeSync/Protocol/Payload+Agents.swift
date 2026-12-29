@@ -297,6 +297,18 @@ public struct AgentRequestPayload: Codable, Sendable {
     public var agentID: UUID?
     public var previousMessageClearID: UUID?
     public var appCommand: AgentAppCommand?
+    /// An explicit request to add a pending app for review. Never an approval.
+    public var runtimeApp: RuntimeApp?
+
+    public struct RuntimeApp: Codable, Sendable {
+        public let owner: String
+        public let definition: [String: JSONValue]
+
+        public init(owner: String, definition: [String: JSONValue]) {
+            self.owner = owner
+            self.definition = definition
+        }
+    }
     public var text: String?
     public struct ChatImage: Codable, Sendable {
         public let sessionID: String

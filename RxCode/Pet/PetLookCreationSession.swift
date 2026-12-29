@@ -14,7 +14,13 @@ final class PetLookCreationSession: Identifiable {
     private(set) var design: AvatarDesign?
     private var designing = false
     private(set) var designingLive2D = false
-    var useLocalLive2D = true
+    private(set) var activity = AvatarBuildActivity()
+    var useLocalLive2D = true {
+        didSet {
+            guard useLocalLive2D != oldValue, design?.format == "live2d", !isRunning, !preparingStudio else { return }
+            activity.plan([.design, .approval] + buildSteps(live2D: true))
+        }
+    }
     private(set) var savedLive2DLayers = 0
     private var approvedImage: Data?
     private(set) var studioReferences: [String] = []
@@ -44,6 +50,17 @@ final class PetLookCreationSession: Identifiable {
 
     func editDesign() {
         design = nil
+        activity = AvatarBuildActivity()
+    }
+
+    private func buildSteps(live2D: Bool) -> [AvatarBuildActivity.Kind] {
+        guard live2D else { return [.animation] }
+        return useLocalLive2D ? [.inspection, .layers, .assembly, .motions] : [.cloudRig, .motions]
+    }
+
+    private func closeActivity() {
+        guard activity.isRunning else { return }
+        if let error { activity.fail(error) } else { activity.stop() }
     }
 
     func createDesign(prompt: String, images: [Data], extras: [String], refine: Bool, single: String? = nil, live2D: Bool = true) async {
@@ -61,7 +78,17 @@ final class PetLookCreationSession: Identifiable {
         design = nil
         designURL = nil
         resumeID = nil
-        defer { designing = false; designingLive2D = false; preparingStudio = false; resumeID = nil; studioReferences = [] }
+        error = nil
+        activity = AvatarBuildActivity([.design, .approval] + buildSteps(live2D: live2D))
+        activity.start(.design)
+        defer {
+            designing = false
+            designingLive2D = false
+            preparingStudio = false
+            resumeID = nil
+            studioReferences = []
+            closeActivity()
+        }
         do {
             let directory = outputDirectory.appendingPathComponent(UUID().uuidString)
             let base = refine ? draft : nil
@@ -97,16 +124,17 @@ final class PetLookCreationSession: Identifiable {
             await send(brief + direction + " " + prompt, attachments: references, controller: .shared)
             guard error == nil, !Task.isCancelled else { return }
             guard let url = designURL else { throw IDEToolError.handlerFailed("No design preview was returned.") }
+            status = "Removing the background…"
             let (original, preview) = try await Task.detached {
-                let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
-                let original = live2D ? try AvatarDesign.frontView(bytes) : nil
-                return (original, try AvatarDesign.thumbnail(original ?? bytes))
+                let cutout = try AvatarDesign.cutout(Data(contentsOf: url, options: .mappedIfSafe))
+                return (live2D ? try AvatarDesign.frontView(cutout) : nil, try AvatarDesign.preview(cutout))
             }.value
             try Task.checkCancellation()
             approvedImage = original
             design = AvatarDesign(id: UUID().uuidString, image: preview, prompt: prompt,
                                   poses: live2D ? AvatarDesign.presets : single.map { [$0] } ?? (AvatarDesign.presets + extras),
                                   format: live2D ? "live2d" : nil)
+            activity.await(.approval)
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
@@ -116,7 +144,10 @@ final class PetLookCreationSession: Identifiable {
         guard let design, design.id == id, !isRunning, !preparingStudio, let url = designURL else { return }
         preparingStudio = true
         studioReferences = [url.path]
-        defer { preparingStudio = false; studioReferences = [] }
+        let steps = buildSteps(live2D: design.format == "live2d")
+        activity.plan([.design, .approval] + steps)
+        activity.start(steps[0])
+        defer { preparingStudio = false; studioReferences = []; closeActivity() }
         if design.format == "live2d" {
             error = nil
             status = "Preparing the approved design…"
@@ -135,12 +166,14 @@ final class PetLookCreationSession: Identifiable {
                 }
                 try Task.checkCancellation()
                 status = "Checking the model and motions…"
+                activity.start(.motions)
                 let prepared = try await PetController.shared.looks.prepareLive2D(files)
                 try Task.checkCancellation()
                 self.draft = prepared
                 self.approvedImage = nil
                 self.design = nil
                 savedLive2DLayers = 0
+                activity.finish()
             } catch {
                 if !Task.isCancelled { self.error = Self.failureMessage(error) }
             }
@@ -176,6 +209,7 @@ final class PetLookCreationSession: Identifiable {
         }
         if single == nil { self.draft = draft }
         self.design = nil
+        activity.finish()
     }
 
     private func localModelFiles(design: AvatarDesign, image: Data) async throws -> [String: Data] {
@@ -206,6 +240,8 @@ final class PetLookCreationSession: Identifiable {
             try image.write(to: portrait, options: .atomic)
         }.value
         studioReferences = [portrait.path]
+        // The reviewer compares against the flat canvas that the rig is built from.
+        let reference = try await Task.detached { try AvatarDesign.thumbnail(image) }.value
         let build = Live2DRefinement(directory: directory, design: image, generate: { [self] _, prompt in
             guard generation == token else { throw CancellationError() }
             var arguments: [String: RxCodeCore.JSONValue] = ["kind": .string("image"), "prompt": .string(prompt)]
@@ -221,12 +257,13 @@ final class PetLookCreationSession: Identifiable {
             return try await Task.detached { try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) }.value
         }, inspect: { [self] instruction, images in
             guard generation == token else { throw CancellationError() }
-            return try await inspectLayers(instruction: instruction, reference: design.image,
+            return try await inspectLayers(instruction: instruction, reference: reference,
                                            images: images, state: state, token: token)
-        }, progress: { [self] count, message in
+        }, progress: { [self] count, progress in
             guard generation == token else { return }
             savedLive2DLayers = count
-            status = message
+            status = progress.message
+            activity.update(progress)
         })
         let textures = try await build.build()
         guard generation == token else { throw CancellationError() }
@@ -299,8 +336,11 @@ final class PetLookCreationSession: Identifiable {
     @ObservationIgnored private let outputDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PetLookCreation/\(UUID().uuidString)")
 
-    init(base: PetLook? = nil, runtimeID: String? = nil) {
+    init(base: PetLook? = nil, runtimeID: String? = nil, design: AvatarDesign? = nil,
+         activity: AvatarBuildActivity = AvatarBuildActivity()) {
         self.runtimeID = runtimeID
+        self.design = design
+        self.activity = activity
         draft = base
     }
 
@@ -342,7 +382,7 @@ final class PetLookCreationSession: Identifiable {
                 Work only inside \(outputDirectory.path). Create ONE still full-body character design in the requested pose (neutral by default),
                 using ide__generate_media kind=image with the selected model \(imageSelection?.model ?? "default").
                 Preserve identity from attached references. Use the current atlas only when refining.
-                \(designingLive2D ? "For Live2D rigging use a 3:4 canvas at 2K. Center one full-body character facing straight forward on flat light gray. Leave room around the silhouette. Keep hands and hair off the face, eyes fully open looking forward, mouth closed. Place the eyes at 31% and mouth at 40% of canvas height." : "")
+                \(designingLive2D ? "For Live2D rigging use a 3:4 canvas at 2K. Center one full-body character facing straight forward on flat light gray with no cast shadow, floor or gradient. Leave room around the silhouette. Keep hands and hair off the face, eyes fully open looking forward, mouth closed. Place the eyes at 31% and mouth at 40% of canvas height." : "")
                 Do not create animation, a pack, additional poses or speech frames. Do not use ide__pet_draft.
                 Return only {"path":"/absolute/path/to/design.png"} for the single preview file in this folder.
                 \(reference)

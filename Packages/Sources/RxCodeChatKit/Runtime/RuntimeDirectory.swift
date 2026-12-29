@@ -144,6 +144,7 @@ private extension RuntimeAgent {
         summary.symbol = symbol
         summary.colorHex = colorHex
         summary.petLookId = petLookId
+        summary.avatarRevision = avatarRevision
         summary.tone = tone
         return summary
     }
@@ -254,11 +255,17 @@ final class RuntimeDirectory {
         case .agents where revision == agentRevisions[machine.id, default: 0]:
             guard let list = reply.agents else { throw RuntimeFailure("Missing runtime agent list") }
             updateAgents(list, on: machine)
-        case .saveAgent(let agent), .saveAgentProfile(let agent, _):
+        case .saveAgent(let agent), .saveAgentProfile(let agent, _), .saveAgentWithArtwork(let agent, _, _):
             rememberAvatar(agent.petLookId, for: agent.id, on: machine)
             let others = (agents[machine.id] ?? []).filter { $0.id != agent.id }
             let accepted = reply.agents?.first { $0.id == agent.id } ?? agent
             updateAgents(others + [accepted], on: machine, changedID: agent.id)
+        case .saveAgentLook(let id, _, _, _, _):
+            guard let accepted = reply.agents?.first(where: { $0.id == id }) else {
+                throw RuntimeFailure("The runtime did not confirm the new avatar.")
+            }
+            let others = (agents[machine.id] ?? []).filter { $0.id != id }
+            updateAgents(others + [accepted], on: machine, changedID: id)
         case .saveAgentMemory(let id, _, _):
             if let saved = reply.agents?.first(where: { $0.id == id }),
                var profiles = agents[machine.id], let index = profiles.firstIndex(where: { $0.id == id }) {

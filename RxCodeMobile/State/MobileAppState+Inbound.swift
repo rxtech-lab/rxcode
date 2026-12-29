@@ -33,7 +33,10 @@ extension MobileAppState {
                 // We stopped the relay ourselves on backgrounding.
                 break
             case .disconnected, .reconnecting:
-                MobileCallCoordinator.shared.lostConnection()
+                // A call to a paired runtime doesn't use the Mac's relay.
+                if !RuntimeCallHost.shared.owns(MobileCallCoordinator.shared.current?.host) {
+                    MobileCallCoordinator.shared.lostConnection()
+                }
             }
         case .deliveryFailed(let toHex):
             if MobileCallCoordinator.shared.current?.host == toHex { MobileCallCoordinator.shared.lostConnection() }

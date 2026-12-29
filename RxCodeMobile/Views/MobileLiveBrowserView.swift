@@ -1,6 +1,10 @@
+import ImageIO
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MobileLiveBrowserView: View {
     let agentID: UUID
@@ -65,12 +69,95 @@ struct MobileLiveBrowserView: View {
     }
 }
 
+/// Linux shares a read-only viewport from the active turn. The Mac subscription
+/// and any matching profile on another host are independent of this feed.
+struct MobileRuntimeLiveBrowser: View {
+    let contact: RemoteAgentContact
+    let runID: UUID?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var snapshot: MobileLiveBrowser.Snapshot?
+    @State private var paused = false
+    @State private var disconnected = false
+
+    private var connected: Bool { contact.supportsLiveBrowser && scenePhase == .active }
+    private var watching: UUID? { connected && !paused ? runID : nil }
+    private var current: MobileLiveBrowser.Snapshot? {
+        connected && snapshot?.frame.sessionID == runID ? snapshot : nil
+    }
+
+    private var status: MobileLiveBrowser.Status {
+        if paused { return .paused }
+        if !connected || disconnected { return .disconnected }
+        return current == nil ? .connecting : .live
+    }
+
+    var body: some View {
+        MobileLiveBrowserContent(
+            snapshot: current, status: status, waitingForTab: current == nil,
+            togglePause: { MobileHaptics.buttonTap(); paused.toggle() },
+            close: { MobileHaptics.buttonTap(); dismiss() }, runtimeName: contact.machineName
+        )
+        .task(id: watching) {
+            disconnected = false
+            if !paused || !connected { snapshot = nil }
+            guard let watching else { return }
+            await watch(watching)
+        }
+    }
+
+    private func watch(_ id: UUID) async {
+        var revision: String?
+        var index: UInt64 = 0
+        while !Task.isCancelled {
+            do {
+                let update = try await contact.browserFrame(for: id, after: revision)
+                try Task.checkCancellation()
+                if update.revision == nil {
+                    snapshot = nil
+                } else if update.revision != revision {
+                    guard let bytes = update.image else { throw URLError(.badServerResponse) }
+                    let image = try await Self.decode(bytes)
+                    try Task.checkCancellation()
+                    index += 1
+                    let frame = BrowserFrame(sessionID: id, tabID: id, pageRevision: index, frameNumber: index,
+                                             title: contact.name, image: bytes)
+                    snapshot = .init(frame: frame, image: image)
+                }
+                revision = update.revision
+                disconnected = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                snapshot = nil
+                revision = nil
+                disconnected = true
+            }
+            try? await Task.sleep(for: .seconds(disconnected ? 3 : 1))
+        }
+    }
+
+    @concurrent static func decode(_ bytes: Data) async throws -> UIImage {
+        guard bytes.count <= RuntimeFileMetadata.maximumChunk,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...2048).contains(width),
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...2048).contains(height),
+              let frame = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return UIImage(cgImage: frame)
+    }
+}
+
 struct MobileLiveBrowserContent: View {
     let snapshot: MobileLiveBrowser.Snapshot?
     let status: MobileLiveBrowser.Status
     let waitingForTab: Bool
     let togglePause: () -> Void
     let close: () -> Void
+    var runtimeName: String?
 
     var body: some View {
         NavigationStack {
@@ -134,12 +221,17 @@ struct MobileLiveBrowserContent: View {
         switch status {
         case .connecting where waitingForTab:
             ContentUnavailableView("Waiting for a Tab", systemImage: "safari",
-                                   description: Text("The page will appear when the agent opens its browser."))
-        case .connecting, .live: ProgressView("Connecting to Mac…")
+                                   description: runtimeName == nil
+                                   ? Text("The page will appear when the agent opens its browser.")
+                                   : Text("The page will appear when this agent shares a browser screenshot during a run."))
+        case .connecting, .live:
+            if let runtimeName { ProgressView("Connecting to \(runtimeName)…") }
+            else { ProgressView("Connecting to Mac…") }
         case .paused: ContentUnavailableView("Paused", systemImage: "pause.circle")
         case .disconnected:
             ContentUnavailableView("Disconnected", systemImage: "wifi.slash",
-                                   description: Text("Live Browser will reconnect when your Mac is available."))
+                                   description: runtimeName.map { Text("Live Browser will reconnect when \($0) is available.") }
+                                   ?? Text("Live Browser will reconnect when your Mac is available."))
         }
     }
 }

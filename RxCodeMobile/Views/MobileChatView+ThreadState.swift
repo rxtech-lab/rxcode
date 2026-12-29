@@ -71,7 +71,7 @@ extension MobileChatView {
     }
 
     var shouldShowThreadLoading: Bool {
-        if runtimeAgent != nil { return false }
+        if onAgentSessionStarted != nil || runtimeAgent != nil { return false }
         if let runtimeChat { return runtimeChat.isLoading && messages.isEmpty }
         return !MobileDraftSessionID.isDraft(sessionID)
             && messages.isEmpty

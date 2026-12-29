@@ -40,3 +40,14 @@ struct MobileRuntimeAgentSource: MobileChatSource {
         decide(decision == .allowOnce)
     }
 }
+
+extension RemoteAgentInput {
+    var composerNotice: MobileAgentNotice? {
+        if let connectionNotice { return .connection(connectionNotice, reconnect) }
+        if offline { return .reconnecting }
+        if let missingProvider { return .missingProvider(missingProvider) }
+        if let retry { return .retry(retry) }
+        if approval != nil && decide == nil { return .awaitingApproval }
+        return nil
+    }
+}

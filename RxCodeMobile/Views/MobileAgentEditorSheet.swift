@@ -5,9 +5,13 @@ import SwiftUI
 
 extension RemoteAgentContact {
     @MainActor var mobileEditor: some View {
+        mobileEditor(showModels: false)
+    }
+
+    @MainActor func mobileEditor(showModels: Bool) -> some View {
         MobileAgentEditorSheet(
             draft: .init(profile: profile, isNew: false),
-            runtime: AgentRuntimeSelection(editing: self)
+            runtime: AgentRuntimeSelection(editing: self), showModels: showModels
         ) { _ in }
         .mobileSheetPresentation([.large])
     }
@@ -30,19 +34,22 @@ struct MobileAgentEditorSheet: View {
     @Environment(FlowcyAgentState.self) private var cloud
     @Environment(\.dismiss) private var dismiss
     let isNew: Bool
+    let showModels: Bool
     let onSaved: (SavedAgent) -> Void
     @State private var profile: AgentProfile
     @State private var runtime: AgentRuntimeSelection
     /// Keep an existing custom Mac look available while previewing other appearances.
     private let originalPetLookId: String?
     @State private var studioDraft: MobileAvatarDraft?
+    @State private var showingRuntimeStudio = false
     @State private var email: String?
     @State private var action = FlowcyCloudAction()
     @State private var confirmsDelete = false
 
-    init(draft: MobileAgentEditorDraft, runtime: AgentRuntimeSelection? = nil,
+    init(draft: MobileAgentEditorDraft, runtime: AgentRuntimeSelection? = nil, showModels: Bool = false,
          onSaved: @escaping (SavedAgent) -> Void) {
         isNew = draft.isNew
+        self.showModels = showModels
         self.onSaved = onSaved
         _profile = State(initialValue: draft.profile)
         _runtime = State(initialValue: runtime ?? AgentRuntimeSelection())
@@ -57,7 +64,9 @@ struct MobileAgentEditorSheet: View {
     }
 
     private var avatar: MobileAgentAvatar {
-        if runtime.isRemote { return MobileAgentAvatar(preset: profile, size: 76) }
+        if runtime.isRemote {
+            return MobileAgentAvatar(preset: profile, remote: runtime.editedContact, draft: studioDraft, size: 76)
+        }
         var avatar = MobileAgentAvatar(profile: profile, agent: state.agentHub.agent(id: profile.id), state: state, size: 76)
         if let studioDraft, studioDraft.id == profile.petLookId { avatar.sprite = studioDraft.sprite }
         return avatar
@@ -65,72 +74,92 @@ struct MobileAgentEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if isNew || runtime.isEditing {
-                    AgentRuntimePicker(selection: runtime, localName: state.isPaired ? state.pairedDesktopName : nil)
-                }
-                if runtime.isRemote || state.isPaired {
-                    MobileAgentIdentitySection(name: $profile.name, email: email) {
-                        avatar
-                    }
-                    if supportsProfile { appearance }
-                    models
-                    behavior
-                    if !runtime.isRemote { macCapabilities }
-                }
-                if runtime.canDelete {
-                    Section {
-                        Button("Delete Agent…", role: .destructive) {
-                            MobileHaptics.buttonTap()
-                            confirmsDelete = true
-                        }
-                        .confirmationDialog("Delete \(profile.displayName)?", isPresented: $confirmsDelete,
-                                            titleVisibility: .visible) {
-                            Button("Delete Agent", role: .destructive) {
-                                action.run("Deleting agent…") {
-                                    try await runtime.delete()
-                                    dismiss()
-                                }
-                            }
-                        } message: {
-                            Text("This removes the profile, schedules and hooks. Files and conversation history remain on Linux.")
-                        }
-                    }
-                }
-            }
-            .onChange(of: runtime.isRemote) { _, remote in
-                if remote, let studioDraft, profile.petLookId == studioDraft.id { profile.petLookId = nil }
-            }
-            .task(id: runtime.isRemote) {
-                guard !runtime.isRemote, state.isPaired else { return }
-                await state.requestSnapshot(reason: "agent_model_picker")
-            }
-            .task(id: cloud.activeAccountID) {
-                email = nil
-                guard !isNew, !runtime.isRemote, let api = cloud.cloudTransport as? CloudAgentClient else { return }
-                let info = try? await api.localMailbox(agentID: profile.id)
-                if !Task.isCancelled { email = info?.mailbox?.address }
-            }
-            .navigationTitle(isNew ? "New Agent" : "Edit Agent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("agent-editor-save")
-                }
-            }
+            editorForm
         }
         .interactiveDismissDisabled(action.status != nil)
         .flowcyCloudFeedback(action)
     }
 
+    private var editorForm: some View {
+        Form {
+            if isNew || runtime.isEditing {
+                AgentRuntimePicker(selection: runtime, localName: state.isPaired ? state.pairedDesktopName : nil)
+            }
+            if showModels {
+                models
+            } else if runtime.isRemote || state.isPaired {
+                MobileAgentIdentitySection(name: $profile.name, email: email) {
+                    avatar
+                }
+                if supportsProfile { appearance }
+                models
+                behavior
+                if !runtime.isRemote { macCapabilities }
+            }
+            if !showModels && runtime.canDelete {
+                Section {
+                    Button("Delete Agent…", role: .destructive) {
+                        MobileHaptics.buttonTap()
+                        confirmsDelete = true
+                    }
+                    .confirmationDialog("Delete \(profile.displayName)?", isPresented: $confirmsDelete,
+                                        titleVisibility: .visible) {
+                        Button("Delete Agent", role: .destructive) {
+                            action.run("Deleting agent…") {
+                                try await runtime.delete()
+                                dismiss()
+                            }
+                        }
+                    } message: {
+                        Text("This removes the profile, schedules and events. Files and conversation history remain on Linux.")
+                    }
+                }
+            }
+        }
+        .onChange(of: runtime.machineID) {
+            if let studioDraft, profile.petLookId == studioDraft.id { profile.petLookId = nil }
+            studioDraft = nil
+        }
+        .task(id: runtime.isRemote) {
+            guard !runtime.isRemote, state.isPaired else { return }
+            await state.requestSnapshot(reason: "agent_model_picker")
+        }
+        .task(id: cloud.activeAccountID) {
+            email = nil
+            guard !showModels, !isNew, let api = cloud.cloudTransport as? CloudAgentClient else { return }
+            let info = try? await api.localMailbox(agentID: runtime.mailboxID(for: profile.id))
+            if !Task.isCancelled { email = info?.mailbox?.address }
+        }
+        .navigationTitle(showModels ? "Agent Model" : (isNew ? "New Agent" : "Edit Agent"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("agent-editor-save")
+            }
+        }
+    }
+
     private var appearance: some View {
         Section {
-            if !runtime.isRemote {
+            if runtime.isRemote {
+                Button("Avatar Studio", systemImage: "person.crop.square") {
+                    MobileHaptics.buttonTap()
+                    showingRuntimeStudio = true
+                }
+                .accessibilityIdentifier("agent-avatar-studio")
+                .sheet(isPresented: $showingRuntimeStudio) {
+                    MobileAgentAvatarPicker(profile: profile, contact: runtime.editedContact,
+                                              sharesArtwork: runtime.sharesArtwork, draft: studioDraft) { look, draft in
+                        studioDraft = draft
+                        profile.petLookId = look
+                    }
+                }
+            } else {
                 MobileAvatarStudioButton(target: .local(profile, avatar) { draft in
                     studioDraft = draft
                     profile.petLookId = draft.id
@@ -144,7 +173,7 @@ struct MobileAgentEditorSheet: View {
                 if let originalPetLookId, MobilePetPreset(rawValue: originalPetLookId) == nil {
                     Text("Custom Pet").tag(Optional(originalPetLookId))
                 }
-                if !runtime.isRemote, let studioDraft {
+                if let studioDraft {
                     Text("Studio Draft").tag(Optional(studioDraft.id))
                 }
             }
@@ -205,7 +234,7 @@ struct MobileAgentEditorSheet: View {
         } footer: {
             if runtime.isRemote && !runtime.sharesAvatar {
                 Text("This runtime saves the avatar choice on this device only.")
-            } else if runtime.isRemote, let look = profile.petLookId, MobilePetPreset(rawValue: look) == nil {
+            } else if runtime.isRemote && !runtime.sharesArtwork, let look = profile.petLookId, MobilePetPreset(rawValue: look) == nil {
                 Text("This custom avatar appears on the Mac where it was created. This device shows its symbol.")
             }
         }
@@ -299,11 +328,18 @@ struct MobileAgentEditorSheet: View {
     private func save() {
         guard canSave else { return }
         action.run("Saving…") {
+            if showModels && runtime.isRemote {
+                let contact = try await runtime.saveModel()
+                onSaved(.remote(contact.id))
+                dismiss()
+                return
+            }
             var payload = profile
             payload.name = payload.name.trimmingCharacters(in: .whitespacesAndNewlines)
             payload.updatedAt = .now
             if runtime.isRemote {
-                let contact = try await runtime.save(payload)
+                let artwork = studioDraft?.id == payload.petLookId ? studioDraft?.png : nil
+                let contact = try await runtime.save(payload, artwork: artwork)
                 onSaved(.remote(contact.id))
             } else {
                 let result = try await state.performAgentRequest(

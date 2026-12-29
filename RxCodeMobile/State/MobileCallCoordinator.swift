@@ -55,14 +55,17 @@ extension MobileCallCoordinator {
 
     private static var customTransmitters: [ObjectIdentifier: (Payload, String) async throws -> Void] = [:]
 
-    func bind(_ app: MobileAppState, notificationCenter: NotificationCenter = .default) {
+    func bind(_ app: MobileAppState, runtimes: RuntimeCallHost? = nil,
+              notificationCenter: NotificationCenter = .default) {
+        let runtimes = runtimes ?? .shared
         let transmitter = Self.customTransmitters[ObjectIdentifier(self)]
         let env = MobileCallEnvironment(
             localPublicKeyHex: { [weak app] in app?.localPublicKeyHex ?? "" },
             pairedHosts: { [weak app] in
-                guard let app else { return [] }
+                let runtime = [runtimes.pairedHost].compactMap(\.self)
+                guard let app else { return runtime }
                 let activeID = app.activePairedDesktop?.id
-                return app.pairedDesktops.map { desktop in
+                return runtime + app.pairedDesktops.map { desktop in
                     MobileCallEnvironment.PairedHost(
                         pubkeyHex: desktop.pubkeyHex,
                         voipRegistrationID: desktop.voipRegistrationID,
@@ -72,6 +75,7 @@ extension MobileCallCoordinator {
                 }
             },
             sendControl: { [weak app] control, host in
+                if runtimes.owns(host) { return runtimes.receive(control) }
                 let payload = Payload.voiceCall(control)
                 if let transmitter {
                     try await transmitter(payload, host)
@@ -80,6 +84,7 @@ extension MobileCallCoordinator {
                 }
             },
             sendMedia: { [weak app] media, host in
+                if runtimes.owns(host) { return runtimes.receive(media) }
                 let payload = Payload.voiceCallMedia(media)
                 if let transmitter {
                     try await transmitter(payload, host)

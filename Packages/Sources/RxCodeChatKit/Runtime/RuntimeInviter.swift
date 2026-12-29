@@ -64,11 +64,12 @@ final class RuntimeInviter {
         }
     }
 
-    func approve() async {
+    func approve(manageAgents: Bool = false) async {
         guard case .approve(let code) = phase, let invitation, !approving else { return }
         approving = true
         defer { approving = false }
-        let command = RuntimeCommand.invite(.confirm(invitation, code: code))
+        let command = RuntimeCommand.invite(manageAgents
+            ? .confirmWithAgents(invitation, code: code) : .confirm(invitation, code: code))
         do {
             // The runtime accepts a repeated approval, so a lost reply is safe to retry.
             do { _ = try await request(command) } catch is URLError { _ = try await request(command) }

@@ -14,6 +14,7 @@ struct RuntimeInviterTests {
         var polls: [Result<String?, Error>] = [.success(nil)]
         var confirmations: [Result<Void, Error>] = [.success(())]
         var confirmed: [String] = []
+        var agentAccess = false
         var cancelled: [UUID] = []
 
         func inviter() -> RuntimeInviter {
@@ -37,7 +38,8 @@ struct RuntimeInviterTests {
             case .poll(let id):
                 #expect(id == issued.last?.id)
                 reply.code = try next(&polls)
-            case .confirm(let id, let code):
+            case .confirm(let id, let code), .confirmWithAgents(let id, let code):
+                if case .confirmWithAgents = action { agentAccess = true }
                 #expect(id == issued.last?.id)
                 confirmed.append(code)
                 try next(&confirmations)
@@ -81,8 +83,18 @@ struct RuntimeInviterTests {
         #expect(server.confirmed.isEmpty)
         await inviter.approve()
         #expect(inviter.phase == .done)
+        #expect(!server.agentAccess)
         await inviter.cancel()
         #expect(server.cancelled.isEmpty)
+    }
+
+    @Test func optsInToAgentManagementAtApproval() async throws {
+        let server = Server()
+        server.polls = [.success("123456")]
+        let inviter = server.inviter()
+        await inviter.run()
+        await inviter.approve(manageAgents: true)
+        #expect(server.agentAccess && inviter.phase == .done)
     }
 
     @Test func replacesAnExpiredCode() async throws {

@@ -14,12 +14,14 @@ final class AgentProcess {
     var mcpServers: [Object] = []
     var authenticationMethod: String?
     var toolEvents = ToolEvents()
+    /// Set for a live voice call, which has no written prompt.
+    var call: CallRequest?
     private(set) var container: Container?
-    private let executable: URL
-    private let directory: URL
+    let executable: URL
+    let directory: URL
     private let submission: RuntimeSubmission
-    private let instructions: String
-    private let resume: String?
+    let instructions: String
+    let resume: String?
     private let job = JobLauncher()
     private var task: Task<Void, Never>?
 
@@ -73,6 +75,11 @@ final class AgentProcess {
 
     func start(runtime: Runtime, run: RuntimeRun, permissionMode: PermissionMode) {
         let id = run.id
+        if let call {
+            task = follow(call, launcher: job.launcher(container: container), runtime: runtime, id: id,
+                          permissionMode: permissionMode)
+            return
+        }
         let client = makeClient()
         let permissions = JobPermissions(runtime: runtime, id: id)
         let request = AgentSendRequest(

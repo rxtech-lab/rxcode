@@ -1,4 +1,3 @@
-import QuickLook
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
@@ -122,7 +121,7 @@ struct MobileChatTranscript: View, Equatable {
     /// Sends a decision on a permission card; returns whether it was sent.
     var respondToPermission: (PendingConfirmationPayload, MobilePermissionDecision) async -> Bool = { _, _ in false }
     @State private var photoWarmer = MobileChatPhotoWarmer()
-    @State private var previewedFile: URL?
+    @State private var previewedFile = MobileAgentFilePreview()
 
     static let pendingAttachmentAccessoryID = "mobile-pending-attachment"
     static let permissionAccessoryPrefix = "mobile-permission-"
@@ -186,9 +185,10 @@ struct MobileChatTranscript: View, Equatable {
         })
         .environment(\.openAgentAttachment, { attachment in
             MobileHaptics.buttonTap()
-            previewedFile = try await Self.downloadSentFile(attachment)
+            let url = try await Self.downloadSentFile(attachment)
+            previewedFile = try await .open(url, filename: attachment.name)
         })
-        .quickLookPreview($previewedFile)
+        .mobileAgentFilePreview($previewedFile)
         .onChange(of: items.flatMap(\.imageSourceMessages).map { "\($0.id):\($0.attachmentPaths.count)" }, initial: true) {
             var seen = Set<UUID>()
             let messages = items.flatMap(\.imageSourceMessages).filter { seen.insert($0.id).inserted }

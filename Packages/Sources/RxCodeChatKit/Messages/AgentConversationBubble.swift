@@ -136,7 +136,11 @@ public struct AgentConversationBubble: View {
                 ForEach(Array(pieces.enumerated()), id: \.element.id) { index, piece in
                     row(piece, hasTail: index == tailIndex)
                 }
-                if isOutgoing, layout.showsReceipt, let read = message.agentHasRead {
+                if isOutgoing, message.isSendingToAgent {
+                    AgentSendingProgress(sentAt: message.timestamp)
+                        .padding(.trailing, AgentBubbleMetrics.tailWidth)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                } else if isOutgoing, layout.showsReceipt, let read = message.agentHasRead {
                     Group {
                         if read, let time = message.agentReadAt {
                             Text("Read \(time, format: .dateTime.hour().minute())", bundle: .module)
@@ -585,6 +589,35 @@ private struct AgentAttachmentBubble: View {
         #else
         UIImage(contentsOfFile: attachment.path).map(Image.init(uiImage:))
         #endif
+    }
+}
+
+/// Text has no byte count. Advance quickly, then hold below completion until
+/// the host confirms receipt. The finite schedule stops ticking while offline.
+private struct AgentSendingProgress: View {
+    let sentAt: Date
+    private static let step: TimeInterval = 0.25
+    private static let duration: TimeInterval = 20
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            TimelineView(.explicit(stride(from: 0, through: Self.duration, by: Self.step).map(sentAt.addingTimeInterval))) { context in
+                let elapsed = max(0, context.date.timeIntervalSince(sentAt))
+                let progress = 0.08 + 0.82 * (1 - exp(-elapsed / 4))
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .tint(AgentBubblePalette.outgoing)
+                    .animation(.linear(duration: Self.step), value: progress)
+            }
+            .frame(width: 120)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Sending…")
+            .accessibilityIdentifier("agent-pending-message-progress")
+
+            Text("Sending…")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

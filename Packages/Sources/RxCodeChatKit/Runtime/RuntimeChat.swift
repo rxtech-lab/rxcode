@@ -141,6 +141,7 @@ struct RuntimeChat: View {
     #if os(iOS)
     @Environment(\.runtimeProjectDestination) private var projectDestination
     #endif
+    @Environment(\.remoteAgentCaller) private var caller
     let machine: ExecutionMachine
     let agent: RuntimeAgent?
     let workspace: RuntimeWorkspace?
@@ -168,6 +169,7 @@ struct RuntimeChat: View {
     @State private var model = ""
     @State private var provider = RuntimeProvider.codex
     @State private var submitting: RuntimeSubmission?
+    @State private var sendingAt: Date?
     @State private var busy = false
     @State private var errorMessage: String?
     @State private var changes: String?
@@ -211,7 +213,7 @@ struct RuntimeChat: View {
             return current.isPersonalAgentMessage && current.phase.active && current.conversationID != nil
                 && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
         }
-        return current.session != nil
+        return current.session != nil || current.isVoiceCall
     }
 
     private func actions(for agent: RuntimeAgent) -> RemoteAgentChatActions {
@@ -220,8 +222,11 @@ struct RuntimeChat: View {
             return { page = item }
         }
         return RemoteAgentChatActions(
-            activity: (activeTurn ?? current)?.agentActivity ?? .idle, canStart: canStart, canCall: canStart && canSubmit,
-            call: { calling = true },
+            activity: (activeTurn ?? current)?.agentActivity ?? .idle,
+            liveBrowserRunID: activeTurn?.isPersonalAgentMessage == true ? activeTurn?.id : nil,
+            canStart: canStart,
+            canCall: canStart && canSubmit && (!usesMobileAgentUI || (caller != nil && status?.canCallAgents == true)),
+            call: { placeCall(to: agent) },
             newConversation: {
                 personalChatID = UUID()
                 startingNewConversation = true
@@ -234,6 +239,20 @@ struct RuntimeChat: View {
             history: { page = .history },
             subagents: open(.subagents), memory: open(.memory),
             schedules: open(.schedules), hooks: open(.hooks))
+    }
+
+    private func placeCall(to agent: RuntimeAgent) {
+        guard let caller, personalAgent?.id == agent.id, status?.canCallAgents == true else {
+            if !usesMobileAgentUI { calling = true }
+            return
+        }
+        let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status, isConnected: true)
+        caller(RemoteAgentCall(contact: contact, parent: current, request: { try await request($0, machine) }) { turn in
+            guard initialized, current?.id == turn.submission.parent else { return }
+            startingNewConversation = false
+            timeline.append(turn)
+            savePersonalHistory()
+        })
     }
 
     var body: some View {
@@ -275,7 +294,7 @@ struct RuntimeChat: View {
                     }
                 }
             }
-            .sheet(isPresented: $calling) {
+            .runtimeCallPresentation(isPresented: $calling) {
                 if let agent {
                     RuntimeVoiceCall(machine: machine, agent: agent, workspace: workspace, timeline: $timeline)
                 }
@@ -523,7 +542,8 @@ struct RuntimeChat: View {
                 let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status,
                     isConnected: !offline && directory.routes[machine.id] != nil)
                 RuntimePersonalChat(contact: contact, actions: actions(for: agent),
-                    messages: (initialized ? timeline : cachedTimeline).flatMap(\.agentMessages),
+                    messages: RuntimeRun.agentTranscript(initialized ? timeline : cachedTimeline,
+                                                         pending: submitting, sendingAt: sendingAt),
                     isStreaming: activeTurn != nil, canSend: canSubmit,
                     pendingSubmission: submitting, approval: pendingApproval?.prompt,
                     approvalSource: pendingApproval?.source, decide: approvalAction,
@@ -553,8 +573,6 @@ struct RuntimeChat: View {
         } else if status?.installed.contains(agent.provider) == false {
             Text("Install \(agent.provider.name) on \(machine.name) before sending.")
                 .font(.callout).foregroundStyle(.orange).padding(8)
-        } else if submitting != nil && busy {
-            ProgressView().controlSize(.small).padding(8)
         }
     }
 
@@ -682,8 +700,12 @@ struct RuntimeChat: View {
             permissionMode: status?.allows(.permissionModes) == true
                 ? current?.submission.permissionMode ?? task?.agent.permissionMode?.runtimeOverride : nil)
         submitting = message
+        sendingAt = .now
         busy = true
-        defer { busy = false }
+        defer {
+            sendingAt = nil
+            busy = false
+        }
         do {
             let response = try await request(.submit(message), machine)
             guard let turn = response.runs?.first, turn.submission == message else {
@@ -700,6 +722,8 @@ struct RuntimeChat: View {
             submitting = nil
             return true
         } catch {
+            // The history poll may already have confirmed this exact delivery.
+            if timeline.contains(where: { $0.submission == message }) { return true }
             if error is RuntimeFailure {
                 submitting = nil
                 if let current { _ = await refresh(current, incremental: false) }

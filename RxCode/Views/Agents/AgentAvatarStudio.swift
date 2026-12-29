@@ -11,7 +11,10 @@ struct AgentAvatarStudio: View {
         case local(AgentProfile, PetLookCreationSession, (PetLook) throws -> Void)
     }
 
+    private enum Panel: String, CaseIterable { case design = "Design", activity = "Activity" }
+
     private let target: Target
+    @State private var panel = Panel.design
     @State private var references: [Data] = []
     @State private var extras: [String] = []
     @State private var cloudPreview = CloudAvatarPreview()
@@ -85,49 +88,21 @@ struct AgentAvatarStudio: View {
                     .padding(20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                Form {
-                    if let design {
-                        if let local, design.format == "live2d" {
-                            Section {
-                                buildMethod(local)
-                                if local.useLocalLive2D, local.error != nil {
-                                    PetLookAgentMenu(session: local)
-                                    LocalAvatarModels(session: local)
-                                }
-                                if local.useLocalLive2D, local.savedLive2DLayers > 0 {
-                                    Text("\(local.savedLive2DLayers) of 11 layers saved")
-                                        .font(.callout).foregroundStyle(.secondary)
-                                }
-                            }.disabled(running)
-                        }
-                        AvatarDesignReview(design, localBuild: local?.useLocalLive2D == true,
-                                           retryBuild: design.format == "live2d" && local?.error != nil,
-                                           approve: { approve(design) }, edit: {
-                            prompt = design.prompt
-                            local?.editDesign()
-                            cloudPreview.edit()
-                        }).disabled(running || statusError != nil)
-                    } else if let run = status?.activeGeneration, status?.isRunning == true {
-                        Section("Live Generation") {
-                            Text(run.title).font(.headline)
-                            if let detail = run.refinement ?? run.prompt { Text(detail) }
-                            if run.format != "live2d", let plan = run.designPlan ?? run.poses {
-                                Text(plan.map(AvatarDesign.title).joined(separator: ", ")).foregroundStyle(.secondary)
-                            }
-                        }
-                    } else {
-                        editor.disabled(running)
-                    }
-                    activity
-                }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-                .frame(width: 380)
-                .background(.background.secondary)
+                sidePanel
+                    .frame(width: 380)
+                    .frame(maxHeight: .infinity)
+                    .background(.background.secondary)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
+                }
+                if let design, !running {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(approveTitle(design)) { approve(design) }
+                            .disabled(statusError != nil)
+                            .accessibilityIdentifier("avatar-approve")
+                    }
                 }
                 if case .local(let profile, let session, let save) = target, let draft = session.draft,
                    design == nil, !PetController.shared.looks.isBuiltin(draft.id) {
@@ -146,6 +121,10 @@ struct AgentAvatarStudio: View {
             LocalAvatarPublishDestination(look: look)
         }
         .task(id: revision) { await watchStatus() }
+        .onChange(of: running, initial: true) { _, isRunning in
+            if isRunning { panel = .activity }
+            else if local != nil ? local?.error == nil : cloudPreview.review != nil { panel = .design }
+        }
         .task(id: (local?.draft?.id ?? "") + pose) {
             localRig = nil
             guard let folder = local?.draft?.live2DFolder else { return }
@@ -179,6 +158,76 @@ struct AgentAvatarStudio: View {
                 }
             }
         }
+    }
+
+    private var sidePanel: some View {
+        VStack(spacing: 0) {
+            Picker("Panel", selection: $panel) {
+                ForEach(Panel.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .accessibilityIdentifier("avatar-studio-panel")
+            if panel == .activity, let local {
+                AvatarBuildTracker(session: local)
+            } else {
+                Form {
+                    if panel == .activity {
+                        failure
+                        cloudActivity
+                    } else {
+                        failure
+                        if let design { review(design) } else { editor.disabled(running) }
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+            }
+        }
+    }
+
+    @ViewBuilder private func review(_ design: AvatarDesign) -> some View {
+        let live = design.format == "live2d"
+        Section("Front View") {
+            if !design.prompt.isEmpty { Text(design.prompt).textSelection(.enabled) }
+            if live {
+                Label("Both eyes open, mouth closed", systemImage: "eye")
+                Label("Full silhouette with clear margins", systemImage: "viewfinder")
+            } else {
+                Text(design.poses.map(AvatarDesign.title).joined(separator: ", ")).foregroundStyle(.secondary)
+            }
+            Button("Edit Design", systemImage: "pencil") {
+                prompt = design.prompt
+                local?.editDesign()
+                cloudPreview.edit()
+            }
+        }
+        .disabled(running || statusError != nil)
+        if live {
+            Section {
+                if let local {
+                    buildMethod(local)
+                    if local.useLocalLive2D, local.error != nil {
+                        PetLookAgentMenu(session: local)
+                        LocalAvatarModels(session: local)
+                    }
+                }
+            } header: {
+                Text("Live2D Build")
+            } footer: {
+                Text(local?.useLocalLive2D == true
+                     ? "Your agent reviews the artwork and directs the image model to repair layers. Your chosen providers may process images remotely."
+                     : "Flowcy Cloud separates the face, hair and body, then builds the model with eight motions.")
+            }
+            .disabled(running)
+        }
+    }
+
+    private func approveTitle(_ design: AvatarDesign) -> String {
+        guard design.format == "live2d" else { return "Confirm & Generate Poses" }
+        return local?.error != nil ? "Retry Live2D Build" : "Approve & Build Live2D"
     }
 
     private var stage: some View {
@@ -240,14 +289,16 @@ struct AgentAvatarStudio: View {
             }
                 .scaleEffect(x: mirrored && design == nil ? -1 : 1, y: 1)
                 .padding(24)
+                // Keep the status clear of the artwork.
+                .padding(.bottom, running ? 48 : 0)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(.separator, lineWidth: 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) { progress.padding(14) }
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .bottom) { progress.padding(14) }
+        .overlay(alignment: .topLeading) {
             Label(design != nil ? "Design Preview" : poseTitle(pose), systemImage: design != nil ? "photo" : poseIcon(pose))
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
@@ -388,7 +439,7 @@ struct AgentAvatarStudio: View {
         if let session = local, session.isRunning || session.preparingStudio {
             HStack {
                 ProgressView().controlSize(.small)
-                Text(session.status)
+                Text(session.status).lineLimit(1)
                 Button("Stop") { turn?.cancel(); session.cancel() }
             }
             .padding(10).background(.regularMaterial, in: .capsule)
@@ -500,42 +551,44 @@ struct AgentAvatarStudio: View {
         }
     }
 
-    @ViewBuilder private var activity: some View {
-        if let session = local {
-            if let error = session.error {
-                Section { StudioErrorRow(message: error) }
-            }
-            if !session.messages.isEmpty {
-                Section("Activity") {
-                    ForEach(session.messages) { message in
-                        if !message.content.isEmpty {
-                            MarkdownContentView(text: message.content, showsTrailingCursor: message.isStreaming, style: .rxCodeCompact)
-                        }
-                        ForEach(message.toolCalls) { tool in
-                            Label(tool.name, systemImage: tool.result == nil ? "clock" : "wrench.and.screwdriver")
-                                .font(.caption)
-                        }
-                    }
+    @ViewBuilder private var failure: some View {
+        if let error = local?.error ?? statusError ?? status?.agent.avatarError {
+            Section {
+                StudioErrorRow(message: error)
+                if statusError != nil {
+                    Button("Retry", systemImage: "arrow.clockwise") { revision += 1 }
                 }
             }
-        } else if let statusError {
-            Section {
-                StudioErrorRow(message: statusError)
-                Button("Retry", systemImage: "arrow.clockwise") { revision += 1 }
-            }
-        } else if let status {
-            if let error = status.agent.avatarError {
-                Section { StudioErrorRow(message: error) }
+        }
+    }
+
+    @ViewBuilder private var cloudActivity: some View {
+        if let status {
+            if let run = status.activeGeneration, status.isRunning {
+                Section("In Progress") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(run.title).font(.headline)
+                        if let total = run.totalLayers, total > 0 {
+                            ProgressView(value: Double(min(run.completedLayers ?? 0, total)), total: Double(total))
+                        } else if run.designPlan == nil, let total = run.poses?.count, total > 0 {
+                            ProgressView(value: Double(min(run.livePoses?.count ?? 0, total)), total: Double(total))
+                        }
+                        Text(status.progressLabel).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let detail = run.refinement ?? run.prompt { Text(detail).foregroundStyle(.secondary) }
+                }
             }
             Section("Generation History") {
-                if status.history.isEmpty {
+                // The running generation has its own section above.
+                let finished = status.history.filter { !status.isRunning || $0.id != status.activeGeneration?.id }
+                if finished.isEmpty {
                     Text("No generations yet.").foregroundStyle(.secondary)
                 }
-                ForEach(status.history) { run in
+                ForEach(finished) { run in
                     historyRow(run, isBusy: status.isRunning)
                 }
             }
-        } else {
+        } else if statusError == nil {
             Section {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)

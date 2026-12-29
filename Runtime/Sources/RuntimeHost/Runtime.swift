@@ -31,6 +31,9 @@ public actor Runtime {
     /// but restarting interrupts outstanding jobs and drops their dispatch authority.
     var followUps = [UUID: (id: UUID, device: String?)]()
     var decisions = [UUID: CheckedContinuation<Bool, Never>]()
+    var calls = [UUID: VoiceCall]()
+    /// How long a call survives without its device. Replaced in tests.
+    var callLease: TimeInterval = 45
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
@@ -86,6 +89,7 @@ public actor Runtime {
             var run = try JSONDecoder().decode(RuntimeRun.self, from: Data(contentsOf: file))
             if run.phase.active {
                 Self.cleanSkills(for: run.id, under: root)
+                Workspace.removeBrowserFrame(for: run, under: root)
                 run.phase = .interrupted
                 run.pending = nil
                 run.events.append(
@@ -178,9 +182,10 @@ public actor Runtime {
                 guard state.devices[device] != nil else { throw RuntimeFailure("Device is not paired") }
                 // Submissions are deduplicated durably by submission ID, including a
                 // retry of the same envelope over the relay after direct acknowledgement loss.
-                if case .submit = request.body {
-                    try authorize(request.body, device: device)
-                } else if request.body.mutates {
+                // Calls carry their own ID for the same reason.
+                switch request.body {
+                case .submit, .call: try authorize(request.body, device: device)
+                case _ where request.body.mutates:
                     guard !paused else { throw RuntimeFailure("Maintenance in progress") }
                     var next = state
                     next.replay = next.replay.filter { $0.value > now }
@@ -189,6 +194,7 @@ public actor Runtime {
                     }
                     next.replay[request.id] = request.timestamp.addingTimeInterval(90)
                     try commit(next)
+                default: break
                 }
                 reply = try await execute(request.body, device: device)
                 if state.devices[device] == nil, case .revoke = request.body {
@@ -245,6 +251,22 @@ public actor Runtime {
         case .preview(let operation):
             guard let device else { throw RuntimeFailure("Device required") }
             return try preview(operation, device: device)
+        case .agentApps(let agent):
+            guard state.agents[agent] != nil else { throw RuntimeFailure("Unknown agent") }
+            let folder = "agents/\(agent.uuidString)"
+            guard FileManager.default.fileExists(atPath: root.appendingPathComponent(folder).path) else { break }
+            reply = try await Workspace.transfer(root, path: folder + "/rxcode-apps.json", command: command)
+            try authorize(command, device: device)
+            guard state.agents[agent] != nil else { throw RuntimeFailure("Unknown agent") }
+        case .agentBrowserFrame(let agent, let id, _):
+            guard let run = runs[id], run.isPersonalAgentMessage, run.submission.agent == agent,
+                  run.phase.active, state.agents[agent] != nil else {
+                throw RuntimeFailure("No active personal conversation for this agent.")
+            }
+            let path = "agents/\(agent.uuidString)/\(run.browserFrameName)"
+            reply = try await Workspace.transfer(root, path: path, command: command)
+            try authorize(command, device: device)
+            if runs[id]?.phase.active != true { return RuntimeReply() }
         case .join: throw RuntimeFailure("Encrypted invitation required")
         case .invite(let action):
             guard let device else { throw RuntimeFailure("Paired device required") }
@@ -269,12 +291,12 @@ public actor Runtime {
             if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
-                .fileRanges,
-                .agents, .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .agentAutomation, .agentMemory, .subagents,
+                .fileRanges, .agentLiveBrowser, .agentInvites, .agentApps,
+                .agents, .manageAgents, .agentProfiles, .agentAvatars, .agentArtwork, .deleteAgents, .agentAutomation, .agentMemory, .subagents,
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
-            features.formUnion([.conversationHistory, .agentFollowUps, .toolDetails, .skillBundles, .permissionModes])
+            features.formUnion([.conversationHistory, .agentFollowUps, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
             if canUpdate { features.insert(.maintenance) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
@@ -301,6 +323,11 @@ public actor Runtime {
             next.disableRules(of: key)
             try commit(next)
         case .agents: reply.agents = state.agents.values.sorted { $0.name < $1.name }
+        case .agentArtwork(let id, let revision):
+            guard state.agents[id]?.avatarRevision == revision else { throw RuntimeFailure("Avatar unavailable") }
+            let png = try Data(contentsOf: avatarFile(revision))
+            guard RuntimeAvatarArtwork.accepts(png) else { throw RuntimeFailure("Invalid avatar") }
+            reply.data = png
         case .resources:
             reply.resources = (state.resources ?? [:]).values.sorted { $0.name < $1.name }
         case .configure(let item): try configure(item)
@@ -354,28 +381,39 @@ public actor Runtime {
             }) else {
                 throw RuntimeFailure("Finish this agent’s active runs before deleting it.")
             }
-            next.agents[id] = nil
+            let oldAvatar = next.agents.removeValue(forKey: id)?.avatarRevision
             next.automations = next.automations?.filter { $0.value.rule.agent != id }
             try commit(next)
-        case .saveAgent(var profile), .saveAgentProfile(var profile, _):
-            if case .saveAgentProfile(_, let expected) = command, let current = state.agents[profile.id] {
+            if let oldAvatar { try? FileManager.default.removeItem(at: avatarFile(oldAvatar)) }
+        case .saveAgentLook(let id, let expected, let revision, let look, let png):
+            guard var profile = state.agents[id] else { throw RuntimeFailure("Unknown agent") }
+            guard profile.petLookId == expected, profile.avatarRevision == revision else {
+                throw RuntimeFailure("The avatar changed on another device. Reopen Avatar Studio.")
+            }
+            profile.petLookId = look
+            reply.agents = [try saveProfile(profile, artwork: png)]
+        case .saveAgent(var profile), .saveAgentProfile(var profile, _), .saveAgentWithArtwork(var profile, _, _):
+            switch command {
+            case .saveAgentProfile(_, let expected), .saveAgentWithArtwork(_, let expected, _):
+                guard let current = state.agents[profile.id] else { break }
                 if profile.memory == expected {
                     profile.memory = current.memory
                 } else if current.memory != expected && current.memory != profile.memory {
                     throw RuntimeFailure("Memory changed on another device. Reload before saving.")
                 }
+            default: break
             }
             guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, profile.name.count <= 128,
                 (profile.symbol?.count ?? 0) <= 128, (profile.colorHex?.count ?? 0) <= 10,
-                profile.petLookId.map({ $0.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }) ?? true,
                 profile.model.map({ !$0.hasPrefix("-") && $0.count <= 256 }) ?? true,
                 profile.prompt.utf8.count <= 65_000
             else {
                 throw RuntimeFailure("Invalid agent profile")
             }
-            next.agents[profile.id] = profile
-            try commit(next)
-            if case .saveAgentProfile = command { reply.agents = [profile] }
+            let artwork: Data? = if case .saveAgentWithArtwork(_, _, let png) = command { png } else { nil }
+            let saved = try saveProfile(profile, artwork: artwork)
+            if case .saveAgent = command { break }
+            reply.agents = [saved]
         case .saveAgentMemory(let id, let memory, let expected):
             guard var profile = state.agents[id] else { throw RuntimeFailure("Unknown agent") }
             guard profile.memory == expected else {
@@ -438,6 +476,10 @@ public actor Runtime {
                 return summary
             }
         case .submit(let submission): reply.runs = [try submit(submission, device: device)]
+        case .call(let action):
+            let (call, run) = try voiceCall(action, device: device)
+            reply.call = call
+            if case .start = action { reply.runs = [run] }
         case .fetch(let id, let after):
             guard var run = runs[id] else { throw RuntimeFailure("Unknown run") }
             if after > 0 && after <= run.events.count { run.events = Array(run.events.dropFirst(after)) }
@@ -469,10 +511,10 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
-        case .fileMetadata, .readRange: false
+        case .fileMetadata, .readRange, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end): false
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs, .conversations, .history, .taskBoard,
-            .automations, .agents, .devices, .workspaces, .fetch, .list, .read, .changes:
+            .automations, .agents, .agentArtwork, .devices, .workspaces, .fetch, .list, .read, .changes:
             false
         default: true
         }
@@ -480,8 +522,11 @@ extension RuntimeCommand {
     var permissions: Set<RuntimePermission> {
         switch self {
         case .fileMetadata, .readRange: RuntimeCapability.fileRanges.permissions
+        case .agentApps: RuntimeCapability.agentApps.permissions
+        case .agentBrowserFrame: RuntimeCapability.agentLiveBrowser.permissions
         case .automations, .saveAutomation, .removeAutomation: RuntimeCapability.agentAutomation.permissions
-        case .saveAgentMemory, .saveAgentProfile: RuntimeCapability.agentMemory.permissions
+        case .saveAgentMemory, .saveAgentProfile, .saveAgentWithArtwork, .saveAgentLook: [.projects, .agents]
+        case .agentArtwork: RuntimeCapability.agentArtwork.permissions
         case .removeAgent: [.agents]
         case .preview: [.previews]
         case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
@@ -489,6 +534,7 @@ extension RuntimeCommand {
         case .refreshModels: RuntimeCapability.modelRefresh.permissions
         case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]
         case .submit(let submission) where submission.delegatedBy != nil: RuntimeCapability.subagents.permissions
+        case .call: RuntimeCapability.voiceCalls.permissions
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs, .conversations, .history: [.projects, .execute]
         case .decide: [.approve]

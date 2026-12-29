@@ -50,6 +50,9 @@ extension RuntimeRun {
             case .decision:
                 flushText()
                 blocks.append(.text(event.text, id: key))
+            case .status where event.fromUser == true:
+                flushText()
+                blocks.append(.text("> " + event.text.replacingOccurrences(of: "\n", with: "\n> "), id: key))
             case .changes, .status:
                 // Workspace changes are not necessarily attributable to this turn.
                 // Phase and pending decisions have dedicated controls.

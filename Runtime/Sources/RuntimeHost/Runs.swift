@@ -69,9 +69,9 @@ extension Runtime {
         return runs[run.id] ?? run
     }
 
-    private typealias JobSetup = (executable: URL, directory: URL, instructions: String)
+    typealias JobSetup = (executable: URL, directory: URL, instructions: String)
 
-    private func prepareJob(_ submission: RuntimeSubmission, automated: Bool) throws -> JobSetup {
+    func prepareJob(_ submission: RuntimeSubmission, automated: Bool) throws -> JobSetup {
         guard
             !removing(submission.provider), let executable = executable(submission.provider)
         else {
@@ -115,7 +115,8 @@ extension Runtime {
     private func startFollowUp(after parent: RuntimeRun, id: UUID, device: String?) {
         guard let run = runs[id], run.phase == .accepted, processes[id] == nil else { return }
         do {
-            guard parent.phase == .completed, let session = parent.session, !session.isEmpty,
+            let session = parent.session
+            guard parent.phase == .completed, session?.isEmpty == false || parent.isVoiceCall,
                   parent.account == run.account, parent.conversationID == run.conversationID else {
                 throw RuntimeFailure("The previous message did not finish with a resumable session.")
             }
@@ -129,13 +130,15 @@ extension Runtime {
         }
     }
 
-    private func startJob(_ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?) throws {
+    func startJob(
+        _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil
+    ) throws {
         var run = accepted
         let (executable, directory, instructions) = setup
         let submission = run.submission
-        let account = run.account
+        let (provider, account) = client(for: run)
         let resources = (state.resources ?? [:]).values.filter {
-            $0.enabled && $0.provider == submission.provider
+            $0.enabled && $0.provider == provider
         }
         // Agents see the paths of their container, and only the programs they need.
         let client = program(executable)
@@ -157,16 +160,18 @@ extension Runtime {
         }
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
-            instructions: instructions + skills,
+            instructions: instructions + skills + run.browserInstructions + run.appInstructions
+                + recentCall(before: run),
             resume: resume)
+        process.call = offer.map { .init(offer: $0, history: callHistory(before: run)) }
         processes[run.id] = process
         do {
-            process.environment = try environment(submission.provider, account)
-            if case .acp = submission.provider {
-                process.arguments = arguments(submission.provider)
-                process.authenticationMethod = settings(submission.provider).methods[account?.uuidString ?? "default"]
+            process.environment = try environment(provider, account)
+            if case .acp = provider {
+                process.arguments = arguments(provider)
+                process.authenticationMethod = settings(provider).methods[account?.uuidString ?? "default"]
             }
-            try process.apply(available, provider: submission.provider)
+            try process.apply(available, provider: provider)
             if isolation.enabled {
                 Task { await launch(process, run.id, device: device, directory: directory, programs: programs) }
             } else {
@@ -205,8 +210,9 @@ extension Runtime {
                     throw RuntimeFailure("Agent configuration changed. Reload its profile.")
                 }
             }
+            let (provider, account) = client(for: run)
             let container = try container(
-                engine, id: id, provider: submission.provider, account: run.account, directory: directory,
+                engine, id: id, provider: provider, account: account, directory: directory,
                 key: (submission.workspace ?? submission.agent ?? id).uuidString, workspace: submission.workspace,
                 programs: programs)
             process.enter(container)
@@ -327,6 +333,7 @@ extension Runtime {
         Self.cleanSkills(for: id, under: root)
         decisions.removeValue(forKey: id)?.resume(returning: false)
         guard var run = runs[id], run.phase.active else { return }
+        Workspace.removeBrowserFrame(for: run, under: root)
         if phase == .completed { run.markAgentRead() }
         run.phase = phase
         run.pending = nil
@@ -350,6 +357,35 @@ extension Runtime {
 }
 
 extension RuntimeRun {
+    var appInstructions: String {
+        guard isPersonalAgentMessage else { return "" }
+        return """
+
+        Agent Apps: When asked to create an RxCode app, append it to ./rxcode-apps.json, a JSON array \
+        of up to 32 native views. Each entry has a title, presentation "mini_app", app {id: fresh UUID}, \
+        and spec {root: "r", elements: {r: {type: "Text", props: {text: "Hello"}}}}. Use Stack with \
+        children IDs for groups. For live apps include app.language ("javascript" or "swift"), app.source \
+        (function body returning a state patch from input.action, input.inputs and input.state) and optional \
+        app.interval (15–86400 seconds). Bind text with {"bind":"key","fallback":"—"} and Button actions \
+        with {"type":"invoke","name":"action"}. The user opens Apps and approves code on a Mac or paired \
+        phone before the Mac runs it. Never put credentials in the catalog.
+        """
+    }
+
+    var browserFrameName: String { ".rxcode-browser-\(id.uuidString).jpg" }
+
+    /// Each turn has a fresh host-generated name, even when resuming a provider session.
+    var browserInstructions: String {
+        guard isPersonalAgentMessage else { return "" }
+        return """
+
+        Live Browser: When using an authorized browser for this turn, share non-sensitive viewport updates \
+        with paired chat viewers by atomically replacing ./\(browserFrameName) in the working directory \
+        after page changes (JPEG, at most 2048 pixels per side and 512 KiB). Remove the file when the \
+        tab closes or before entering a private page. Never capture credentials, authentication or private pages.
+        """
+    }
+
     @discardableResult
     fileprivate mutating func markAgentRead() -> Bool {
         guard agentReadAt == nil, isPersonalAgentMessage else { return false }

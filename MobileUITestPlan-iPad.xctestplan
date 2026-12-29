@@ -19,6 +19,7 @@
         "MobileAgentComposerUITests/testPhotosAndMultilineCaptionStayAboveSoftwareKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
         "MobileAgentConversationUITests/testBrowserScreenshotOpensFromEncryptedChatAttachment()",
+        "MobileAgentConversationUITests/testMarkdownAttachmentOpensInAgentChat()",
         "MobileAgentScreenUITests/testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription()",
         "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",
         "MobileAgentScreenUITests/testWakeScreenBeforeFirstFrame()",

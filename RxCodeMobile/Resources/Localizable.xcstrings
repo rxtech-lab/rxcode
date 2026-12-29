@@ -1195,6 +1195,9 @@
         }
       }
     },
+    "Agent Access Required" : {
+
+    },
     "Agent Clients" : {
       "localizations" : {
         "en" : {
@@ -1234,6 +1237,9 @@
       }
     },
     "Agent Memory" : {
+
+    },
+    "Agent Model" : {
 
     },
     "Agent operation failed." : {
@@ -2359,10 +2365,16 @@
     "Chats and review feedback appear here after this task runs on your Mac." : {
 
     },
+    "Check that %@ is up to date and this device has access to agents and tasks." : {
+
+    },
     "Check your connection and try again." : {
 
     },
     "Check your project and conversation access on %@." : {
+
+    },
+    "Checking access…" : {
 
     },
     "Checking account…" : {
@@ -2465,6 +2477,9 @@
       }
     },
     "Choose Pair Runtime in the workspace menu to connect a Mac or server." : {
+
+    },
+    "Choose Photo" : {
 
     },
     "Choose Photos" : {
@@ -3974,6 +3989,9 @@
     "Current" : {
 
     },
+    "Current Avatar" : {
+
+    },
     "Current branch" : {
       "localizations" : {
         "en" : {
@@ -4699,6 +4717,9 @@
         }
       }
     },
+    "Design on Mac" : {
+
+    },
     "Design Studio" : {
 
     },
@@ -5349,6 +5370,9 @@
 
     },
     "Email me about GitHub Actions vulnerabilities" : {
+
+    },
+    "Empty File" : {
 
     },
     "Empty Folder" : {
@@ -7326,6 +7350,9 @@
       }
     },
     "Live Browser" : {
+
+    },
+    "Live Browser will reconnect when %@ is available." : {
 
     },
     "Live Browser will reconnect when your Mac is available." : {
@@ -9846,6 +9873,9 @@
         }
       }
     },
+    "On an administrator’s device, open %@ → Paired Devices and Permissions. Select this device and enable “Manage agents, skills and MCP”." : {
+
+    },
     "Only" : {
 
     },
@@ -10526,6 +10556,9 @@
     "Preparing attachment" : {
 
     },
+    "Preparing avatar…" : {
+
+    },
     "Preparing design…" : {
 
     },
@@ -10941,6 +10974,9 @@
           }
         }
       }
+    },
+    "Refresh Access" : {
+
     },
     "Refresh this project before running its tasks." : {
 
@@ -11882,6 +11918,9 @@
     "Runtime" : {
 
     },
+    "Runtime Feature Unavailable" : {
+
+    },
     "Runtime Request Failed" : {
 
     },
@@ -11954,6 +11993,9 @@
     "Saving automation settings…" : {
 
     },
+    "Saving avatar…" : {
+
+    },
     "Saving file…" : {
       "localizations" : {
         "ko" : {
@@ -11999,9 +12041,6 @@
 
     },
     "Say hello to start the conversation." : {
-
-    },
-    "Say hello to start the conversation. It carries on between your Mac and this phone." : {
 
     },
     "Scan" : {
@@ -13959,6 +13998,9 @@
         }
       }
     },
+    "The call could not connect through %@. Check its connection and that Codex is signed in there." : {
+
+    },
     "The change applies when you save automation settings." : {
 
     },
@@ -14180,6 +14222,9 @@
       }
     },
     "The page will appear when the agent opens its browser." : {
+
+    },
+    "The page will appear when this agent shares a browser screenshot during a run." : {
 
     },
     "The paired Mac changed before the request finished." : {
@@ -14585,7 +14630,7 @@
         }
       }
     },
-    "This removes the profile, schedules and hooks. Files and conversation history remain on Linux." : {
+    "This removes the profile, schedules and events. Files and conversation history remain on Linux." : {
 
     },
     "This removes the repository and its indexed documents from docs search." : {
@@ -14794,6 +14839,9 @@
 
     },
     "To change your plan or payment details, sign in to your Flowcy account in a web browser." : {
+
+    },
+    "To make changes, enable “Manage agents, skills and MCP” in Paired Devices and Permissions on %@." : {
 
     },
     "Today" : {
@@ -15262,6 +15310,9 @@
         }
       }
     },
+    "Update %@ to a version that supports Live Browser." : {
+
+    },
     "Update Flowcy on your Mac to view workflow files, or rescan workflows." : {
 
     },
@@ -15269,6 +15320,9 @@
 
     },
     "Update the runtime in Settings to manage project tasks." : {
+
+    },
+    "Update the runtime to share custom artwork across devices." : {
 
     },
     "Updated" : {

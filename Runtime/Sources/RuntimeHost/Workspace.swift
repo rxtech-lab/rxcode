@@ -143,6 +143,17 @@ enum Workspace {
         let stale = RuntimeFailure("File changed. Reload before downloading.")
         var reply = RuntimeReply()
         switch command {
+        case .agentBrowserFrame(_, _, let after):
+            guard (4...RuntimeFileMetadata.maximumChunk).contains(Int(size)) else {
+                throw RuntimeFailure("Invalid browser frame size.")
+            }
+            reply.revision = token
+            if after != token {
+                guard let image = try file.read(upToCount: Int(size)), image.count == size,
+                      image.starts(with: [0xff, 0xd8, 0xff]), image.suffix(2).elementsEqual([0xff, 0xd9])
+                else { throw RuntimeFailure("Expected a JPEG browser frame.") }
+                reply.data = image
+            }
         case .fileMetadata:
             let checksum = try RuntimeFileMetadata.digest(of: file, size: size)
             reply.fileMetadata = .init(size: size, revision: token, sha256: checksum)
@@ -165,25 +176,38 @@ enum Workspace {
         return reply
     }
 
+    static func removeBrowserFrame(for run: RuntimeRun, under root: URL) {
+        guard run.isPersonalAgentMessage, let agent = run.submission.agent,
+              let fd = try? directory(root, components: ["agents", agent.uuidString]) else { return }
+        defer { close(fd) }
+        unlinkat(fd, run.browserFrameName, 0)
+    }
+
     // Traverse from an opened directory, refusing symlinks at every level.
     // A concurrent rename cannot redirect the final open or replace to a symlink target.
+    private static func directory(_ root: URL, components: ArraySlice<String>) throws -> Int32 {
+        let invalid = RuntimeFailure("Invalid or inaccessible workspace path")
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        var fd = open(root.path, flags)
+        guard fd >= 0 else { throw invalid }
+        for name in components {
+            let next = openat(fd, name, flags)
+            close(fd)
+            guard next >= 0 else { throw invalid }
+            fd = next
+        }
+        return fd
+    }
+
     static func files(_ root: URL, path: String, command: RuntimeCommand) throws -> RuntimeReply {
         let invalid = RuntimeFailure("Invalid or inaccessible workspace path")
         let components = path.isEmpty ? [] : path.components(separatedBy: "/")
         guard components.allSatisfy({ !["", ".", "..", ".git"].contains($0) && !$0.contains("\0") })
         else { throw invalid }
-        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-        var fd = open(root.path, flags)
-        guard fd >= 0 else { throw invalid }
-        defer { close(fd) }
         let listing: Bool
         if case .list = command { listing = true } else { listing = false }
-        for name in components.dropLast(listing ? 0 : 1) {
-            let next = openat(fd, name, flags)
-            guard next >= 0 else { throw invalid }
-            close(fd)
-            fd = next
-        }
+        let fd = try directory(root, components: components.dropLast(listing ? 0 : 1))
+        defer { close(fd) }
         var reply = RuntimeReply()
         if listing {
             guard let dir = fdopendir(dup(fd)) else { throw invalid }
@@ -216,7 +240,7 @@ enum Workspace {
             guard fstat(source, &meta) == 0, meta.st_mode & S_IFMT == S_IFREG, meta.st_nlink == 1,
                   meta.st_size >= 0 else { throw invalid }
             switch command {
-            case .fileMetadata, .readRange: return try transfer(file, info: meta, command: command)
+            case .fileMetadata, .readRange, .agentBrowserFrame: return try transfer(file, info: meta, command: command)
             default: break
             }
             guard meta.st_size <= RuntimeFileMetadata.editorLimit else { throw invalid }
@@ -246,7 +270,7 @@ enum Workspace {
             guard revision == reply.revision else { throw RuntimeFailure("File changed. Reload before deleting.") }
             guard unlinkat(fd, name, 0) == 0 else { throw invalid }
             return RuntimeReply()
-        case .taskBoard:
+        case .taskBoard, .agentBrowserFrame, .agentApps:
             return reply
         case .save(_, _, let bytes, let revision), .saveTaskBoard(_, let bytes, let revision):
             if case .saveTaskBoard = command {

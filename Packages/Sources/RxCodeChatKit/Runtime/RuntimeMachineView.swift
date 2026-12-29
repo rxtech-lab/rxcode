@@ -14,6 +14,7 @@ struct MachineView: View {
     let initialMachine: ExecutionMachine
     var terminal: (([String]) -> AnyView)?
     var profile: AgentProfile?
+    var artwork: (@MainActor () async throws -> Data?)?
     var config: TaskAgentConfig?
     var project: Project?
     var task: ProjectTask?
@@ -412,11 +413,23 @@ struct MachineView: View {
             agent.symbol = profile.symbol
             agent.colorHex = profile.colorHex
             agent.petLookId = profile.petLookId
-            agent.memory = agents.first { $0.id == profile.id }?.memory
+            if let previous = agents.first(where: { $0.id == profile.id }) {
+                agent.memory = previous.memory
+                if status?.allows(.agentArtwork) == true {
+                    agent.avatarBaseline = RuntimeAvatarBaseline(look: previous.petLookId, revision: previous.avatarRevision)
+                }
+            }
         }
         activity = "Sending \(profile.displayName)…"
         do {
-            _ = try await directory.request(.saveAgentProfile(agent, expectedMemory: agent.memory), on: machine)
+            let command: RuntimeCommand
+            if status?.allows(.agentArtwork) == true, status?.allows(.agentAvatars) == true,
+               agent.petLookId != nil, let png = try await artwork?() {
+                command = .saveAgentWithArtwork(agent, expectedMemory: agent.memory, png: png)
+            } else {
+                command = .saveAgentProfile(agent, expectedMemory: agent.memory)
+            }
+            _ = try await directory.request(command, on: machine)
             await load()
             if error == nil { succeed("Agent sent") }
         } catch {
@@ -697,7 +710,7 @@ struct MachineOverview: View {
                     Button("Send Agent", action: send)
                 } message: {
                     Text(
-                        "This sends the name, personality, instructions and model, and replaces the remote profile. Local history stays on this device."
+                        "This sends the name, avatar, personality, instructions and model, and replaces the remote profile. Local history stays on this device."
                     )
                 }
         }

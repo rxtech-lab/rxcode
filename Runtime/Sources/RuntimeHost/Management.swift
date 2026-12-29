@@ -54,7 +54,7 @@ extension Runtime {
 
     func uninstall(_ provider: RuntimeProvider) throws -> RuntimeInstallation {
         guard !installing else { throw RuntimeFailure("Another installation is active") }
-        guard !runs.values.contains(where: { $0.submission.provider == provider && $0.phase.active }),
+        guard !runs.values.contains(where: { $0.phase.active && client(for: $0).provider == provider }),
             !logins.values.contains(where: { $0.provider == provider && !$0.prompt.finished })
         else { throw RuntimeFailure("Finish active jobs and sign-ins before uninstalling this agent.") }
         guard installedClients().contains(where: { $0.id == provider && $0.canUninstall == true })

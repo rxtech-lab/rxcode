@@ -2,6 +2,11 @@ import Foundation
 import RxCodeCore
 import RxCodeSync
 
+enum MobileAgentNotice {
+    case connection(String, (() -> Void)?)
+    case reconnecting, missingProvider(String), retry(() -> Void), awaitingApproval
+}
+
 /// The transcript observes either the Mac mirror or a single runtime's journal.
 /// Both expose the same chat actions. Only the Mac adapter touches sync transport.
 @MainActor

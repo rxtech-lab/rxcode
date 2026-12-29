@@ -41,6 +41,7 @@ struct MobileChatComposer: View {
     let onResume: (() -> Void)?
     var runtimeChat: MobileRuntimeChatSource?
     var runtimeAgent: RemoteAgentInput?
+    var isFirstMessage = false
     @State private var text = ""
     @State private var selectedProjectMentions: [ProjectMentionSelection] = []
     @State private var deliveryFailed = false
@@ -54,7 +55,7 @@ struct MobileChatComposer: View {
 
     var body: some View {
         MobileAgentComposer(quote: isAgentConversation ? replyQuote : nil, clearQuote: { replyQuote = nil }) {
-            if let runtimeAgent { MobileRuntimeAgentStatus(input: runtimeAgent) }
+            if let notice = runtimeAgent?.composerNotice { MobileAgentNoticeView(notice: notice) }
             MobileInputBar(
                 text: draft, isStreaming: isStreaming, onSend: runtimeAgent?.send ?? send,
                 onStop: onStop, onResume: onResume, canSendWithoutText: !usesRuntime && attachment.hasAttachments,
@@ -64,11 +65,9 @@ struct MobileChatComposer: View {
                 selectedProjectMentions: $selectedProjectMentions,
                 messageHistory: isAgentConversation ? {
                     ComposerMessageHistory.agentMessages(in: runtimeAgent?.messages ?? state.messages(sessionID: sessionID))
-                } : nil, sendEnabled: runtimeAgent?.canSend ?? runtimeChat?.canSend ?? true
+                } : nil, sendEnabled: runtimeAgent?.canSend ?? runtimeChat?.canSend ?? true,
+                fieldIdentifier: isFirstMessage ? "agent-first-message-composer" : "chat-input"
             )
-            .overlay {
-                if runtimeAgent?.busy == true { ProgressView().padding().background(.regularMaterial, in: Capsule()) }
-            }
         }
         .mobileAttachmentFeedback(attachment)
         .alert("Could Not Send Message", isPresented: $deliveryFailed) {
@@ -117,15 +116,16 @@ struct MobileChatComposer: View {
     }
 }
 
-private struct MobileRuntimeAgentStatus: View {
-    let input: RemoteAgentInput
+private struct MobileAgentNoticeView: View {
+    let notice: MobileAgentNotice
 
     var body: some View {
         Group {
-            if let notice = input.connectionNotice {
+            switch notice {
+            case .connection(let message, let reconnect):
                 HStack {
-                    Text(notice).foregroundStyle(.secondary)
-                    if let reconnect = input.reconnect {
+                    Text(message).foregroundStyle(.secondary)
+                    if let reconnect {
                         Button("Retry", systemImage: "arrow.clockwise") {
                             MobileHaptics.buttonTap()
                             reconnect()
@@ -133,16 +133,16 @@ private struct MobileRuntimeAgentStatus: View {
                     }
                 }
                 .accessibilityIdentifier("agent-connection-notice")
-            } else if input.offline {
+            case .reconnecting:
                 Label("Reconnecting…", systemImage: "network.slash")
-            } else if let client = input.missingProvider {
+            case .missingProvider(let client):
                 Label("Install \(client) on this runtime to continue.", systemImage: "exclamationmark.triangle")
-            } else if let retry = input.retry {
+            case .retry(let retry):
                 Button("Retry Message", systemImage: "arrow.clockwise") {
                     MobileHaptics.buttonTap()
                     retry()
                 }.buttonStyle(.glass)
-            } else if input.approval != nil && input.decide == nil {
+            case .awaitingApproval:
                 Label("Waiting for an authorized device to respond.", systemImage: "hand.raised")
             }
         }

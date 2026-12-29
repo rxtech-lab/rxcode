@@ -26,6 +26,7 @@
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerAndKeyboard()",
         "MobileAgentComposerUITests/testProjectSuggestionsStayAboveComposerInCompactLandscape()",
         "MobileAgentConversationUITests/testCloudAgentNotificationOpensDirectChat()",
+        "MobileAgentConversationUITests/testMarkdownAttachmentOpensInAgentChat()",
         "MobileAgentConversationUITests/testColdLaunchAgentNotificationOpensCurrentConversation()",
         "MobileAgentConversationUITests/testSelectAndDeleteMultipleAgentMessages()",
         "MobileAgentConversationUITests/testImageStackSwipesWithoutOpeningPhoto()",

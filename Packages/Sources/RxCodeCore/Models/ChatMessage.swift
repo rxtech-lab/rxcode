@@ -51,6 +51,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     /// Set for outgoing agent conversation messages with delivery tracking.
     public var agentHasRead: Bool?
     public var agentReadAt: Date?
+    /// Transient outbox state. A saved transcript never resumes a network send.
+    public var isSendingToAgent = false
     /// Display deletions retain provider history and stable pagination anchors.
     public var deletedAgentBubbles: Set<String>?
 

@@ -7,6 +7,49 @@ import XCTest
 
 final class MobileAgentConversationUITests: XCTestCase {
     @MainActor
+    func testMarkdownAttachmentOpensInAgentChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-notification",
+                               #"{"source":"flowcy","agentAvatar":{"id":"nova"}}"#]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
+        app.launchEnvironment["UITEST_AGENT_MARKDOWN"] = """
+        # Mobile release notes
+
+        The **December build** is ready for review.
+
+        ## What changed
+
+        - Read recent conversations while offline.
+        - Share the original file from a preview.
+        - Open a project directly from a message.
+
+        ## Verification
+
+        | Check | Result |
+        | --- | --- |
+        | iPhone | Passed |
+        | iPad | Passed |
+
+        ```sh
+        swift test --package-path Packages
+        ```
+        """
+        app.launch()
+        defer { app.terminate() }
+        let file = app.buttons["Release notes.md"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
+        file.tap()
+        let preview = app.scrollViews["agent-markdown-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(preview.staticTexts["Mobile release notes"].waitForExistence(timeout: 5))
+        keepScreenshot("Agent Markdown preview", in: app)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCloudAgentNotificationOpensDirectChat() {
         continueAfterFailure = false
         let app = XCUIApplication()

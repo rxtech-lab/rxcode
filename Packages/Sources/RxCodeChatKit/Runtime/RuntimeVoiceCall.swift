@@ -33,6 +33,87 @@ struct RuntimeVoiceCall: View {
     @State private var playback = UUID()
 
     var body: some View {
+        screen
+            .task { await converse() }
+            .sensoryFeedback(.selection, trigger: muted)
+            .onChange(of: scene) { if scene == .background { end() } }
+            .onDisappear { stopAudio() }
+    }
+
+    private func toggleMute() {
+        muted.toggle()
+        if muted { speech.cancel() }
+    }
+
+    #if os(iOS)
+    /// Matches the shared call screen, which needs a live audio connection.
+    private var screen: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                RuntimeAvatar(agent: agent, machine: machine, size: 104)
+                    .clipShape(.circle)
+                    .accessibilityHidden(true)
+                    .padding(.bottom, 8)
+                Text(agent.name)
+                    .font(.largeTitle).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("mobile-voice-call-target")
+                Text(phase).font(.title3).foregroundStyle(.white.opacity(0.7))
+                    .accessibilityIdentifier("mobile-voice-call-status")
+            }
+            .padding(.top, 76)
+            ScrollView {
+                if let failure { Text(failure).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                else { MarkdownContentView(text: speech.isBusy ? speech.transcript : caption) }
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .padding(.vertical, 24)
+            HStack(spacing: 40) {
+                control("Mute", symbol: muted ? "mic.slash.fill" : "mic.slash", isOn: muted, action: toggleMute)
+                    .disabled(failure != nil).opacity(failure == nil ? 1 : 0.45)
+                    .accessibilityLabel(muted ? Text("Unmute") : Text("Mute"))
+                    .accessibilityIdentifier("mobile-call-mute")
+                control("Skip Reply", symbol: "forward.end.fill", isOn: false) { speaker.stopSpeaking(at: .immediate) }
+                    .disabled(!speaking).opacity(speaking ? 1 : 0.45)
+            }
+            Button(action: end) {
+                Image(systemName: "phone.down.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .frame(width: 76, height: 76)
+                    .background(.red, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("End Call")
+            .accessibilityIdentifier("mobile-call-hang-up")
+            .padding(.top, 36)
+            Text("Update the runtime and install Codex on it to talk with live audio.")
+                .font(.caption).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+                .padding(.vertical, 16)
+        }
+        .padding(.horizontal, 24)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            LinearGradient(colors: [Color(white: 0.22), Color(white: 0.06)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func control(_ title: LocalizedStringKey, symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(isOn ? .black : .white)
+                    .frame(width: 68, height: 68)
+                    .background(isOn ? .white : .white.opacity(0.18), in: .circle)
+                Text(title).font(.caption).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+    #else
+    private var screen: some View {
         VStack(spacing: 16) {
             Label(machine.name, systemImage: "server.rack").foregroundStyle(.secondary)
             Spacer()
@@ -45,10 +126,8 @@ struct RuntimeVoiceCall: View {
             }.frame(maxHeight: 170)
             Spacer()
             HStack(spacing: 32) {
-                Button(muted ? "Unmute" : "Mute", systemImage: muted ? "mic.slash.fill" : "mic.fill") {
-                    muted.toggle()
-                    if muted { speech.cancel() }
-                }.disabled(failure != nil)
+                Button(muted ? "Unmute" : "Mute", systemImage: muted ? "mic.slash.fill" : "mic.fill", action: toggleMute)
+                    .disabled(failure != nil)
                 Button("End Call", systemImage: "phone.down.fill", role: .destructive) { end() }
                     .buttonStyle(.glassProminent).tint(.red)
                 Button("Skip Reply", systemImage: "forward.end.fill") {
@@ -61,11 +140,8 @@ struct RuntimeVoiceCall: View {
         }
         .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
         .runtimeSize()
-        .task { await converse() }
-        .sensoryFeedback(.selection, trigger: muted)
-        .onChange(of: scene) { if scene == .background { end() } }
-        .onDisappear { stopAudio() }
     }
+    #endif
 
     private func end() {
         stopAudio()
@@ -117,7 +193,7 @@ struct RuntimeVoiceCall: View {
                 phase = "Waiting for a reply…"
                 let last = timeline.last
                 let submission = RuntimeSubmission(workspace: workspace?.id, agent: agent.id,
-                    parent: last?.session == nil ? nil : last?.id, provider: agent.provider,
+                    parent: last?.session == nil && last?.isVoiceCall != true ? nil : last?.id, provider: agent.provider,
                     model: agent.model, prompt: prompt, taskID: last?.submission.taskID,
                     conversationID: last?.conversationID, permissionMode: last?.submission.permissionMode)
                 let run = try await submit(submission, machine)

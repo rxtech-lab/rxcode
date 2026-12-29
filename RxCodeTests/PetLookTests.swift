@@ -585,3 +585,56 @@ extension PetLookTests {
         }
     }
 }
+
+extension PetLookTests {
+    @Test("Studio activity follows drawing, repairs and failure as separate steps")
+    @MainActor
+    func avatarBuildActivity() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        var activity = AvatarBuildActivity([.design, .approval, .inspection, .layers, .assembly, .motions])
+        func state(_ kind: AvatarBuildActivity.Kind) -> AvatarBuildActivity.State? {
+            activity.steps.first { $0.kind == kind }?.state
+        }
+        activity.start(.design, at: start)
+        activity.await(.approval)
+        #expect(state(.design) == .done)
+        #expect(state(.approval) == .waiting)
+        #expect(!activity.isRunning)
+
+        // Switching the builder replaces only the steps that have not happened.
+        activity.plan([.design, .approval, .cloudRig, .motions])
+        #expect(activity.steps.map(\.kind) == [.design, .approval, .cloudRig, .motions])
+        #expect(state(.design) == .done)
+        activity.plan([.design, .approval, .inspection, .layers, .assembly, .motions])
+
+        // A resumed build skips inspection and reports the layers it already has.
+        activity.update(.init(stage: .drawing("mouth"), saved: ["body", "face"]))
+        #expect(state(.inspection) == .done)
+        #expect(activity.steps[2].duration == nil)
+        #expect(state(.layers) == .running)
+        #expect(activity.activeLayers == ["mouth"])
+        #expect(activity.savedLayers == ["body", "face"])
+
+        activity.update(.init(stage: .reviewing, saved: Set(Live2DAvatar.layers)))
+        #expect(state(.assembly) == .running)
+        activity.update(.init(stage: .repairing(["face"]), saved: Set(Live2DAvatar.layers).subtracting(["face"])))
+        #expect(state(.layers) == .running)
+        #expect(state(.assembly) == .pending)
+
+        activity.fail("Misplaced face")
+        #expect(state(.layers) == .failed("Misplaced face"))
+        #expect(activity.current?.kind == .layers)
+        activity.start(.layers)
+        activity.finish()
+        #expect(activity.completed == activity.steps.count)
+        #expect(activity.current == nil)
+    }
+
+    @Test("The agent log hides the machine-readable result path")
+    @MainActor
+    func readableAgentLog() {
+        #expect(AvatarAgentLog.readable("Here is the portrait.\n```json\n{\"path\":\"/tmp/design.png\"}\n```") == "Here is the portrait.")
+        #expect(AvatarAgentLog.readable("{\"path\":\"/tmp/design.png\"}").isEmpty)
+        #expect(AvatarAgentLog.readable("Use {curly} braces") == "Use {curly} braces")
+    }
+}

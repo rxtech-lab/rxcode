@@ -178,6 +178,9 @@
     "%@ Default" : {
 
     },
+    "%@ did not accept the call." : {
+
+    },
     "%@ doesn’t accept the key yet. Check that you added it to an account that can open this repository." : {
 
     },
@@ -1030,6 +1033,9 @@
     "Add the Key to Your Account…" : {
 
     },
+    "Add this app to your Mac to review its code. It runs only after approval." : {
+
+    },
     "Add this key to your account on %@, then try again. The private key stays on %@, and agents there can use it." : {
       "localizations" : {
         "en" : {
@@ -1039,6 +1045,9 @@
           }
         }
       }
+    },
+    "Add to Mac for Review" : {
+
     },
     "Add working directory to session" : {
       "localizations" : {
@@ -1360,6 +1369,9 @@
 
     },
     "Apps" : {
+
+    },
+    "Ask %@ to create an app." : {
 
     },
     "Ask a question to decide…" : {
@@ -2338,6 +2350,9 @@
     "Connect to your Mac to load apps." : {
 
     },
+    "Connect to your Mac to review and run this app." : {
+
+    },
     "Connecting to %@…" : {
 
     },
@@ -2973,6 +2988,12 @@
     "Delete App…" : {
 
     },
+    "Delete event?" : {
+
+    },
+    "Delete Event…" : {
+
+    },
     "Delete from Disk…" : {
 
     },
@@ -2980,12 +3001,6 @@
 
     },
     "Delete Generation…" : {
-
-    },
-    "Delete hook?" : {
-
-    },
-    "Delete Hook…" : {
 
     },
     "Delete Message?" : {
@@ -3489,6 +3504,9 @@
     "Edit Email Address…" : {
 
     },
+    "Edit Event" : {
+
+    },
     "Edit file" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3511,9 +3529,6 @@
           }
         }
       }
-    },
-    "Edit Hook" : {
-
     },
     "Edit Host" : {
 
@@ -4283,9 +4298,6 @@
 
     },
     "Hidden Views" : {
-
-    },
-    "Hooks" : {
 
     },
     "Hostname" : {
@@ -5807,13 +5819,13 @@
     "New Conversation" : {
 
     },
+    "New Event" : {
+
+    },
     "New File" : {
 
     },
     "New Group" : {
-
-    },
-    "New Hook" : {
 
     },
     "New jobs can’t start" : {
@@ -5924,6 +5936,9 @@
     "No emails yet" : {
 
     },
+    "No Events Yet" : {
+
+    },
     "No exported files" : {
 
     },
@@ -5931,9 +5946,6 @@
 
     },
     "No Hidden Views" : {
-
-    },
-    "No hooks" : {
 
     },
     "No logs recorded" : {
@@ -6155,7 +6167,7 @@
     "Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on %@." : {
 
     },
-    "Only this agent’s runs in the selected workspace trigger the hook. Hook runs do not trigger other hooks." : {
+    "Only this agent’s runs in the selected workspace trigger a follow-up. Follow-ups cannot trigger other events." : {
 
     },
     "Open" : {
@@ -7113,6 +7125,9 @@
     "Renaming group…" : {
 
     },
+    "Reopen this agent to change its model." : {
+
+    },
     "Repair or Update" : {
 
     },
@@ -7368,9 +7383,6 @@
     "Retry" : {
 
     },
-    "Retry Live2D Build" : {
-
-    },
     "Retry Message" : {
 
     },
@@ -7586,9 +7598,6 @@
 
     },
     "Run generated code on %@?" : {
-
-    },
-    "Run History" : {
 
     },
     "Run interrupted" : {
@@ -8086,6 +8095,9 @@
 
     },
     "Sending queued instruction" : {
+
+    },
+    "Sending…" : {
 
     },
     "Server address" : {
@@ -9293,7 +9305,7 @@
         }
       }
     },
-    "This sends the name, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
+    "This sends the name, avatar, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
 
     },
     "This skill adds standing instructions to every turn with %@." : {
@@ -9778,6 +9790,9 @@
 
     },
     "Update the runtime" : {
+
+    },
+    "Update the runtime and install Codex on it to talk with live audio." : {
 
     },
     "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {

@@ -1,4 +1,5 @@
 import AgentManagementUI
+import CryptoKit
 import RxAgentManagement
 import RuntimeProtocol
 import RxCodeCore
@@ -12,6 +13,15 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
     public let isConnected: Bool
 
     public var id: String { machine.id + ":" + agent.id.uuidString }
+    public var appOwner: String { "runtime:" + id }
+    /// Flowcy's local mailbox API expects a UUID. Copies of a profile on
+    /// different hosts must not acquire the original agent's inbox.
+    public var mailboxID: UUID {
+        var bytes = Array(SHA256.hash(data: Data(("runtime-mailbox:" + id).utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+    }
     public var name: String { agent.name }
     public var machineName: String { machine.name }
     public var subtitle: String {
@@ -28,10 +38,30 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
             .compactMap(\.self).joined(separator: " · ")
     }
     public var canChat: Bool { isConnected && status?.allows(.conversations) == true }
-    public var canEdit: Bool { isConnected && status?.allows(.manageAgents) == true }
+    public var supportsLiveBrowser: Bool { canChat && status?.allows(.agentLiveBrowser) == true }
+
+    @MainActor public func browserFrame(for run: UUID, after revision: String?) async throws -> (revision: String?, image: Data?) {
+        guard supportsLiveBrowser else { throw RuntimeFailure("Live Browser is unavailable.") }
+        let reply = try await RemoteAgents.request(.agentBrowserFrame(agent: agent.id, run: run, after: revision), on: machine.id)
+        return (reply.revision, reply.data)
+    }
+
+    public var canEdit: Bool { isConnected && status?.allows(.agents) == true && status?.allows(.manageAgents) == true }
+    public var needsAgentAccess: Bool {
+        isConnected && status?.supports(.manageAgents) == true && status?.permissions.contains(.agents) == false
+    }
+
+    @MainActor public func refreshAccess() async throws {
+        try await RuntimeDirectory.shared.refreshAgents(machine)
+    }
+
+    @MainActor public var deviceLabel: String? {
+        try? String(RuntimeDirectory.shared.identity(machine.id).id.prefix(16))
+    }
     public var colorHex: String { agent.colorHex ?? AgentProfile.palette[0] }
     @MainActor public var tint: Color { Color(hex: colorHex) }
     @MainActor public var avatar: any AgentAvatar {
+        if let synced = artworkSource() { return synced }
         let symbol = agent.symbol ?? AgentProfile.defaultSymbol
         return AgentAvatarSource(
             key: AgentKey(provider: "runtime", account: machine.id, id: agent.id.uuidString),

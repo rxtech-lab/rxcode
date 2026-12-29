@@ -14,14 +14,17 @@ public struct RuntimeAgent: Codable, Identifiable, Sendable, Equatable {
     public let name: String
     public var symbol: String?
     public var colorHex: String?
-    /// References an installed appearance. Artwork and local paths stay on the device.
+    /// Built-in looks only need an ID. Custom artwork is fetched separately.
     public var petLookId: String?
+    public var avatarRevision: UUID?
+    /// Only sent by profile editors. Omitted by older clients and never stored on the host.
+    public var avatarBaseline: RuntimeAvatarBaseline?
     public var personality: String?
     public var tone: String?
     public var memory: String?
     public let instructions: String
-    public let provider: RuntimeProvider
-    public let model: String?
+    public var provider: RuntimeProvider
+    public var model: String?
     public init(
         id: UUID, name: String, instructions: String, provider: RuntimeProvider, model: String?
     ) {
@@ -109,8 +112,12 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
         public let kind: Kind
         public let text: String
         public let tool: RuntimeToolEvent?
-        public init(id: Int, kind: Kind, text: String, tool: RuntimeToolEvent? = nil) {
+        /// Set on what the caller said during a voice call. Those events use the
+        /// status kind, so that older clients don't attribute them to the agent.
+        public let fromUser: Bool?
+        public init(id: Int, kind: Kind, text: String, tool: RuntimeToolEvent? = nil, fromUser: Bool? = nil) {
             self.tool = tool
+            self.fromUser = fromUser
             self.id = id
             self.kind = kind
             self.text = text
@@ -129,6 +136,8 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     }
     /// First provider acknowledgement of a personal message. Older journals omit this.
     public var agentReadAt: Date?
+    /// A live voice call instead of a written message. Omitted for messages.
+    public var voiceCall: Bool?
     public var phase: Phase = .accepted
     public var session: String?
     public var account: UUID?
@@ -231,6 +240,8 @@ public enum RuntimeInvite: Codable, Sendable {
     /// Returns the confirmation code once a device has used the invitation.
     case poll(UUID)
     case confirm(UUID, code: String)
+    /// Only offered when the pairing administrator explicitly enables agent management.
+    case confirmWithAgents(UUID, code: String)
     case cancel(UUID)
 }
 
@@ -240,9 +251,13 @@ public enum RuntimeCommand: Codable, Sendable {
     case update, restart
     case isolate(Bool, image: String?)
     case preview(RuntimePreview)
+    /// A personal agent's current read-only browser image. No revision means
+    /// no page. An unchanged revision omits the image bytes.
+    case agentBrowserFrame(agent: UUID, run: UUID, after: String?)
     case join(invitation: UUID, proof: Data)
     case invite(RuntimeInvite)
     case status, workspaces, agents, runs
+    case agentApps(UUID)
     /// Explicit retry from a picker. Normal discovery uses the cached status.
     case refreshModels(RuntimeProvider)
     /// A workspace without a saved board returns nil data and revision.
@@ -252,6 +267,9 @@ public enum RuntimeCommand: Codable, Sendable {
     case saveAgent(RuntimeAgent)
     /// Unchanged memory follows the latest revision on the host. Edits compare against the original.
     case saveAgentProfile(RuntimeAgent, expectedMemory: String?)
+    case saveAgentWithArtwork(RuntimeAgent, expectedMemory: String?, png: Data)
+    case saveAgentLook(UUID, expectedLook: String?, expectedRevision: UUID?, look: String?, png: Data?)
+    case agentArtwork(UUID, revision: UUID)
     /// Update only the memory field if it still matches the editor's original value.
     case saveAgentMemory(UUID, memory: String?, expected: String?)
     case removeAgent(UUID)
@@ -282,6 +300,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case conversations(after: RuntimeConversationCursor?, limit: Int)
     case history(UUID, after: UUID?, event: Int, limit: Int)
     case submit(RuntimeSubmission)
+    case call(RuntimeCall)
     case fetch(UUID, after: Int)
     case decide(UUID, approval: UUID, allow: Bool)
     case interrupt(UUID)
@@ -307,6 +326,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var agents: [RuntimeAgent]?
     public var automations: [AgentAutomation]?
     public var runs: [RuntimeRun]?
+    public var call: RuntimeCallState?
     public var conversations: [RuntimeConversation]?
     public var cursor: RuntimeConversationCursor?
     public var more: Bool?

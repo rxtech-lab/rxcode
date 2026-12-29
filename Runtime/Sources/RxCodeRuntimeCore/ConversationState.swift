@@ -6,7 +6,7 @@ public enum ConversationState {
     public static func validate(_ submission: RuntimeSubmission, after latest: RuntimeRun) throws {
         guard !latest.phase.active, latest.id == submission.parent,
               submission.conversationID == nil || submission.conversationID == latest.conversationID,
-              submission.canFollow(latest.submission), latest.session != nil else {
+              submission.canFollow(latest.submission), latest.session != nil || latest.isVoiceCall else {
             throw RuntimeFailure("This conversation changed. Refresh before sending again.")
         }
     }

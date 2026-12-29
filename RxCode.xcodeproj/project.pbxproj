@@ -21,6 +21,7 @@
 		101010122FCB100000000002 /* AgentPromptDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101010122FCB100000000001 /* AgentPromptDispatchTests.swift */; };
 		101FB970813D4D0FAAC8E9B4 /* DesktopThreadCallTests+WebRTC.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB91763C547F41E4B440F53E /* DesktopThreadCallTests+WebRTC.swift */; };
 		12214EA26B4A47B1A3B5D23D /* DesktopCloudAgentVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12214EA26B4A47B1A3B5D23C /* DesktopCloudAgentVisualTests.swift */; };
+		12A412F4F1B6459D9345AC28 /* AgentAppStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A412F4F1B6459D9345AC27 /* AgentAppStoreTests.swift */; };
 		149F4BBE314E44A58E016AE5 /* AgentExtensionDevelopmentTests+Installation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476016D970E644549F01D167 /* AgentExtensionDevelopmentTests+Installation.swift */; };
 		155EB86C89D944249176E662 /* GitRefBadgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 155EB86C89D944249176E661 /* GitRefBadgeTests.swift */; };
 		193D3CC25BFD4F6B86CDAF47 /* InspectorSplitTests+GitWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94287D8B64F64E8E82E44A3B /* InspectorSplitTests+GitWindow.swift */; };
@@ -378,6 +379,7 @@
 		101010112FCB100000000001 /* BranchBriefingPromptContextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BranchBriefingPromptContextTests.swift; sourceTree = "<group>"; };
 		101010122FCB100000000001 /* AgentPromptDispatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentPromptDispatchTests.swift; sourceTree = "<group>"; };
 		12214EA26B4A47B1A3B5D23C /* DesktopCloudAgentVisualTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopCloudAgentVisualTests.swift; sourceTree = "<group>"; };
+		12A412F4F1B6459D9345AC27 /* AgentAppStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAppStoreTests.swift; sourceTree = "<group>"; };
 		12713D8C937B4215BE3CBBCE /* DesktopThreadCallTests+LiveAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DesktopThreadCallTests+LiveAudio.swift"; sourceTree = "<group>"; };
 		155EB86C89D944249176E661 /* GitRefBadgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRefBadgeTests.swift; sourceTree = "<group>"; };
 		156FC5ED42A7E52FDE23F140 /* PetRealtimeTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetRealtimeTransportTests.swift; sourceTree = "<group>"; };
@@ -864,6 +866,7 @@
 				C1D58ACF3CA641EFAE4026B1 /* StreamingTextTests.swift */,
 				B73218100000000000000001 /* WorkspaceSidebarTests.swift */,
 				12214EA26B4A47B1A3B5D23C /* DesktopCloudAgentVisualTests.swift */,
+				12A412F4F1B6459D9345AC27 /* AgentAppStoreTests.swift */,
 				ED46BDA941DE491BBA07BBCE /* DesktopCloudAgentFixtureProtocol.swift */,
 				155EB86C89D944249176E661 /* GitRefBadgeTests.swift */,
 				C0DECA7A106FF2210100AA01 /* ContainerCatalogTests.swift */,
@@ -1690,6 +1693,7 @@
 				C1D58ACF3CA641EFAE4026B2 /* StreamingTextTests.swift in Sources */,
 				B73218100000000000000002 /* WorkspaceSidebarTests.swift in Sources */,
 				12214EA26B4A47B1A3B5D23D /* DesktopCloudAgentVisualTests.swift in Sources */,
+				12A412F4F1B6459D9345AC28 /* AgentAppStoreTests.swift in Sources */,
 				7954664F56AE4899A7EF6CE0 /* DesktopCloudAgentFixtureProtocol.swift in Sources */,
 				155EB86C89D944249176E662 /* GitRefBadgeTests.swift in Sources */,
 				C0DECA7A106FF2210100AA02 /* ContainerCatalogTests.swift in Sources */,

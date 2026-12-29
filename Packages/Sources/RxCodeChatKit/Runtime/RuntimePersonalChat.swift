@@ -50,6 +50,7 @@ struct RuntimeChatApproval: Equatable {
 /// its approval queue, and the sheets which need the conversation timeline.
 public struct RemoteAgentChatActions {
     public let activity: AgentActivity
+    public let liveBrowserRunID: UUID?
     public let canStart: Bool
     public let canCall: Bool
     public let call: () -> Void
@@ -61,12 +62,32 @@ public struct RemoteAgentChatActions {
     public let hooks: (() -> Void)?
 }
 
+private extension RuntimeSubmission {
+    nonisolated func agentPrompt(at timestamp: Date) -> ChatMessage {
+        ChatMessage(id: id, role: .user, blocks: [.text(prompt, id: id.uuidString)], timestamp: timestamp)
+    }
+}
+
 extension RuntimeRun {
+    /// Show an outgoing bubble during the request, never in persisted history.
+    /// A poll can deliver the same turn before the submit request returns.
+    nonisolated static func agentTranscript(
+        _ timeline: [RuntimeRun], pending: RuntimeSubmission?, sendingAt: Date?
+    ) -> [ChatMessage] {
+        var messages = timeline.flatMap(\.agentMessages)
+        if let sendingAt, let pending, !timeline.contains(where: { $0.submission.id == pending.id }) {
+            var message = pending.agentPrompt(at: sendingAt)
+            message.isSendingToAgent = true
+            messages.append(message)
+        }
+        return messages
+    }
+
     /// Only the submitted message and the client's public text belong in a
     /// personal chat. Tool names, decisions and lifecycle events stay in history.
     nonisolated var agentMessages: [ChatMessage] {
-        var prompt = ChatMessage(id: submission.id, role: .user,
-            blocks: [.text(submission.prompt, id: submission.id.uuidString)], timestamp: created)
+        if isVoiceCall { return callMessages }
+        var prompt = submission.agentPrompt(at: created)
         if isPersonalAgentMessage {
             // The host acknowledged delivery. Older hosts have no read clock,
             // but provider output or an approval still proves the prompt was read.
@@ -97,6 +118,30 @@ extension RuntimeRun {
         let reply = ChatMessage(id: id, role: .assistant, blocks: [.text(text, id: id.uuidString)],
             isResponseComplete: !phase.active, timestamp: created, isError: phase == .failed)
         return [prompt, reply]
+    }
+
+    /// A call shows what each side said, without its placeholder prompt.
+    private nonisolated var callMessages: [ChatMessage] {
+        func key(_ event: Int) -> UUID {
+            var bytes = id.uuid
+            withUnsafeMutableBytes(of: &bytes) { buffer in
+                for offset in 0..<4 { buffer[15 - offset] ^= UInt8(truncatingIfNeeded: event >> (offset * 8)) }
+            }
+            return UUID(uuid: bytes)
+        }
+        var messages = spoken.map { line in
+            let id = key(line.id)
+            var message = ChatMessage(id: id, role: line.fromUser == true ? .user : .assistant,
+                blocks: [.text(line.text, id: id.uuidString)], isResponseComplete: true, timestamp: created)
+            if line.fromUser == true { message.agentHasRead = true }
+            return message
+        }
+        if phase == .failed {
+            let text = failure ?? String(localized: "The agent couldn’t complete this request.", bundle: .module)
+            messages.append(ChatMessage(id: id, role: .assistant, blocks: [.text(text, id: id.uuidString)],
+                isResponseComplete: true, timestamp: created, isError: true))
+        }
+        return messages
     }
 
     nonisolated var agentActivity: AgentActivity {
@@ -167,7 +212,8 @@ struct RuntimePersonalChat<Accessory: View>: View {
     // History can confirm a submission even when the direct reply was lost.
     // Clear only that exact draft, never a replacement typed during the wait.
     private func reconcileDraft(_ previous: RuntimeSubmission?, _ current: RuntimeSubmission?) {
-        guard current == nil, let previous, messages.contains(where: { $0.id == previous.id && $0.role == .user })
+        guard current == nil, let previous,
+              messages.contains(where: { $0.id == previous.id && $0.role == .user && !$0.isSendingToAgent })
         else { return }
         #if os(macOS)
         if window.inputText == previous.prompt { window.inputText = "" }
@@ -187,6 +233,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
         }
     }
 
+    #if os(macOS)
     @ViewBuilder
     private var controls: some View {
         accessory()
@@ -196,14 +243,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
                 Button("Retry Message", systemImage: "arrow.clockwise") {
                     Task {
                         guard await send(retryPrompt) else { return }
-                        #if os(macOS)
                         if window.inputText == retryPrompt { window.inputText = "" }
-                        #else
-                        if messageText(draft) == retryPrompt {
-                            draft = ""
-                            replyQuote = nil
-                        }
-                        #endif
                     }
                 }
             }
@@ -211,7 +251,6 @@ struct RuntimePersonalChat<Accessory: View>: View {
         }
     }
 
-    #if os(macOS)
     @State private var window = WindowState()
     @State private var bridge = ChatBridge()
 
@@ -233,7 +272,8 @@ struct RuntimePersonalChat<Accessory: View>: View {
                 bridge.sendHandler = { [weak input = window, send] in
                     guard let window = input else { return }
                     let text = window.inputText
-                    if await send(text), window.inputText == text { window.inputText = "" }
+                    window.inputText = ""
+                    if !(await send(text)), window.inputText.isEmpty { window.inputText = text }
                 }
                 bridge.cancelStreamingHandler = { [stop] in stop() }
             }
@@ -246,30 +286,17 @@ struct RuntimePersonalChat<Accessory: View>: View {
     @Environment(\.runtimeAgentChat) private var chat
     @State private var draft = ""
     @State private var replyQuote: String?
-    @State private var followingLatest = true
 
+    // The app supplies the only mobile conversation UI. This bridge owns
+    // delivery and draft reconciliation, never a second transcript.
     var body: some View {
-        Group {
-            if let chat {
-                chat(contact, RemoteAgentInput(
-                    actions: actions, messages: messages, approval: approval, approvalSource: approvalSource, decide: decide,
-                    offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
-                    missingProvider: missingProvider, retry: retryAction,
-                    text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
-                    canSend: canSend && retryPrompt == nil, send: submit, react: reaction, stop: stop
-                ))
-            } else {
-                ChatTranscriptList(items: ChatTranscriptListItem.items(for: messages, agentConversation: true),
-                    isStreaming: isStreaming, isAtBottom: $followingLatest) { _ in EmptyView() }
-                controls
-            }
-        }
-        .environment(\.isAgentConversation, true)
-        .environment(\.showsTranscriptMessageSlider, false)
-        .environment(\.agentConversationActions, AgentConversationActions(reply: { text in
-            replyQuote = AgentMessageMarkup.quote(text)
-        }, react: reaction))
-        .sensoryFeedback(.selection, trigger: replyQuote)
+        chat?(contact, RemoteAgentInput(
+            actions: actions, messages: messages, approval: approval, approvalSource: approvalSource, decide: decide,
+            offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
+            missingProvider: missingProvider, retry: retryAction,
+            text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
+            canSend: canSend && retryPrompt == nil, send: submit, react: reaction, stop: stop
+        ))
         .onChange(of: pendingSubmission, reconcileDraft)
         .onChange(of: messages.isEmpty) { if messages.isEmpty { replyQuote = nil } }
     }
@@ -293,10 +320,12 @@ struct RuntimePersonalChat<Accessory: View>: View {
         let quote = replyQuote
         let message = messageText(text)
         let original = draft
+        draft = ""
+        replyQuote = nil
         Task {
-            guard await send(message) else { return }
-            if draft == original { draft = "" }
-            if replyQuote == quote { replyQuote = nil }
+            guard !(await send(message)), draft.isEmpty, replyQuote == nil else { return }
+            draft = original
+            replyQuote = quote
         }
     }
     #endif

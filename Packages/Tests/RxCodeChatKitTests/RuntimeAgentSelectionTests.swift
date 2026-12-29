@@ -100,14 +100,39 @@ struct RuntimeAgentSelectionTests {
                 directory.updateAgents([agent], on: host)
             }
             #expect(Set(directory.contacts.map(\.id)).count == 2)
+            #expect(Set(directory.contacts.map(\.appOwner)).count == 2)
+            #expect(Set(directory.contacts.map(\.mailboxID)).count == 2)
             let original = try #require(directory.contacts.first { $0.machineName == build.name })
+            #expect(original.appOwner == "runtime:\(build.id):\(agent.id.uuidString)")
+            #expect(original.mailboxID != agent.id)
             try directory.rename(build.id, to: "Work")
             let renamed = try #require(directory.contacts.first { $0.id == original.id })
             #expect(renamed.machineName == "Work")
+            #expect(renamed.appOwner == original.appOwner)
+            #expect(renamed.mailboxID == original.mailboxID)
+            let editing = AgentRuntimeSelection(directory: directory, editing: renamed)
+            #expect(editing.mailboxID(for: agent.id) == original.mailboxID)
+            #expect(AgentRuntimeSelection(directory: directory).mailboxID(for: agent.id) == agent.id)
             #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.machineName) == [lab.name, "Work"])
             directory.updateAgents([], on: build)
             #expect(directory.contacts.map(\.machineName) == [lab.name])
             #expect(RuntimeDirectory(defaults: defaults).contacts.map(\.machineName) == [lab.name])
+        }
+    }
+
+    @Test func appCatalogRequiresLiveConversationAndSupportedHost() async {
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+        let permissions = RuntimePermission.invited
+        let supported: Set<RuntimeCapability> = [.agents, .conversations, .agentApps]
+        let host = status(build, permissions: permissions, capabilities: supported)
+        #expect(host.allows(.agentApps))
+        let denied = status(build, permissions: [.status, .projects], capabilities: supported)
+        #expect(!denied.allows(.agentApps))
+        let legacy = status(build, capabilities: nil)
+        #expect(!legacy.supports(.agentApps))
+        for (connection, connected) in [(host, false), (legacy, true), (denied, true)] {
+            let contact = RemoteAgentContact(machine: build, agent: agent, status: connection, isConnected: connected)
+            await #expect(throws: RuntimeFailure.self) { try await contact.publishedApps() }
         }
     }
 
@@ -367,6 +392,31 @@ struct RuntimeAgentSelectionTests {
             directory.updateStatus(status(build, permissions: [.projects], capabilities: features),
                                    on: build, route: "Direct")
             #expect(!edit.canDelete)
+        }
+    }
+
+    @Test func modelShortcutOnlyChangesModelAndClientOnLatestProfile() throws {
+        try withDirectory { directory in
+            directory.updateStatus(status(build, installed: [.codex, .claude], capabilities: Set(RuntimeCapability.allCases)),
+                                   on: build, route: "Direct")
+            let old = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
+            directory.updateAgents([old], on: build)
+            let contact = try #require(directory.contacts.first)
+            let edit = AgentRuntimeSelection(directory: directory, editing: contact)
+            edit.provider = .claude
+            edit.model = " sonnet "
+            var updated = RuntimeAgent(id: old.id, name: "Reviewer", instructions: "Read the notes.",
+                                       provider: .codex, model: nil)
+            updated.petLookId = "new-look"
+            updated.avatarRevision = UUID()
+            updated.memory = "A change from another device"
+            directory.updateAgents([updated], on: build)
+            updated.provider = .claude
+            updated.model = "sonnet"
+            updated.avatarBaseline = .init(look: updated.petLookId, revision: updated.avatarRevision)
+            #expect(try edit.modelDraft() == updated)
+            directory.updateAgents([], on: build)
+            #expect(throws: RuntimeFailure.self) { try edit.modelDraft() }
         }
     }
 

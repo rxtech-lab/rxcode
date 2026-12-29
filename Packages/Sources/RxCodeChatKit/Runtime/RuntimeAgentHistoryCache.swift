@@ -87,7 +87,8 @@ nonisolated final class RuntimeAgentHistoryCache: Sendable {
         // and a structured tool or decision confirms a read on older hosts.
         copy.events = turn.events.map { event in
             let marker = event.kind == .tool && event.tool != nil ? RuntimeToolEvent(id: "", name: "") : nil
-            return .init(id: event.id, kind: event.kind, text: event.kind == .text ? event.text : "", tool: marker)
+            return .init(id: event.id, kind: event.kind, text: event.kind == .text || event.fromUser == true ? event.text : "",
+                         tool: marker, fromUser: event.fromUser)
         }
         return copy
     }

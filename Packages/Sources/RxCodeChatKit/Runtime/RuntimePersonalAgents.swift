@@ -9,7 +9,9 @@ struct RuntimeAvatar: View {
     var activity: AgentActivity = .idle
 
     var body: some View {
-        RemoteAgentAvatar(contact: RemoteAgentContact(machine: machine, agent: agent, status: nil, isConnected: true),
+        RemoteAgentAvatar(contact: RemoteAgentContact(machine: machine, agent: agent,
+                          status: RuntimeDirectory.shared.statuses[machine.id],
+                          isConnected: RuntimeDirectory.shared.routes[machine.id] != nil),
                           size: size, activity: activity)
     }
 }

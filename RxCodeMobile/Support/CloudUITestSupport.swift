@@ -62,6 +62,7 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         let path = request.url!.path
+        let markdown = ProcessInfo.processInfo.environment["UITEST_AGENT_MARKDOWN"]
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
         var object: Any
         var status = 200
@@ -187,14 +188,25 @@ final class CloudUITestProtocol: URLProtocol, @unchecked Sendable {
                 "createdAt": "2026-01-01T00:00:02Z"
             ]
             object = ["message": message]
+        } else if path == "/api/v1/agent/cloud/attachments/notes/download", markdown != nil {
+            object = ["url": "https://cloud-ui.test/files/notes.md"]
+        } else if path == "/files/notes.md", let markdown {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "text/markdown"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(markdown.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         } else if path == "/api/v1/agent/cloud/conversations/direct-nova/messages", request.httpMethod == "GET" {
+            let attachments: [[String: Any]] = markdown.map {
+                [["id": "notes", "filename": "Release notes.md", "contentType": "text/markdown", "sizeBytes": $0.utf8.count]]
+            } ?? []
             let messages: [[String: Any]] = [
                 ["id": "nova-question", "conversationId": "direct-nova", "seq": 1, "senderType": "user",
                  "senderId": Self.userID, "senderName": "You", "text": "How did the build go?",
                  "mentionedAgentIds": [], "attachments": [], "createdAt": "2026-01-01T00:00:00Z"],
                 ["id": "nova-answer", "conversationId": "direct-nova", "seq": 2, "senderType": "agent",
                  "senderId": "nova", "senderName": "Nova", "text": "The build passed. The preview is ready.",
-                 "mentionedAgentIds": [], "attachments": [], "createdAt": "2026-01-01T00:00:01Z"]
+                 "mentionedAgentIds": [], "attachments": attachments, "createdAt": "2026-01-01T00:00:01Z"]
             ]
             object = ["messages": messages, "lastSeq": 2]
         } else if path == "/api/v1/agent/cloud/agents", request.httpMethod == "POST" {

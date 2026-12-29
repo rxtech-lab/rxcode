@@ -24,6 +24,9 @@ struct MobileChatView: View {
     /// Off when a host owns the navigation bar, such as an agent's ongoing
     /// conversation in the Agent tab, where the title is the agent picker.
     var showsThreadToolbar = true
+    var agentIdentity: MobileAgentIdentity?
+    /// Before the first Mac reply there is no thread to subscribe to.
+    var onAgentSessionStarted: ((String) -> Void)?
     var attachmentAgent: AgentHubAgent?
     var runtimeChat: MobileRuntimeChatSource?
     var runtimeAgent: MobileRuntimeAgentSource?
@@ -154,7 +157,12 @@ struct MobileChatView: View {
     private static let pinToTopAnimationSeconds: Double = 0.32
 
     var body: some View {
-        if let runtime = state.runtimeSession, !usesRuntime {
+        if let onAgentSessionStarted {
+            activeThreadLayout
+                .onChange(of: attachmentDraft.pending?.deliveredSessionID) { _, session in
+                    if let session { onAgentSessionStarted(session) }
+                }
+        } else if let runtime = state.runtimeSession, !usesRuntime {
             if let id = UUID(uuidString: sessionID) {
                 MobileRuntimeChatDestination(session: runtime, runID: id)
             } else {
@@ -459,6 +467,14 @@ struct MobileChatView: View {
                 respondToPermission: respondToPermission
             )
             .equatable()
+            .overlay {
+                if let agentIdentity, messages.isEmpty, pendingMessages.isEmpty, sessionPermissions.isEmpty,
+                   !isStreaming, !shouldShowThreadLoading, !isThreadLoadingMessages {
+                    MobileAgentIntroduction(identity: agentIdentity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
+            }
             // Access can change while the cached bubbles remain identical.
             .environment(\.agentConversationActions, isAgentConversation ? agentConversationActions : nil)
             .environment(\.runtimeMarkdownBaseURL, runtimeChat?.markdownBaseURL)
@@ -511,7 +527,7 @@ struct MobileChatView: View {
             }
             .onChange(of: messages.last?.id) { _, _ in
                 guard let last = messages.last else { return }
-                if last.role == .user, awaitingSentUserMessage, isAgentConversation {
+                if isAgentConversation, last.role == .user, awaitingSentUserMessage || last.isSendingToAgent {
                     // Agent conversations read like a messaging app: the sent
                     // message lands at the bottom instead of pinning to the top.
                     awaitingSentUserMessage = false
@@ -652,15 +668,6 @@ struct MobileChatView: View {
                         .transition(.identity)
                         .zIndex(3)
                 }
-            } else if let runtimeAgent, messages.isEmpty {
-                let contact = runtimeAgent.contact
-                MobileAgentIntroduction(profile: contact.profile, modelLabel: contact.modelLabel,
-                                        greeting: "Say hello to start the conversation.") {
-                    RemoteAgentAvatar(contact: contact, size: 72)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.bottom, 110)
-                .allowsHitTesting(false)
             } else if !isAgentConversation, messages.isEmpty, !isStreaming,
                       runtimeChat != nil || MobileDraftSessionID.isDraft(sessionID) || state.messagesBySession[resolvedSessionID] != nil {
                 let offline = runtimeChat?.offline == true
@@ -668,7 +675,7 @@ struct MobileChatView: View {
                                        systemImage: offline ? "network.slash" : "bubble.left.and.bubble.right")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
-            } else if !usesRuntime, !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
+            } else if onAgentSessionStarted == nil, !usesRuntime, !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {
                     Label("Unable to Load Conversation", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -722,7 +729,8 @@ struct MobileChatView: View {
                 Task { _ = await source.send("Resume", projects: [], cloudProjects: [], resume: true) }
             } : nil,
             runtimeChat: runtimeChat,
-            runtimeAgent: runtimeAgent?.input
+            runtimeAgent: runtimeAgent?.input,
+            isFirstMessage: agentIdentity != nil && messages.isEmpty && (onAgentSessionStarted != nil || runtimeAgent != nil)
         )
         .confirmationDialog("Cancel this assignment?", isPresented: Binding(
             get: { pendingAssignmentStop != nil }, set: { if !$0 { pendingAssignmentStop = nil } }

@@ -40,8 +40,27 @@ public struct AvatarDesign: Codable, Sendable, Identifiable {
         try jpeg(decode(data, pixels: pixels))
     }
 
+    /// The generated character on a transparent canvas, at full resolution.
+    public static func cutout(_ data: Data) throws -> Data {
+        let result = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        try CGImageDestinationAddImage(destination, isolate(decode(data, pixels: 2048)), nil)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+        return result as Data
+    }
+
+    /// A compact preview that keeps transparency. JPEG has no alpha channel and PNG is
+    /// too large for the paired connection.
+    public static func preview(_ data: Data) throws -> Data {
+        guard let image = WebPEncoder.encode(imageData: data, quality: 90, maxPixelSize: 1024) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return image
+    }
+
     /// Keep all artwork visible if a local image provider only supports a fixed aspect ratio.
-    /// The preview and the rigging request are derived from this same neutral canvas.
+    /// The rig needs a flat backdrop, so its request is flattened from the same cutout as the preview.
     public static func frontView(_ data: Data) throws -> Data {
         let image = try decode(data, pixels: 2048)
         guard let canvas = CGContext(data: nil, width: 1536, height: 2048, bitsPerComponent: 8, bytesPerRow: 0,

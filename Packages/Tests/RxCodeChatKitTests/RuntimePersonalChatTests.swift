@@ -2,6 +2,7 @@ import Foundation
 import RuntimeProtocol
 import RxCodeCore
 import Testing
+import ViewInspector
 @testable import RxCodeChatKit
 #if os(macOS)
 import SwiftUI
@@ -11,6 +12,48 @@ import SwiftUI
 struct RuntimePersonalChatTests {
     private func turn() -> RuntimeRun {
         RuntimeRun(submission: .init(agent: UUID(), provider: .codex, prompt: "Check the build"))
+    }
+
+    @Test func voiceCallsShowWhatEachSideSaid() async throws {
+        var call = turn()
+        call.voiceCall = true
+        call.phase = .running
+        call.events = [
+            .init(id: 1, kind: .status, text: "Connected"),
+            .init(id: 2, kind: .status, text: "Is the build green?", fromUser: true),
+            .init(id: 3, kind: .tool, text: "swift test", tool: .init(id: "tool", name: "Bash")),
+            .init(id: 4, kind: .text, text: "Yes, it passed.")
+        ]
+        let messages = call.agentMessages
+        #expect(messages.map(\.role) == [.user, .assistant])
+        #expect(messages.map(\.content) == ["Is the build green?", "Yes, it passed."])
+        #expect(Set(messages.map(\.id)).count == 2)
+        #expect(messages.map(\.id) == call.agentMessages.map(\.id))
+
+        let root = URL.temporaryDirectory.appending(path: "RuntimeVoiceHistory.\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let agent = RuntimeAgent(id: try #require(call.submission.agent), name: "Scout", instructions: "",
+                                 provider: .codex, model: nil)
+        call.phase = .completed
+        // Save and load share the cache's serial I/O queue.
+        let cache = RuntimeAgentHistoryCache(root: root)
+        cache.save([call], machine: "host", agent: agent)
+        let saved = try #require(await cache.load(machine: "host", agent: agent).first)
+        #expect(saved.agentMessages.map(\.content) == messages.map(\.content))
+        // Status lines other than speech stay out of the saved copy.
+        #expect(saved.events.first?.text.isEmpty == true)
+    }
+
+    @Test func liveCallsNeedCodexAndAnUpdatedRuntime() {
+        func canCall(_ installed: [RuntimeProvider], _ capabilities: Set<RuntimeCapability>) -> Bool {
+            RuntimeStatus(name: "Build", system: "Linux", architecture: "arm64", version: "test",
+                cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: installed,
+                permissions: Set(RuntimePermission.allCases), lingers: nil, capabilities: capabilities).canCallAgents
+        }
+        let all = Set(RuntimeCapability.allCases)
+        #expect(canCall([.claude, .codex], all))
+        #expect(!canCall([.claude], all))
+        #expect(!canCall([.codex], all.subtracting([.voiceCalls])))
     }
 
     @Test func helperApprovalsStayWithTheOwnerAndResolveOnTheOriginalRun() throws {
@@ -49,7 +92,8 @@ struct RuntimePersonalChatTests {
     }
 
     #if os(macOS)
-    @Test(arguments: [false, true], [false, true])
+    // The four AppKit windows exercise the same application input system.
+    @Test(.serialized, arguments: [false, true], [false, true])
     func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, active: Bool) async throws {
         let suite = "RuntimePersonalChat.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -71,9 +115,16 @@ struct RuntimePersonalChatTests {
         first.conversationID = first.id
         first.phase = active ? .running : .completed
         first.session = active ? nil : "chat"
+        if !active { first.events = [.init(id: 1, kind: .text, text: "What should I review?")] }
         var sent: [RuntimeSubmission] = []
+        var capture: (() throws -> Void)?
+        var acknowledged = false
+        var conversationReady = false
         var view = RuntimeChat(machine: host, agent: agent, workspace: nil, initial: startOffline ? nil : first,
-                               directoryContact: startOffline ? cached : nil, request: { command, machine in
+                               agentHeader: { actions in
+                                   conversationReady = active ? actions?.activity == .working : actions?.canStart == true
+                                   return AnyView(EmptyView())
+                               }, directoryContact: startOffline ? cached : nil, request: { command, machine in
             #expect(machine.id == host.id)
             var reply = RuntimeReply()
             switch command {
@@ -84,9 +135,14 @@ struct RuntimePersonalChatTests {
                 reply.runs = [first]
             case .submit(let submission):
                 sent.append(submission)
+                if let capture {
+                    try await Task.sleep(for: .milliseconds(750))
+                    try capture()
+                }
                 var accepted = RuntimeRun(submission: submission)
                 accepted.conversationID = first.conversationID
                 reply.runs = [accepted]
+                acknowledged = true
             default: throw RuntimeFailure("Unexpected request")
             }
             return reply
@@ -114,16 +170,35 @@ struct RuntimePersonalChatTests {
             #expect(sent.isEmpty)
             view.directoryContact = live
             controller.rootView = view.frame(width: 850, height: 600)
-            try await Task.sleep(for: .milliseconds(400))
-            #expect(editor(in: controller.view)?.string == "Review @main")
         }
+        // History may take more than one run loop to load after a reconnect.
+        // Wait for this turn to reach the header before sending the follow-up.
+        let readyBy = ContinuousClock.now + .seconds(5)
+        while !conversationReady, ContinuousClock.now < readyBy {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try #require(conversationReady)
+        #expect(editor(in: controller.view)?.string == "Review @main")
         let ready = try #require(editor(in: controller.view))
+        if !active, !startOffline, let path = ProcessInfo.processInfo.environment["RXCODE_AGENT_SEND_CAPTURE"] {
+            capture = {
+                let host = controller.view
+                #expect(editor(in: host)?.string.isEmpty == true)
+                host.layoutSubtreeIfNeeded()
+                let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                let data = try #require(image.representation(using: .png, properties: [:]))
+                try data.write(to: URL(fileURLWithPath: path))
+            }
+        }
+        defer { capture = nil }
         ready.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         let deadline = ContinuousClock.now + .seconds(2)
         // Return resets the input method and replaces the underlying NSTextView.
-        while editor(in: controller.view)?.string.isEmpty != true, ContinuousClock.now < deadline {
+        while !acknowledged || editor(in: controller.view)?.string.isEmpty != true, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
+        #expect(acknowledged)
         #expect(editor(in: controller.view)?.string == "")
         #expect(sent.count == 1)
         let message = try #require(sent.first)
@@ -141,6 +216,32 @@ struct RuntimePersonalChatTests {
         }
     }
     #endif
+
+    @Test func outgoingTextUsesTheSameBubbleBeforeAndAfterDelivery() throws {
+        let run = turn()
+        let sentAt = Date.now
+        let sending = RuntimeRun.agentTranscript([], pending: run.submission, sendingAt: sentAt)
+        let pending = try #require(sending.first)
+        #expect(pending.timestamp == sentAt)
+        #expect(pending.isSendingToAgent)
+        #expect(pending.agentHasRead == nil)
+        let bubble = AgentConversationBubble(message: pending, layout: AgentBubbleLayout())
+        #expect(try bubble.inspect().find(text: "Sending…").string() == "Sending…")
+        let restored = try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(pending))
+        #expect(!restored.isSendingToAgent)
+
+        // A poll may deliver the same message while the submit request is still in flight.
+        let accepted = RuntimeRun.agentTranscript([run], pending: run.submission, sendingAt: sentAt)
+        #expect(accepted.count == 1)
+        let delivered = try #require(accepted.first)
+        #expect(!delivered.isSendingToAgent)
+        #expect(delivered.agentHasRead == false)
+        #expect(delivered.blocks == pending.blocks)
+        let before = ChatTranscriptListItem.items(for: sending, agentConversation: true)
+        let after = ChatTranscriptListItem.items(for: accepted, agentConversation: true)
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(RuntimeRun.agentTranscript([], pending: run.submission, sendingAt: nil).isEmpty)
+    }
 
     @Test func receiptsFollowProviderAcceptanceAndUseTheSharedBubbleLayout() throws {
         var first = turn()

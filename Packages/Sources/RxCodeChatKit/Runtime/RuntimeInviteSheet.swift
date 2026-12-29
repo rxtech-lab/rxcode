@@ -21,7 +21,9 @@ struct RuntimeInviteSheet: View {
     var body: some View {
         RuntimeInviteContent(
             machine: machine.name, phase: inviter.phase, approving: inviter.approving,
-            refresh: { attempt += 1 }, approve: { Task { await inviter.approve() } }, close: { dismiss() }
+            supportsAgentAccess: RuntimeDirectory.shared.statuses[machine.id]?.allows(.agentInvites) == true,
+            refresh: { attempt += 1 },
+            approve: { access in Task { await inviter.approve(manageAgents: access) } }, close: { dismiss() }
         )
         .interactiveDismissDisabled(inviter.approving)
         .task(id: attempt) { await inviter.run() }
@@ -34,8 +36,10 @@ struct RuntimeInviteContent: View {
     let machine: String
     let phase: RuntimeInviter.Phase
     var approving = false
+    var supportsAgentAccess = false
     var refresh: () -> Void = {}
-    var approve: () -> Void = {}
+    var approve: (Bool) -> Void = { _ in }
+    @State private var manageAgents = false
     var close: () -> Void = {}
 
     var body: some View {
@@ -48,6 +52,7 @@ struct RuntimeInviteContent: View {
         .padding(24)
         .frame(width: 480, height: 520)
         .disabled(approving)
+        .onChange(of: phase) { manageAgents = false }
         .overlay {
             if approving {
                 ProgressView("Pairing…").padding(20).glassEffect(.regular, in: .rect(cornerRadius: 20))
@@ -83,6 +88,12 @@ struct RuntimeInviteContent: View {
             Text("Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on \(machine).")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if supportsAgentAccess {
+                Toggle("Manage agents, skills and MCP", isOn: $manageAgents)
+                Text("Allow this device to edit agents, models, avatars and memory, schedule tasks and assign subagents. Only enable this for a trusted device.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .done:
             heading("Device paired", icon: "checkmark.circle.fill")
             Text("It connects to \(machine) directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions.")
@@ -111,7 +122,7 @@ struct RuntimeInviteContent: View {
             case .approve:
                 Button("Don’t Pair", role: .cancel, action: close).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Pair Device", action: approve).buttonStyle(.borderedProminent)
+                Button("Pair Device") { approve(supportsAgentAccess && manageAgents) }.buttonStyle(.borderedProminent)
             case .done:
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)

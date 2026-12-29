@@ -2,6 +2,7 @@ import AgentManagementUI
 import RxAgentManagement
 import RxCodeCore
 import RxCodeChatKit
+import RxCodeSync
 import SwiftUI
 
 struct FlowcyAgentView: View {
@@ -18,15 +19,15 @@ struct FlowcyAgentView: View {
 
     @Environment(FlowcyAgentState.self) private var agent
     @Environment(\.scenePhase) private var scenePhase
-    let macAgents: [MobileAssistantPicker.Item]
+    let macAgents: [AgentHubAgent]
     let remoteAgents: [RemoteAgentContact]
     let desktopName: String?
     let onSelectMac: (UUID) -> Void
     let onNewAgent: () -> Void
     let onOpen: (Destination) -> Void
 
-    private var matchingMacAgents: [MobileAssistantPicker.Item] {
-        macAgents.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+    private var matchingMacAgents: [AgentHubAgent] {
+        macAgents.filter { query.isEmpty || $0.profile.displayName.localizedStandardContains(query) }
     }
 
     private var matchingRemoteAgents: [RemoteAgentContact] {
@@ -180,10 +181,14 @@ struct FlowcyAgentView: View {
             if !matchingMacAgents.isEmpty || !matchingRemoteAgents.isEmpty || !contacts.isEmpty {
                 Section {
                     ForEach(matchingMacAgents) { item in
-                        MacAgentRow(item: item, desktopName: desktopName, onSelect: onSelectMac)
+                        AgentRow(host: .paired(item, desktopName)) { onSelectMac(item.id) }
                     }
                     ForEach(matchingRemoteAgents) { contact in
-                        RemoteAgentRow(contact: contact, onOpen: onOpen)
+                        AgentRow(host: .runtime(contact)) {
+                            MobileHaptics.buttonTap()
+                            onOpen(.remote(contact.id))
+                        }
+                        .accessibilityIdentifier("remote-agent-\(contact.id)")
                     }
                     ForEach(contacts) { contact in
                         HStack {
@@ -265,50 +270,45 @@ struct FlowcyAgentView: View {
         }
     }
 
-    struct RemoteAgentRow: View {
-        let contact: RemoteAgentContact
-        let onOpen: (Destination) -> Void
-
-        var body: some View {
-            Button {
-                MobileHaptics.buttonTap()
-                onOpen(.remote(contact.id))
-            } label: {
-                MobileAgentDirectoryRow(name: contact.name, origin: "Remote", subtitle: contact.subtitle) {
-                    RemoteAgentAvatar(contact: contact, size: 44)
-                } trailing: { EmptyView() } detail: { EmptyView() }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("remote-agent-\(contact.id)")
+    /// Only Mac sessions prefetch the paired history cache. Runtime contacts
+    /// load their own journal, even if a profile was copied from this Mac.
+    struct AgentRow: View {
+        enum Host {
+            case paired(AgentHubAgent, String?)
+            case runtime(RemoteAgentContact)
         }
-    }
 
-    /// Keep prefetched history local to the visible row. Only opening a chat
-    /// should install its messages, paging state and relay cursor in app state.
-    private struct MacAgentRow: View {
         @EnvironmentObject private var state: MobileAppState
-        let item: MobileAssistantPicker.Item
-        let desktopName: String?
-        let onSelect: (UUID) -> Void
+        let host: Host
+        let onSelect: () -> Void
         @State private var cached: (MobileAppState.AgentHistoryKey, MobileAgentHistory)?
 
         var body: some View {
-            let key = state.agentHistoryKey(for: item.id)
+            switch host {
+            case .paired(let agent, let desktop):
+                row(.init(agent: agent, state: state), origin: "Local", subtitle: desktop,
+                    key: state.agentHistoryKey(for: agent.id))
+            case .runtime(let contact):
+                row(.init(contact: contact, activity: .idle), origin: "Remote", subtitle: contact.subtitle, key: nil)
+            }
+        }
+
+        private func row(_ identity: MobileAgentIdentity, origin: LocalizedStringKey, subtitle: String?,
+                         key: MobileAppState.AgentHistoryKey?) -> some View {
             Button {
-                if let (key, history) = cached {
-                    state.restoreAgentHistory(history, for: key)
+                if let key, let cached, cached.0 == key {
+                    state.restoreAgentHistory(cached.1, for: key)
                 }
-                onSelect(item.id)
+                onSelect()
             } label: {
-                MobileAgentDirectoryRow(name: item.name, origin: "Local", subtitle: desktopName) {
-                    item.avatar(size: 44)
+                MobileAgentDirectoryRow(name: identity.profile.displayName, origin: origin, subtitle: subtitle) {
+                    identity.avatar.resized(to: 44).clipShape(Circle())
                 } trailing: { EmptyView() } detail: { EmptyView() }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.name)
-            .accessibilityValue(desktopName ?? "")
+            .accessibilityLabel(identity.profile.displayName)
+            .accessibilityValue(subtitle ?? "")
             .task(id: key) {
                 cached = nil
                 guard let key, let history = await state.agentHistoryCache.load(

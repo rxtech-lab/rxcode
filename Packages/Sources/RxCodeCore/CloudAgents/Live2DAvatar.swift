@@ -15,6 +15,12 @@ public struct Live2DAvatar: Codable, Sendable, Hashable {
     public static let layers = ["backHair", "body", "face", "eyeWhites", "irises", "lashes", "closedEyes",
                                 "brows", "mouth", "openMouth", "frontHair"]
 
+    /// Turns a layer identifier such as `frontHair` into `Front hair`.
+    public static func title(_ layer: String) -> String {
+        let words = layer.reduce(into: "") { $0 += $1.isUppercase ? " " + $1.lowercased() : String($1) }
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     public static var files: [String] {
         ["avatar.model3.json", "avatar.moc3"] + layers.map { "textures/\($0).png" }
             + AvatarDesign.presets.map { "motions/\($0).motion3.json" }

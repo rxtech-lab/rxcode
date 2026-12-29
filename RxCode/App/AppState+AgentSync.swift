@@ -104,6 +104,17 @@ extension AppState {
     func performPhoneAgentRequest(_ request: AgentRequestPayload) async throws -> AgentResultPayload {
         switch request.operation {
         case .manageApp:
+            if let proposal = request.runtimeApp {
+                guard request.appCommand == nil,
+                      let contact = RemoteAgents.contacts.first(where: { $0.appOwner == proposal.owner }),
+                      contact.canChat else {
+                    throw AgentHubError.sendFailed(String(localized: "Connect this Mac to the agent’s runtime to review its app."))
+                }
+                let app = try RuntimeAgentApp(proposal.definition)
+                guard let code = app.code else { throw AgentAppError.invalid }
+                try await agentApps.install(owner: contact.appOwner, title: app.title, spec: app.spec, code: code)
+                return AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)
+            }
             guard let command = request.appCommand else { throw AgentAppError.invalid }
             if case .review = command.action {
                 var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)

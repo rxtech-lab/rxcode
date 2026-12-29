@@ -117,6 +117,18 @@ struct Fixture {
     #expect(try await f.send(.invite(.confirm(token.id, code: code)), from: mac).error == nil)
     #expect(try await f.send(.status, from: phone).status?.permissions == RuntimePermission.invited)
 
+    let trusted = try #require(try await f.send(open, from: mac).invitation)
+    let trustedCode = try #require(try await f.send(
+        .join(invitation: trusted.id, proof: trusted.proof(for: stranger.id)), from: stranger).code)
+    let approve = RuntimeCommand.invite(.confirmWithAgents(trusted.id, code: trustedCode))
+    #expect(try await f.send(approve, from: phone).error != nil)
+    #expect(try await f.send(approve, from: viewer).error != nil)
+    #expect(try await f.send(approve, from: mac).error == nil)
+    let access = try #require(try await f.send(.status, from: stranger).status)
+    #expect(access.permissions == RuntimePermission.invited.union([.agents]))
+    #expect(access.allows(.manageAgents) && access.allows(.agentAutomation) && access.allows(.subagents))
+    #expect(!access.allows(.devices))
+
     // Closing the sheet frees the runtime for an invitation from the terminal.
     let last = try #require(try await f.send(open, from: mac).invitation)
     await #expect(throws: RuntimeFailure.self) { _ = try await f.runtime.invite(direct: nil, relay: relay) }

@@ -278,14 +278,17 @@ public struct RuntimePairing: View {
 public struct RuntimeDestinationPicker: View {
     let directory = RuntimeDirectory.shared
     let agent: AgentProfile?
+    let artwork: (@MainActor () async throws -> Data?)?
     let config: TaskAgentConfig?
     let project: Project?
     let task: ProjectTask?
     @State private var selected: ExecutionMachine?
     public init(
-        agent: AgentProfile? = nil, config: TaskAgentConfig? = nil, project: Project? = nil, task: ProjectTask? = nil
+        agent: AgentProfile? = nil, config: TaskAgentConfig? = nil, project: Project? = nil, task: ProjectTask? = nil,
+        artwork: (@MainActor () async throws -> Data?)? = nil
     ) {
         self.agent = agent
+        self.artwork = artwork
         self.config = config
         self.project = project
         self.task = task
@@ -306,7 +309,7 @@ public struct RuntimeDestinationPicker: View {
                 Label("Run on", systemImage: "desktopcomputer")
             }
             .sheet(item: $selected) { machine in
-                MachineView(initialMachine: machine, profile: agent, config: config, project: project, task: task)
+                MachineView(initialMachine: machine, profile: agent, artwork: artwork, config: config, project: project, task: task)
             }
         }
     }

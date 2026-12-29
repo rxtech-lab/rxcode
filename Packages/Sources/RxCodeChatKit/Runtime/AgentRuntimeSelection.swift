@@ -5,6 +5,7 @@ import SwiftUI
 
 extension RemoteAgentContact {
     public var machineID: String { machine.id }
+    public var agentID: UUID { agent.id }
 
     /// The editor shares appearance and behavior with a local agent. The runtime
     /// selection owns the host-specific client, model, and memory.
@@ -54,8 +55,13 @@ public final class AgentRuntimeSelection {
     var status: RuntimeStatus? { machineID.flatMap { directory.statuses[$0] } }
     public var isRemote: Bool { machineID != nil }
     public var isEditing: Bool { original != nil }
+    public func mailboxID(for profileID: UUID) -> UUID {
+        original?.mailboxID ?? profileID
+    }
     public var supportsProfile: Bool { status?.allows(.agentProfiles) == true }
     public var sharesAvatar: Bool { status?.allows(.agentAvatars) == true }
+    public var sharesArtwork: Bool { sharesAvatar && status?.allows(.agentArtwork) == true }
+    public var editedContact: RemoteAgentContact? { original }
     public var canDelete: Bool {
         guard let original, original.machine.id == machineID, directory.routes[original.machine.id] != nil,
               let status else { return false }
@@ -112,6 +118,10 @@ public final class AgentRuntimeSelection {
             agent.symbol = profile.symbol
             agent.colorHex = profile.colorHex
             agent.petLookId = profile.petLookId
+            if sharesArtwork, let original {
+                agent.avatarBaseline = RuntimeAvatarBaseline(look: original.agent.petLookId,
+                                                              revision: original.agent.avatarRevision)
+            }
             agent.tone = profile.tone.rawValue
             agent.personality = profile.personality
             agent.memory = memory.isEmpty ? nil : memory
@@ -119,13 +129,49 @@ public final class AgentRuntimeSelection {
         return agent
     }
 
-    public func save(_ profile: AgentProfile) async throws -> RemoteAgentContact {
+    // The model shortcut must preserve optional fields exactly, including a
+    // missing tone, and any changes made while the picker was open.
+    func modelDraft() throws -> RuntimeAgent {
+        guard let original, let machine, machine.id == original.machineID, canSave,
+              var latest = directory.agents[machine.id]?.first(where: { $0.id == original.agent.id }) else {
+            throw RuntimeFailure(issue ?? String(localized: "Reopen this agent to change its model.", bundle: .module))
+        }
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        latest.provider = provider
+        latest.model = trimmed.isEmpty ? nil : trimmed
+        if sharesArtwork {
+            latest.avatarBaseline = RuntimeAvatarBaseline(look: latest.petLookId, revision: latest.avatarRevision)
+        }
+        return latest
+    }
+
+    public func saveModel() async throws -> RemoteAgentContact {
+        guard let machine, machine.id == original?.machineID else { throw RuntimeFailure("Select an agent first.") }
+        try await directory.refreshAgents(machine)
+        try Task.checkCancellation()
+        let agent = try modelDraft()
+        return try await persist(.saveAgentProfile(agent, expectedMemory: agent.memory), agent: agent, on: machine)
+    }
+
+    public func save(_ profile: AgentProfile, artwork: Data? = nil) async throws -> RemoteAgentContact {
         let agent = draft(profile)
         guard canSave, !agent.name.isEmpty, let machine,
               original.map({ $0.machine.id == machine.id && $0.agent.id == agent.id }) ?? true else {
             throw RuntimeFailure(issue ?? String(localized: "Check the runtime, name and coding client.", bundle: .module))
         }
-        let command = RuntimeCommand.saveAgentProfile(agent, expectedMemory: original?.agent.memory)
+        let command: RuntimeCommand
+        if let artwork {
+            guard sharesArtwork, agent.petLookId != nil, RuntimeAvatarArtwork.accepts(artwork) else {
+                throw RuntimeFailure("The selected avatar cannot be saved on this runtime.")
+            }
+            command = .saveAgentWithArtwork(agent, expectedMemory: original?.agent.memory, png: artwork)
+        } else {
+            command = .saveAgentProfile(agent, expectedMemory: original?.agent.memory)
+        }
+        return try await persist(command, agent: agent, on: machine)
+    }
+
+    private func persist(_ command: RuntimeCommand, agent: RuntimeAgent, on machine: ExecutionMachine) async throws -> RemoteAgentContact {
         let reply = try await directory.request(command, on: machine)
         let saved = reply.agents?.first { $0.id == agent.id } ?? agent
         return RemoteAgentContact(machine: machine, agent: saved, status: directory.statuses[machine.id], isConnected: true)

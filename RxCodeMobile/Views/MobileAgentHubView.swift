@@ -46,16 +46,10 @@ struct MobileAssistantView: View {
     @State private var deleting: AgentHubAgent?
     @State private var status: String?
     @State private var error: String?
-    @State private var showingAgentActions = false
     @State private var showingPairedComputers = false
     /// Runs after the paired-computers sheet finishes dismissing, so the next
     /// presentation (paired workspace or pairing) isn't presented on top of it.
     @State private var afterComputerPickerDismiss: (() -> Void)?
-    /// Picked in the actions sheet; delivered once the sheet finishes dismissing.
-    @State private var pendingAgentAction: MobileAgentAction?
-    /// Delivered to the conversation view, which performs it.
-    @State private var agentAction: MobileAgentAction?
-
     private var selectedAgent: AgentHubAgent? {
         guard state.isPaired, let id = UUID(uuidString: selection) else { return nil }
         return state.agentHub.agent(id: id)
@@ -92,7 +86,7 @@ struct MobileAssistantView: View {
 
     private var directory: some View {
         FlowcyAgentView(
-            macAgents: state.isPaired ? state.agentHub.agents.map { .init(agent: $0, state: state) } : [],
+            macAgents: state.isPaired ? state.agentHub.agents : [],
             remoteAgents: RemoteAgents.contacts,
             desktopName: state.isPaired ? state.pairedDesktopName : nil,
             onSelectMac: { selection = $0.uuidString },
@@ -107,11 +101,9 @@ struct MobileAssistantView: View {
             if let agent = selectedAgent {
                 MobileAgentConversationView(source: .paired(.init(
                     agent: agent,
-                    action: $agentAction,
-                    onEdit: { editing = MobileAgentEditorDraft(profile: agent.profile, isNew: false) },
                     onDelete: { deleting = agent },
                     onBack: { selection = "" },
-                    onOpen: { showingAgentActions = true }
+                    onPairedComputers: { showingPairedComputers = true }
                 )))
                 .id(agent.id)
                 .id(state.pairedDesktopPubkey)
@@ -157,35 +149,6 @@ struct MobileAssistantView: View {
         }
         .task(id: state.pairedDesktopPubkey) {
             if state.isPaired { try? await state.sendAgentPayload(.agentRequest(.init(operation: .refresh))) }
-        }
-        // Presented from here, not from the conversation's toolbar: every
-        // streamed message re-renders the conversation and its toolbar, which
-        // kept rebuilding a toolbar menu so it couldn't be scrolled.
-        .sheet(isPresented: $showingAgentActions, onDismiss: {
-            if pendingAgentAction == .pairedComputers {
-                showingPairedComputers = true
-            } else {
-                agentAction = pendingAgentAction
-            }
-            pendingAgentAction = nil
-        }) {
-            if let agent = selectedAgent {
-                MobileAgentActionsSheet(
-                    agent: agent,
-                    allowsViewingScreen: state.agentHub.remoteAccess.allowsViewing,
-                    supportsLiveBrowser: state.agentHub.supportsLiveBrowser == true
-                        && state.agentHub.workspaceID != nil && agent.primarySessionId != nil,
-                    hasEvents: state.agentHub.hooks != nil,
-                    hasPhoneMessages: !agent.profile.phoneMessages.isEmpty,
-                    onAction: { action in
-                        pendingAgentAction = action
-                        showingAgentActions = false
-                    },
-                    onClose: { showingAgentActions = false }
-                )
-                .equatable()
-                .environmentObject(state)
-            }
         }
         .sheet(isPresented: $showingPairedComputers, onDismiss: {
             let action = afterComputerPickerDismiss

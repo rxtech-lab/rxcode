@@ -54,7 +54,7 @@ import RxMobileVoice
         return RuntimeRun(submission: submission)
     }
     try await capture(call, size: CGSize(width: 600, height: 620), name: "runtime-call",
-                      delay: .milliseconds(2400))
+                      delay: .milliseconds(2400), until: { turns.count == 2 })
     #expect(turns.count == 2)
 }
 #endif
@@ -158,7 +158,8 @@ import RxMobileVoice
     try await show("ssh-connected", result: "You can now run agents on this server.")
 }
 
-@MainActor private func capture(_ view: some View, size: CGSize, name: String, delay: Duration = .milliseconds(450)) async throws {
+@MainActor private func capture(_ view: some View, size: CGSize, name: String, delay: Duration = .milliseconds(450),
+                                until ready: () -> Bool = { true }) async throws {
     let host = NSHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
         view.frame(width: size.width, height: size.height)
     })
@@ -168,6 +169,9 @@ import RxMobileVoice
     window.orderFront(nil)
     defer { window.orderOut(nil) }
     try await Task.sleep(for: delay)
+    // A busy machine can need longer than the usual delay.
+    let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+    while !ready(), .now < deadline { try await Task.sleep(for: .milliseconds(50)) }
     let sheet = try #require(window.attachedSheet)
     #expect(sheet.frame.width <= size.width)
     if let path = ProcessInfo.processInfo.environment["RXCODE_RUNTIME_CAPTURE"] {

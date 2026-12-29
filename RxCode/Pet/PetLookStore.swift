@@ -94,6 +94,22 @@ final class PetLookStore {
 
     func mobileSprite(for id: String?) -> Data? { id.flatMap { spriteSheets[$0] } }
 
+    /// Only export the compact animation for a look explicitly selected or copied by the user.
+    func runtimeArtwork(for id: String?) async throws -> Data? {
+        guard let id, !isBuiltin(id), let look = looks.first(where: { $0.id == id }) else { return nil }
+        if let cached = spriteSheets[id] { return cached }
+        let character = look.character
+        let frames = await Task.detached(priority: .utility) {
+            PetLookThumbnail.frames(character, animated: true)
+        }.value
+        try Task.checkCancellation()
+        guard looks.contains(look), let frames,
+              let png = PetLookThumbnail.spritePNG(frames: frames, character: character) else {
+            throw IDEToolError.invalidArguments("Could not prepare this avatar for sharing.")
+        }
+        return png
+    }
+
     func thumbnail(for id: String?) -> Data? {
         guard let id, let look = looks.first(where: { $0.id == id }) else { return nil }
         if thumbnailRequests[id] == nil {

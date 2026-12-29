@@ -18,10 +18,12 @@ extension Runtime {
         case .poll(let id):
             try requireInvitation(id, from: device)
             reply.code = pending(id)
-        case .confirm(let id, let code):
+        case .confirm(let id, let code), .confirmWithAgents(let id, let code):
             if accepted == id { return reply }
             try requireInvitation(id, from: device)
-            try confirm(id, code: code, permissions: RuntimePermission.invited)
+            var permissions = RuntimePermission.invited
+            if case .confirmWithAgents = action { permissions.insert(.agents) }
+            try confirm(id, code: code, permissions: permissions)
         case .cancel(let id):
             if inviter == device, invitation?.id == id { closeInvitation() }
         }

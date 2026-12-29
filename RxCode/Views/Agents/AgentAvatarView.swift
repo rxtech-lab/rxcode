@@ -20,7 +20,9 @@ extension AgentActivity {
 
 @MainActor
 extension RemoteAgentContact {
-    var desktopAvatar: any AgentAvatar { profile.desktopAvatar(runtimeID: machineID) }
+    var desktopAvatar: any AgentAvatar {
+        artworkSource() ?? profile.desktopAvatar(runtimeID: machineID)
+    }
 }
 
 @MainActor

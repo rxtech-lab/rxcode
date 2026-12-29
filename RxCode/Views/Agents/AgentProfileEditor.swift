@@ -118,12 +118,20 @@ struct AgentProfileEditor: View {
     @State private var confirmingDelete = false
     @State private var saveError: String?
     @State private var avatarSession: PetLookCreationSession?
+    @State private var selectedLocalLook: String?
 
     private var isNew: Bool { !runtime.isEditing && state.agentProfile(id: profile.id) == nil }
     private var supportsProfile: Bool { !runtime.isRemote || runtime.supportsProfile }
     @State private var email: String?
     private var accountID: String? { state.isSignedIn ? state.rxUser?.id : nil }
     private var looks: [PetLook] { PetController.shared.looks.looks }
+    private var avatar: any AgentAvatar {
+        if let contact = runtime.editedContact, profile.petLookId == contact.profile.petLookId,
+           selectedLocalLook == nil, let source = contact.artworkSource() {
+            return source
+        }
+        return profile.desktopAvatar(runtimeID: runtime.machineID)
+    }
 
     private let commonPanes: [AgentSettingsPane] = [.profile, .models, .behavior]
     private var panes: [AgentSettingsPane] {
@@ -145,7 +153,7 @@ struct AgentProfileEditor: View {
             }
             switch selectedPane {
             case .profile:
-                AgentIdentitySection(name: $profile.name, avatar: profile.desktopAvatar(runtimeID: runtime.machineID),
+                AgentIdentitySection(name: $profile.name, avatar: avatar,
                                      tint: Color(hex: profile.colorHex), previewsMotion: supportsProfile, email: email)
                 if supportsProfile { appearanceSettings }
             case .models:
@@ -260,9 +268,9 @@ struct AgentProfileEditor: View {
         } message: { Text(saveError ?? "") }
         .task(id: accountID) {
             email = nil
-            guard !isNew, !runtime.isRemote, let accountID else { return }
+            guard !isNew, let accountID else { return }
             let api = state.makeCloudAPI(accountID: accountID)
-            let info = try? await api.localMailbox(agentID: profile.id)
+            let info = try? await api.localMailbox(agentID: runtime.mailboxID(for: profile.id))
             if !Task.isCancelled { email = info?.mailbox?.address }
         }
         .sheet(item: $avatarSession) { session in
@@ -278,7 +286,11 @@ struct AgentProfileEditor: View {
             return
         }
         perform(String(localized: "Saving agent…")) {
-            let contact = try await runtime.save(profile)
+            var artwork: Data?
+            if runtime.sharesArtwork, let selectedLocalLook, selectedLocalLook == profile.petLookId {
+                artwork = try await PetController.shared.looks.runtimeArtwork(for: selectedLocalLook)
+            }
+            let contact = try await runtime.save(profile, artwork: artwork)
             onRemoteCreated?(contact)
         }
     }
@@ -296,6 +308,7 @@ struct AgentProfileEditor: View {
 
     private func saveLook(_ look: PetLook) throws {
         try PetController.shared.looks.save(look, selectForDesktop: false)
+        selectedLocalLook = look.id
         profile.petLookId = look.id
     }
 
@@ -310,6 +323,7 @@ struct AgentProfileEditor: View {
                         )
                         .frame(width: 52, height: 52)
                     } action: {
+                        selectedLocalLook = look.id
                         profile.petLookId = look.id
                     }
                 }
@@ -371,6 +385,12 @@ struct AgentProfileEditor: View {
         } footer: {
             if runtime.isRemote && !runtime.sharesAvatar {
                 Text("This runtime saves the avatar choice on this Mac only.")
+            } else if runtime.sharesArtwork, let id = profile.petLookId, !PetLook.builtins.contains(where: { $0.id == id }) {
+                if selectedLocalLook == id {
+                    Text("Saving shares a compact animation with the runtime. The original artwork stays on this Mac.")
+                } else if runtime.editedContact?.artworkSource() == nil && looks.contains(where: { $0.id == id }) {
+                    Text("Select this look again and save to share its animation with your other devices.")
+                }
             } else if runtime.isRemote, let id = profile.petLookId, !PetLook.builtins.contains(where: { $0.id == id }) {
                 Text("Other devices show the symbol unless they have this custom look installed.")
             }

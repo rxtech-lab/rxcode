@@ -1,6 +1,5 @@
 import AgentManagementUI
 import RxAgentManagement
-import QuickLook
 import RxCodeCore
 import RxCodeChatKit
 import SwiftUI
@@ -38,7 +37,7 @@ struct FlowcyCloudChatView: View {
     @State private var replyQuote: String?
     @State private var replyToMessageID: String?
     @State private var action = FlowcyCloudAction()
-    @State private var previewedFile: URL?
+    @State private var previewedFile = MobileAgentFilePreview()
     @State private var tapbackError: String?
 
     private var connection: FlowcyCloudConnection {
@@ -255,7 +254,7 @@ struct FlowcyCloudChatView: View {
             draft = MobileAgentAttachmentDraft()
             replyQuote = nil
             replyToMessageID = nil
-            previewedFile = nil
+            previewedFile = .init()
             confirmingDiscard = false
             confirmingClear = false
             renamingGroup = false
@@ -275,7 +274,7 @@ struct FlowcyCloudChatView: View {
         } message: {
             Text(tapbackError ?? "")
         }
-        .quickLookPreview($previewedFile)
+        .mobileAgentFilePreview($previewedFile)
         .mobileAttachmentFeedback(draft)
         .flowcyCloudFeedback(action)
     }
@@ -306,7 +305,12 @@ struct FlowcyCloudChatView: View {
         .environment(\.openAgentAttachment, { info in
             guard let attachment = projection.attachmentByPath[info.path] else { return }
             MobileHaptics.buttonTap()
-            previewedFile = try await agent.downloadCloudAttachment(attachment)
+            let session = agent.cloudSession
+            let url = try await agent.downloadCloudAttachment(attachment)
+            let preview = try await MobileAgentFilePreview.open(url, filename: attachment.filename,
+                                                                contentType: attachment.contentType)
+            guard agent.cloudSession == session, !Task.isCancelled else { return }
+            previewedFile = preview
             MobileHaptics.connected()
         })
         .agentMessageDeletion(conversationID: conversation.id, wholeMessages: true, enabled: connection != .revoked) { deletion in
@@ -329,7 +333,7 @@ struct FlowcyCloudChatView: View {
                 },
                 onOpenSingle: { url in
                     MobileHaptics.buttonTap()
-                    previewedFile = url
+                    previewedFile = .init(quickLook: url)
                 }
             )
         } else {

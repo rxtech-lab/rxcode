@@ -720,7 +720,43 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
             CloudAgentSetupView(agent: agent, api: api, onUpdated: {}).environment(state)
         }
         let reviewAPI = CloudAgentClient(baseURL: URL(string: "https://review-fixture.example")!, session: session) { _ in "fixture" }
+        let character = try XCTUnwrap(PetSpriteCache.shared.atlas(for: look.character)?.frames.first?.first)
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 768, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        canvas.setFillColor(CGColor(gray: 0.93, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 0, width: 768, height: 1024))
+        let height = 600 * CGFloat(character.height) / CGFloat(character.width)
+        canvas.draw(character, in: CGRect(x: 84, y: (1024 - height) / 2, width: 600, height: height))
+        let opaque = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(canvas.makeImage())).representation(using: .png, properties: [:]))
+        let design = AvatarDesign(id: "front", image: try AvatarDesign.preview(AvatarDesign.cutout(opaque)),
+                                  prompt: "A friendly companion with a round face", poses: AvatarDesign.presets, format: "live2d")
+        let kinds: [AvatarBuildActivity.Kind] = [.design, .approval, .inspection, .layers, .assembly, .motions]
+        var reviewing = AvatarBuildActivity(kinds)
+        reviewing.start(.design, at: .now.addingTimeInterval(-48))
+        reviewing.await(.approval)
+        var drawing = reviewing
+        drawing.start(.inspection, at: .now.addingTimeInterval(-9))
+        drawing.update(.init(stage: .drawing("irises"), saved: ["backHair", "body", "face", "eyeWhites"]))
+        var failed = drawing
+        failed.fail("The irises pixels are misplaced or oversized. Keep the approved scale and registration.")
+        let building = PetLookCreationSession(design: design, activity: drawing)
+        building.isRunning = true
+        building.status = "Drawing irises · 4/11 saved"
+        let stuck = PetLookCreationSession(design: design, activity: failed)
+        stuck.error = "The irises pixels are misplaced or oversized. Keep the approved scale and registration."
+        func local(_ session: PetLookCreationSession) -> AnyView {
+            AnyView(AgentAvatarStudio(local: profile, session: session, save: { _ in }))
+        }
+        // The approve button lives in the sheet's bottom bar, outside the hosted content view.
+        try await checkAgentSheet("Local Avatar Review Sheet", minimumSize: NSSize(width: 880, height: 600)) {
+            local(PetLookCreationSession(design: design, activity: reviewing)).environment(state)
+        }
         let views = [
+            ("Local Avatar Review", local(PetLookCreationSession(design: design, activity: reviewing))),
+            ("Local Avatar Building", local(building)),
+            ("Local Avatar Failed", local(stuck)),
+            ("Local Avatar Activity", AnyView(AvatarBuildTracker(session: stuck).frame(width: 380))),
             ("Review Avatar Design", AnyView(AgentAvatarStudio(cloud: agent, api: reviewAPI, onUpdated: {}))),
             ("Cloud Avatar Studio", AnyView(AgentAvatarStudio(cloud: agent, api: api, onUpdated: {}))),
             ("Local Avatar Studio", AnyView(AgentAvatarStudio(local: profile, session: PetLookCreationSession(base: look), save: { _ in })))

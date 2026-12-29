@@ -22,8 +22,8 @@ enum AgentPage: String, CaseIterable, Identifiable {
         case .subagents: "Subagents"
         case .memory: "Memory"
         case .schedules: "Schedules"
-        case .hooks: "Hooks"
-        case .history: "Run History"
+        case .hooks: "Events"
+        case .history: "Activity"
         }
     }
     var symbol: String {
@@ -31,7 +31,7 @@ enum AgentPage: String, CaseIterable, Identifiable {
         case .subagents: "person.2"
         case .memory: "brain"
         case .schedules: "calendar"
-        case .hooks: "bolt"
+        case .hooks: "bell"
         case .history: "clock"
         }
     }
@@ -121,7 +121,7 @@ struct RuntimeAgentPage: View {
                                          folders: folders, summaries: conversations, title: page.title, directory: directory, request: request)
                 } else if rules.isEmpty {
                     ContentUnavailableView {
-                        Label(page == .hooks ? "No hooks" : "No scheduled tasks", systemImage: page.symbol)
+                        Label(page == .hooks ? "No Events Yet" : "No scheduled tasks", systemImage: page.symbol)
                     } description: {
                         Text(page == .hooks ? "Run a follow-up when this agent finishes work." :
                                 "Start a task on Linux even when your devices are offline.")
@@ -230,7 +230,7 @@ struct RuntimeAgentPage: View {
     }
 
     private var add: some View {
-        Button(page == .hooks ? "New Hook" : "New Task", systemImage: "plus") {
+        Button(page == .hooks ? "New Event" : "New Task", systemImage: "plus") {
             editing = AgentAutomation(agent: agent.id, trigger: page == .hooks ? .completed : .once,
                                       prompt: "", nextFire: Date.now.addingTimeInterval(3600))
         }
@@ -284,7 +284,7 @@ struct RuntimeRuleEditor: View {
     private var schedule: Bool { rule.trigger.isSchedule }
     private var title: LocalizedStringKey {
         if schedule { return creating ? "New Task" : "Edit Task" }
-        return creating ? "New Hook" : "Edit Hook"
+        return creating ? "New Event" : "Edit Event"
     }
 
     var body: some View {
@@ -316,13 +316,13 @@ struct RuntimeRuleEditor: View {
                     }
                 } footer: {
                     Text(schedule ? "Missed runs are combined into one when Linux comes back online." :
-                        "Only this agent’s runs in the selected workspace trigger the hook. Hook runs do not trigger other hooks.")
+                        "Only this agent’s runs in the selected workspace trigger a follow-up. Follow-ups cannot trigger other events.")
                 }
                 Section("Instructions") {
                     TextField("What should the agent do?", text: $rule.prompt, axis: .vertical).lineLimit(4...10)
                 }
                 if !creating {
-                    Button(schedule ? "Delete Task…" : "Delete Hook…", role: .destructive) { deleting = true }
+                    Button(schedule ? "Delete Task…" : "Delete Event…", role: .destructive) { deleting = true }
                 }
             }
             .formStyle(.grouped)
@@ -334,7 +334,7 @@ struct RuntimeRuleEditor: View {
                         .disabled(rule.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .confirmationDialog(schedule ? "Delete task?" : "Delete hook?", isPresented: $deleting,
+            .confirmationDialog(schedule ? "Delete task?" : "Delete event?", isPresented: $deleting,
                                 titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { save(true) }
             }

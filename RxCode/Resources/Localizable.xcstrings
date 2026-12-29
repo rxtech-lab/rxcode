@@ -1716,9 +1716,6 @@
     "%lld of 1 rule complete" : {
 
     },
-    "%lld of 11 layers saved" : {
-
-    },
     "%lld open comments" : {
       "localizations" : {
         "en" : {
@@ -2883,9 +2880,6 @@
 
     },
     "Active Voice Engine" : {
-
-    },
-    "Activity" : {
 
     },
     "Add" : {
@@ -4133,6 +4127,12 @@
 
     },
     "Agent histories width" : {
+
+    },
+    "Agent Log" : {
+
+    },
+    "Agent Log…" : {
 
     },
     "Agent Media Tools" : {
@@ -6391,6 +6391,9 @@
         }
       }
     },
+    "Both eyes open, mouth closed" : {
+
+    },
     "Branch" : {
       "localizations" : {
         "ko" : {
@@ -6707,6 +6710,9 @@
       }
     },
     "Build and test native Swift service extensions from a project chat." : {
+
+    },
+    "Build progress" : {
 
     },
     "Build runs `xcodebuild build`. Run builds, then launches the produced .app (macOS) or installs + launches on the selected simulator. Pick the destination from the Run toolbar." : {
@@ -7230,6 +7236,9 @@
           }
         }
       }
+    },
+    "Check the portrait, then approve it or edit the design." : {
+
     },
     "Check the scheme and container path." : {
       "localizations" : {
@@ -9454,6 +9463,9 @@
           }
         }
       }
+    },
+    "Connect this Mac to the agent’s runtime to review its app." : {
+
     },
     "Connect to" : {
 
@@ -13466,6 +13478,9 @@
         }
       }
     },
+    "Drawing" : {
+
+    },
     "Drawing screen %lld of %lld" : {
       "localizations" : {
         "ko" : {
@@ -13772,6 +13787,9 @@
       }
     },
     "Edit connection…" : {
+
+    },
+    "Edit Design" : {
 
     },
     "Edit File" : {
@@ -15799,6 +15817,9 @@
     "Flowcy Cloud" : {
 
     },
+    "Flowcy Cloud separates the face, hair and body, then builds the model with eight motions." : {
+
+    },
     "Flowcy Default" : {
 
     },
@@ -16204,6 +16225,12 @@
       }
     },
     "From subagent “%@”" : {
+
+    },
+    "Front View" : {
+
+    },
+    "Full silhouette with clear margins" : {
 
     },
     "func checkShowMenu(context: Context) async throws -> Bool" : {
@@ -17608,6 +17635,9 @@
           }
         }
       }
+    },
+    "In Progress" : {
+
     },
     "In the cloud. Open it in a folder on this Mac to see and run its tasks." : {
       "extractionState" : "stale",
@@ -19407,13 +19437,13 @@
         }
       }
     },
-    "Live Generation" : {
-
-    },
     "Live preview" : {
 
     },
     "Live usage" : {
+
+    },
+    "Live2D Build" : {
 
     },
     "llama.cpp %@" : {
@@ -26497,6 +26527,9 @@
     "Preview %lld" : {
 
     },
+    "Preview a front view to follow each step here." : {
+
+    },
     "Preview a Window…" : {
 
     },
@@ -30700,6 +30733,9 @@
     "Saving rewrites the policy without YAML comments." : {
 
     },
+    "Saving shares a compact animation with the runtime. The original artwork stays on this Mac." : {
+
+    },
     "Saving Web design version…" : {
 
     },
@@ -31875,6 +31911,9 @@
 
     },
     "Select the temporary files and folders you want to permanently delete." : {
+
+    },
+    "Select this look again and save to share its animation with your other devices." : {
 
     },
     "Selected" : {
@@ -40329,6 +40368,9 @@
           }
         }
       }
+    },
+    "Your agent reviews the artwork and directs the image model to repair layers. Your chosen providers may process images remotely." : {
+
     },
     "Your chats are kept" : {
 

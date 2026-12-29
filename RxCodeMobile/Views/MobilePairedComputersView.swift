@@ -9,6 +9,7 @@ struct MobilePairedComputersView: View {
     @Environment(\.dismiss) private var dismiss
     var onSelect: ((PairedDesktop) async -> Void)?
     var onPair: (() -> Void)?
+    var embedded = false
     var runtimes: () -> [RemoteAgents.Machine] = { RemoteAgents.machines }
 
     @State private var selectedRuntime: RemoteAgents.Machine?
@@ -20,7 +21,7 @@ struct MobilePairedComputersView: View {
 
     var body: some View {
         let machines = runtimes()
-        NavigationStack {
+        AgentPageNavigation(embedded: embedded) {
             List {
                 ForEach(state.pairedDesktops) { desktop in
                     macRow(desktop)
@@ -61,8 +62,10 @@ struct MobilePairedComputersView: View {
             .navigationTitle("Paired Runtimes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { MobileHaptics.buttonTap(); dismiss() }
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { MobileHaptics.buttonTap(); dismiss() }
+                    }
                 }
             }
         }

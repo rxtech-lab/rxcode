@@ -1,4 +1,5 @@
 import RuntimeProtocol
+import RxAgentManagement
 import RxCodeCore
 import SwiftUI
 
@@ -60,6 +61,20 @@ public struct RemoteAgentChatActions {
     public let memory: (() -> Void)?
     public let schedules: (() -> Void)?
     public let hooks: (() -> Void)?
+    let makePage: @MainActor (AgentPage) -> RuntimeAgentPage?
+
+    /// Hosts with their own navigation stack can push a page using the chat's runtime connection.
+    @MainActor public func destination(_ feature: AgentCapacity) -> (some View)? {
+        let page: AgentPage? = switch feature {
+        case .activity: .history
+        case .subagents: .subagents
+        case .memory: .memory
+        case .schedules: .schedules
+        case .events: .hooks
+        default: nil
+        }
+        return page.flatMap { makePage($0) }
+    }
 }
 
 private extension RuntimeSubmission {

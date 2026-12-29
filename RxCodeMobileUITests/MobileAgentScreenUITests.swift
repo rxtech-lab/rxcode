@@ -205,7 +205,8 @@ final class MobileAgentScreenUITests: XCTestCase {
         send(first, 10, title: "Delayed page")
         send(second, 2, title: "Fresh page")
         XCTAssertTrue(app.images["Fresh page"].waitForExistence(timeout: 5))
-        app.buttons["Close"].firstMatch.tap()
+        app.navigationBars["Live Browser"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.collectionViews["agent-actions-list"].waitForExistence(timeout: 5))
         waitUntil { server.receivedBrowserRequests.contains { $0.subscription == second && $0.action == .stop } }
         XCTAssertFalse(server.receivedBrowserRequests.contains { $0.action == .acknowledge(10) })
         XCTAssertTrue(server.receivedScreenRequests.isEmpty)

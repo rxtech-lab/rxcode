@@ -127,7 +127,9 @@ final class FlowcyProductionUITests: XCTestCase {
         let avatarPicker = app.descendants(matching: .any)["agent-avatar-picker"].firstMatch
         XCTAssertTrue(avatarPicker.waitForExistence(timeout: 5))
         XCTAssertEqual(avatarPicker.value as? String, "Studio Draft")
-        app.buttons["Cancel"].firstMatch.tap()
+        app.navigationBars["Edit Agent"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.collectionViews["agent-actions-list"].waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
         picker.tap()
         app.buttons["cloud-agent-nova"].tap()
         let cloud = app.textViews["flowcy-agent-composer"]
@@ -394,6 +396,12 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit Agent"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["agent-editor-name"].value as? String, "Nova")
         capture("Cloud Agent Editor")
+        let editor = app.navigationBars["Edit Agent"]
+        XCTAssertFalse(editor.buttons["Cancel"].exists)
+        editor.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let address = app.descendants(matching: .any)["agent-editor-email"].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertEqual(address.value as? String, "nova@assistant.rxlab.app")

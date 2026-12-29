@@ -46,10 +46,6 @@ struct MobileAssistantView: View {
     @State private var deleting: AgentHubAgent?
     @State private var status: String?
     @State private var error: String?
-    @State private var showingPairedComputers = false
-    /// Runs after the paired-computers sheet finishes dismissing, so the next
-    /// presentation (paired workspace or pairing) isn't presented on top of it.
-    @State private var afterComputerPickerDismiss: (() -> Void)?
     private var selectedAgent: AgentHubAgent? {
         guard state.isPaired, let id = UUID(uuidString: selection) else { return nil }
         return state.agentHub.agent(id: id)
@@ -103,7 +99,7 @@ struct MobileAssistantView: View {
                     agent: agent,
                     onDelete: { deleting = agent },
                     onBack: { selection = "" },
-                    onPairedComputers: { showingPairedComputers = true }
+                    onPair: onPair, onOpenRemote: onOpenRemote
                 )))
                 .id(agent.id)
                 .id(state.pairedDesktopPubkey)
@@ -149,21 +145,6 @@ struct MobileAssistantView: View {
         }
         .task(id: state.pairedDesktopPubkey) {
             if state.isPaired { try? await state.sendAgentPayload(.agentRequest(.init(operation: .refresh))) }
-        }
-        .sheet(isPresented: $showingPairedComputers, onDismiss: {
-            let action = afterComputerPickerDismiss
-            afterComputerPickerDismiss = nil
-            action?()
-        }) {
-            MobilePairedComputersView(onSelect: { desktop in
-                await state.switchPairedDesktop(desktop)
-                afterComputerPickerDismiss = onOpenRemote
-                showingPairedComputers = false
-            }, onPair: {
-                afterComputerPickerDismiss = onPair
-                showingPairedComputers = false
-            })
-            .mobileSheetPresentation()
         }
         .sheet(item: $editing, onDismiss: {
             guard let createdAgent else { return }

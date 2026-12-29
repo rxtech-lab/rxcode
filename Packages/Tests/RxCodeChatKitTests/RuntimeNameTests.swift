@@ -31,8 +31,30 @@ import Testing
 }
 
 #if os(macOS)
+import RxCodeCore
 import SwiftUI
 import RxMobileVoice
+import ViewInspector
+
+@MainActor @Test func runtimeDeviceAccessViews() async throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+    let local = String(repeating: "bc670a29f8145da2", count: 4)
+    let peer = String(repeating: "1d2c9ae807ab3625", count: 4)
+    let content = RuntimeAccessContent(machine: machine, local: local,
+        devices: [local: Set(RuntimePermission.allCases), peer: RuntimePermission.invited], invite: {})
+    let links = try content.inspect().findAll(ViewType.NavigationLink.self)
+    #expect(links.count == 1)
+    let link = try #require(links.first)
+    #expect(try link.labelView().find(text: "1d2c 9ae8 07ab 3625").string() == "1d2c 9ae8 07ab 3625")
+    let single = RuntimeAccessContent(machine: machine, local: local, devices: [local: [.devices]])
+    #expect(try single.inspect().findAll(ViewType.NavigationLink.self).isEmpty)
+    let page = NavigationStack(path: .constant([MachinePage.devices])) {
+        Color.clear.navigationTitle("Runtime")
+            .navigationDestination(for: MachinePage.self) { _ in content.navigationTitle("Device Access") }
+    }
+    .tint(ThemeColors.claude.accent)
+    try await capture(page, size: CGSize(width: 560, height: 580), name: "device-access")
+}
 
 #if DEBUG
 @MainActor @Test func runtimeVoiceTurn() async throws {

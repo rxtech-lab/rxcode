@@ -285,7 +285,8 @@ struct FlowcyRemoteToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if let actions, !compactOnly || actions.showInSidebar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileActionMenu {
+                // Dispatch the selection directly so SwiftUI coordinates menu dismissal with the workspace cover.
+                Menu {
                     Button("Pair Runtime", systemImage: "plus") {
                         MobileHaptics.buttonTap()
                         actions.connect()
@@ -298,6 +299,10 @@ struct FlowcyRemoteToolbar: ToolbarContent {
                     ForEach(state.pairedDesktops) { desktop in
                         Button(desktop.displayName, systemImage: "desktopcomputer") {
                             MobileHaptics.buttonTap()
+                            if state.activePairedDesktop?.id == desktop.id {
+                                actions.open()
+                                return
+                            }
                             Task {
                                 await state.switchPairedDesktop(desktop)
                                 actions.open()
@@ -312,6 +317,7 @@ struct FlowcyRemoteToolbar: ToolbarContent {
                         .accessibilityIdentifier("select-paired-runtime-\(machine.id)")
                     }
                 } label: { Label("Remote Workspace", systemImage: "desktopcomputer") }
+                .menuOrder(.fixed)
                 .stableMenu(for: state.pairedDesktops.map(\.id), state.pairedDesktops.map(\.displayName),
                             RemoteAgents.machines.map(\.id), RemoteAgents.machines.map(\.name))
                 .accessibilityIdentifier("flowcy-remote-menu")

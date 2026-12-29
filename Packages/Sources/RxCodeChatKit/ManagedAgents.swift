@@ -3,6 +3,22 @@ import RxAgentManagement
 import RxCodeCore
 import SwiftUI
 
+/// Agent pages can be pushed in the actions sheet or presented on their own.
+public struct AgentPageNavigation<Content: View>: View {
+    private let embedded: Bool
+    private let content: Content
+
+    public init(embedded: Bool, @ViewBuilder content: () -> Content) {
+        self.embedded = embedded
+        self.content = content()
+    }
+
+    public var body: some View {
+        if embedded { content }
+        else { NavigationStack { content } }
+    }
+}
+
 public extension CloudAgentContact {
     var setupSkipKey: String { "cloudSetup.skipped.\(userId ?? "").\(id)" }
 

@@ -140,6 +140,13 @@ extension RemoteRuntimeChatTests {
         XCTAssertEqual(folder.threads.first?.status, .awaitingPermission)
         let state = WindowState()
         state.selectedProject = project
+        let activity = app.sidebarRuns(in: state)
+        XCTAssertEqual(activity.map(\.status), [.needsApproval, .running])
+        XCTAssertEqual(activity.map(\.title), ["Check the release build", "Review the patch"])
+        XCTAssertTrue(activity.allSatisfy(\.isRemote))
+        XCTAssertEqual(activity.first?.runtime?.workspace, remote.id)
+        XCTAssertEqual(activity.first?.runtime?.conversation, phone.id)
+        XCTAssertEqual(activity.last?.runtime?.workspace, linked.id)
         let sidebar = ProjectTreeView().frame(width: 294, height: 580)
             .background(ClaudeTheme.sidebarBackground).environment(app).environment(state).environment(RepositoryStatus())
         let chat = RuntimeSidebarChat(destination: .init(session: host.session, workspace: remote.id,

@@ -58,8 +58,10 @@ struct ProjectTreeView: View {
 
             ClaudeThemeDivider()
 
+            // Keep live runs visible while scrolling through project history.
+            SidebarActivitySection(runtimeProjects: remote) { runtimeChat = $0 }
+
             if appState.projects.isEmpty && remote.isEmpty {
-                SidebarActivitySection()
                 emptyState
             } else {
                 projectList(remote: remote)
@@ -240,8 +242,6 @@ struct ProjectTreeView: View {
         let linked = Dictionary(grouping: remote, by: \.workspace.id)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                SidebarActivitySection()
-
                 if !local.isEmpty {
                     header
                         .padding(.horizontal, 16)

@@ -425,6 +425,19 @@
         }
       }
     },
+    "%lld of %lld permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld permissions"
+          }
+        }
+      }
+    },
+    "%lld paired devices" : {
+
+    },
     "%lld Selected" : {
 
     },
@@ -591,6 +604,9 @@
 
     },
     "1 file changed" : {
+
+    },
+    "1 paired device" : {
 
     },
     "1 tool call" : {
@@ -1267,6 +1283,9 @@
 
     },
     "Allow this agent to send email, update tasks and manage GitHub work using your Flowcy account." : {
+
+    },
+    "Allow this device to edit agents, models, avatars and memory, schedule tasks and assign subagents. Only enable this for a trusted device." : {
 
     },
     "Allow this MCP App tool call?" : {
@@ -2536,6 +2555,12 @@
     "Copy Email Address" : {
 
     },
+    "Copy full device ID" : {
+
+    },
+    "Copy Full Device ID" : {
+
+    },
     "Copy image" : {
 
     },
@@ -3178,6 +3203,12 @@
     "Device Access" : {
 
     },
+    "Device ID copied" : {
+
+    },
+    "Device ID starting with %@" : {
+
+    },
     "Device paired" : {
 
     },
@@ -3603,6 +3634,9 @@
           }
         }
       }
+    },
+    "Edit permissions or revoke access" : {
+
     },
     "Edit Prompt" : {
 
@@ -4173,6 +4207,9 @@
 
     },
     "From the Model Card" : {
+
+    },
+    "Full access" : {
 
     },
     "Full silhouette with clear margins" : {
@@ -5149,6 +5186,9 @@
     "Loading catalog…" : {
 
     },
+    "Loading devices…" : {
+
+    },
     "Loading events…" : {
 
     },
@@ -5333,6 +5373,9 @@
           }
         }
       }
+    },
+    "Manage agents, skills and MCP" : {
+
     },
     "Manage background tasks" : {
       "localizations" : {
@@ -5972,6 +6015,9 @@
     "No Parameters" : {
 
     },
+    "No permissions" : {
+
+    },
     "No preview available. Save the original file to open it in another app." : {
 
     },
@@ -6336,6 +6382,9 @@
         }
       }
     },
+    "Other Devices" : {
+
+    },
     "Outcome unknown" : {
 
     },
@@ -6389,6 +6438,9 @@
     "Pair Device" : {
 
     },
+    "Pair Device…" : {
+
+    },
     "Pair Existing Runtime" : {
 
     },
@@ -6402,9 +6454,6 @@
 
     },
     "Paired Mac" : {
-
-    },
-    "Paired with %@" : {
 
     },
     "Pairing failed" : {
@@ -7929,6 +7978,9 @@
     "Seen %@" : {
 
     },
+    "Select a device to change its permissions or revoke access." : {
+
+    },
     "Select an account for new conversations. Existing conversations keep their original account." : {
 
     },
@@ -9171,7 +9223,7 @@
     "This connection is shared by every agent you’ve granted access to. Re-enter any required credentials." : {
 
     },
-    "This device" : {
+    "This Device" : {
 
     },
     "This device loses access. Projects and conversations stay on the server." : {

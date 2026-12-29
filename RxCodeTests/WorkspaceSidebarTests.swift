@@ -81,11 +81,66 @@ final class WorkspaceSidebarTests: XCTestCase {
         app.sessionActivity["beacon"] = .init(hasUncheckedCompletion: true)
         app.sessionActivity["check"] = .init(isStreaming: true)
         let updated = app.sidebarRuns(in: window)
-        XCTAssertEqual(updated.map(\.id), ["atlas", "old", "beacon", "check"])
-        XCTAssertEqual(updated.map(\.status), [.running, .completedUnread, .completedUnread, .verifying])
+        XCTAssertEqual(updated.map(\.id), ["atlas", "check", "old", "beacon"])
+        XCTAssertEqual(updated.map(\.status), [.running, .verifying, .completedUnread, .completedUnread])
         XCTAssertEqual(updated.first { $0.id == "check" }?.title, "Fix indexing")
         app.sessionActivity.removeAll()
         XCTAssertTrue(app.sidebarRuns(in: window).isEmpty)
+    }
+
+    func testActiveNowShowsNewRunsAboveProjectHistoryAndUnreadCompletions() async throws {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let window = WindowState()
+        let project = Project(name: "RxCode", path: "")
+        let thread = ChatSession(id: "current", projectId: project.id, title: "Review sidebar changes")
+        app.projects = [project]
+        window.selectedProject = project
+        window.currentSessionId = thread.id
+        window.generalRoute = nil
+        app.allSessionSummaries = [thread.summary]
+        let sidebar = ProjectTreeView().frame(width: 290, height: 600)
+            .background(ClaudeTheme.sidebarBackground)
+            .environment(app).environment(window).environment(RepositoryStatus())
+        let host = NSHostingView(rootView: sidebar)
+        let panel = NSWindow(contentRect: CGRect(x: -10000, y: -10000, width: 290, height: 600),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.contentView = host
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        func hasPinnedRun() -> Bool {
+            host.layoutSubtreeIfNeeded()
+            // A button inside the project scroll area can disappear as history scrolls.
+            return (host.accessibilityChildren() ?? []).contains {
+                ($0 as AnyObject).accessibilityIdentifier?() == "sidebar-run-current"
+            }
+        }
+        XCTAssertFalse(hasPinnedRun())
+        app.todoProgressBySession[thread.id] = .init(done: 1, total: 3, inProgress: true)
+        app.updateState(thread.id) { $0.isStreaming = true }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !hasPinnedRun() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(hasPinnedRun())
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "macOS Active Sidebar"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        for id in ["A", "B", "C"] {
+            app.allSessionSummaries.append(ChatSession(id: id, projectId: project.id, title: id).summary)
+            app.updateState(id) { $0.hasUncheckedCompletion = true }
+        }
+        XCTAssertEqual(app.sidebarRuns(in: window).first?.id, thread.id)
+        app.updateState(thread.id) { $0.isStreaming = false }
+        XCTAssertFalse(hasPinnedRun())
     }
 
     func testActiveNowExcludesAgentHubThreads() {

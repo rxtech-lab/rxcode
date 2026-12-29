@@ -104,8 +104,10 @@ final class RuntimeVisualTests: XCTestCase {
         XCTAssertTrue(contact.supportsLiveBrowser)
         XCTAssertFalse(RemoteAgentContact(machine: machine, agent: agent, status: agentHost, isConnected: false).supportsLiveBrowser)
         try await capture("Runtime Live Browser", view: Color.clear.sheet(isPresented: .constant(true)) {
-            MobileRuntimeLiveBrowser(contact: contact, runID: nil)
-                .environment(\.scenePhase, .active)
+            NavigationStack {
+                MobileRuntimeLiveBrowser(contact: contact, runID: nil)
+                    .environment(\.scenePhase, .active)
+            }
         })
 
         let format = UIGraphicsImageRendererFormat()
@@ -187,6 +189,18 @@ final class RuntimeVisualTests: XCTestCase {
         })
     }
 
+    func testRuntimeDeviceAccess() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let local = String(repeating: "bc670a29f8145da2", count: 4)
+        let peer = String(repeating: "1d2c9ae807ab3625", count: 4)
+        let page = RuntimeAccessContent(machine: machine, local: local,
+            devices: [local: Set(RuntimePermission.allCases), peer: RuntimePermission.invited])
+        try await capture("Device Access", view: Color.clear.navigationTitle("Runtime")
+            .navigationDestination(isPresented: .constant(true)) {
+                page.navigationTitle("Device Access").tint(ClaudeTheme.accent)
+            })
+    }
+
     private var agentHost: RuntimeStatus {
         runtimeStatus(permissions: Set(RuntimePermission.allCases))
     }
@@ -211,6 +225,12 @@ final class RuntimeVisualTests: XCTestCase {
         return RemoteAgentContact(machine: machine, agent: agent, status: host, isConnected: connected)
     }
 
+    func testChatBodyFitsDeviceStackBudget() {
+        // Debug builds make many temporary copies of the chat body. At 17 KiB
+        // per value, opening a thread used over 1 MiB of stack on the simulator.
+        XCTAssertLessThanOrEqual(MemoryLayout<MobileChatView.Body>.stride, 8 * 1024)
+    }
+
     func testSharedAgentConversation() async throws {
         let contact = reviewer(on: agentHost)
         let state = MobileAppState()
@@ -218,22 +238,25 @@ final class RuntimeVisualTests: XCTestCase {
         var agent = AgentHubAgent(profile: contact.profile, modelLabel: contact.modelLabel)
         func pairedChat(_ agent: AgentHubAgent) -> some View {
             MobileAgentConversationView(source: .paired(.init(
-                agent: agent, onDelete: {}, onBack: {}, onPairedComputers: {}
+                agent: agent, onDelete: {}, onBack: {}, onPair: {}, onOpenRemote: {}
             )))
         }
         // Copies can have the same profile ID. They must not share a mailbox or app owner.
         let paired = MobileAgentMenu(agent: agent, state: state, hasSession: false)
         let remote = MobileAgentMenu(contact: contact, canStart: true)
+        XCTAssertEqual(remote, MobileAgentMenu(contact: contact, canStart: true))
         XCTAssertNotEqual(paired.mailboxID, remote.mailboxID)
         XCTAssertNotEqual(paired.appOwner, remote.appOwner)
         let localMenu = MobileAgentActionsSheet(menu: paired) { _ in }
         let remoteMenu = MobileAgentActionsSheet(menu: remote) { _ in }
+        let localActions = localMenu.managed { _ in }
+        let remoteActions = remoteMenu.managed { _ in }
         for feature in [AgentCapacity.editAgent, .memory, .subagents, .schedules, .email, .apps, .activity] {
-            XCTAssertTrue(localMenu.managed.enabled(feature))
-            XCTAssertTrue(remoteMenu.managed.enabled(feature))
+            XCTAssertTrue(localActions.enabled(feature))
+            XCTAssertTrue(remoteActions.enabled(feature))
         }
-        XCTAssertTrue(localMenu.managed.supports(.clearMessages))
-        XCTAssertFalse(remoteMenu.managed.supports(.clearMessages))
+        XCTAssertTrue(localActions.supports(.clearMessages))
+        XCTAssertFalse(remoteActions.supports(.clearMessages))
         try await capture("Mac agent actions", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
             localMenu.environmentObject(state).environment(FlowcyAgentState())
         })
@@ -262,10 +285,7 @@ final class RuntimeVisualTests: XCTestCase {
     }
 
     func testRuntimeAgentActions() async throws {
-        let routes: [(AgentCapacity, MobileAgentAction)] = [
-            (.editAgent, .edit), (.memory, .memory), (.subagents, .subagents),
-            (.activity, .activity), (.schedules, .schedules), (.events, .events)
-        ]
+        let routes: [AgentCapacity] = [.editAgent, .memory, .subagents, .activity, .schedules, .events, .email, .apps]
         let state = MobileAppState()
         state.isPaired = false
         for invited in [false, true] {
@@ -274,18 +294,18 @@ final class RuntimeVisualTests: XCTestCase {
             XCTAssertEqual(contact.canEdit, !invited)
             XCTAssertEqual(contact.canEditAvatar, !invited)
             XCTAssertTrue(contact.supportsLiveBrowser)
-            var selected: MobileAgentAction?
-            let menu = MobileAgentActionsSheet(menu: .init(contact: contact, canStart: true)) { selected = $0 }
-            let managed = menu.managed
+            var selected: AgentMenuPage?
+            let menu = MobileAgentActionsSheet(menu: .init(contact: contact, canStart: true)) { _ in
+                XCTFail("Submenus must keep the agent sheet open")
+            }
+            let managed = menu.managed { selected = $0 }
             // Restricted devices can still discover a feature and open its access instructions.
-            for (feature, expected) in routes {
+            for feature in routes {
                 selected = nil
                 XCTAssertTrue(managed.enabled(feature))
                 managed.perform(feature)
-                XCTAssertEqual(selected, expected)
+                XCTAssertEqual(selected, .feature(feature))
             }
-            XCTAssertTrue(managed.enabled(.apps))
-            XCTAssertTrue(managed.enabled(.email))
             let title = invited ? "Runtime agent actions invited" : "Runtime agent actions"
             try await capture(title, delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
                 menu.environmentObject(state).environment(FlowcyAgentState())
@@ -294,7 +314,7 @@ final class RuntimeVisualTests: XCTestCase {
 
         let offline = reviewer(on: agentHost, connected: false)
         let menu = MobileAgentActionsSheet(menu: .init(contact: offline, canStart: false)) { _ in XCTFail("Offline action") }
-        let managed = menu.managed
+        let managed = menu.managed { _ in XCTFail("Offline navigation") }
         XCTAssertFalse(AgentCapacity.allCases.contains { managed.supports($0) })
         XCTAssertFalse(offline.supportsLiveBrowser)
         XCTAssertFalse(offline.canEditAvatar)
@@ -550,7 +570,7 @@ final class RuntimeVisualTests: XCTestCase {
                               alwaysAllowLabel: "Always allow this command"),
             subagent: .init(sessionID: "helper", title: "Test runner"))]
         let chat = MobileAgentConversationView(source: .paired(.init(
-            agent: owner, onDelete: {}, onBack: {}, onPairedComputers: {}
+            agent: owner, onDelete: {}, onBack: {}, onPair: {}, onOpenRemote: {}
         )))
         try await capture("Subagent permission in main chat", delay: .milliseconds(900), view: chat
             .mobileRuntimeAgentViews()

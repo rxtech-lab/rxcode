@@ -628,6 +628,7 @@ extension RemoteAgentContact {
 struct MobileAgentAvatarPicker: View {
     let contact: RemoteAgentContact?
     let sharesArtwork: Bool
+    let embedded: Bool
     let paired: AgentHubAgent?
     let use: (String?, MobileAvatarDraft?) async throws -> Void
     private let original: String?
@@ -642,8 +643,10 @@ struct MobileAgentAvatarPicker: View {
     @State private var designID = UUID()
 
     init(profile: AgentProfile, contact: RemoteAgentContact?, sharesArtwork: Bool, paired: AgentHubAgent? = nil,
-         draft: MobileAvatarDraft? = nil, use: @escaping (String?, MobileAvatarDraft?) async throws -> Void) {
+         draft: MobileAvatarDraft? = nil, embedded: Bool = false,
+         use: @escaping (String?, MobileAvatarDraft?) async throws -> Void) {
         self.contact = contact
+        self.embedded = embedded
         self.sharesArtwork = sharesArtwork
         self.paired = paired
         self.use = use
@@ -660,7 +663,7 @@ struct MobileAgentAvatarPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AgentPageNavigation(embedded: embedded) {
             Form {
                 Section {
                     let avatar = paired != nil && selectedDraft == nil
@@ -702,8 +705,10 @@ struct MobileAgentAvatarPicker: View {
             .navigationTitle("Avatar Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { MobileHaptics.buttonTap(); dismiss() }
+                if !embedded {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { MobileHaptics.buttonTap(); dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save & Use") {
@@ -716,7 +721,7 @@ struct MobileAgentAvatarPicker: View {
             }
         }
         .flowcyCloudFeedback(action)
-        .interactiveDismissDisabled(action.status != nil)
+        .interactiveDismissDisabled(embedded || action.status != nil)
         .sheet(isPresented: $designer) {
             let base = AgentProfile(id: designID, name: profile.name, symbol: profile.symbol, colorHex: profile.colorHex,
                                     petLookId: profile.petLookId.flatMap(MobilePetPreset.init(rawValue:))?.rawValue)

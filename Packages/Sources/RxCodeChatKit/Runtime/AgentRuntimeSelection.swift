@@ -7,6 +7,11 @@ extension RemoteAgentContact {
     public var machineID: String { machine.id }
     public var agentID: UUID { agent.id }
 
+    /// Compare the runtime values before conversion creates a new subagent ID and timestamps.
+    public func hasSameProfile(as other: Self) -> Bool {
+        machine.id == other.machine.id && agent == other.agent
+    }
+
     /// The editor shares appearance and behavior with a local agent. The runtime
     /// selection owns the host-specific client, model, and memory.
     public var profile: AgentProfile {

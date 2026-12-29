@@ -448,6 +448,50 @@ final class MobileAgentConversationUITests: XCTestCase {
 
     /// The same switches open from the agent's menu and from Notifications.
     @MainActor
+    func testAgentSubmenusReturnToTheSameMenu() throws {
+        continueAfterFailure = false
+        let profile = AgentProfile(name: "Planner")
+        var fixtures = MockFixtures.standard()
+        fixtures.agentHub = AgentHubSnapshot(agents: [.init(profile: profile, modelLabel: "Codex")])
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex,
+                               "-flowcy.assistant.selection", profile.id.uuidString]
+        app.launch()
+        defer { app.terminate() }
+        let tab = app.buttons["Agent"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let actions = app.buttons["agent-actions-menu"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        actions.tap()
+
+        let menu = app.collectionViews["agent-actions-list"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        keepScreenshot("Agent menu", in: app)
+        for (row, title) in [("agent-editAgent", "Edit Agent"), ("agent-model-settings", "Agent Model"),
+                             ("agent-avatar-studio", "Avatar Studio"), ("agent-paired-macs", "Paired Runtimes"),
+                             ("agent-memory", "Memory")] {
+            let button = menu.buttons[row]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            if !button.isHittable { menu.swipeUp() }
+            button.tap()
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(bar.buttons["Cancel"].exists)
+            keepScreenshot("Agent submenu - \(title)", in: app)
+            bar.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), "Back from \(title) should return to Agent settings")
+        }
+        app.navigationBars[profile.name].buttons["Done"].tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(actions.isHittable)
+    }
+
+    @MainActor
     func testAgentEventsSwitchFromTheAgentMenuAndNotifications() throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Events Agent")

@@ -12,7 +12,6 @@ struct MobileLiveBrowserView: View {
     let workspaceID: String
 
     @EnvironmentObject private var state: MobileAppState
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewer = MobileLiveBrowser()
 
@@ -43,9 +42,6 @@ struct MobileLiveBrowserView: View {
                 MobileHaptics.buttonTap()
                 if viewer.status == .paused { connect() }
                 else { viewer.stop(state: state, status: .paused) }
-            }, close: {
-                MobileHaptics.buttonTap()
-                dismiss()
             }
         )
         .onChange(of: route, initial: true) {
@@ -74,7 +70,6 @@ struct MobileLiveBrowserView: View {
 struct MobileRuntimeLiveBrowser: View {
     let contact: RemoteAgentContact
     let runID: UUID?
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var snapshot: MobileLiveBrowser.Snapshot?
     @State private var paused = false
@@ -96,7 +91,7 @@ struct MobileRuntimeLiveBrowser: View {
         MobileLiveBrowserContent(
             snapshot: current, status: status, waitingForTab: current == nil,
             togglePause: { MobileHaptics.buttonTap(); paused.toggle() },
-            close: { MobileHaptics.buttonTap(); dismiss() }, runtimeName: contact.machineName
+            runtimeName: contact.machineName
         )
         .task(id: watching) {
             disconnected = false
@@ -156,60 +151,54 @@ struct MobileLiveBrowserContent: View {
     let status: MobileLiveBrowser.Status
     let waitingForTab: Bool
     let togglePause: () -> Void
-    let close: () -> Void
     var runtimeName: String?
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let snapshot {
-                    Image(uiImage: snapshot.image)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(snapshot.frame.title)
-                        .overlay {
-                            if status == .live, let marker = snapshot.frame.marker {
-                                AgentBrowserMarkerView(marker).id(snapshot.frame.frameNumber)
-                            }
+        Group {
+            if let snapshot {
+                Image(uiImage: snapshot.image)
+                    .resizable()
+                    .scaledToFit()
+                    .accessibilityLabel(snapshot.frame.title)
+                    .overlay {
+                        if status == .live, let marker = snapshot.frame.marker {
+                            AgentBrowserMarkerView(marker).id(snapshot.frame.frameNumber)
                         }
+                    }
+            } else {
+                emptyState
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Label {
+                    Text(LocalizedStringKey(status.rawValue))
+                } icon: {
+                    Circle().fill(status == .live ? Color.green : .secondary).frame(width: 9, height: 9)
+                }
+                .fontWeight(.medium)
+                Spacer()
+                if let snapshot {
+                    Text("Updated \(snapshot.frame.capturedAt.formatted(date: .omitted, time: .standard))")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            .padding()
+            .background(.bar)
+        }
+        .navigationTitle("Live Browser")
+        .navigationSubtitle(snapshot?.frame.title ?? String(localized: "Read-only"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if status == .paused {
+                    Button("Resume", systemImage: "play.fill", action: togglePause)
                 } else {
-                    emptyState
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .secondarySystemBackground))
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    Label {
-                        Text(LocalizedStringKey(status.rawValue))
-                    } icon: {
-                        Circle().fill(status == .live ? Color.green : .secondary).frame(width: 9, height: 9)
-                    }
-                    .fontWeight(.medium)
-                    Spacer()
-                    if let snapshot {
-                        Text("Updated \(snapshot.frame.capturedAt.formatted(date: .omitted, time: .standard))")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-                .font(.subheadline)
-                .padding()
-                .background(.bar)
-            }
-            .navigationTitle("Live Browser")
-            .navigationSubtitle(snapshot?.frame.title ?? String(localized: "Read-only"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark", action: close)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if status == .paused {
-                        Button("Resume", systemImage: "play.fill", action: togglePause)
-                    } else {
-                        Button("Pause", systemImage: "pause.fill", action: togglePause)
-                    }
+                    Button("Pause", systemImage: "pause.fill", action: togglePause)
                 }
             }
         }

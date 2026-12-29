@@ -238,7 +238,12 @@ struct RuntimeChat: View {
             },
             history: { page = .history },
             subagents: open(.subagents), memory: open(.memory),
-            schedules: open(.schedules), hooks: open(.hooks))
+            schedules: open(.schedules), hooks: open(.hooks),
+            makePage: { item in
+                guard item.isAvailable(on: status) else { return nil }
+                return RuntimeAgentPage(machine: machine, agent: agent, page: item, directory: directory,
+                                        request: { try await request($0, machine) }, embedded: true)
+            })
     }
 
     private func placeCall(to agent: RuntimeAgent) {

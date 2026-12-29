@@ -72,6 +72,7 @@ struct RuntimeAgentPage: View {
     let page: AgentPage
     let directory: RuntimeDirectory
     let request: RuntimeAgentRequest
+    var embedded = false
     @State private var rules: [AgentAutomation] = []
     @State private var history = RuntimeHistory()
     @State private var runRevision = 0
@@ -97,7 +98,7 @@ struct RuntimeAgentPage: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AgentPageNavigation(embedded: embedded) {
             Group {
                 if !page.isAvailable(on: status) {
                     ContentUnavailableView("Unavailable", systemImage: page.symbol,
@@ -153,7 +154,9 @@ struct RuntimeAgentPage: View {
                         ToolbarItem { assign }
                     } else if !rules.isEmpty { ToolbarItem { add } }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
             }
             .sheet(item: $memoryDraft) { draft in
                 RuntimeMemoryEditor(agent: draft, machine: machine, directory: directory, request: request) { saved in

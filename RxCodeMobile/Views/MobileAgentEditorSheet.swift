@@ -35,6 +35,7 @@ struct MobileAgentEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     let isNew: Bool
     let showModels: Bool
+    let embedded: Bool
     let onSaved: (SavedAgent) -> Void
     @State private var profile: AgentProfile
     @State private var runtime: AgentRuntimeSelection
@@ -47,9 +48,10 @@ struct MobileAgentEditorSheet: View {
     @State private var confirmsDelete = false
 
     init(draft: MobileAgentEditorDraft, runtime: AgentRuntimeSelection? = nil, showModels: Bool = false,
-         onSaved: @escaping (SavedAgent) -> Void) {
+         embedded: Bool = false, onSaved: @escaping (SavedAgent) -> Void) {
         isNew = draft.isNew
         self.showModels = showModels
+        self.embedded = embedded
         self.onSaved = onSaved
         _profile = State(initialValue: draft.profile)
         _runtime = State(initialValue: runtime ?? AgentRuntimeSelection())
@@ -73,10 +75,10 @@ struct MobileAgentEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AgentPageNavigation(embedded: embedded) {
             editorForm
         }
-        .interactiveDismissDisabled(action.status != nil)
+        .interactiveDismissDisabled(embedded || action.status != nil)
         .flowcyCloudFeedback(action)
     }
 
@@ -133,8 +135,10 @@ struct MobileAgentEditorSheet: View {
         .navigationTitle(showModels ? "Agent Model" : (isNew ? "New Agent" : "Edit Agent"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            if !embedded {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { save() }

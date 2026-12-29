@@ -1,4 +1,5 @@
 import RuntimeProtocol
+import RxCodeCore
 import SwiftUI
 
 struct RuntimeAccess: View {
@@ -7,42 +8,193 @@ struct RuntimeAccess: View {
     @State private var devices: [String: Set<RuntimePermission>] = [:]
     @State private var local: String?
     @State private var error: String?
-    @State private var busy = false
+    @State private var revision = 0
+    @State private var busy = true
+    @State private var inviting = false
 
     var body: some View {
-        List {
-            Section("Paired with \(machine.name)") {
-                ForEach(devices.keys.sorted(), id: \.self) { key in
-                    if key == local {
-                        LabeledContent("This device", value: String(key.prefix(16)))
-                    } else {
-                        NavigationLink {
-                            RuntimePermissions(machine: machine, key: key, permissions: devices[key] ?? [])
+        Group {
+            if let error {
+                ContentUnavailableView {
+                    Label("Unable to load paired devices", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: error)
+                } actions: {
+                    Button("Try Again") { revision += 1 }
+                }
+            } else if let local {
+                RuntimeAccessContent(machine: machine, local: local, devices: devices, invite: invite)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Device Access")
+        .disabled(busy)
+        .overlay {
+            if busy {
+                ProgressView("Loading devices…").padding(20).glassEffect(.regular, in: .rect(cornerRadius: 20))
+            }
+        }
+        #if os(macOS)
+        .sheet(isPresented: $inviting, onDismiss: { revision += 1 }) {
+            RuntimeInviteSheet(machine: machine)
+        }
+        #endif
+        .sensoryFeedback(.error, trigger: error) { $1 != nil }
+        .task(id: revision) {
+            busy = true
+            error = nil
+            defer { busy = false }
+            do {
+                let id = try directory.identity(machine.id).id
+                let reply = try await directory.request(.devices, on: machine)
+                try Task.checkCancellation()
+                guard let devices = reply.devices, !devices.isEmpty else {
+                    throw RuntimeFailure("The runtime returned no paired devices.")
+                }
+                local = id
+                self.devices = devices
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+
+    private var invite: (() -> Void)? {
+        #if os(macOS)
+        guard directory.statuses[machine.id]?.allows(.invites) == true,
+              directory.routes[machine.id] != nil else { return nil }
+        return { inviting = true }
+        #else
+        nil
+        #endif
+    }
+}
+
+struct RuntimeAccessContent: View {
+    let machine: ExecutionMachine
+    let local: String
+    let devices: [String: Set<RuntimePermission>]
+    var invite: (() -> Void)?
+    @State private var copied = false
+
+    var body: some View {
+        let others = devices.filter { $0.key != local }.sorted { $0.key < $1.key }
+        Form {
+            Section { runtimeHeader }
+
+            if let permissions = devices[local] {
+                Section("This Device") {
+                    HStack {
+                        device(local, symbol: localSymbol, permissions: permissions)
+                        Button {
+                            copyToClipboard(local, feedback: $copied)
                         } label: {
-                            Label(String(key.prefix(16)), systemImage: "key").font(.body.monospaced())
+                            Label("Copy Full Device ID", systemImage: "doc.on.doc")
+                                .labelStyle(.iconOnly)
+                                #if os(iOS)
+                                .frame(width: 44, height: 44).contentShape(.rect)
+                                #endif
                         }
+                        .buttonStyle(.borderless)
+                        .help("Copy full device ID")
                     }
                 }
             }
+
+            if !others.isEmpty {
+                Section {
+                    ForEach(others, id: \.key) { key, permissions in
+                        NavigationLink {
+                            RuntimePermissions(machine: machine, key: key, permissions: permissions)
+                        } label: {
+                            HStack {
+                                device(key, symbol: "key", permissions: permissions)
+                                #if os(macOS)
+                                Text("Manage").foregroundStyle(.secondary)
+                                #endif
+                            }
+                        }
+                        .accessibilityHint("Edit permissions or revoke access")
+                    }
+                } header: {
+                    Text("Other Devices")
+                } footer: {
+                    Text("Select a device to change its permissions or revoke access.")
+                        #if os(macOS)
+                        .font(.callout).foregroundStyle(.secondary)
+                        #endif
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
-        .navigationTitle("Device Access")
-        .task {
-            busy = true
-            defer { busy = false }
-            do {
-                local = try directory.identity(machine.id).id
-                devices = try await directory.request(.devices, on: machine).devices ?? [:]
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        .formStyle(.grouped)
+        .overlay {
+            if copied {
+                Label("Device ID copied", systemImage: "checkmark.circle.fill")
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .glassEffect(.regular, in: .capsule).allowsHitTesting(false)
+            }
         }
-        .overlay { if busy { ProgressView() } }
-        .alert(
-            "Unable to load paired devices",
-            isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
-        ) {
-            Button("OK") {}
-        } message: {
-            Text(error ?? "")
+        .sensoryFeedback(.success, trigger: copied) { $1 }
+    }
+
+    private var runtimeHeader: some View {
+        HStack(spacing: 14) {
+            RuntimeIcon(symbol: "server.rack", size: 48)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: machine.name).font(.title2.weight(.semibold))
+                Group {
+                    if devices.count == 1 {
+                        Text("1 paired device")
+                    } else {
+                        Text("\(devices.count) paired devices")
+                    }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let invite {
+                Button("Pair Device…", systemImage: "qrcode", action: invite)
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
         }
+        .padding(.vertical, 6)
+    }
+
+    private var localSymbol: String {
+        #if os(macOS)
+        "desktopcomputer"
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        #endif
+    }
+
+    private func device(_ key: String, symbol: String, permissions: Set<RuntimePermission>) -> some View {
+        let prefix = key.prefix(16)
+        let shortID = stride(from: 0, to: prefix.count, by: 4)
+            .map { prefix.dropFirst($0).prefix(4) }.joined(separator: " ")
+        return HStack(spacing: 12) {
+            RuntimeIcon(symbol: symbol, size: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: shortID)
+                    .font(.body.monospaced().weight(.medium))
+                    .accessibilityLabel("Device ID starting with \(shortID)")
+                Group {
+                    if permissions.isSuperset(of: RuntimePermission.allCases) {
+                        Label("Full access", systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(ClaudeTheme.statusSuccess)
+                    } else if permissions.isEmpty {
+                        Text("No permissions")
+                    } else {
+                        Text("\(permissions.count) of \(RuntimePermission.allCases.count) permissions")
+                    }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -94,6 +246,9 @@ private struct RuntimePermissions: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Device Permissions")
+        .sensoryFeedback(.selection, trigger: permissions)
+        .sensoryFeedback(.warning, trigger: revoking) { $1 }
+        .sensoryFeedback(.error, trigger: error) { $1 != nil }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { perform(.grant(key, permissions)) }.disabled(busy)

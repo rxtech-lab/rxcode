@@ -435,12 +435,7 @@ struct MobileChatView: View {
     }
 
     private var activeThreadLayout: some View {
-        // Give the Agent transcript its actual viewport. Measuring a floating
-        // photo composer would resize its bottom row throughout the send.
-        let layout = isAgentConversation
-            ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(ZStackLayout(alignment: .bottom))
-        return layout {
+        MobileThreadLayout {
             MobileChatTranscript(
                 state: state,
                 snapshot: MobileChatTranscriptSnapshot(
@@ -596,7 +591,7 @@ struct MobileChatView: View {
                 }
                 .animation(.spring(duration: 0.25), value: isNearBottom)
             }
-
+        } composer: {
             VStack(spacing: 0) {
                 let isPhone = UIDevice.current.userInterfaceIdiom == .phone
                 if isPhone { modelControls }
@@ -772,5 +767,25 @@ struct MobileChatView: View {
         // A turn waiting for approval isn't working.
         !isAgentConversation && sessionPermissions.isEmpty
             && (isStreaming || (isThreadLoadingMessages && messages.isEmpty))
+    }
+}
+
+/// Build the transcript and composer in a separate body. Carrying both view
+/// values through every thread modifier can exhaust the iOS stack in Debug.
+private struct MobileThreadLayout<Transcript: View, Composer: View>: View {
+    @Environment(\.isAgentConversation) private var isAgentConversation
+    @ViewBuilder let transcript: () -> Transcript
+    @ViewBuilder let composer: () -> Composer
+
+    var body: some View {
+        // Give the Agent transcript its actual viewport. Measuring a floating
+        // photo composer would resize its bottom row throughout the send.
+        let layout = isAgentConversation
+            ? AnyLayout(VStackLayout(spacing: 0))
+            : AnyLayout(ZStackLayout(alignment: .bottom))
+        layout {
+            transcript()
+            composer()
+        }
     }
 }

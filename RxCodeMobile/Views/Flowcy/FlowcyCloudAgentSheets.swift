@@ -21,7 +21,7 @@ struct FlowcyNewCloudAgentSheet: View {
     @State private var portraitPrompt = ""
 
     var body: some View {
-        NavigationStack {
+        AgentPageNavigation(embedded: editing != nil) {
             Form {
                 if let editing {
                     let current = agent.cloudContacts.first { $0.id == editing.id } ?? editing
@@ -77,8 +77,10 @@ struct FlowcyNewCloudAgentSheet: View {
             .navigationTitle(editing == nil ? "New Cloud Agent" : "Edit Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { MobileHaptics.buttonTap(); dismiss() }
+                if editing == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", role: .cancel) { MobileHaptics.buttonTap(); dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(editing == nil ? "Create" : "Save") {
@@ -114,7 +116,7 @@ struct FlowcyNewCloudAgentSheet: View {
             }
             await loadModels()
         }
-        .interactiveDismissDisabled(action.status != nil)
+        .interactiveDismissDisabled(editing != nil || action.status != nil)
         .flowcyCloudFeedback(action)
     }
 

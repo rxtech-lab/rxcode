@@ -31,8 +31,13 @@ final class LoginBrowser {
           case "$url" in https://*) printf '%s\n' "$url" > "$RXCODE_BROWSER_PIPE" ;; esac
         done
         """#
-      try Data(script.utf8).write(to: launcher)
-      try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
+      // An unrelated child inheriting a writable descriptor would keep Linux
+      // from executing the launcher (ETXTBSY) even after our own close.
+      let writer = open(launcher.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o700)
+      guard writer >= 0 else { throw RuntimeFailure("Cannot create login launcher") }
+      let file = FileHandle(fileDescriptor: writer, closeOnDealloc: true)
+      try file.write(contentsOf: Data(script.utf8))
+      try file.close()
       environment["RXCODE_BROWSER_PIPE"] = pipe.path
       environment["BROWSER"] = launcher.path
       environment["PATH"] = root.path + ":" + (environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin")

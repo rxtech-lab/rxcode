@@ -22,7 +22,6 @@ struct AgentTextBubble: View {
         AgentBubbleInteraction(text: text, isImage: false, ownMessageID: ownMessageID, reactions: reactions, actions: actions, deletion: deletion) {
             bubble
         }
-        .modifier(AgentSwipeToReply(isEnabled: actions != nil && selection?.selected == nil) { actions?.reply(text) })
         .frame(maxWidth: AgentBubbleMetrics.maxWidth, alignment: isOutgoing ? .trailing : .leading)
         #if os(iOS)
         .accessibilityIdentifier(isOutgoing ? "agent-bubble-outgoing" : "agent-bubble-incoming")

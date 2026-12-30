@@ -112,6 +112,11 @@ public struct AgentConversationBubble: View {
             }
         }
 
+        var isDeck: Bool {
+            if case .imageStack = self { return true }
+            return false
+        }
+
         var isBubble: Bool {
             switch self {
             case .text, .attachment, .imageStack, .agentPhoto: true
@@ -215,6 +220,17 @@ public struct AgentConversationBubble: View {
             }
             if !isOutgoing { Spacer(minLength: AgentBubbleMetrics.oppositeInset) }
         }
+        #if os(iOS)
+        .modifier(AgentMessageSwipe(
+            date: message.timestamp, outgoing: isOutgoing, enabled: piece.isBubble && !piece.isDeck && !message.isSendingToAgent,
+            reply: replyAction(for: piece)
+        ))
+        #endif
+    }
+
+    private func replyAction(for piece: Piece) -> (() -> Void)? {
+        guard case .text(_, let text) = piece, !message.isError, let actions else { return nil }
+        return { actions.reply(text) }
     }
 
     @ViewBuilder
@@ -380,68 +396,6 @@ private struct AgentReplyQuoteView: View {
         .frame(maxWidth: AgentBubbleMetrics.maxWidth * 0.85, alignment: isOutgoing ? .trailing : .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Reply to \(quote)"))
-    }
-}
-
-/// Drag a bubble toward the trailing side to reply to it, like Messages.
-/// Touch only: on the Mac a drag selects text, so Reply lives in the menu.
-struct AgentSwipeToReply: ViewModifier {
-    let isEnabled: Bool
-    let onReply: () -> Void
-    @State private var offset: CGFloat = 0
-    @State private var armed = false
-
-    private static let threshold: CGFloat = 56
-    private static let maxOffset: CGFloat = 80
-
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if isEnabled {
-            content
-                .offset(x: offset)
-                .background(alignment: .leading) {
-                    Image(systemName: "arrowshape.turn.up.left.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(armed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .scaleEffect(armed ? 1.15 : 0.8)
-                        .opacity(Double(min(1, offset / Self.threshold)))
-                        .offset(x: offset - 30)
-                        .accessibilityHidden(true)
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16)
-                        .onChanged { value in
-                            // Leave vertical scrolling to the list.
-                            guard value.translation.width > 0,
-                                  abs(value.translation.width) > abs(value.translation.height) * 1.6 else {
-                                if offset != 0 { settle() }
-                                return
-                            }
-                            let width = value.translation.width
-                            offset = width <= Self.threshold ? width : Self.threshold + (width - Self.threshold) * 0.3
-                            offset = min(offset, Self.maxOffset)
-                            let nowArmed = offset >= Self.threshold
-                            if nowArmed != armed {
-                                armed = nowArmed
-                                if nowArmed { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-                            }
-                        }
-                        .onEnded { _ in
-                            if armed { onReply() }
-                            settle()
-                        }
-                )
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-
-    private func settle() {
-        armed = false
-        withAnimation(.spring(duration: 0.3, bounce: 0.3)) { offset = 0 }
     }
 }
 

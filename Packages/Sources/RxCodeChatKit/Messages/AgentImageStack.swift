@@ -421,7 +421,28 @@ struct AgentImageStack: View {
         .contentShape(.rect)
         // Keep the transcript's scroll gesture, but give a drag precedence over
         // opening the photo, even when the drag is too short to change cards.
+        #if os(iOS)
+        .gesture(AgentHorizontalPan { width in
+            let canMove = width < 0 ? index < images.count - 1 : index > 0
+            dragOffset = canMove ? width : width * 0.25
+        } ended: { width in
+            if width <= -AgentImageMetrics.swipeThreshold { move(by: 1) }
+            if width >= AgentImageMetrics.swipeThreshold { move(by: -1) }
+            settle()
+        })
+        .overlay(alignment: isOutgoing ? .topLeading : .topTrailing) {
+            if (isOutgoing && dragOffset > 0) || (!isOutgoing && dragOffset < 0) {
+                Text(images[current].message.timestamp, style: .time)
+                    .font(.caption.monospacedDigit())
+                    .padding(6)
+                    .background(.regularMaterial, in: Capsule())
+                    .allowsHitTesting(false)
+            }
+        }
+        .onTapGesture { openCurrentImage() }
+        #else
         .simultaneousGesture(swipe.exclusively(before: TapGesture().onEnded { openCurrentImage() }))
+        #endif
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.2), value: index)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Image \(index + 1) of \(images.count)", bundle: .module))

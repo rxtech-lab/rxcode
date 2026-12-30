@@ -3,6 +3,11 @@ import Foundation
 /// Presentation strings for tool activity. Dispatch and permissions continue to use the original identifier.
 public enum ToolActionName {
     private static let ideLabels = [
+        "terminal_ask": "Asking you in the terminal",
+        "terminal_close": "Closing the terminal",
+        "terminal_open": "Opening a terminal",
+        "terminal_read": "Reading the terminal",
+        "terminal_send": "Typing in the terminal",
         "add_todo": "Adding a to-do",
         "add_todos": "Adding to-dos",
         "app_click": "Clicking a window",

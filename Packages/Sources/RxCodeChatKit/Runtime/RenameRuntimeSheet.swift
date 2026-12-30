@@ -1,5 +1,23 @@
 import SwiftUI
 
+#if os(iOS)
+extension RemoteAgents.Machine {
+    @MainActor @ViewBuilder
+    public func renameSheet(onSave: @escaping () -> Void) -> some View {
+        let directory = RuntimeDirectory.shared
+        if let machine = directory.machines.first(where: { $0.id == id }) {
+            RenameRuntimeSheet(machine: machine) { name in
+                try directory.rename(id, to: name)
+                onSave()
+            }
+        } else {
+            ContentUnavailableView("Runtime no longer paired", systemImage: "server.rack")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+#endif
+
 struct RenameRuntimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
@@ -29,7 +47,11 @@ struct RenameRuntimeSheet: View {
                     Button("Use Default Name") { name = machine.hostName }
                         .disabled(trimmed == machine.hostName)
                 } footer: {
+                    #if os(macOS)
+                    Text("New devices use this name when they scan your pairing code. Later changes stay on this Mac.")
+                    #else
                     Text("This name appears only on this device.")
+                    #endif
                 }
             }
             .formStyle(.grouped)

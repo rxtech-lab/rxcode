@@ -68,6 +68,7 @@ struct AgentWorkspaceConversationView: View {
                 try await appState.deleteAgentConversationMessage(deletion, in: sessionID)
             }
             .modifier(ChatDetailModifiers())
+            .modifier(LocalAgentTerminals(sessionID: namedConversation ? sessionID : nil))
         }
     }
 }

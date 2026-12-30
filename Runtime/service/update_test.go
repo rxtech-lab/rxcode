@@ -42,7 +42,7 @@ func TestPublicEndpointCannotIssueAdminCommands(t *testing.T) {
 	defer cancel()
 	r := httptest.NewRequest("POST", "/runtime", strings.NewReader(`{"admin":["bootstrap","untrusted"]}`)).WithContext(ctx)
 	out := httptest.NewRecorder()
-	w.handler(false)(out, r)
+	w.handler(directEndpoint)(out, r)
 	var req request
 	if json.Unmarshal(data.Bytes(), &req) != nil || req.Admin != nil || req.Envelope == nil || out.Code != 403 {
 		t.Fatal(data.String(), out.Code)

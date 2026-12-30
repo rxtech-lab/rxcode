@@ -87,6 +87,8 @@ extension Payload: Codable {
         case agentResult = "agent_result"
         case browserFeedRequest = "browser_feed_request"
         case browserFeedUpdate = "browser_feed_update"
+        case agentTerminalRequest = "agent_terminal_request"
+        case agentTerminalResult = "agent_terminal_result"
         case screenShareRequest = "screen_share_request"
         case screenShareState = "screen_share_state"
         case screenFrame = "screen_frame"
@@ -183,6 +185,8 @@ extension Payload: Codable {
         case .agentResult: self = .agentResult(try container.decode(AgentResultPayload.self, forKey: .data))
         case .browserFeedRequest: self = .browserFeedRequest(try container.decode(BrowserFeedRequest.self, forKey: .data))
         case .browserFeedUpdate: self = .browserFeedUpdate(try container.decode(BrowserFeedUpdate.self, forKey: .data))
+        case .agentTerminalRequest: self = .agentTerminalRequest(try container.decode(AgentTerminalRequest.self, forKey: .data))
+        case .agentTerminalResult: self = .agentTerminalResult(try container.decode(AgentTerminalResult.self, forKey: .data))
         case .screenShareRequest: self = .screenShareRequest(try container.decode(ScreenShareRequestPayload.self, forKey: .data))
         case .screenShareState: self = .screenShareState(try container.decode(ScreenShareStatePayload.self, forKey: .data))
         case .screenFrame: self = .screenFrame(try container.decode(ScreenFramePayload.self, forKey: .data))
@@ -275,6 +279,8 @@ extension Payload: Codable {
         case .agentResult(let p): try container.encode(TypeKey.agentResult.rawValue, forKey: .type); try container.encode(p, forKey: .data)
         case .browserFeedRequest(let p): try container.encode(TypeKey.browserFeedRequest.rawValue, forKey: .type); try container.encode(p, forKey: .data)
         case .browserFeedUpdate(let p): try container.encode(TypeKey.browserFeedUpdate.rawValue, forKey: .type); try container.encode(p, forKey: .data)
+        case .agentTerminalRequest(let p): try container.encode(TypeKey.agentTerminalRequest.rawValue, forKey: .type); try container.encode(p, forKey: .data)
+        case .agentTerminalResult(let p): try container.encode(TypeKey.agentTerminalResult.rawValue, forKey: .type); try container.encode(p, forKey: .data)
         case .screenShareRequest(let p): try container.encode(TypeKey.screenShareRequest.rawValue, forKey: .type); try container.encode(p, forKey: .data)
         case .screenShareState(let p): try container.encode(TypeKey.screenShareState.rawValue, forKey: .type); try container.encode(p, forKey: .data)
         case .screenFrame(let p): try container.encode(TypeKey.screenFrame.rawValue, forKey: .type); try container.encode(p, forKey: .data)

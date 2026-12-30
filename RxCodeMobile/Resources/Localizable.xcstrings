@@ -1517,6 +1517,9 @@
     "Appearance" : {
 
     },
+    "Approve on your Mac or in the terminal only if both codes match." : {
+
+    },
     "Approve on your Mac or in the terminal. If a code appears, check that both codes match." : {
 
     },
@@ -3004,6 +3007,9 @@
     "Confirmation needed: %@. Tap to review." : {
 
     },
+    "Connect" : {
+
+    },
     "Connect a Mac first." : {
       "localizations" : {
         "en" : {
@@ -3150,6 +3156,9 @@
       }
     },
     "Connect to Mac" : {
+
+    },
+    "Connect to this runtime?" : {
 
     },
     "Connect to your Mac and try again." : {
@@ -4962,6 +4971,9 @@
           }
         }
       }
+    },
+    "Direct: %@" : {
+
     },
     "Direction" : {
 
@@ -7138,6 +7150,9 @@
 
     },
     "Invalid Directory" : {
+
+    },
+    "Invalid or expired invitation. Generate a new pairing code and try again." : {
 
     },
     "Invalid or expired pairing code." : {
@@ -9879,6 +9894,9 @@
     "Only" : {
 
     },
+    "Only connect to a runtime you trust." : {
+
+    },
     "Only the selected text is quoted." : {
 
     },
@@ -10352,6 +10370,9 @@
           }
         }
       }
+    },
+    "Pairing with your runtime…" : {
+
     },
     "Passage" : {
 
@@ -10987,6 +11008,9 @@
     "Relationships (%lld)" : {
 
     },
+    "Relay: %@" : {
+
+    },
     "Release" : {
       "localizations" : {
         "ko" : {
@@ -11354,6 +11378,9 @@
           }
         }
       }
+    },
+    "Rename Runtime" : {
+
     },
     "Rename Thread" : {
       "localizations" : {
@@ -11919,6 +11946,9 @@
 
     },
     "Runtime Feature Unavailable" : {
+
+    },
+    "Runtime renamed" : {
 
     },
     "Runtime Request Failed" : {
@@ -13819,6 +13849,9 @@
         }
       }
     },
+    "Syncing with Runtime" : {
+
+    },
     "System" : {
 
     },
@@ -14069,6 +14102,9 @@
 
     },
     "The helper may already have acted. Check its thread before retrying." : {
+
+    },
+    "The invitation expired." : {
 
     },
     "The Mac could not complete the request." : {
@@ -14403,6 +14439,9 @@
       }
     },
     "This Mac hasn't shared its models yet. Reconnect and try again." : {
+
+    },
+    "This message is unavailable." : {
 
     },
     "This passkey can't unlock secrets — it doesn't support the PRF extension. Use the passkey you enrolled with." : {
@@ -15235,6 +15274,9 @@
           }
         }
       }
+    },
+    "Unknown Mac" : {
+
     },
     "Unknown Workflow" : {
 

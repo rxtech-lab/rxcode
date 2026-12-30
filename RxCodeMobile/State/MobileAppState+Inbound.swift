@@ -477,6 +477,9 @@ extension MobileAppState {
         case .agentResult(let result):
             guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
             latestAgentResult = result
+        case .agentTerminalResult(let result):
+            guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
+            agentTerminals.receive(result)
         case .browserFeedUpdate(let update):
             guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
             browserViewer?.receive(update, state: self)

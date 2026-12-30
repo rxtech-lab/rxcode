@@ -24,6 +24,9 @@ extension AppState {
         if let kind = AgentMessagingTool.Kind(rawValue: name) {
             return try await handleAgentMessagingTool(kind, agent: agent, role: owner.role, arguments: arguments, sessionKey: sessionKey)
         }
+        if AgentTerminalTool.ideNames.contains(name) {
+            return try await handleAgentTerminalTool(name, agent: agent, arguments: arguments, sessionKey: sessionKey)
+        }
         switch name {
         case IDEToolRegistry.agentAppsTool.name:
             try requireConversation(owner.role, tool: name)

@@ -58,6 +58,7 @@ let package = Package(
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "RxCodeRuntimeCore", package: "Runtime"),
                 .product(name: "RuntimeProtocol", package: "Runtime"),
+                .product(name: "RuntimeTerminals", package: "Runtime", condition: .when(platforms: [.macOS])),
                 .product(name: "RxMobilePairing", package: "RxMobileBridge"),
                 .product(name: "RxMobilePairingUI", package: "RxMobileBridge"),
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
@@ -81,6 +82,7 @@ let package = Package(
             name: "RxCodeSync",
             dependencies: [
                 "RxCodeCore",
+                .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "RxMobilePairing", package: "RxMobileBridge"),
                 .product(name: "RxMobileAgentChat", package: "RxMobileBridge"),
                 .product(name: "RxMobileVoice", package: "RxMobileBridge"),
@@ -115,6 +117,7 @@ let package = Package(
             dependencies: [
                 "RxCodeChatKit",
                 "RxCodeCore",
+                "RxCodeSync",
                 .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "ViewInspector", package: "ViewInspector"),

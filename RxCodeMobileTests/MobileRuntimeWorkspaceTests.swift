@@ -4,6 +4,7 @@ import RxCodeCore
 @testable import RxCodeMobile
 import RxCodeSync
 import SwiftUI
+import ViewInspector
 import XCTest
 
 @MainActor
@@ -80,6 +81,30 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
             }
             return reply
         }
+    }
+
+    func testDeletedPromptSurvivesRuntimeRefreshWithoutChangingTheRun() async throws {
+        let session = try makeSession()
+        await session.refresh()
+        let conversation = try XCTUnwrap(session.conversationSummaries.first)
+        let chat = MobileRuntimeChatSource(session: session, workspaceID: folder.id, conversation: conversation)
+        await chat.refresh()
+        let prompt = try XCTUnwrap(chat.messages.first)
+        let reply = try XCTUnwrap(chat.messages.last)
+        XCTAssertTrue(chat.canDeleteSentMessages)
+        try session.promptDeletions.delete(prompt.id)
+        await chat.refresh()
+        XCTAssertEqual(chat.displayedMessages(agentConversation: false), [reply])
+        XCTAssertEqual(chat.displayedMessages(agentConversation: true), [reply])
+        XCTAssertEqual(chat.messages, [prompt, reply])
+        XCTAssertTrue(chat.canSend)
+
+        var restricted = try XCTUnwrap(session.status)
+        restricted.capabilities?.remove(RuntimeCapability.conversations.rawValue)
+        session.directory.updateStatus(restricted, on: try XCTUnwrap(session.host), route: "Direct")
+        XCTAssertFalse(chat.canDeleteSentMessages)
+        XCTAssertTrue(session.promptDeletions.ids.isEmpty)
+        XCTAssertThrowsError(try session.promptDeletions.delete(prompt.id))
     }
 
     func testNewThreadTargetsOnlySelectedProjectAndModel() async throws {
@@ -308,6 +333,41 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
         XCTAssertFalse(state.sessions.isEmpty)
     }
 
+    func testPairingProgressKeepsConfirmationAndCancel() throws {
+        for step in [MobilePairingOverlay.Step.mac, .runtime(code: nil), .runtime(code: "012345")] {
+            var cancelled = false
+            let overlay = MobilePairingOverlay(step: step) { cancelled = true }
+            let view = try overlay.inspect()
+            XCTAssertEqual(view.findAll(ViewType.ProgressView.self).count, 1)
+            if case .runtime(let code?) = step {
+                XCTAssertEqual(try view.find(text: code).string(), code)
+            }
+            try view.find(button: "Cancel").tap()
+            XCTAssertTrue(cancelled)
+        }
+    }
+
+    func testRuntimeLoadingAndFailureUseSharedConnectionScreen() async throws {
+        var online = false
+        let session = try makeSession(connected: { online })
+        let loading = try MobileRuntimeWorkspace(session: session).inspect().find(SyncLoadingView.self)
+        XCTAssertEqual(try loading.actualView().host.name, machine.name)
+        XCTAssertNil(try loading.actualView().host.failure)
+
+        await session.refresh()
+        let failed = try MobileRuntimeWorkspace(session: session).inspect().find(SyncLoadingView.self).actualView()
+        let failure = try XCTUnwrap(failed.host.failure)
+        XCTAssertEqual(try failure.detail.inspect().text().string(), session.error)
+        online = true
+        failed.onRetry()
+        for _ in 0..<50 {
+            if session.hasLoaded { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(session.hasLoaded)
+        XCTAssertNil(session.error)
+    }
+
     func testWorkspacePresentation() async throws {
         let session = try makeSession()
         await session.refresh()
@@ -349,6 +409,16 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        let desktop = PairedDesktop(pubkeyHex: "mac", displayName: "MacBook Pro", pairedAt: .now)
+        try await capture("Mac connection") {
+            SyncLoadingView(host: .mac(desktops: [desktop], activeID: desktop.id, timedOut: false, select: { _ in })) {}
+        }
+        let connecting = try makeSession()
+        try await capture("Runtime connection") { MobileRuntimeWorkspace(session: connecting) }
+        let unavailable = try makeSession(connected: { false })
+        try await capture("Runtime unavailable") { MobileRuntimeWorkspace(session: unavailable) }
+        try await capture("Mac approval") { MobilePairingOverlay(step: .mac) {} }
+        try await capture("Runtime approval") { MobilePairingOverlay(step: .runtime(code: "012345")) {} }
         try await capture("Workspace") { MobileRuntimeWorkspace(session: session) }
         let current = try XCTUnwrap(session.conversationSummaries.first)
         let mac = MobileAppState()

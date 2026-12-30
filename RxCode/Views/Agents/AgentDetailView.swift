@@ -1,4 +1,5 @@
 import AgentManagementUI
+import RuntimeProtocol
 import RxAgentClients
 import RxAgentManagement
 import RxCodeChatKit
@@ -180,6 +181,7 @@ struct AgentDetailView: View {
                 try await state.deleteAgentConversationMessage(deletion, in: sessionID)
             }
             .modifier(ChatDetailModifiers())
+            .modifier(LocalAgentTerminals(sessionID: sessionID))
             .onChange(of: window.currentSessionId) { _, _ in window.agentReplyQuote = nil }
         }
     }
@@ -590,6 +592,20 @@ struct AgentDefaultMemoryView: View {
             Button("Delete Note", role: .destructive) { state.deleteAgentMemory(id: note.id) }
         } message: { _ in
             Text("\(agent.displayName) will no longer remember it.")
+        }
+    }
+}
+
+/// The terminals that a conversation's agent has open on this Mac.
+struct LocalAgentTerminals: ViewModifier {
+    @Environment(AppState.self) private var state
+    let sessionID: String?
+
+    func body(content: Content) -> some View {
+        content.agentTerminals(conversation: sessionID, isActive: state.canChangeAgentTerminals(sessionID: sessionID),
+                               isLocal: true) { [state] command in
+            guard let sessionID else { return .init() }
+            return try await state.performAgentTerminal(command, sessionID: sessionID)
         }
     }
 }

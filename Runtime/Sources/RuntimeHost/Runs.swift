@@ -151,6 +151,11 @@ extension Runtime {
                 return contained
             }
         }
+        let bridge = offer == nil ? terminalBridge(for: run, resources: available) : nil
+        if let bridge {
+            available.append(bridge.resource(provider))
+            programs += bridge.mounts
+        }
         let skills: String
         do {
             skills = try skillInstructions(resources, for: run.id, mounts: &programs)
@@ -161,6 +166,7 @@ extension Runtime {
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: instructions + skills + run.browserInstructions + run.appInstructions
+                + (bridge == nil ? "" : TerminalBridge.instructions)
                 + recentCall(before: run),
             resume: resume)
         process.call = offer.map { .init(offer: $0, history: callHistory(before: run)) }
@@ -172,6 +178,7 @@ extension Runtime {
                 process.authenticationMethod = settings(provider).methods[account?.uuidString ?? "default"]
             }
             try process.apply(available, provider: provider)
+            if bridge != nil { process.allowTerminals(provider) }
             if isolation.enabled {
                 Task { await launch(process, run.id, device: device, directory: directory, programs: programs) }
             } else {
@@ -183,7 +190,7 @@ extension Runtime {
     }
 
     /// Evaluate the submitting device's access at launch, including after an image download.
-    private func permissionMode(for submission: RuntimeSubmission, device: String?) -> PermissionMode {
+    func permissionMode(for submission: RuntimeSubmission, device: String?) -> PermissionMode {
         if submission.permissionMode == .ask { return .default }
         if let device, state.devices[device]?.contains(.approve) != true { return .default }
         return .auto
@@ -330,6 +337,7 @@ extension Runtime {
 
     func finish(_ id: UUID, phase: RuntimeRun.Phase, failure: String? = nil) throws {
         processes.removeValue(forKey: id)?.stop()
+        closeTerminals(of: id)
         Self.cleanSkills(for: id, under: root)
         decisions.removeValue(forKey: id)?.resume(returning: false)
         guard var run = runs[id], run.phase.active else { return }

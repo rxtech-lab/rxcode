@@ -1,5 +1,6 @@
 import Foundation
 import RuntimeProtocol
+import RuntimeTerminals
 
 public actor Runtime {
     struct State: Codable {
@@ -34,6 +35,10 @@ public actor Runtime {
     var calls = [UUID: VoiceCall]()
     /// How long a call survives without its device. Replaced in tests.
     var callLease: TimeInterval = 45
+    let terminals = TerminalStore()
+    var terminalBridges = [UUID: TerminalBridge]()
+    /// The adapter that connects an agent's client to its terminals.
+    let terminalAdapter: URL?
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
@@ -55,8 +60,13 @@ public actor Runtime {
     private let version: String
     let providerDirectory: URL?
 
-    public init(root: URL, version: String = "dev", providerDirectory: URL? = nil) throws {
+    public init(
+        root: URL, version: String = "dev", providerDirectory: URL? = nil, terminalAdapter: URL? = nil
+    ) throws {
         self.providerDirectory = providerDirectory
+        self.terminalAdapter = terminalAdapter.flatMap {
+            FileManager.default.isExecutableFile(atPath: $0.path) ? $0.resolvingSymlinksInPath() : nil
+        }
         self.root = root
         self.version = version
         workspaces = root.appendingPathComponent("workspaces", isDirectory: true)
@@ -89,6 +99,7 @@ public actor Runtime {
             var run = try JSONDecoder().decode(RuntimeRun.self, from: Data(contentsOf: file))
             if run.phase.active {
                 Self.cleanSkills(for: run.id, under: root)
+                TerminalBridge.clean(run.id, under: root)
                 Workspace.removeBrowserFrame(for: run, under: root)
                 run.phase = .interrupted
                 run.pending = nil
@@ -167,7 +178,18 @@ public actor Runtime {
     }
 
     public func handle(_ envelope: RuntimeEnvelope, now: Date = .now) async throws -> RuntimeEnvelope {
+        try await respond(to: envelope, downloadURL: nil, rangesOnly: false, now: now).envelope
+    }
+
+    package func respond(
+        to envelope: RuntimeEnvelope, downloadURL: String?, rangesOnly: Bool, now: Date = .now
+    ) async throws -> (envelope: RuntimeEnvelope, offerDownload: Bool) {
+        if rangesOnly, state.devices[envelope.from] == nil { throw RuntimeFailure("Device is not paired") }
         let request = try identity.open(envelope, as: RuntimeCommand.self, now: now)
+        // The temporary public listener cannot pair a device or run any other command.
+        if rangesOnly {
+            guard case .readRange = request.body else { throw RuntimeFailure("Expected a file range") }
+        }
         let device = envelope.from
         var reply = RuntimeReply()
         do {
@@ -206,7 +228,11 @@ public actor Runtime {
         } catch {
             reply = .init(error: (error as? RuntimeFailure)?.message ?? "Runtime operation failed")
         }
-        return try identity.seal(reply, to: device, request: request.id, now: now)
+        if let info = reply.fileMetadata, info.size > RuntimeFileMetadata.attachmentLimit {
+            reply.fileMetadata?.downloadURL = downloadURL
+        }
+        return (try identity.seal(reply, to: device, request: request.id, now: now),
+                reply.fileMetadata?.downloadURL != nil)
     }
 
     func authorize(_ command: RuntimeCommand, device: String?) throws {
@@ -251,6 +277,9 @@ public actor Runtime {
         case .preview(let operation):
             guard let device else { throw RuntimeFailure("Device required") }
             return try preview(operation, device: device)
+        case .terminal(let operation):
+            reply.terminal = try await terminals.perform(operation)
+            try authorize(command, device: device)
         case .agentApps(let agent):
             guard state.agents[agent] != nil else { throw RuntimeFailure("Unknown agent") }
             let folder = "agents/\(agent.uuidString)"
@@ -298,6 +327,7 @@ public actor Runtime {
             ]
             features.formUnion([.conversationHistory, .agentFollowUps, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
             if canUpdate { features.insert(.maintenance) }
+            if terminalAdapter != nil { features.insert(.agentTerminals) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -511,7 +541,8 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
-        case .fileMetadata, .readRange, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end): false
+        case .fileMetadata, .readRange, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end),
+            .terminal(.list), .terminal(.output): false
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs, .conversations, .history, .taskBoard,
             .automations, .agents, .agentArtwork, .devices, .workspaces, .fetch, .list, .read, .changes:
@@ -523,6 +554,7 @@ extension RuntimeCommand {
         switch self {
         case .fileMetadata, .readRange: RuntimeCapability.fileRanges.permissions
         case .agentApps: RuntimeCapability.agentApps.permissions
+        case .terminal: RuntimeCapability.agentTerminals.permissions
         case .agentBrowserFrame: RuntimeCapability.agentLiveBrowser.permissions
         case .automations, .saveAutomation, .removeAutomation: RuntimeCapability.agentAutomation.permissions
         case .saveAgentMemory, .saveAgentProfile, .saveAgentWithArtwork, .saveAgentLook: [.projects, .agents]

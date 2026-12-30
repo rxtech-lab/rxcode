@@ -5,6 +5,59 @@ import XCTest
 
 extension MobileAgentConversationUITests {
     @MainActor
+    func testDeleteSentMessageInProjectThread() throws {
+        let session = try UITestRunner.launch(.any, on: self)
+        let app = session.app
+        let robot = session.robot
+        let question = ChatMessage(role: .user, content: "How did the build go?")
+        let answer = ChatMessage(role: .assistant, content: "The build passed. All 18 tests passed on iPhone.",
+                                 isResponseComplete: true)
+        let sent = ChatMessage(role: .user, content: "Run the iPad tests next.")
+        session.server.setMessages([question, answer, sent], for: "sess-alpha-1")
+        let prompt = app.staticTexts[sent.content].firstMatch
+        let reply = app.staticTexts[answer.content].firstMatch
+        let earlier = app.staticTexts[question.content].firstMatch
+
+        func openThread() {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                robot.tap(robot.projectsTab, "Projects tab")
+            }
+            robot.tap(app.buttons["project-row-A0000000-0000-0000-0000-000000000001"].firstMatch, "Project Alpha")
+            robot.tap(app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
+            robot.assertExists(robot.chatScreen, "chat screen")
+            // The latest user message can initially be pinned at the top.
+            let list = app.descendants(matching: .any)["chat-message-list"].firstMatch
+            robot.assertExists(list, "transcript")
+            list.swipeDown()
+            robot.assertExists(earlier, "earlier question")
+            robot.assertExists(reply, "assistant reply")
+        }
+        openThread()
+        let alert = app.alerts["Delete Message?"]
+        for confirm in [false, true] {
+            XCTAssertTrue(robot.waitForHittable(prompt, timeout: 10), app.debugDescription)
+            prompt.press(forDuration: 0.8)
+            let delete = app.buttons["Delete"].firstMatch
+            robot.assertExists(delete, "Delete menu item")
+            if !confirm { keepScreenshot("Sent message menu", in: app) }
+            delete.tap()
+            robot.assertExists(alert, "Delete confirmation")
+            if confirm { keepScreenshot("Sent message confirmation", in: app) }
+            alert.buttons[confirm ? "Delete" : "Cancel"].tap()
+            robot.assertDisappears(alert, "confirmation")
+        }
+        robot.assertDisappears(prompt, "deleted prompt")
+        XCTAssertTrue(reply.exists && earlier.exists)
+        keepScreenshot("Conversation after deletion", in: app)
+
+        // The Mac still returns the original transcript on subscription.
+        app.terminate()
+        app.launch()
+        openThread()
+        XCTAssertFalse(prompt.exists)
+    }
+
+    @MainActor
     func testAgentHistoryStaysVisibleWhileLoadingEarlierMessages() throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Nova")
@@ -216,6 +269,22 @@ extension MobileAgentConversationUITests {
         XCTAssertTrue(progress.waitForNonExistence(timeout: 5))
         XCTAssertTrue(bubble.exists)
         XCTAssertEqual(server.receivedUserMessages.map(\.text), ["Check Friday"])
+
+        // The pending row and the delivered row share an ID. The delivered
+        // cell must pick up the host deletion action without reopening chat.
+        let sent = try XCTUnwrap(server.receivedUserMessages.first)
+        server.setMessages([reply, .init(id: sent.clientMessageID, role: .user, content: sent.text)], for: thread)
+        bubble.press(forDuration: 0.8)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        keepScreenshot("Delivered agent message menu", in: app)
+        delete.tap()
+        let alert = app.alerts["Delete Message?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(bubble.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[reply.content].exists)
+        XCTAssertFalse(app.staticTexts["Delivered"].exists)
     }
 
     @MainActor

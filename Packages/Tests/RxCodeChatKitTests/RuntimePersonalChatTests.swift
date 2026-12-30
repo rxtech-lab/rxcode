@@ -118,7 +118,10 @@ struct RuntimePersonalChatTests {
         if !active { first.events = [.init(id: 1, kind: .text, text: "What should I review?")] }
         var sent: [RuntimeSubmission] = []
         var capture: (() throws -> Void)?
-        var acknowledged = false
+        // Polls can run between the acknowledgement and the cache assertion.
+        // Return the same accepted turns as the runtime's journal.
+        var history = [first]
+        var acknowledged: Bool { history.count > 1 }
         var conversationReady = false
         var view = RuntimeChat(machine: host, agent: agent, workspace: nil, initial: startOffline ? nil : first,
                                agentHeader: { actions in
@@ -130,9 +133,10 @@ struct RuntimePersonalChatTests {
             switch command {
             case .conversations:
                 reply.cursor = RuntimeConversationCursor(epoch: UUID(), revision: 1)
-                reply.conversations = RuntimeConversation.group([first])
-            case .history(let id, _, _, _) where id == first.id:
-                reply.runs = [first]
+                reply.conversations = RuntimeConversation.group(history)
+            case .history(let id, let after, _, _) where id == first.id:
+                let start = history.firstIndex { $0.id == after } ?? 0
+                reply.runs = Array(history[start...])
             case .submit(let submission):
                 sent.append(submission)
                 if let capture {
@@ -142,7 +146,7 @@ struct RuntimePersonalChatTests {
                 var accepted = RuntimeRun(submission: submission)
                 accepted.conversationID = first.conversationID
                 reply.runs = [accepted]
-                acknowledged = true
+                history.append(accepted)
             default: throw RuntimeFailure("Unexpected request")
             }
             return reply

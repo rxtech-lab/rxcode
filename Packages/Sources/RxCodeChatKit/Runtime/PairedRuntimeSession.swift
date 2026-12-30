@@ -3,6 +3,33 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var runtimeProjectDestination: (@MainActor (PairedRuntimeSession, UUID, UUID?, ProjectTask?) -> AnyView)?
+}
+
+extension View {
+    public func runtimeProjectChat<Destination: View>(
+        @ViewBuilder _ content: @escaping @MainActor (PairedRuntimeSession, UUID, UUID?, ProjectTask?) -> Destination
+    ) -> some View {
+        environment(\.runtimeProjectDestination, { AnyView(content($0, $1, $2, $3)) })
+    }
+}
+#endif
+
+/// Display-only deletions shared by personal and project chats on one host.
+@MainActor
+public struct RuntimePromptDeletions {
+    let directory: RuntimeDirectory
+    let machineID: String
+
+    public var ids: Set<UUID> { directory.deletedPrompts[machineID] ?? [] }
+
+    public func delete(_ id: UUID) throws {
+        try directory.deletePrompt(id, on: machineID)
+    }
+}
+
 /// Data for one open workspace. The selected Mac and its sync connection stay untouched.
 @MainActor @Observable
 public final class PairedRuntimeSession {
@@ -41,6 +68,7 @@ public final class PairedRuntimeSession {
     }
     public var canStartThread: Bool { isOnline && status?.canRunProjects == true }
     public var conversations: [RuntimeRun] { conversationSummaries.map(\.latest) }
+    public var promptDeletions: RuntimePromptDeletions { .init(directory: directory, machineID: initialMachine.id) }
 
     public func isUnread(_ thread: RuntimeConversation) -> Bool {
         directory.isUnread(thread, on: machine.id)

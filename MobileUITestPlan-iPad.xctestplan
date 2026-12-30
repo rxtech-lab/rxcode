@@ -21,6 +21,7 @@
         "MobileAgentConversationUITests/testBrowserScreenshotOpensFromEncryptedChatAttachment()",
         "MobileAgentConversationUITests/testAgentSubmenusReturnToTheSameMenu()",
         "MobileAgentConversationUITests/testMarkdownAttachmentOpensInAgentChat()",
+        "MobileAgentConversationUITests/testDeleteSentMessageInProjectThread()",
         "MobileAgentPairedMacUITests/testPairedRuntimesFromAgentsToolbar()",
         "MobileAgentScreenUITests/testLiveBrowserIsReadOnlyAndResumesWithFreshSubscription()",
         "MobileAgentScreenUITests/testScreenSharingFromPairedComputersAndWorkspace()",

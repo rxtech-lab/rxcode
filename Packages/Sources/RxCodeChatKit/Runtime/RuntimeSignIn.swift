@@ -348,7 +348,7 @@ struct RuntimeSignIn: View {
 }
 
 #if os(iOS)
-private struct LoginSafari: UIViewControllerRepresentable {
+struct LoginSafari: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
         SFSafariViewController(url: url)

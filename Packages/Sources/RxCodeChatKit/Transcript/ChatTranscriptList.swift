@@ -130,7 +130,7 @@ public nonisolated struct ChatTranscriptListItem: Identifiable, MessageListItem,
             // show_ui is a message to the user. Its rendered content, like
             // text and attachments, remains part of the conversation.
             visible.blocks.removeAll { block in
-                if let tool = block.toolCall { return !JSONUITool.matches(tool) }
+                if let tool = block.toolCall { return !JSONUITool.matches(tool) && AgentTerminalTool.card(for: tool) == nil }
                 let text = block.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 return text.isEmpty || (message.role == .assistant && CLIMetaEnvelope.isNoResponseRequested(text))
             }
@@ -510,6 +510,9 @@ public struct ChatTranscriptList<AccessoryContent: View>: View {
         case .message(let message):
             ChatTranscriptMessageRow(item: item, mobileImages: messageImages, agentPhoto: agentPhoto)
                 .equatable()
+                .transformEnvironment(\.agentMessageSelection) { selection in
+                    if selection?.allowsDeletion(of: message) == false { selection = nil }
+                }
                 #if os(iOS)
                 .modifier(ChatImageLinkHandler(preview: openImageLink, message: message))
                 #endif
@@ -647,6 +650,10 @@ struct ChatTranscriptMessageRow: View, Equatable {
 }
 
 extension ChatMessage {
+    public var isSentUserMessage: Bool {
+        role == .user && !isSendingToAgent && !isStreaming && !isCompactBoundary && !isLegacyAgentNotice
+    }
+
     /// Older versions saved queued notices as user messages without an origin field.
     var isLegacyAgentNotice: Bool {
         guard role == .user, attachmentPaths.isEmpty, let body = blocks.first?.text, body.hasPrefix("["),

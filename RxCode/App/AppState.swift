@@ -265,11 +265,6 @@ final class AppState: IDEToolHandling {
 
     /// Personal agents of this workspace (Agents tab). Loaded from disk on init.
     var agentProfiles: [AgentProfile] = []
-    /// Keep the badge and its latest delivered bubble together until the conversation is read.
-    struct UnreadAgentReplies {
-        let count: Int
-        let preview: String
-    }
     var unreadAgentReplies: [UUID: UnreadAgentReplies] = [:]
     /// Memory notes of every agent, newest first.
     var agentMemoryNotes: [AgentMemoryNote] = []
@@ -933,10 +928,6 @@ final class AppState: IDEToolHandling {
     /// Worktrees freshly created by a mobile "create branch" request, keyed by
     /// project. Consumed by the next mobile new-session request for the same
     /// project so the thread spawns into the new worktree.
-    struct MobilePendingWorktree {
-        let path: String
-        let branch: String
-    }
     var mobilePendingWorktrees: [UUID: MobilePendingWorktree] = [:]
 
     // MARK: - Task Board

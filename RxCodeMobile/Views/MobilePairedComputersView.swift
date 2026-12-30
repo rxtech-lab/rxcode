@@ -13,6 +13,7 @@ struct MobilePairedComputersView: View {
     var runtimes: () -> [RemoteAgents.Machine] = { RemoteAgents.machines }
 
     @State private var selectedRuntime: RemoteAgents.Machine?
+    @State private var renamingRuntime: RemoteAgents.Machine?
     @State private var renaming: PairedDesktop?
     @State private var removing: PairedDesktop?
     @State private var name = ""
@@ -27,23 +28,7 @@ struct MobilePairedComputersView: View {
                     macRow(desktop)
                 }
                 ForEach(machines) { machine in
-                    Button {
-                        MobileHaptics.buttonTap()
-                        selectedRuntime = machine
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "server.rack").frame(width: 26)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(machine.name)
-                                Text(machine.isConnected ? "Remote · Online" : "Remote · Offline")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("select-paired-runtime-\(machine.id)")
+                    runtimeRow(machine)
                 }
                 if let onPair {
                     Button("Pair Runtime", systemImage: "plus") {
@@ -85,6 +70,12 @@ struct MobilePairedComputersView: View {
         }
         .task(id: machines.map(\.id)) { await RemoteAgents.refresh() }
         .fullScreenCover(item: $selectedRuntime) { MobileRuntimeWorkspace($0) }
+        .sheet(item: $renamingRuntime) { machine in
+            machine.renameSheet {
+                notice = "Runtime renamed"
+                MobileHaptics.connected()
+            }
+        }
         .alert("Rename Mac", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -105,6 +96,38 @@ struct MobilePairedComputersView: View {
             }
         } message: { desktop in
             Text("This removes \(desktop.displayName) from this device. You can pair it again later.")
+        }
+    }
+
+    private func runtimeRow(_ machine: RemoteAgents.Machine) -> some View {
+        HStack {
+            Button {
+                MobileHaptics.buttonTap()
+                selectedRuntime = machine
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "server.rack").frame(width: 26)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(machine.name)
+                        Text(machine.isConnected ? "Remote · Online" : "Remote · Offline")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("select-paired-runtime-\(machine.id)")
+            Button {
+                MobileHaptics.buttonTap()
+                renamingRuntime = machine
+            } label: {
+                Image(systemName: "pencil.circle").frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Rename Runtime")
+            .accessibilityValue(machine.name)
+            .accessibilityIdentifier("rename-paired-runtime-\(machine.id)")
         }
     }
 

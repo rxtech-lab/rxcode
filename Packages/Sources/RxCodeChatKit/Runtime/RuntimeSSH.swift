@@ -40,20 +40,6 @@
         private var running: Bool { job != nil }
         private var deploying: Bool { repairing?.deployLocalBuild == true }
 
-        struct ServerInfo {
-            var architecture = ""
-            /// Nil when no managed runtime is installed.
-            var version: String?
-            var lingers = true
-            var missing: [ServerTool] = []
-
-            var outdated: Bool {
-                guard let version, !LocalRuntimeArchive.isLocalVersion(version) else { return true }
-                func parts(_ value: String) -> [Int] { value.split(separator: ".").compactMap { Int($0) } }
-                return parts(version).lexicographicallyPrecedes(parts(RuntimeDistribution.preview))
-            }
-        }
-
         public init(done: (() -> Void)? = nil, authenticate: @escaping Authentication) {
             self.authenticate = authenticate
             self.done = done

@@ -6,6 +6,38 @@ import XCTest
 
 final class MobileAgentHistoryTests: XCTestCase {
     @MainActor
+    func testDeletedProjectPromptStaysHiddenAfterRefreshAndRelaunch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let session = UUID().uuidString
+        let peer = "desktop"
+        let prompt = ChatMessage(role: .user, content: "Check the build.")
+        let reply = ChatMessage(role: .assistant, content: "Done.", isResponseComplete: true)
+        let repeatPrompt = ChatMessage(role: .user, content: prompt.content)
+        let page = [prompt, reply, repeatPrompt]
+        let state = MobileAppState(agentHistoryCache: cache)
+        state.pairedDesktopPubkey = peer
+        state.activeSessionID = session
+        await state.restoreThreadHistory(session: session, peer: peer)
+        state.applyThreadHistoryPage(page, hasMore: true, session: session)
+        state.applyAgentMessageDeletion(.init(messageID: prompt.id), session: session)
+        state.applySessionUpdate(.init(sessionID: session, kind: .messageUpdated, message: prompt))
+        XCTAssertEqual(state.threadHistoryAnchors[session], prompt.id)
+
+        let restored = MobileAppState(agentHistoryCache: cache)
+        restored.pairedDesktopPubkey = peer
+        restored.activeSessionID = session
+        await restored.restoreThreadHistory(session: session, peer: peer)
+        let source = MobileMacChatSource(state: restored, sessionID: session)
+        XCTAssertEqual(source.displayedMessages(agentConversation: false), [reply, repeatPrompt])
+        restored.applyThreadHistoryPage(page, hasMore: true, session: session)
+        XCTAssertEqual(source.displayedMessages(agentConversation: false), [reply, repeatPrompt])
+        XCTAssertEqual(source.messages.map(\.id), page.map(\.id))
+        XCTAssertEqual(restored.threadHistoryAnchors[session], prompt.id)
+    }
+
+    @MainActor
     func testDirectorySelectionRestoresHistoryBeforeSubscribingAndMergesLiveMessages() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

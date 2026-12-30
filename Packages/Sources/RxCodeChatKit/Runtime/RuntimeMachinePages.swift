@@ -207,7 +207,6 @@ struct MachineConversations: View {
     let summaries: [RuntimeConversation]
     var title: LocalizedStringKey = "Conversations"
     var directory: RuntimeDirectory = .shared
-    var request: RuntimeAgentRequest?
 
     var body: some View {
         Group {
@@ -224,10 +223,7 @@ struct MachineConversations: View {
                             RuntimeChat(
                                 machine: machine, agent: agents.first { $0.id == run.submission.agent },
                                 workspace: folders.first { $0.id == run.submission.workspace }, initial: run,
-                                request: { command, host in
-                                    if let request { return try await request(command) }
-                                    return try await directory.request(command, on: host)
-                                }, directory: directory)
+                                directory: directory)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 if run.submission.delegatedBy != nil {

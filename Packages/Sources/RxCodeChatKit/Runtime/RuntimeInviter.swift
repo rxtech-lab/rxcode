@@ -45,7 +45,7 @@ final class RuntimeInviter {
                 }
                 try Task.checkCancellation()
                 invitation = token.id
-                phase = .code(link: try token.link(), expires: token.expires)
+                phase = .code(link: try token.link(displayName: machine.customName), expires: token.expires)
                 while now() < token.expires {
                     try await pause()
                     do {

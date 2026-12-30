@@ -60,7 +60,15 @@ rxcode pair
 
 The example assumes a single archive in the output directory. On systems without a systemd user session, run `rxcode serve` under a foreground supervisor instead of `start`. Installation turns on lingering for your account, so the service keeps running after you sign out and starts at boot. If your system reserves this for administrators, `rxcode install` prints the command to run. It never uses sudo. The app's SSH setup tries passwordless sudo for this one command. Archives up to 0.1.2 don't enable lingering when installed from a terminal.
 
-The service reads optional environment variables from `~/.config/rxcode/environment`. Restart it after changes. The default relay is `wss://relaycode.rxlab.app/ws`. Set `RXCODE_RELAY=` to disable it. Direct transport is opt-in. For example, `RXCODE_DIRECT=http://192.168.1.8:38151/runtime` advertises that URL and listens on all interfaces. Use a firewall. A localhost or 127.0.0.1 address binds only to IPv4 loopback. The direct listener speaks HTTP with encrypted message bodies. The relay sees routing metadata. Both endpoints need reasonably synchronized clocks.
+The service reads optional environment variables from `~/.config/rxcode/environment`. Restart it after changes. The default relay is `wss://relaycode.rxlab.app/ws`. Set `RXCODE_RELAY=` to disable it. Direct transport for general runtime commands is opt-in. For example, `RXCODE_DIRECT=http://192.168.1.8:38151/runtime` advertises that URL and listens on all interfaces. Use a firewall. A localhost or 127.0.0.1 address binds only to IPv4 loopback. The direct listener speaks HTTP with encrypted message bodies. The relay sees routing metadata. Both endpoints need reasonably synchronized clocks.
+
+### Large file downloads
+
+For workspace files over the 25 MiB S3 attachment limit, Mac, iPhone and iPad try to read encrypted ranges directly from the runtime. If the direct connection fails, the client retries the missing range through the encrypted relay and stays on the relay for that revision until you reload. A permission denial or changed revision stops the transfer. Workspace downloads do not need an S3 upload or a Flowcy token.
+
+An explicitly paired direct address takes precedence. Otherwise the runtime can offer a public IP in the encrypted file metadata. With the relay enabled and no `RXCODE_DIRECT`, reading a large file's metadata opens a temporary listener on TCP port 38151 on a public interface. It accepts only encrypted range requests from paired devices and closes after two minutes of inactivity. RxCode does not change firewall rules. A blocked port or missing public address leaves the relay available.
+
+Set `RXCODE_DOWNLOAD_IP=` to disable the temporary listener. For a server behind NAT, set `RXCODE_DOWNLOAD_IP` to its public IP and forward TCP port 38151 to the server. With this override the temporary listener binds all interfaces. A configured `RXCODE_DIRECT` reuses its existing listener.
 
 ## Repair or update over SSH
 
@@ -163,7 +171,9 @@ Paired devices need Projects and Execute to chat. For an existing phone, open **
 
 On hosts with `agentApps`, **Apps** reads the agent’s `rxcode-apps.json` in its private folder. It accepts up to 32 native mini app definitions with distinct UUIDs. The phone can display native views on its own. For a Swift or JavaScript handler, choose **Add to Mac for Review** on the Mac or a paired phone. The Mac must also be connected to that runtime. The usual code review and approval step precedes execution. The Mac manages running apps, their refresh intervals and stopped state. Removing an installed app leaves the original definition on Linux.
 
-When you reopen a personal chat from **Agents**, the app shows the last saved conversation while it checks for updates. You can read cached messages offline. Sending and approvals require a live connection.
+On iPhone, iPad and Mac, personal Agent Chat uses the runtime's encrypted relay for sending messages, loading history, receiving replies and handling approvals. If the relay is unavailable, the chat never falls back to the direct HTTP address. For a direct-only pairing, enable the relay on the runtime and pair again. Project threads and runtime management still prefer a configured direct address.
+
+When you reopen a personal chat from **Agents**, the app shows the last saved conversation while it checks for updates. You can read cached messages offline.
 
 On iPhone and iPad, **Live Browser** shows the latest screenshot the active personal agent shares. A host with `agentLiveBrowser` asks browser-capable agents to replace `.rxcode-browser-<run UUID>.jpg` in their working directory after page changes (up to 512 KiB and 2048 pixels per side). The viewer needs Projects and Execute access. It stays in the waiting state until the agent publishes a frame. The runtime removes the file at the end of the turn and on recovery after an interruption.
 
@@ -181,6 +191,16 @@ The agent’s actions menu also includes **Memory**, **Subagents**, **Schedules*
 - Hooks follow this agent’s completed, failed or interrupted runs in the selected folder. In a project they can also follow runs that end with an unclean Git working copy. Follow-ups include the tail of the run output. Hook runs cannot trigger more hooks.
 - Background work uses the usual approval policy and may incur provider charges even when all devices are offline. Revoking the scheduling device or removing its required permissions disables its rules. Review the rule and save it again on an authorized device to resume.
 - Use Run History to review background replies or pending approvals. Personal chat stays separate. Existing Mac schedules and hooks are not imported.
+
+## Agent terminals
+
+An agent you chat with can open a terminal for a program that needs one, such as an installer, `sudo` or a command line sign-in. The chat shows a card. Select it to watch the live terminal and type in it yourself. This needs a runtime and an app that both support agent terminals, and the `projects`, `execute` and `approve` permissions.
+
+- The agent reads the screen and types on its own. The approval settings of the conversation decide whether it asks first.
+- For a password or another value, the agent opens a sheet. Your answer goes straight into the terminal. The agent doesn't receive it, and a value of four or more characters is masked if the program prints it.
+- For a browser sign-in, choose **Open** on the sheet. If the sign-in page returns to `localhost`, the app takes that request on your device and passes it to the program over the encrypted connection. The page must name its return address, for example as `redirect_uri`. Keep the app open until the sheet closes.
+- With [job isolation](#job-isolation), the terminal runs inside the job's container.
+- A conversation can have four terminals open. They close when the agent finishes its reply. Group chats, helpers and voice calls have none.
 
 ## Private repositories
 
@@ -216,6 +236,7 @@ Local validation of 0.1.0 used Swift 6.2.4 in Ubuntu 22.04.5 Docker containers o
 - The two-identity test used an Apple client on macOS, a direct Linux HTTP endpoint and the repository's WebSocket relay on loopback. Both CPU variants completed an OpenCode personal agent task, recovered the pending approval, rejected a second decision and returned the Git change. The preview test retrieved a loopback HTTP response through both routes and rejected closed and unauthorized streams. Scripted process tests also cover child cleanup, revocation during a pending approval, concurrent decisions and retrying the same encrypted submission.
 - To repeat on a Mac with Docker, prepare a test-only directory containing an extracted archive under `standalone/`, Linux OpenCode at `bin/opencode` and a Linux build of `relay-server` named `relay`. Run `bash Runtime/Integration/handoff.sh arm64 /path/to/fixture` or use `amd64`. Only public client keys are exchanged with the disposable container.
 - For a direct project handoff on an Apple Silicon Mac with Apple container, run `bash Runtime/Integration/direct-handoff.sh /path/to/runtime-linux-arm64.tar.gz` with a trusted local archive. The test publishes port 38151 on Mac loopback, disables the relay and uses a scripted ACP client in a disposable Linux home. Two macOS identities verify submission retries, shared history, approval from either peer, follow-up turns, file ranges, recovery after a service restart and permission changes. No provider sign-in or physical phone is required.
+- To exercise download fallback, run `bash Runtime/Integration/download-handoff.sh /path/to/runtime-linux-arm64.tar.gz` on an Apple Silicon Mac with Apple container and Go. The test uses ports 38151 and 38152 on loopback. It restarts a disposable host without its download listener after two direct ranges and checks the remaining relay ranges and final bytes.
 - Both architectures ran as an unprivileged account in Ubuntu 22.04 and Debian 12 with identity persistence across service restarts. The Android JVM protocol tests matched a CLI invitation, read status and rejected reuse on both CPUs. The Android app has no runtime UI yet.
 - A disposable signing key verified both local archives. `Integration/rollback.sh` exercised a signed offline upgrade, a failed service replacement, restoration of identity and permissions, and failed-version suppression on ARM64 using a systemctl test double. Run this only in an isolated container with a writable test copy at /work and the source mounted read-only at /source.
 

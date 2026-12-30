@@ -162,7 +162,7 @@ struct MachineRow: View {
     }
 }
 
-/// Retained only while the user is reviewing the invitation.
+/// A scanned or pasted invitation. Revalidate it when the user confirms the connection.
 public struct RuntimePairingLink: Identifiable, Hashable {
     public let id = UUID()
     fileprivate let link: String
@@ -170,6 +170,35 @@ public struct RuntimePairingLink: Identifiable, Hashable {
     public init?(_ url: URL) {
         guard RuntimeInvitation.isLink(url.absoluteString) else { return nil }
         link = url.absoluteString
+    }
+
+    public var invitation: RuntimeInvitation? { try? RuntimeInvitation.parse(link) }
+
+    public func pair(onCode: (String) -> Void) async throws -> RemoteAgents.Machine {
+        try await Self.pair(link, onCode: onCode)
+    }
+
+    fileprivate static func pair(_ link: String, onCode: (String) -> Void) async throws -> RemoteAgents.Machine {
+        let token = try RuntimeInvitation.parse(link)
+        let directory = RuntimeDirectory.shared
+        let machine = ExecutionMachine(id: token.runtime, direct: token.direct, relay: token.relay, name: "Linux")
+        let key = try directory.identity(machine.id)
+        let reply = try await directory.request(
+            .join(invitation: token.id, proof: token.proof(for: key.id)), on: machine)
+        try Task.checkCancellation()
+        guard let code = reply.code, code == token.confirmation(for: key.id) else {
+            throw RuntimeFailure("Confirmation mismatch")
+        }
+        onCode(code)
+        while Date() < token.expires {
+            try await Task.sleep(for: .seconds(2))
+            if (try? await directory.refresh(machine, pairingName: token.displayName)) != nil,
+               let paired = RemoteAgents.machines.first(where: { $0.id == machine.id }) {
+                try Task.checkCancellation()
+                return paired
+            }
+        }
+        throw RuntimeFailure("The invitation expired")
     }
 }
 
@@ -187,8 +216,6 @@ public struct RuntimePairingSheet: View {
     }
 }
 
-#endif
-
 public struct RuntimePairing: View {
     let done: (RemoteAgents.Machine) -> Void
     @State private var link: String
@@ -200,18 +227,16 @@ public struct RuntimePairing: View {
 
     @State private var code: String?
     @State private var error: String?
-    @State private var working = false
     @State private var attempt: UUID?
-    private let directory = RuntimeDirectory.shared
+    private var working: Bool { attempt != nil }
 
     public var body: some View {
         Form {
             Section("Invitation") {
-                #if os(macOS)
-                    Text("Run rxcode pair in your Linux terminal and paste the pairing link here.")
-                    SecureField("Pairing link", text: $link).disabled(working)
-                #endif
+                Text("Run rxcode pair in your Linux terminal and paste the pairing link here.")
+                SecureField("Pairing link", text: $link).disabled(working)
                 if let invitation = try? RuntimeInvitation.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    if let name = invitation.displayName { LabeledContent("Name", value: name) }
                     LabeledContent("Runtime", value: String(invitation.runtime.prefix(16))).monospacedDigit()
                     if let host = invitation.direct?.host { LabeledContent("Direct", value: host) }
                     if let host = invitation.relay?.host { LabeledContent("Relay", value: host) }
@@ -243,37 +268,20 @@ public struct RuntimePairing: View {
         .sensoryFeedback(.error, trigger: error) { $1 != nil }
         .task(id: attempt) {
             guard attempt != nil else { return }
-            working = true
             defer {
-                working = false
+                attempt = nil
                 code = nil
             }
             do {
-                let token = try RuntimeInvitation.parse(
-                    link.trimmingCharacters(in: .whitespacesAndNewlines))
-                let machine = ExecutionMachine(
-                    id: token.runtime, direct: token.direct, relay: token.relay, name: "Linux")
-                let key = try directory.identity(machine.id)
-                let reply = try await directory.request(
-                    .join(invitation: token.id, proof: token.proof(for: key.id)), on: machine)
-                guard reply.code == token.confirmation(for: key.id) else {
-                    throw RuntimeFailure("Confirmation mismatch")
+                let machine = try await RuntimePairingLink.pair(link.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    code = $0
                 }
-                code = reply.code
-                while Date() < token.expires {
-                    try await Task.sleep(for: .seconds(2))
-                    if (try? await directory.refresh(machine)) != nil,
-                       let paired = RemoteAgents.machines.first(where: { $0.id == machine.id }) {
-                        try Task.checkCancellation()
-                        done(paired)
-                        return
-                    }
-                }
-                throw RuntimeFailure("The invitation expired")
+                done(machine)
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 }
+#endif
 
 public struct RuntimeDestinationPicker: View {
     let directory = RuntimeDirectory.shared

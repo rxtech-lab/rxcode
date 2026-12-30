@@ -107,6 +107,8 @@ public struct RuntimeInvitation: Codable, Sendable {
     public let direct: URL?
     public let relay: URL?
     public let expires: Date
+    /// Optional label supplied by the inviting Mac, independent of the runtime identity.
+    public private(set) var displayName: String?
     private let secret: Data
 
     public init(runtime: String, direct: URL?, relay: URL?, now: Date = .now) {
@@ -118,8 +120,13 @@ public struct RuntimeInvitation: Codable, Sendable {
         secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
 
-    public func link() throws -> String {
-        let token = try JSONEncoder().encode(self).base64EncodedString()
+    public func link(displayName: String? = nil) throws -> String {
+        var invitation = self
+        // Keep the QR code scannable even if the local label is unusually long.
+        if let displayName, displayName.utf8.count <= 256 {
+            invitation.displayName = displayName
+        }
+        let token = try JSONEncoder().encode(invitation).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")
         return Self.prefix + token
     }
@@ -136,7 +143,10 @@ public struct RuntimeInvitation: Codable, Sendable {
                 base64Encoded: link.dropFirst(start).replacingOccurrences(of: "_", with: "/")
                     .replacingOccurrences(of: "-", with: "+"))
         else { throw RuntimeFailure("Invalid runtime link") }
-        let invitation = try JSONDecoder().decode(Self.self, from: data)
+        var invitation = try JSONDecoder().decode(Self.self, from: data)
+        if let name = invitation.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            invitation.displayName = name.isEmpty || name.utf8.count > 256 ? nil : name
+        }
         _ = try Data(publicKey: invitation.runtime)
         guard invitation.expires > Date(), invitation.secret.count == 32,
             invitation.direct != nil || invitation.relay != nil,

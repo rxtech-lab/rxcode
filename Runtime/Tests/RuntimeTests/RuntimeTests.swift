@@ -8,7 +8,7 @@ struct Fixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let runtime: Runtime
     /// Most tests run their scripted clients directly, so they don't need Docker.
-    init(isolated: Bool = false) throws {
+    init(isolated: Bool = false, terminalAdapter: String? = nil) throws {
         // As in the rxcode command. A client can exit while the runtime writes to it.
         signal(SIGPIPE, SIG_IGN)
         if !isolated {
@@ -17,7 +17,15 @@ struct Fixture {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             try JSONEncoder().encode(state).write(to: root.appendingPathComponent("config.json"))
         }
-        runtime = try Runtime(root: root, providerDirectory: root)
+        var adapter: URL?
+        if let terminalAdapter {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let file = root.appendingPathComponent("rxcode-service")
+            try Data(terminalAdapter.utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+            adapter = file
+        }
+        runtime = try Runtime(root: root, providerDirectory: root, terminalAdapter: adapter)
     }
     func cleanup() { try? FileManager.default.removeItem(at: root) }
     func send(_ command: RuntimeCommand, from key: RuntimeIdentity, at time: Date = .now) async throws
@@ -90,7 +98,8 @@ struct Fixture {
     // Refreshing the code replaces the device's own invitation.
     let first = try #require(try await f.send(open, from: mac).invitation)
     let token = try RuntimeInvitation.parse(
-        #require(try await f.send(open, from: mac).invitation).link())
+        #require(try await f.send(open, from: mac).invitation).link(displayName: "Studio Server"))
+    #expect(token.displayName == "Studio Server")
     #expect(token.runtime == f.runtime.identity.id)
     #expect(token.relay == relay)
     #expect(try await f.send(.invite(.poll(first.id)), from: mac).error != nil)

@@ -618,24 +618,7 @@ extension AppState {
                     await CodingAnalyticsRecorder.shared.update(turnID: streamId, prompt: message.content)
 
                 case .acpModeStateChanged(let modeEvent):
-                    updateState(sessionKey) { state in
-                        state.acpAvailablePermissionModes = modeEvent.availableModes.isEmpty ? nil : modeEvent.availableModes
-                        state.acpConfirmedPermissionMode = modeEvent.confirmedMode
-                        state.acpHasNativeAutoMode = modeEvent.hasNativeAuto
-                        state.acpNativeAutoName = modeEvent.nativeAutoName
-                        state.acpIsAntigravity = modeEvent.isAntigravity
-                        state.acpModeSwitchError = modeEvent.modeSwitchFailed ? modeEvent.failureMessage : nil
-                        state.acpHoldNextPromptForManualConfirmation = modeEvent.holdNextPromptForManualConfirmation
-                        if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
-                            state.permissionMode = confirmed
-                        }
-                    }
-                    if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
-                        for target in registeredWindows()
-                        where target.currentSessionId.map(resolveCurrentSessionId) == sessionKey {
-                            target.sessionPermissionMode = confirmed
-                        }
-                    }
+                    applyACPModeState(modeEvent, sessionKey: sessionKey)
 
                 case .acpRestoreFailed(let restoreEvent):
                     reportedError = restoreEvent.message

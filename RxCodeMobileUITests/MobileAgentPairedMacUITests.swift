@@ -15,7 +15,7 @@ final class MobileAgentPairedMacUITests: XCTestCase {
 
         // Seed a paired, offline Linux host in the launch argument domain for this run only.
         let hostID = String(repeating: "42", count: 32)
-        let hosts = try JSONEncoder().encode([["id": hostID, "name": "Ubuntu Server"]])
+        let hosts = try JSONEncoder().encode([["id": hostID, "name": "ubuntu-01", "customName": "Build Server"]])
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", desk.relayURL,
             "-uitest-desktop-pubkey", desk.desktopPublicKeyHex,
@@ -44,13 +44,33 @@ final class MobileAgentPairedMacUITests: XCTestCase {
 
         XCTAssertTrue(directory.waitForExistence(timeout: 5))
         menu.tap()
+        app.buttons["Manage Paired Runtimes"].firstMatch.tap()
+        let rename = app.buttons["rename-paired-runtime-\(hostID)"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertEqual(rename.value as? String, "Build Server")
+        capture("Paired runtimes", app: app)
+        rename.tap()
+        let field = app.textFields["Runtime name"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Build Server")
+        XCTAssertFalse(app.buttons["Save"].firstMatch.isEnabled)
+        field.typeText(" West")
+        capture("Rename Linux runtime", app: app)
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(rename.value as? String, "Build Server West")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForNonExistence(timeout: 5))
+        menu.tap()
         let linux = app.buttons["select-paired-runtime-\(hostID)"].firstMatch
         XCTAssertTrue(linux.waitForExistence(timeout: 5))
+        XCTAssertTrue(linux.label.contains("Build Server West"))
         desk.updateAgentHub(.init(agents: [.init(profile: local, modelLabel: "Codex")]))
         linux.tap()
         XCTAssertTrue(app.staticTexts["Runtime Unavailable"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sync-retry"].isHittable)
         capture("Offline Linux workspace from Agents", app: app)
-        app.buttons["close-remote-workspace"].firstMatch.tap()
+        app.buttons["close-connection-screen"].firstMatch.tap()
         XCTAssertTrue(directory.waitForExistence(timeout: 5))
     }
 

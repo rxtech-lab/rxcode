@@ -112,8 +112,17 @@ extension RuntimeRun {
                 }
             prompt.agentReadAt = agentReadAt
         }
+        var blocks: [MessageBlock] = []
+        var terminals: [String: ToolCall] = [:]
         var text = ""
         var separated = false
+        // The reply's first text keeps the ID it had before cards could split it.
+        func flushText(_ event: Int) {
+            guard !text.isEmpty else { return }
+            let isFirst = !blocks.contains { $0.isText }
+            blocks.append(.text(text, id: isFirst ? id.uuidString : "\(id.uuidString)/\(event)"))
+            text = ""
+        }
         for event in events {
             if event.kind == .text {
                 if separated && !text.isEmpty { text += "\n\n" }
@@ -121,16 +130,37 @@ extension RuntimeRun {
                 separated = false
             } else if event.kind == .tool {
                 separated = true
+                guard let tool = event.tool else { continue }
+                // Only cards that need the user belong here, like a terminal.
+                let previous = terminals[tool.id]
+                var call = previous ?? ToolCall(id: "\(id.uuidString)/\(event.id)", name: tool.name)
+                if let json = tool.inputJSON,
+                   let input = try? JSONDecoder().decode([String: JSONValue].self, from: Data(json.utf8)) {
+                    call.input = input
+                }
+                if let failed = tool.failed {
+                    call.isError = failed
+                    call.result = tool.output
+                }
+                guard previous != nil || AgentTerminalTool.card(for: call) != nil else { continue }
+                terminals[tool.id] = call
+                if let index = blocks.firstIndex(where: { $0.toolCall?.id == call.id }) {
+                    blocks[index] = .toolCall(call)
+                } else {
+                    flushText(event.id)
+                    blocks.append(.toolCall(call))
+                }
             }
         }
         if phase == .failed {
             if !text.isEmpty { text += "\n\n" }
             text += failure ?? String(localized: "The agent couldn’t complete this request.", bundle: .module)
         }
-        guard !text.isEmpty else { return [prompt] }
+        flushText(events.count + 1)
+        guard !blocks.isEmpty else { return [prompt] }
         // The runtime has already selected visible deltas. Keep the streaming
         // state on the bridge so the local private-reasoning filter leaves them visible.
-        let reply = ChatMessage(id: id, role: .assistant, blocks: [.text(text, id: id.uuidString)],
+        let reply = ChatMessage(id: id, role: .assistant, blocks: blocks,
             isResponseComplete: !phase.active, timestamp: created, isError: phase == .failed)
         return [prompt, reply]
     }
@@ -171,6 +201,7 @@ extension RuntimeRun {
 public struct RemoteAgentInput {
     public let actions: RemoteAgentChatActions
     public let messages: [ChatMessage]
+    public let promptDeletions: RuntimePromptDeletions
     public let approval: RuntimeApproval?
     public let approvalSource: String?
     public let decide: ((Bool) -> Void)?
@@ -206,6 +237,7 @@ extension View {
 /// No window selection, attachments or draft from an open project can leak here.
 struct RuntimePersonalChat<Accessory: View>: View {
     let contact: RemoteAgentContact
+    let directory: RuntimeDirectory
     let actions: RemoteAgentChatActions
     let messages: [ChatMessage]
     let isStreaming: Bool
@@ -306,7 +338,9 @@ struct RuntimePersonalChat<Accessory: View>: View {
     // delivery and draft reconciliation, never a second transcript.
     var body: some View {
         chat?(contact, RemoteAgentInput(
-            actions: actions, messages: messages, approval: approval, approvalSource: approvalSource, decide: decide,
+            actions: actions, messages: messages,
+            promptDeletions: .init(directory: directory, machineID: contact.machine.id),
+            approval: approval, approvalSource: approvalSource, decide: decide,
             offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
             missingProvider: missingProvider, retry: retryAction,
             text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,

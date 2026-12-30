@@ -49,6 +49,8 @@ final class MobileRuntimeChatSource: MobileChatSource {
     }
 
     var peer: String { session.machine.id }
+    var canDeleteSentMessages: Bool { hasAccess && conversationID != nil }
+    var runtimePromptDeletions: RuntimePromptDeletions? { session.promptDeletions }
     var workspace: RuntimeWorkspace? { session.folders.first { $0.id == workspaceID } }
     var markdownBaseURL: URL? {
         guard let workspace else { return nil }

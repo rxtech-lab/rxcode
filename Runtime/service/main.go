@@ -31,23 +31,27 @@ const limit = 10 << 20
 var root, bin, direct, relay string
 
 type request struct {
-	ID       uint64          `json:"id"`
-	Envelope json.RawMessage `json:"envelope,omitempty"`
-	Admin    []string        `json:"admin,omitempty"`
+	ID          uint64          `json:"id"`
+	Envelope    json.RawMessage `json:"envelope,omitempty"`
+	Admin       []string        `json:"admin,omitempty"`
+	DownloadURL string          `json:"downloadURL,omitempty"`
+	RangesOnly  bool            `json:"rangesOnly,omitempty"`
 }
 type response struct {
-	ID       uint64          `json:"id"`
-	Envelope json.RawMessage `json:"envelope,omitempty"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Value    string          `json:"value,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	ID            uint64          `json:"id"`
+	Envelope      json.RawMessage `json:"envelope,omitempty"`
+	Result        json.RawMessage `json:"result,omitempty"`
+	Value         string          `json:"value,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	OfferDownload bool            `json:"offerDownload,omitempty"`
 }
 type worker struct {
-	mu      sync.Mutex
-	encoder *json.Encoder
-	counter atomic.Uint64
-	pending sync.Map
-	slots   chan struct{}
+	downloads *downloadServer
+	mu        sync.Mutex
+	encoder   *json.Encoder
+	counter   atomic.Uint64
+	pending   sync.Map
+	slots     chan struct{}
 }
 
 func (w *worker) call(ctx context.Context, req request) response {
@@ -58,6 +62,9 @@ func (w *worker) call(ctx context.Context, req request) response {
 		return response{Error: "Runtime busy"}
 	}
 	req.ID = w.counter.Add(1)
+	if w.downloads != nil && !req.RangesOnly && len(req.Envelope) != 0 {
+		req.DownloadURL = w.downloads.url
+	}
 	ch := make(chan response, 1)
 	w.pending.Store(req.ID, ch)
 	defer w.pending.Delete(req.ID)
@@ -69,6 +76,9 @@ func (w *worker) call(ctx context.Context, req request) response {
 	}
 	select {
 	case result := <-ch:
+		if w.downloads != nil && (result.OfferDownload || (req.RangesOnly && len(result.Envelope) != 0)) {
+			w.downloads.renew(w.handler(downloadEndpoint))
+		}
 		return result
 	case <-ctx.Done():
 		return response{Error: "Cancelled"}
@@ -77,18 +87,31 @@ func (w *worker) call(ctx context.Context, req request) response {
 	}
 }
 
-func (w *worker) handler(admin bool) http.HandlerFunc {
+type endpoint int
+
+const (
+	adminEndpoint endpoint = iota
+	directEndpoint
+	downloadEndpoint
+)
+
+func (w *worker) handler(kind endpoint) http.HandlerFunc {
 	return func(out http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.Path != "/runtime" {
 			http.NotFound(out, r)
 			return
 		}
-		data, err := io.ReadAll(http.MaxBytesReader(out, r.Body, limit))
+		maximum := int64(limit)
+		if kind == downloadEndpoint {
+			maximum = 64 << 10 // An encrypted readRange request contains no file bytes.
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(out, r.Body, maximum))
 		if err != nil || !json.Valid(data) {
 			out.WriteHeader(400)
 			return
 		}
-		req := request{}
+		admin := kind == adminEndpoint
+		req := request{RangesOnly: kind == downloadEndpoint}
 		if admin {
 			if json.Unmarshal(data, &req.Admin) != nil {
 				out.WriteHeader(400)
@@ -199,7 +222,7 @@ func serve() {
 	must(err)
 	cmd.Stderr = os.Stderr
 	must(cmd.Start())
-	w := &worker{encoder: json.NewEncoder(stdin), slots: make(chan struct{}, 32)}
+	w := &worker{encoder: json.NewEncoder(stdin), slots: make(chan struct{}, 32), downloads: fileDownloads()}
 	go func() {
 		decoder := json.NewDecoder(stdout)
 		for {
@@ -255,9 +278,9 @@ func serve() {
 		}
 		listener, err := net.Listen("tcp", net.JoinHostPort(host, u.Port()))
 		must(err)
-		go func() { must(server(w.handler(false)).Serve(listener)) }()
+		go func() { must(server(w.handler(directEndpoint)).Serve(listener)) }()
 	}
-	must(server(w.handler(true)).Serve(local))
+	must(server(w.handler(adminEndpoint)).Serve(local))
 }
 func server(h http.Handler) *http.Server {
 	return &http.Server{Handler: h, ReadTimeout: 10 * time.Second, WriteTimeout: 55 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
@@ -364,6 +387,15 @@ func main() {
 			log.Fatal("Expected a registry URL and destination")
 		}
 		must(downloadClient(os.Args[2], os.Args[3]))
+	case "terminal", "exchange":
+		if len(os.Args) != 3 {
+			log.Fatal("Missing terminal connection")
+		}
+		if os.Args[1] == "terminal" {
+			must(terminal(os.Args[2]))
+		} else {
+			must(exchange(os.Args[2], os.Stdin, os.Stdout))
+		}
 	case "serve":
 		serve()
 	case "pair":

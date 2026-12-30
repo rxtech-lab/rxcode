@@ -5,7 +5,7 @@ import Testing
 @testable import RuntimeHost
 
 extension Fixture {
-    /// Logs each command. `run` starts the program after the image name, without a container.
+    /// Logs each command. `run` and `exec` start the program without a container.
     func docker(info: String = "echo name=seccomp", hasImage: Bool = true) throws {
         if hasImage { try Data().write(to: root.appendingPathComponent("image")) }
         _ = try client(
@@ -20,6 +20,10 @@ extension Fixture {
             ps) echo old1; echo old2 ;;
             run)
                 while [ "$1" != "\(RuntimeIsolation.defaultImage)" ]; do shift; done
+                shift
+                exec "$@" ;;
+            exec)
+                while [ "${1#rxcode-}" = "$1" ]; do shift; done
                 shift
                 exec "$@" ;;
             esac

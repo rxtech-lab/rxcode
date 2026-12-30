@@ -7,7 +7,7 @@ import Testing
 struct RuntimeInviterTests {
     /// Stands in for a runtime. Each pause between polls advances a fake clock by a minute.
     @MainActor final class Server {
-        let machine = ExecutionMachine(
+        var machine = ExecutionMachine(
             id: RuntimeIdentity().id, direct: nil, relay: URL(string: "wss://relay.example/ws"), name: "server")
         var time = Date()
         var issued: [RuntimeInvitation] = []
@@ -17,9 +17,9 @@ struct RuntimeInviterTests {
         var agentAccess = false
         var cancelled: [UUID] = []
 
-        func inviter() -> RuntimeInviter {
+        func inviter(onPause: @escaping () throws -> Void = {}) -> RuntimeInviter {
             RuntimeInviter(
-                machine: machine, request: { try self.answer($0) }, pause: { self.time += 60 },
+                machine: machine, request: { try self.answer($0) }, pause: { try onPause(); self.time += 60 },
                 now: { self.time })
         }
 
@@ -62,7 +62,9 @@ struct RuntimeInviterTests {
             let url = try #require(URL(string: link))
             #expect(url.query == nil)
             #expect(RuntimePairingLink(url) != nil)
-            #expect(try RuntimeInvitation.parse(link).id == invitation.id)
+            let parsed = try RuntimeInvitation.parse(link)
+            #expect(parsed.id == invitation.id)
+            #expect(parsed.displayName == nil)
         }
         for link in ["https://code.rxlab.app/pair?token=mac", "https://example.org/pair#runtime=other",
                      prefix + String(repeating: "x", count: 4096)] {
@@ -70,6 +72,42 @@ struct RuntimeInviterTests {
             #expect(RuntimePairingLink(url) == nil)
             #expect(throws: (any Error).self) { try RuntimeInvitation.parse(link) }
         }
+    }
+
+    @Test func macNameSeedsThePairedRuntimeUntilRenamedLocally() async throws {
+        let server = Server()
+        server.machine.customName = "Studio 🐧"
+        server.polls = [.success("123456")]
+        var link: String?
+        weak var current: RuntimeInviter?
+        let inviter = server.inviter {
+            if case .code(let value, _) = current?.phase { link = value }
+        }
+        current = inviter
+        await inviter.run()
+        let token = try RuntimeInvitation.parse(#require(link))
+        let original = try #require(server.issued.first)
+        #expect(token.displayName == server.machine.customName)
+        #expect(token.id == original.id)
+        let device = RuntimeIdentity().id
+        #expect(original.verify(token.proof(for: device), device: device, now: .now))
+        #expect(original.confirmation(for: device) == token.confirmation(for: device))
+
+        let suite = "PairedRuntimeName.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        let host = ExecutionMachine(id: token.runtime, direct: token.direct, relay: token.relay, name: "Linux")
+        try directory.recordContact(with: host, hostName: "ubuntu-01", pairingName: token.displayName)
+        let paired = try #require(RuntimeDirectory(defaults: defaults).machines.first)
+        #expect(paired.name == "Studio 🐧")
+        #expect(paired.hostName == "ubuntu-01")
+        try directory.rename(host.id, to: "Mobile")
+        try directory.recordContact(with: host, hostName: "ubuntu-02", pairingName: token.displayName)
+        #expect(RuntimeDirectory(defaults: defaults).machines.first?.name == "Mobile")
+        try directory.rename(host.id, to: "ubuntu-02")
+        try directory.recordContact(with: paired, hostName: "ubuntu-03")
+        #expect(directory.machines.first?.name == "ubuntu-03")
     }
 
     @Test func waitsForAScanThenApproves() async throws {
@@ -140,7 +178,7 @@ import SwiftUI
     let token = RuntimeInvitation(
         runtime: RuntimeIdentity().id, direct: URL(string: "http://192.168.100.108:38151/runtime"),
         relay: URL(string: "wss://relaycode.rxlab.app/ws"))
-    let link = try token.link()
+    let link = try token.link(displayName: "Home Server")
     for scheme in [ColorScheme.light, .dark] {
         let image = try await render(.code(link: link, expires: token.expires), "invite-code", scheme)
         // The code must survive the sheet's own scaling and background.

@@ -608,7 +608,7 @@ extension AppState {
             canSendAttachments: agentRelaySessionID(for: sessionKey) != nil,
             role: agentToolRole(forSession: sessionKey),
             chatsWithUser: chatsWithUser
-        )
+        ) + agentTerminalTools(role: agentToolRole(forSession: sessionKey), chatsWithUser: chatsWithUser)
     }
 }
 

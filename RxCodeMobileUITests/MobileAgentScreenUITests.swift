@@ -179,7 +179,7 @@ final class MobileAgentScreenUITests: XCTestCase {
         let tab = app.buttons["Agent"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
         tab.tap()
-        app.buttons["agent-actions-menu"].tap()
+        app.openAgentMenu(named: profile.name)
         app.buttons["agent-live-browser"].tap()
         waitUntil { server.receivedBrowserRequests.contains { $0.action == .start } }
         let first = try XCTUnwrap(server.receivedBrowserRequests.first?.subscription)

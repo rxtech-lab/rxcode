@@ -5,6 +5,26 @@ import UIKit
 import Vision
 import XCTest
 
+extension XCUIApplication {
+    @MainActor
+    func openAgentMenu(named name: String) {
+        let actions = buttons["agent-actions-menu"]
+        let overflow = buttons["TopOverflowBarButtonItem"]
+        if !actions.waitForExistence(timeout: 2), overflow.exists {
+            // A portrait iPad mini puts the leading toolbar items in More.
+            overflow.tap()
+            let item = buttons.matching(NSPredicate(
+                format: "identifier == 'agent-actions-menu' OR label == 'Agent settings' OR label == %@", name
+            )).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), debugDescription)
+            item.tap()
+        } else {
+            XCTAssertTrue(actions.waitForExistence(timeout: 10))
+            actions.tap()
+        }
+    }
+}
+
 final class MobileAgentConversationUITests: XCTestCase {
     @MainActor
     func testMarkdownAttachmentOpensInAgentChat() {
@@ -465,9 +485,7 @@ final class MobileAgentConversationUITests: XCTestCase {
         let tab = app.buttons["Agent"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
         tab.tap()
-        let actions = app.buttons["agent-actions-menu"]
-        XCTAssertTrue(actions.waitForExistence(timeout: 10))
-        actions.tap()
+        app.openAgentMenu(named: profile.name)
 
         let menu = app.collectionViews["agent-actions-list"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
@@ -488,7 +506,7 @@ final class MobileAgentConversationUITests: XCTestCase {
         }
         app.navigationBars[profile.name].buttons["Done"].tap()
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(actions.isHittable)
+        XCTAssertTrue(app.textViews["agent-first-message-composer"].isHittable)
     }
 
     @MainActor

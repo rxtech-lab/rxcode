@@ -1151,6 +1151,9 @@
     "Agent Availability" : {
 
     },
+    "Agent Chat requires a relay. Enable the relay on this runtime and pair it again." : {
+
+    },
     "Agent Events" : {
 
     },
@@ -1340,6 +1343,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分析安全漏洞"
+          }
+        }
+      }
+    },
+    "Answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
           }
         }
       }
@@ -2480,6 +2499,9 @@
     "Continues from" : {
 
     },
+    "Conversation unavailable." : {
+
+    },
     "Conversations" : {
 
     },
@@ -2501,6 +2523,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已复制"
+          }
+        }
+      }
+    },
+    "Copied. Paste it on the sign-in page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사했습니다. 로그인 페이지에 붙여넣으세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制。请粘贴到登录页面。"
           }
         }
       }
@@ -2666,6 +2704,22 @@
     },
     "Could Not Load Sandboxes" : {
 
+    },
+    "Could not send your answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변을 보낼 수 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法发送你的回答"
+          }
+        }
+      }
     },
     "Couldn't Continue from Video" : {
 
@@ -2907,7 +2961,36 @@
 
     },
     "Decline" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거절"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
+          }
+        }
+      }
+    },
+    "Declined" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거절됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝"
+          }
+        }
+      }
     },
     "Deep multi-agent cloud code review" : {
       "localizations" : {
@@ -3056,6 +3139,9 @@
 
     },
     "Deleting…" : {
+
+    },
+    "Deletion applies only to this device. The agent keeps its conversation history." : {
 
     },
     "Delivered" : {
@@ -3784,6 +3870,22 @@
     "Enabled" : {
 
     },
+    "End" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束"
+          }
+        }
+      }
+    },
     "End attempt" : {
 
     },
@@ -3792,6 +3894,38 @@
     },
     "End hour  %lld" : {
 
+    },
+    "End Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束终端"
+          }
+        }
+      }
+    },
+    "End this terminal?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널을 종료할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要结束此终端吗？"
+          }
+        }
+      }
     },
     "Engine and setup agent" : {
 
@@ -3820,6 +3954,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "进入计划模式"
+          }
+        }
+      }
+    },
+    "Enter this code on the sign-in page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 페이지에 이 코드를 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在登录页面输入此代码。"
           }
         }
       }
@@ -4144,7 +4294,20 @@
 
     },
     "Finishing sign-in…" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 완료 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成登录…"
+          }
+        }
+      }
     },
     "First Page" : {
 
@@ -5036,6 +5199,38 @@
     "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
 
     },
+    "I’m Done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已完成"
+          }
+        }
+      }
+    },
+    "I’ve Signed In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已登录"
+          }
+        }
+      }
+    },
     "Job Isolation" : {
 
     },
@@ -5862,6 +6057,9 @@
     "New Conversation" : {
 
     },
+    "New devices use this name when they scan your pairing code. Later changes stay on this Mac." : {
+
+    },
     "New Event" : {
 
     },
@@ -5993,6 +6191,22 @@
     },
     "No logs recorded" : {
 
+    },
+    "No longer needed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 필요 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再需要"
+          }
+        }
+      }
     },
     "No matches" : {
 
@@ -6129,6 +6343,22 @@
     "Not installed. New jobs won’t start while isolation is on." : {
 
     },
+    "Not Now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后再说"
+          }
+        }
+      }
+    },
     "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
 
     },
@@ -6220,7 +6450,20 @@
 
     },
     "Open %@" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %@"
+          }
+        }
+      }
     },
     "Open %@ on this device ↗" : {
 
@@ -6301,6 +6544,22 @@
     "Opening SSH terminal…" : {
 
     },
+    "Opening terminal…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 여는 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打开终端…"
+          }
+        }
+      }
+    },
     "Opens a mini app" : {
 
     },
@@ -6309,6 +6568,22 @@
     },
     "Opens the image" : {
 
+    },
+    "Opens the live terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 터미널 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开实时终端"
+          }
+        }
+      }
     },
     "Opens the repair options for this server" : {
 
@@ -6472,7 +6747,20 @@
 
     },
     "Password" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码"
+          }
+        }
+      }
     },
     "Pause" : {
 
@@ -6865,7 +7153,20 @@
 
     },
     "Reconnecting…" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 연결 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接…"
+          }
+        }
+      }
     },
     "Reduce permission prompts by scanning transcripts" : {
       "localizations" : {
@@ -7441,6 +7742,22 @@
     "Retry with a new attempt" : {
 
     },
+    "Return here after you sign in. Your password stays with the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 후 여기로 돌아오세요. 암호는 해당 웹사이트에만 전달됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录后请返回此处。你的密码只会提供给该网站。"
+          }
+        }
+      }
+    },
     "Reuse prompt" : {
 
     },
@@ -7705,6 +8022,9 @@
 
     },
     "Runtime name" : {
+
+    },
+    "Runtime no longer paired" : {
 
     },
     "Runtime renamed" : {
@@ -8152,6 +8472,22 @@
     "Sending…" : {
 
     },
+    "Sent to the agent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 보냄"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送给智能体"
+          }
+        }
+      }
+    },
     "Server address" : {
 
     },
@@ -8572,7 +8908,20 @@
 
     },
     "Show Terminal" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示终端"
+          }
+        }
+      }
     },
     "Show View JSON" : {
 
@@ -9044,6 +9393,86 @@
         }
       }
     },
+    "Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端"
+          }
+        }
+      }
+    },
+    "Terminal closed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 닫힘"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已关闭"
+          }
+        }
+      }
+    },
+    "Terminal ended with code %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널이 코드 %lld(으)로 종료됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已结束，代码 %lld"
+          }
+        }
+      }
+    },
+    "Terminal finished" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 완료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已完成"
+          }
+        }
+      }
+    },
+    "Terminal running" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 실행 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端正在运行"
+          }
+        }
+      }
+    },
     "Terminate" : {
 
     },
@@ -9122,6 +9551,22 @@
         }
       }
     },
+    "The local sign-in port is busy. Close other sign-in windows and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 로그인 포트가 사용 중입니다. 다른 로그인 창을 닫고 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地登录端口正被占用。请关闭其他登录窗口后重试。"
+          }
+        }
+      }
+    },
     "The member will lose access to this group." : {
 
     },
@@ -9130,6 +9575,22 @@
     },
     "The password saved in Keychain was rejected by %@. You can sign in manually in Terminal or forget the saved password." : {
 
+    },
+    "The program stops, and the agent is told that it ended." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램이 중지되고 에이전트에게 종료되었다고 알립니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序会停止，智能体会收到终端已结束的通知。"
+          }
+        }
+      }
     },
     "The runtime restarts. Pairing, projects and conversations stay on the server." : {
 
@@ -9164,6 +9625,22 @@
     },
     "The subagent uses its own model and memory. Only the task instructions are shared." : {
 
+    },
+    "The terminal did not respond" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널이 응답하지 않음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端没有响应"
+          }
+        }
+      }
     },
     "The token is sent encrypted and saved on %@ in a file only its Linux user can read. Agents on that runtime can use it." : {
 
@@ -9294,6 +9771,22 @@
     "This name appears only on this device." : {
 
     },
+    "This page closes by itself after you sign in. Your password stays with the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하면 이 페이지가 자동으로 닫힙니다. 암호는 해당 웹사이트에만 전달됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录后此页面会自动关闭。你的密码只会提供给该网站。"
+          }
+        }
+      }
+    },
     "This project isn’t set up on %@ yet. Select the model again to clone or link it." : {
       "localizations" : {
         "ko" : {
@@ -9365,6 +9858,38 @@
     },
     "This stops the running sandbox and any work in progress." : {
 
+    },
+    "This terminal ended with code %lld." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널이 코드 %lld(으)로 종료되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此终端已结束，代码 %lld。"
+          }
+        }
+      }
+    },
+    "This terminal has finished." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널이 완료되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此终端已完成。"
+          }
+        }
+      }
     },
     "This thread starts automatically when a slot opens. Use Stop to cancel." : {
 
@@ -9746,6 +10271,38 @@
     "Type what to say, or attach audio to transcribe…" : {
 
     },
+    "Typed into the terminal for you." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에 대신 입력됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将替你输入到终端中。"
+          }
+        }
+      }
+    },
+    "Typed straight into the terminal. The agent can’t see it, and it isn’t saved in the chat." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에 바로 입력됩니다. 에이전트는 볼 수 없으며 채팅에 저장되지 않습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接输入到终端中。智能体看不到，也不会保存在聊天中。"
+          }
+        }
+      }
+    },
     "Typing…" : {
 
     },
@@ -10008,6 +10565,22 @@
     "Username" : {
 
     },
+    "Value" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "값"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "值"
+          }
+        }
+      }
+    },
     "Variation: %@" : {
 
     },
@@ -10204,6 +10777,22 @@
     },
     "Waiting for logs" : {
 
+    },
+    "Waiting for you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자를 기다리는 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待你操作"
+          }
+        }
+      }
     },
     "Waiting to start review" : {
       "localizations" : {

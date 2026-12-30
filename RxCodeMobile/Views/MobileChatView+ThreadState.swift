@@ -4,6 +4,24 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
+enum MobileDraftSessionID {
+    private static let prefix = "draft-new"
+
+    static func make(projectID: UUID) -> String {
+        "\(prefix):\(projectID.uuidString):\(UUID().uuidString)"
+    }
+
+    static func projectID(from id: String) -> UUID? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == prefix else { return nil }
+        return UUID(uuidString: String(parts[1]))
+    }
+
+    static func isDraft(_ id: String) -> Bool {
+        projectID(from: id) != nil
+    }
+}
+
 extension MobileChatView {
     var source: any MobileChatSource {
         if let runtimeChat { return runtimeChat }

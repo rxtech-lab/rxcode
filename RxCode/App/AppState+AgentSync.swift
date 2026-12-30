@@ -38,6 +38,7 @@ extension AppState {
             supportsAgentRelay: relayAccountID != nil,
             agentRelayAccountTag: relayAccountID.map { AgentRelayAccount.tag(for: $0) })
         hub.supportsLiveBrowser = true
+        hub.supportsTerminals = true
         hub.apps = agentApps.apps
         hub.projectGroups = localGroups
         hub.groupContacts = groupContacts
@@ -59,6 +60,18 @@ extension AppState {
         switch payload {
         case .browserFeedRequest(let request):
             MobileSyncService.shared.handleBrowserFeed(request, from: peer, in: self)
+        case .agentTerminalRequest(let request):
+            // Output can wait for the program, so don't hold up other payloads.
+            Task {
+                let result: AgentTerminalResult
+                do {
+                    result = .init(id: request.id, reply: try await performAgentTerminal(request.command, sessionID: request.sessionID))
+                } catch {
+                    result = .init(id: request.id, error: error.localizedDescription)
+                }
+                guard MobileSyncService.shared.isPairedPeer(peer) else { return }
+                await MobileSyncService.shared.send(.agentTerminalResult(result), toHex: peer)
+            }
         case .screenShareRequest(let request):
             await screenShareService.handle(request, from: peer) { [weak self] streamID in
                 self?.computerUseWindow(for: streamID)

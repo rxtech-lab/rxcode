@@ -9,6 +9,7 @@ struct MobileRuntimeWorkspace: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var state: MobileAppState
+    @State private var minimumLoadingTimeElapsed: Bool
     @State private var retrying = false
     @State private var showingSettings = false
 
@@ -18,37 +19,37 @@ struct MobileRuntimeWorkspace: View {
 
     init(session: PairedRuntimeSession) {
         _state = State(initialValue: MobileAppState(runtimeSession: session))
+        _minimumLoadingTimeElapsed = State(initialValue: session.hasLoaded)
     }
 
     var body: some View {
         if let session = state.runtimeSession {
-            Group {
-                if session.hasLoaded {
+            let ready = session.hasLoaded && minimumLoadingTimeElapsed
+            ZStack {
+                if ready {
                     RemoteWorkspaceView()
                         .workspaceReconnect(session.error != nil, name: session.machine.name,
                                             unavailable: !session.isOnline, retrying: retrying) {
+                            MobileHaptics.buttonTap()
                             retry(session)
                         }
                 } else {
-                    NavigationStack {
-                        Group {
-                            if let message = session.error {
-                                ContentUnavailableView {
-                                    Label("Runtime Unavailable", systemImage: "network.slash")
-                                } description: {
-                                    Text(message)
-                                } actions: {
-                                    Button("Retry") { retry(session) }.disabled(retrying)
-                                    Button("Settings") { showingSettings = true }
-                                }
-                            } else {
-                                ProgressView("Connecting to \(session.machine.name)…")
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .toolbar { RemoteWorkspaceCloseToolbar() }
+                    SyncLoadingView(host: .runtime(
+                        name: session.machine.name, error: retrying ? nil : session.error,
+                        settings: { showingSettings = true }
+                    )) {
+                        retry(session)
                     }
+                    .transition(.splashTransition)
+                    .zIndex(1)
                 }
+            }
+            .animation(.easeInOut(duration: 0.5), value: ready)
+            .task {
+                guard !minimumLoadingTimeElapsed else { return }
+                do { try await Task.sleep(for: SyncLoadingView.minimumDuration) }
+                catch { return }
+                minimumLoadingTimeElapsed = true
             }
             .sheet(isPresented: $showingSettings) {
                 RemoteRuntimeSettings(session.machine).mobileSheetPresentation([.large])
@@ -83,7 +84,7 @@ struct MobileRuntimeWorkspace: View {
     }
 
     private func retry(_ session: PairedRuntimeSession) {
-        MobileHaptics.buttonTap()
+        guard !retrying else { return }
         retrying = true
         Task {
             await session.refresh()

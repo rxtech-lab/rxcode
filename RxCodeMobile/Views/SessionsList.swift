@@ -5,24 +5,6 @@ import RxCodeSync
 import SwiftUI
 import os
 
-enum MobileDraftSessionID {
-    private static let prefix = "draft-new"
-
-    static func make(projectID: UUID) -> String {
-        "\(prefix):\(projectID.uuidString):\(UUID().uuidString)"
-    }
-
-    static func projectID(from id: String) -> UUID? {
-        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == prefix else { return nil }
-        return UUID(uuidString: String(parts[1]))
-    }
-
-    static func isDraft(_ id: String) -> Bool {
-        projectID(from: id) != nil
-    }
-}
-
 struct SessionsList: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
@@ -37,7 +19,7 @@ struct SessionsList: View {
     @State private var pendingProjectAction: (() -> Void)?
     @State private var showGroups = false
     @State private var createGroup = false
-    @State private var showingNewThread = false
+    @State var showingNewThread = false
     @State private var showingTasks = false
 
     private var threadSheets: ThreadSheets {
@@ -590,48 +572,6 @@ struct SessionsList: View {
         }
     }
 
-    // MARK: - Loading Indicator
-
-    private var loadingIndicator: some View {
-        HStack {
-            Spacer()
-            ProgressView()
-                .padding(.vertical, 20)
-            Spacer()
-        }
-    }
-
-    // MARK: - Empty State
-
-    private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 48, weight: .light))
-                .foregroundStyle(.tertiary)
-
-            Text("No Threads")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            Text("Start a new conversation to get help with your project.")
-                .font(.subheadline)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-
-            Button {
-                MobileHaptics.buttonTap()
-                showingNewThread = true
-            } label: {
-                Label("New Thread", systemImage: "plus")
-                    .font(.subheadline.weight(.medium))
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 8)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     /// The slice of top-level threads currently rendered.
     private var visible: [SessionSummary] {
         Array(topLevelFiltered.prefix(displayLimit))
@@ -747,74 +687,5 @@ struct SessionsList: View {
 
     private var filtered: [SessionSummary] {
         state.sessionListIndex.projects[projectID]?.sessions ?? []
-    }
-}
-
-// MARK: - Search Modifier
-
-private struct SessionsListSearchModifier: ViewModifier {
-    let isEnabled: Bool
-    @Binding var searchText: String
-    @Binding var displayLimit: Int
-    let pageSize: Int
-    let state: MobileAppState
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content
-                .searchable(
-                    text: $searchText,
-                    placement: .navigationBarDrawer(displayMode: .automatic),
-                    prompt: "Global search"
-                )
-                .autocorrectionDisabled(true)
-                .textInputAutocapitalization(.never)
-                .onChange(of: searchText) { _, newValue in
-                    // Restart paging so search results always begin at the top.
-                    displayLimit = pageSize
-                    state.updateSearchQuery(newValue)
-                }
-                .onDisappear {
-                    state.updateSearchQuery("")
-                }
-        } else {
-            content
-        }
-    }
-}
-
-private struct ThreadSheets: ViewModifier {
-    @EnvironmentObject private var state: MobileAppState
-    let projectID: UUID
-    @Binding var showingNewThread: Bool
-    @Binding var showingTasks: Bool
-    @State private var createdSessionID: String?
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $showingNewThread, onDismiss: {
-                guard let id = createdSessionID else { return }
-                createdSessionID = nil
-                let resolved = state.runtimeSession == nil ? state.resolveSessionID(id) : id
-                state.pendingDeepLink = MobileDeepLink(sessionID: resolved, projectID: projectID)
-            }) {
-                NewThreadSheet(projectID: projectID) { newSessionID in
-                    createdSessionID = newSessionID
-                }
-                .environmentObject(state)
-                .mobileSheetPresentation()
-            }
-            .sheet(isPresented: $showingTasks) {
-                NavigationStack {
-                    MobileTaskBoardView(projectID: projectID) { sessionID in
-                        state.pendingDeepLink = MobileDeepLink(sessionID: sessionID, projectID: projectID)
-                    }
-                    .environmentObject(state)
-                }
-                // This sheet closes with its own Done button, not the workspace's.
-                .environment(\.closeRemoteWorkspace, nil)
-                .mobileSheetPresentation([.large])
-            }
     }
 }

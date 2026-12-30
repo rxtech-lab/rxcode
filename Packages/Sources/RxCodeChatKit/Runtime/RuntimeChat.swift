@@ -2,141 +2,6 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
-struct RuntimeLink: View {
-    @Environment(\.dismiss) private var dismiss
-    let machine: ExecutionMachine
-    let project: Project?
-    /// Replaced in tests.
-    var request: @MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply = {
-        try await RuntimeDirectory.shared.request($0, on: $1)
-    }
-    @State private var clone = true
-    @State private var repository = ""
-    @State private var name = ""
-    @State private var branch = ""
-    @State private var busy = false
-    @State private var error: String?
-    @State private var workspaceID = UUID()
-    @State private var access: RuntimeGitAccess?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(machine.name) {
-                    Picker("Working copy", selection: $clone) {
-                        Text("Clone Repository").tag(true)
-                        Text("Link Existing Folder").tag(false)
-                    }
-                    if clone {
-                        TextField("HTTPS or SSH repository URL", text: $repository)
-                        TextField("Branch (default if empty)", text: $branch)
-                    }
-                    TextField("Folder name", text: $name)
-                }
-                Section {
-                    Text("~/.local/share/rxcode/workspaces/\(name)").font(.body.monospaced())
-                    Text(
-                        "Only committed changes travel through Git. Files on your other devices will stay where they are."
-                    )
-                    if clone {
-                        Text("If the repository is private and \(machine.name) can’t open it, you can sign in to Git in the next step.")
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle(project?.name ?? "Remote Project")
-            .onAppear {
-                // Also runs on the way back from the sign-in page.
-                guard name.isEmpty, repository.isEmpty else { return }
-                name = project?.name ?? ""
-                if let repo = project?.gitHubRepo {
-                    repository = repo.contains("://") ? repo : "https://github.com/" + repo
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(busy)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(clone ? "Clone" : "Link") { submit() }
-                        .disabled(busy || name.isEmpty || (clone && repository.isEmpty))
-                }
-            }
-            .navigationDestination(item: $access) { access in
-                GitSignIn(access: access, machineName: machine.name, busy: busy) { submit($0) }
-            }
-        }
-        .overlay {
-            if busy {
-                ProgressView("Preparing \(machine.name)…").padding().background(.regularMaterial)
-            }
-        }
-        .sensoryFeedback(.error, trigger: error) { $1 != nil }
-        .alert(
-            "Project unavailable",
-            isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(error ?? "")
-        }
-        .runtimeSize()
-    }
-
-    private func submit(_ credential: RuntimeGitCredential? = nil) {
-        busy = true
-        let id = project?.id ?? workspaceID
-        let command: RuntimeCommand =
-            clone
-            ? .clone(
-                id: id, repository: Self.address(repository), folder: name, branch: branch.isEmpty ? nil : branch,
-                credential: credential)
-            : .link(id: id, folder: name)
-        Task {
-            defer { busy = false }
-            do {
-                _ = try await request(command, machine)
-                dismiss()
-            } catch let failure as GitAccessRequired {
-                if access != nil {
-                    // Still refused after signing in.
-                    error =
-                        failure.access.usesSSH
-                        ? String(localized: "\(failure.access.host) doesn’t accept the key yet. Check that you added it to an account that can open this repository.", bundle: .module)
-                        : String(localized: "\(failure.access.host) refused this sign-in. Check the username, and that the token can read this repository.", bundle: .module)
-                }
-                access = failure.access
-            } catch let failure as RuntimeFailure where clone && failure.message == Self.legacyFailure {
-                error = String(localized: "\(machine.name) couldn’t clone this repository. If it is private, update the runtime to sign in to Git from here, or set up Git on the server.", bundle: .module)
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    /// What runtimes that can't ask for a Git sign-in report for every failed clone.
-    static let legacyFailure = "Git operation failed. Check repository access on the runtime."
-
-    /// Turns the short SSH form that hosts offer to copy, git@host:owner/repo, into a URL.
-    static func address(_ text: String) -> String {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = text.wholeMatch(of: /([\w.-]+@[\w.-]+):\/?([^\/].*)/) else { return text }
-        return "ssh://\(match.1)/\(match.2)"
-    }
-}
-
-#if os(iOS)
-extension EnvironmentValues {
-    @Entry var runtimeProjectDestination: (@MainActor (PairedRuntimeSession, UUID, UUID?, ProjectTask?) -> AnyView)?
-}
-
-extension View {
-    public func runtimeProjectChat<Destination: View>(
-        @ViewBuilder _ content: @escaping @MainActor (PairedRuntimeSession, UUID, UUID?, ProjectTask?) -> Destination
-    ) -> some View {
-        environment(\.runtimeProjectDestination, { AnyView(content($0, $1, $2, $3)) })
-    }
-}
-#endif
-
 struct RuntimeChat: View {
     #if os(iOS)
     @Environment(\.runtimeProjectDestination) private var projectDestination
@@ -151,9 +16,7 @@ struct RuntimeChat: View {
     var agentHeader: ((RemoteAgentChatActions?) -> AnyView)?
     /// A directory entry opens the latest personal chat. History links instead supply an exact turn.
     var directoryContact: RemoteAgentContact?
-    var request: @MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply = {
-        try await RuntimeDirectory.shared.request($0, on: $1)
-    }
+    var request: (@MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply)?
     var directory = RuntimeDirectory.shared
     @State private var selectedAgent: UUID?
     private var actingAgent: RuntimeAgent? {
@@ -185,7 +48,18 @@ struct RuntimeChat: View {
     private var activeTurn: RuntimeRun? { timeline.first { $0.phase.active } }
     private var status: RuntimeStatus? { directory.statuses[machine.id] }
     private var personalAgent: RuntimeAgent? {
-        workspace == nil && initial?.submission.workspace == nil ? agent : nil
+        requestScope == .agentChat ? agent : nil
+    }
+
+    var requestScope: RuntimeRequestScope {
+        guard workspace == nil, initial?.submission.workspace == nil,
+              agent != nil || initial?.submission.agent != nil else { return .standard }
+        return .agentChat
+    }
+
+    func chatRequest(_ command: RuntimeCommand) async throws -> RuntimeReply {
+        if let request { return try await request(command, machine) }
+        return try await directory.request(command, on: machine, scope: requestScope)
     }
 
     private var usesMobileAgentUI: Bool {
@@ -242,7 +116,7 @@ struct RuntimeChat: View {
             makePage: { item in
                 guard item.isAvailable(on: status) else { return nil }
                 return RuntimeAgentPage(machine: machine, agent: agent, page: item, directory: directory,
-                                        request: { try await request($0, machine) }, embedded: true)
+                                        request: chatRequest, embedded: true)
             })
     }
 
@@ -252,7 +126,7 @@ struct RuntimeChat: View {
             return
         }
         let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status, isConnected: true)
-        caller(RemoteAgentCall(contact: contact, parent: current, request: { try await request($0, machine) }) { turn in
+        caller(RemoteAgentCall(contact: contact, parent: current, request: chatRequest) { turn in
             guard initialized, current?.id == turn.submission.parent else { return }
             startingNewConversation = false
             timeline.append(turn)
@@ -264,7 +138,7 @@ struct RuntimeChat: View {
         #if os(iOS)
         if let projectDestination, let workspace, initial?.submission.delegatedBy == nil {
             let host = RemoteAgents.Machine(id: machine.id, name: machine.name, isConnected: directory.routes[machine.id] != nil)
-            let session = PairedRuntimeSession(machine: host, directory: directory) { try await request($0, machine) }
+            let session = PairedRuntimeSession(machine: host, directory: directory, request: chatRequest)
             projectDestination(session, workspace.id, initial?.conversationID ?? initial?.id, task)
                 .id("\(machine.id)/\(workspace.id)/\(initial?.id.uuidString ?? "new")")
         } else {
@@ -275,8 +149,21 @@ struct RuntimeChat: View {
         #endif
     }
 
+    /// Terminals belong to a personal conversation, so they follow it across turns.
+    private var terminalConversation: String? {
+        guard personalAgent != nil, !startingNewConversation || !timeline.isEmpty,
+              status?.allows(.agentTerminals) == true else { return nil }
+        return (current ?? cachedTimeline.last)?.conversationID?.uuidString
+    }
+
     private var runtimeChat: some View {
         conversation
+            .agentTerminals(conversation: terminalConversation, isActive: activeTurn != nil) { command in
+                guard let reply = try await chatRequest(.terminal(command)).terminal else {
+                    throw RuntimeFailure("Missing terminal response")
+                }
+                return reply
+            }
             .navigationTitle(usesMobileAgentUI ? "" : actingAgent?.name ?? workspace?.path ?? machine.name)
             .sensoryFeedback(.success, trigger: current?.id)
             .toolbar {
@@ -307,7 +194,7 @@ struct RuntimeChat: View {
             .sheet(item: $page) { item in
                 if let agent {
                     RuntimeAgentPage(machine: machine, agent: agent, page: item, directory: directory,
-                                     request: { try await request($0, machine) })
+                                     request: chatRequest)
                 }
             }
             .sensoryFeedback(.selection, trigger: page) { $1 != nil }
@@ -321,9 +208,8 @@ struct RuntimeChat: View {
                 var history = RuntimeHistory()
                 while !Task.isCancelled {
                     do {
-                        history = try await history.refreshed(paged: status?.allows(.conversationHistory) == true) {
-                            try await request($0, machine)
-                        }
+                        history = try await history.refreshed(paged: status?.allows(.conversationHistory) == true,
+                                                              request: chatRequest)
                         guard !Task.isCancelled, approvalScope == scope else { return }
                         helperApproval = RuntimeChatApproval.next(in: history.summaries, scope: scope)
                     } catch {
@@ -333,9 +219,10 @@ struct RuntimeChat: View {
                     try? await Task.sleep(for: .seconds(3))
                 }
             }
-            .task(id: [String(directoryContact?.canChat ?? true), String(directoryContact?.isConnected ?? true), String(retry)]) {
+            .task(id: [String(directoryContact?.canChat ?? true), String(directoryContact?.isConnected ?? true),
+                       String(machine.relay != nil), String(retry)]) {
                 guard await prepareConversation() else { return }
-                var loaded = directoryContact != nil
+                var loaded = directoryContact != nil || requestScope == .agentChat
                 while !Task.isCancelled {
                     if loaded || current == nil {
                         try? await Task.sleep(for: .seconds(activeTurn == nil ? 3 : 1))
@@ -390,20 +277,23 @@ struct RuntimeChat: View {
             }
             guard contact.canChat else { return false }
         }
+        if request == nil, requestScope == .agentChat, machine.relay == nil {
+            connectionFailure = RuntimeRequestScope.missingRelay.message
+            initialized = false
+            return false
+        }
         guard !initialized else { return true }
+        connectionFailure = nil
         if startingNewConversation {
             // Reconnecting must not send the new draft to the last conversation.
-            connectionFailure = nil
             offline = false
         } else if let contact = directoryContact {
-            connectionFailure = nil
             do {
                 let paged = contact.status?.allows(.conversationHistory) == true
-                let fetch: RuntimeHistory.Request = { try await request($0, machine) }
-                let snapshot = try await RuntimeHistory().refreshed(paged: paged, request: fetch)
+                let snapshot = try await RuntimeHistory().refreshed(paged: paged, request: chatRequest)
                 try Task.checkCancellation()
                 let history = try await snapshot.personalHistory(for: contact.agent, cached: cachedTimeline,
-                                                                paged: paged, request: fetch)
+                                                                paged: paged, request: chatRequest)
                 guard !Task.isCancelled, status?.allows(.conversations) == true else { return false }
                 timeline = history
                 cachedTimeline = []
@@ -415,6 +305,19 @@ struct RuntimeChat: View {
                 } else {
                     directory.agentHistory.remove(machine: machine.id, agent: contact.agent.id)
                 }
+            } catch {
+                if !Task.isCancelled { connectionFailure = error.localizedDescription }
+                return false
+            }
+        } else if let initial, requestScope == .agentChat {
+            // A workspace summary can come from a direct connection. Use it
+            // only as a reference and retrieve the actual chat over the relay.
+            do {
+                let history = try await RuntimeHistory.history(for: initial.conversationID ?? initial.id,
+                    updating: [], paged: status?.allows(.conversationHistory) == true, request: chatRequest)
+                try Task.checkCancellation()
+                guard status?.allows(.conversations) == true else { return false }
+                timeline = history
             } catch {
                 if !Task.isCancelled { connectionFailure = error.localizedDescription }
                 return false
@@ -440,7 +343,7 @@ struct RuntimeChat: View {
     }
 
     private var connectionNotice: String? {
-        guard let contact = directoryContact else { return nil }
+        guard let contact = directoryContact else { return connectionFailure }
         if !contact.isConnected { return String(localized: "Reconnecting…", bundle: .module) }
         if !contact.canChat {
             return String(localized: "This device needs access to run conversations on \(contact.machineName).", bundle: .module)
@@ -449,6 +352,7 @@ struct RuntimeChat: View {
     }
 
     private var reconnect: (() -> Void)? {
+        if directoryContact == nil, connectionFailure != nil { return { retry += 1 } }
         guard let contact = directoryContact, !busy, !contact.isConnected || connectionFailure != nil else { return nil }
         return {
             if contact.isConnected {
@@ -463,7 +367,7 @@ struct RuntimeChat: View {
         do {
             let history = try await RuntimeHistory.history(for: turn.conversationID ?? turn.id,
                 updating: incremental ? timeline : [], paged: status?.allows(.conversationHistory) == true,
-                request: { try await request($0, machine) })
+                request: chatRequest)
             guard !Task.isCancelled, current?.id == turn.id,
                   status?.allows(.conversations) == true, let latest = history.last else { return false }
             let changed = history.count != timeline.count || zip(history, timeline).contains { fresh, old in
@@ -535,7 +439,7 @@ struct RuntimeChat: View {
                         }
                         Button("Changes", systemImage: "arrow.triangle.branch") {
                             run {
-                                let response = try await request(.changes(workspace.id), machine)
+                                let response = try await chatRequest(.changes(workspace.id))
                                 changes = String(decoding: response.data ?? Data(), as: UTF8.self)
                             }
                         }
@@ -546,7 +450,7 @@ struct RuntimeChat: View {
             if let agent = personalAgent {
                 let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status,
                     isConnected: !offline && directory.routes[machine.id] != nil)
-                RuntimePersonalChat(contact: contact, actions: actions(for: agent),
+                RuntimePersonalChat(contact: contact, directory: directory, actions: actions(for: agent),
                     messages: RuntimeRun.agentTranscript(initialized ? timeline : cachedTimeline,
                                                          pending: submitting, sendingAt: sendingAt),
                     isStreaming: activeTurn != nil, canSend: canSubmit,
@@ -681,7 +585,7 @@ struct RuntimeChat: View {
         guard !busy, !offline, status?.allows(.approvals) == true,
               pendingApproval == approval, approval.prompt.expires > .now else { return }
         run {
-            _ = try await request(approval.decision(allow: allow), machine)
+            _ = try await chatRequest(approval.decision(allow: allow))
             if helperApproval == approval { helperApproval = nil }
         }
     }
@@ -690,7 +594,7 @@ struct RuntimeChat: View {
     }
     private func stopRun() {
         guard !busy, !offline, let turn = activeTurn else { return }
-        run { _ = try await request(.interrupt(turn.id), machine) }
+        run { _ = try await chatRequest(.interrupt(turn.id)) }
     }
 
     private func send(_ text: String) async -> Bool {
@@ -712,7 +616,7 @@ struct RuntimeChat: View {
             busy = false
         }
         do {
-            let response = try await request(.submit(message), machine)
+            let response = try await chatRequest(.submit(message))
             guard let turn = response.runs?.first, turn.submission == message else {
                 // Keep the original ID for retries when delivery is ambiguous.
                 throw URLError(.badServerResponse)

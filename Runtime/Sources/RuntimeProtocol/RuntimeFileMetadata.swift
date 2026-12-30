@@ -10,9 +10,14 @@ import Foundation
 public struct RuntimeFileMetadata: Codable, Equatable, Sendable {
     public static let maximumChunk = 512 * 1024
     public static let editorLimit = 2_000_000
+    /// Match the plaintext limit for a presigned agent attachment.
+    public static let attachmentLimit = 25 * 1024 * 1024
     public let size: Int64
     public let revision: String
     public let sha256: String
+    /// Only the paired runtime can offer a route, inside its authenticated reply.
+    /// Older runtimes and hosts without a public address omit this field.
+    public var downloadURL: String?
 
     public init(size: Int64, revision: String, sha256: String) {
         self.size = size

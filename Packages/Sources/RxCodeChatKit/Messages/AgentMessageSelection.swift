@@ -12,18 +12,27 @@ extension EnvironmentValues {
 /// every bubble of a server message, while a local delete can target one piece.
 @Observable
 final class AgentMessageSelection {
-    let wholeMessages: Bool
+    enum Scope {
+        case bubbles, wholeMessages, sentOnDevice
+    }
+
+    let scope: Scope
     private(set) var selected: Set<AgentMessageDeletion>?
     private(set) var isDeleting = false
     var confirmation: Set<AgentMessageDeletion>?
     var error: String?
 
-    init(wholeMessages: Bool = false) {
-        self.wholeMessages = wholeMessages
+    init(scope: Scope = .bubbles) {
+        self.scope = scope
+    }
+
+    func allowsDeletion(of message: ChatMessage) -> Bool {
+        if scope == .sentOnDevice { return message.isSentUserMessage }
+        return !message.isStreaming && !message.isSendingToAgent
     }
 
     private func target(_ item: AgentMessageDeletion) -> AgentMessageDeletion {
-        wholeMessages ? AgentMessageDeletion(messageID: item.messageID) : item
+        scope == .bubbles ? item : AgentMessageDeletion(messageID: item.messageID)
     }
 
     func contains(_ item: AgentMessageDeletion) -> Bool {
@@ -89,25 +98,33 @@ extension View {
         enabled: Bool = true,
         perform: @escaping (AgentMessageDeletion) async throws -> Void
     ) -> some View {
-        modifier(AgentMessageDeletionPresentation(conversationID: conversationID, wholeMessages: wholeMessages,
-                                                  enabled: enabled, perform: perform))
+        modifier(AgentMessageDeletionPresentation(conversationID: conversationID,
+            scope: wholeMessages ? .wholeMessages : .bubbles, enabled: enabled, perform: perform))
+    }
+
+    /// Project and runtime journals retain their original turns for resuming.
+    public func localSentMessageDeletion(
+        conversationID: String, enabled: Bool, perform: @escaping (UUID) throws -> Void
+    ) -> some View {
+        modifier(AgentMessageDeletionPresentation(conversationID: conversationID, scope: .sentOnDevice,
+                                                 enabled: enabled) { try perform($0.messageID) })
     }
 }
 
 private struct AgentMessageDeletionPresentation: ViewModifier {
     let conversationID: String?
-    let wholeMessages: Bool
+    let scope: AgentMessageSelection.Scope
     let enabled: Bool
     let perform: (AgentMessageDeletion) async throws -> Void
     @State private var selection: AgentMessageSelection
 
-    init(conversationID: String?, wholeMessages: Bool, enabled: Bool,
+    init(conversationID: String?, scope: AgentMessageSelection.Scope, enabled: Bool,
          perform: @escaping (AgentMessageDeletion) async throws -> Void) {
         self.conversationID = conversationID
-        self.wholeMessages = wholeMessages
+        self.scope = scope
         self.enabled = enabled
         self.perform = perform
-        _selection = State(initialValue: AgentMessageSelection(wholeMessages: wholeMessages))
+        _selection = State(initialValue: AgentMessageSelection(scope: scope))
     }
 
     func body(content: Content) -> some View {
@@ -115,8 +132,8 @@ private struct AgentMessageDeletionPresentation: ViewModifier {
         let title: LocalizedStringKey = count > 1 ? "Delete \(count) Messages?" : "Delete Message?"
         content
             .environment(\.agentMessageSelection, enabled ? selection : nil)
-            .onChange(of: conversationID) { selection = AgentMessageSelection(wholeMessages: wholeMessages) }
-            .onChange(of: enabled) { selection = AgentMessageSelection(wholeMessages: wholeMessages) }
+            .onChange(of: conversationID) { selection = AgentMessageSelection(scope: scope) }
+            .onChange(of: enabled) { selection = AgentMessageSelection(scope: scope) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if enabled, let selected = selection.selected {
                     selectionBar(selected)
@@ -131,7 +148,9 @@ private struct AgentMessageDeletionPresentation: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { items in
-                if items.count == 1 {
+                if scope == .sentOnDevice {
+                    Text("Deletion applies only to this device. The agent keeps its conversation history.")
+                } else if items.count == 1 {
                     Text("This message will be removed from the conversation.")
                 } else {
                     Text("These messages will be removed from the conversation.")

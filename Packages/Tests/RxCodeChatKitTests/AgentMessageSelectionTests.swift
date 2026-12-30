@@ -7,6 +7,20 @@ import Testing
 struct AgentMessageSelectionTests {
     let id = UUID()
 
+    @Test func deviceDeletionTargetsOnlyDeliveredUserMessages() {
+        let selection = AgentMessageSelection(scope: .sentOnDevice)
+        var sent = ChatMessage(id: id, role: .user, content: "Check this file.")
+        sent.isSendingToAgent = true
+        #expect(!selection.allowsDeletion(of: sent))
+        sent.isSendingToAgent = false
+        #expect(selection.allowsDeletion(of: sent))
+        #expect(!selection.allowsDeletion(of: ChatMessage(role: .assistant, content: "Done.")))
+        #expect(!selection.allowsDeletion(of: ChatMessage(role: .user, content: "Draft", isStreaming: true)))
+        #expect(!selection.allowsDeletion(of: ChatMessage(role: .user, content: "Summary", isCompactBoundary: true)))
+        selection.requestDeletion(.init(messageID: id, bubbleID: "user-text"))
+        #expect(selection.confirmation == [AgentMessageDeletion(messageID: id)])
+    }
+
     @Test func bubblesCanBeSelectedIndependentlyAndCancelled() {
         let selection = AgentMessageSelection()
         let first = AgentMessageDeletion(messageID: id, bubbleID: "0-0-0")
@@ -23,7 +37,7 @@ struct AgentMessageSelectionTests {
     }
 
     @Test func cloudSelectionTargetsEachMessageOnce() async throws {
-        let selection = AgentMessageSelection(wholeMessages: true)
+        let selection = AgentMessageSelection(scope: .wholeMessages)
         let text = AgentMessageDeletion(messageID: id, bubbleID: "user-text")
         let image = AgentMessageDeletion(messageID: id, bubbleID: "attachment:photo")
         selection.toggle(text)

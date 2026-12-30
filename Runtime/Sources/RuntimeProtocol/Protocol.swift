@@ -251,6 +251,8 @@ public enum RuntimeCommand: Codable, Sendable {
     case update, restart
     case isolate(Bool, image: String?)
     case preview(RuntimePreview)
+    /// Watch and use the terminals that a personal agent opened.
+    case terminal(RuntimeTerminalCommand)
     /// A personal agent's current read-only browser image. No revision means
     /// no page. An unchanged revision omits the image bytes.
     case agentBrowserFrame(agent: UUID, run: UUID, after: String?)
@@ -333,6 +335,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var files: [String]?
     public var fileMetadata: RuntimeFileMetadata?
     public var data: Data?
+    public var terminal: RuntimeTerminalReply?
     public var revision: String?
     public var devices: [String: Set<RuntimePermission>]?
     public init(error: String? = nil) { self.error = error }

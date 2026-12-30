@@ -3,6 +3,7 @@ import RuntimeProtocol
 import RxAgentClients
 import RxAgentCore
 import RxAgentProcess
+import RuntimeTerminals
 import RxCodeRuntimeCore
 import Synchronization
 
@@ -17,6 +18,9 @@ final class AgentProcess {
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
     private(set) var container: Container?
+    /// The host asks for approval of these tools itself, with the command.
+    private(set) var approvedTools: Set<String> = []
+    private(set) var permissionMode = PermissionMode.default
     let executable: URL
     let directory: URL
     private let submission: RuntimeSubmission
@@ -38,6 +42,14 @@ final class AgentProcess {
 
     func enter(_ container: Container) {
         self.container = container
+    }
+
+    func allowTerminals(_ provider: RuntimeProvider) {
+        approvedTools = Set(TerminalTool.allCases.map { "mcp__\(TerminalBridge.name)__\($0.rawValue)" })
+        // Codex otherwise stops waiting for the user after a minute.
+        guard provider == .codex else { return }
+        let server = "mcp_servers.\(TerminalBridge.name)"
+        arguments += ["\(server).tool_timeout_sec=660", "\(server).default_tools_approval_mode=\"approve\""]
     }
 
     private func makeClient() -> any AgentClient {
@@ -75,13 +87,14 @@ final class AgentProcess {
 
     func start(runtime: Runtime, run: RuntimeRun, permissionMode: PermissionMode) {
         let id = run.id
+        self.permissionMode = permissionMode
         if let call {
             task = follow(call, launcher: job.launcher(container: container), runtime: runtime, id: id,
                           permissionMode: permissionMode)
             return
         }
         let client = makeClient()
-        let permissions = JobPermissions(runtime: runtime, id: id)
+        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
         let request = AgentSendRequest(
             turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
             resumeSessionID: resume, prompt: submission.prompt, workingDirectory: directory,
@@ -161,7 +174,10 @@ private actor JobPermissions: PermissionResolving {
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
     private var closed = false
 
-    init(runtime: Runtime, id: UUID) {
+    private let approved: Set<String>
+
+    init(runtime: Runtime, id: UUID, approved: Set<String>) {
+        self.approved = approved
         self.runtime = runtime
         self.id = id
     }
@@ -183,6 +199,7 @@ private actor JobPermissions: PermissionResolving {
             await withCheckedContinuation { waiting[request.id] = $0 }
         }
         guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
+        if approved.contains(request.toolName) { return .allow }
         let detail = request.command ?? request.toolInput["file_path"]?.stringValue
             ?? request.toolInput["reason"]?.stringValue
         return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))

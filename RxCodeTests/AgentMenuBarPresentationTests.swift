@@ -5,6 +5,36 @@ import RxCodeCore
 
 @MainActor
 struct AgentMenuBarPresentationTests {
+    @Test("The status badge stays free of subviews as unread counts change")
+    func badgeRendering() {
+        let badge = AgentMenuBarBadgeView(frame: .zero)
+        #expect(badge.isHidden)
+        #expect(badge.subviews.isEmpty)
+
+        badge.setCount(1)
+        #expect(!badge.isHidden)
+        #expect(badge.subviews.isEmpty)
+        #expect(badge.hitTest(NSPoint(x: 5, y: 5)) == nil)
+        let singleDigit = badge.frame.size
+        #expect(singleDigit.width == singleDigit.height)
+
+        badge.setCount(99)
+        let twoDigits = badge.frame.width
+        #expect(twoDigits > singleDigit.width)
+        badge.setCount(100)
+        let capped = badge.frame.size
+        #expect(capped.width > twoDigits)
+        badge.setCount(101)
+        #expect(badge.frame.size == capped)
+
+        badge.setCount(0)
+        #expect(badge.isHidden)
+        #expect(badge.subviews.isEmpty)
+        badge.setCount(1)
+        #expect(!badge.isHidden)
+        #expect(badge.frame.size == singleDigit)
+    }
+
     @Test("Unread previews stay with their agent and clear with the badge")
     func unreadPreviews() {
         let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)

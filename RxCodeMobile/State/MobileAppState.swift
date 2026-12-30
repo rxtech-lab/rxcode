@@ -227,6 +227,7 @@ final class MobileAppState: ObservableObject {
         set { agentResults.send(newValue) }
     }
     let agentScreen = MobileAgentScreen()
+    let agentTerminals = MobileAgentTerminals()
     @ObservationIgnored weak var browserViewer: MobileLiveBrowser?
     var showingAgentScreen = false
     var desktopSettings: MobileSettingsSnapshot?

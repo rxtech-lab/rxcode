@@ -12,6 +12,8 @@ private struct Input: Decodable, Sendable {
     let id: UInt64
     let envelope: RuntimeEnvelope?
     let admin: [String]?
+    let downloadURL: String?
+    let rangesOnly: Bool?
 }
 
 private struct ResultFrame: Encodable {
@@ -20,6 +22,7 @@ private struct ResultFrame: Encodable {
     var result: RuntimeReply?
     var value: String?
     var error: String?
+    var offerDownload: Bool?
 }
 
 private actor Worker {
@@ -29,7 +32,10 @@ private actor Worker {
         var reply = ResultFrame(id: input.id)
         do {
             if let envelope = input.envelope {
-                reply.envelope = try await runtime.handle(envelope)
+                let result = try await runtime.respond(
+                    to: envelope, downloadURL: input.downloadURL, rangesOnly: input.rangesOnly == true)
+                reply.envelope = result.envelope
+                if result.offerDownload { reply.offerDownload = true }
             } else if let args = input.admin {
                 let invalid = RuntimeFailure("Invalid command")
                 switch args.first {
@@ -139,7 +145,9 @@ private actor Worker {
             print("RxCode \(version) ready")
         case "worker":
             guard args.count == 2 else { throw RuntimeFailure("Missing data directory") }
-            let worker = try Worker(Runtime(root: URL(fileURLWithPath: args[1]), version: version))
+            let worker = try Worker(Runtime(
+                root: URL(fileURLWithPath: args[1]), version: version,
+                terminalAdapter: bin.appendingPathComponent("rxcode-service")))
             Task {
                 await worker.runtime.removeLeftovers()
                 while !Task.isCancelled {

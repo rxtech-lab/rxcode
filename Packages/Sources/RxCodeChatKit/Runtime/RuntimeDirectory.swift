@@ -47,11 +47,34 @@ nonisolated struct GitAccessRequired: LocalizedError {
     var errorDescription: String? { "\(access.host) refused access to this repository." }
 }
 
+/// History commands carry only a cursor or a run ID. Their caller knows
+/// whether the open conversation is an agent chat or a project thread.
+nonisolated enum RuntimeRequestScope {
+    case standard, agentChat
+
+    static var missingRelay: RuntimeFailure {
+        RuntimeFailure(String(localized: "Agent Chat requires a relay. Enable the relay on this runtime and pair it again.", bundle: .module))
+    }
+
+    func requiresRelay(for command: RuntimeCommand) -> Bool {
+        switch command {
+        case .submit(let message):
+            // Also covers speech transcribed into a personal chat message.
+            return message.workspace == nil && (self == .agentChat || message.agent != nil)
+        case .conversations, .history, .runs, .fetch, .decide, .interrupt, .call, .terminal:
+            return self == .agentChat
+        default:
+            return false
+        }
+    }
+}
+
 /// A separate relay address per runtime prevents a connection from evicting
 /// the Mac's existing phone pairing or a different machine's live requests.
 private actor RuntimeConnection {
     let machine: ExecutionMachine
     let key: RuntimeIdentity
+    private var downloads = RuntimeDownloadRoutes()
     private var socket: URLSessionWebSocketTask?
     private var pending: [UUID: CheckedContinuation<RuntimeReply, Error>] = [:]
     init(machine: ExecutionMachine, key: RuntimeIdentity) {
@@ -100,7 +123,16 @@ private actor RuntimeConnection {
         return try key.open(envelope, as: RuntimeReply.self)
     }
 
-    func send(_ command: RuntimeCommand) async throws -> (RuntimeReply, String) {
+    func send(_ command: RuntimeCommand, relayOnly: Bool) async throws -> (RuntimeReply, String) {
+        let result = try await exchange(command, relayOnly: relayOnly)
+        if case .fileMetadata = command, result.0.error == nil, let info = result.0.fileMetadata {
+            downloads.received(info, on: machine)
+        }
+        return result
+    }
+
+    private func exchange(_ command: RuntimeCommand, relayOnly: Bool) async throws -> (RuntimeReply, String) {
+        try Task.checkCancellation()
         let id = UUID()
         let data = try JSONEncoder().encode(key.seal(command, to: machine.id, request: id))
         let timeout: TimeInterval
@@ -108,17 +140,27 @@ private actor RuntimeConnection {
         case .clone, .install, .fileMetadata: timeout = 50
         default: timeout = 6
         }
-        if let direct = machine.direct {
+        if !relayOnly, let direct = downloads.endpoint(for: command, default: machine.direct) {
             var request = URLRequest(
                 url: direct, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
             request.httpMethod = "POST"
             request.httpBody = data
             do {
-                let response = try await URLSession.shared.data(for: request).0
+                let session: URLSession
+                if case .readRange = command {
+                    session = RuntimeDownloadRoutes.session
+                } else {
+                    session = .shared
+                }
+                let (response, http) = try await session.data(for: request)
+                guard (http as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 let packet = try decode(response)
                 guard packet.id == id else { throw RuntimeFailure("Unexpected response") }
                 return (packet.body, "Direct")
-            } catch { try Task.checkCancellation() }
+            } catch {
+                try Task.checkCancellation()
+                downloads.failed(command, at: direct)
+            }
         }
         guard let relay = machine.relay else { throw URLError(.cannotConnectToHost) }
         let task = relaySocket(relay)
@@ -166,11 +208,31 @@ final class RuntimeDirectory {
     @ObservationIgnored let modelDiscovery = RuntimeModelDiscovery()
 
     let agentHistory: RuntimeAgentHistoryCache
+    let identity: @MainActor (String) throws -> RuntimeIdentity
     private let defaults: UserDefaults
     private var readRevision = 0
 
     private func receiptsKey(_ machine: String) -> String { "rxcode.runtimeRead.\(machine)" }
     private func contactsKey(_ machine: String) -> String { "rxcode.runtimeContacts.v1.\(machine)" }
+
+    // The runtime journal is immutable. Keep only submission IDs on this device,
+    // separate from the timeline used for paging, updates and retries.
+    private(set) var deletedPrompts: [String: Set<UUID>] = [:]
+    private func deletedPromptsKey(_ machine: String) -> String { "rxcode.runtimeDeletedPrompts.\(machine)" }
+
+    func deletePrompt(_ id: UUID, on machine: String) throws {
+        guard statuses[machine]?.allows(.conversations) == true else {
+            throw RuntimeFailure(String(localized: "Conversation unavailable.", bundle: .module))
+        }
+        guard deletedPrompts[machine, default: []].insert(id).inserted else { return }
+        defaults.set(deletedPrompts[machine]?.map(\.uuidString), forKey: deletedPromptsKey(machine))
+    }
+
+    private func clearConversationState(on machine: String) {
+        defaults.removeObject(forKey: receiptsKey(machine))
+        defaults.removeObject(forKey: deletedPromptsKey(machine))
+        deletedPrompts[machine] = nil
+    }
 
     func isUnread(_ thread: RuntimeConversation, on machine: String) -> Bool {
         _ = readRevision
@@ -190,37 +252,51 @@ final class RuntimeDirectory {
         readRevision += 1
     }
 
-    init(defaults: UserDefaults = .standard, agentHistory: RuntimeAgentHistoryCache = .shared) {
+    init(defaults: UserDefaults = .standard, agentHistory: RuntimeAgentHistoryCache = .shared,
+         identity: @escaping @MainActor (String) throws -> RuntimeIdentity = RuntimeDirectory.keychainIdentity) {
         self.defaults = defaults
         self.agentHistory = agentHistory
+        self.identity = identity
         if let data = defaults.data(forKey: Self.storage) {
             machines = (try? JSONDecoder().decode([ExecutionMachine].self, from: data)) ?? []
         }
         for machine in machines {
+            if let ids = defaults.stringArray(forKey: deletedPromptsKey(machine.id)) {
+                deletedPrompts[machine.id] = Set(ids.compactMap(UUID.init(uuidString:)))
+            }
             if let data = defaults.data(forKey: contactsKey(machine.id)) {
                 restoredAgents[machine.id] = try? JSONDecoder().decode([RuntimeAgent].self, from: data)
             }
         }
     }
 
-    func identity(_ id: String) throws -> RuntimeIdentity {
+    private static func keychainIdentity(_ id: String) throws -> RuntimeIdentity {
         let device = try DeviceIdentity.loadOrCreate(service: "app.rxlab.rxcode.runtime." + id)
         return try RuntimeIdentity(privateBytes: device.privateKey.rawRepresentation)
     }
 
-    func request(_ command: RuntimeCommand, on machine: ExecutionMachine) async throws -> RuntimeReply {
+    func request(_ command: RuntimeCommand, on machine: ExecutionMachine,
+                 scope: RuntimeRequestScope = .standard) async throws -> RuntimeReply {
+        let relayOnly = scope.requiresRelay(for: command)
+        if relayOnly && machine.relay == nil { throw RuntimeRequestScope.missingRelay }
         let connection: RuntimeConnection
-        if let previous = connections[machine.id] {
+        if let previous = connections[machine.id], previous.machine.relay == machine.relay,
+           previous.machine.direct == machine.direct {
             connection = previous
         } else {
+            // Pairing again can add a relay to an existing direct-only runtime.
             connection = try RuntimeConnection(machine: machine, key: identity(machine.id))
-            connections[machine.id] = connection
+            let previous = connections.updateValue(connection, forKey: machine.id)
+            await previous?.close()
         }
         let revision = agentRevisions[machine.id, default: 0]
         let reply: RuntimeReply
         let route: String
-        do { (reply, route) = try await connection.send(transportCommand(command, on: machine)) } catch {
-            if !Task.isCancelled { routes[machine.id] = nil }
+        do {
+            (reply, route) = try await connection.send(transportCommand(command, on: machine), relayOnly: relayOnly)
+        } catch {
+            // A relay outage doesn't invalidate a working direct connection to the workspace.
+            if !Task.isCancelled, !relayOnly || routes[machine.id] != "Direct" { routes[machine.id] = nil }
             // The cached connection may predate a rename.
             guard let failure = error as? URLError else { throw error }
             let name = machines.first { $0.id == machine.id }?.name ?? machine.name
@@ -244,7 +320,7 @@ final class RuntimeDirectory {
             if error == "Device is not paired" || error == "Device lacks permission" {
                 statuses[machine.id] = nil
                 clearAgents(on: machine)
-                defaults.removeObject(forKey: receiptsKey(machine.id))
+                clearConversationState(on: machine.id)
             }
             throw RuntimeFailure(error)
         }
@@ -289,7 +365,7 @@ final class RuntimeDirectory {
             statuses[machine.id] = nil
             routes[machine.id] = nil
             clearAgents(on: machine)
-            defaults.removeObject(forKey: receiptsKey(machine.id))
+            clearConversationState(on: machine.id)
             throw RuntimeFailure(reason)
         }
         updateStatus(status, on: machine, route: route)
@@ -310,7 +386,7 @@ final class RuntimeDirectory {
         if !status.allows(.agents) { clearAgents(on: machine) }
         if !status.allows(.conversations) {
             agentHistory.remove(machine: machine.id)
-            defaults.removeObject(forKey: receiptsKey(machine.id))
+            clearConversationState(on: machine.id)
         }
     }
 
@@ -384,16 +460,20 @@ final class RuntimeDirectory {
         _ = try await request(.agents, on: machine)
     }
 
-    func refresh(_ machine: ExecutionMachine) async throws {
+    func refresh(_ machine: ExecutionMachine, pairingName: String? = nil) async throws {
         let response = try await request(.status, on: machine)
         guard let status = response.status else { throw RuntimeFailure("Missing runtime status") }
-        try recordContact(with: machine, hostName: status.name)
+        try recordContact(with: machine, hostName: status.name, pairingName: pairingName)
     }
 
-    func recordContact(with machine: ExecutionMachine, hostName: String) throws {
+    func recordContact(with machine: ExecutionMachine, hostName: String, pairingName: String? = nil) throws {
         var updated = machine
         // A refresh can finish after a rename or reset, even during pairing.
-        updated.customName = machines.first { $0.id == machine.id }?.customName
+        if let existing = machines.first(where: { $0.id == machine.id }) {
+            updated.customName = existing.customName
+        } else {
+            updated.customName = pairingName == hostName ? nil : pairingName
+        }
         updated.hostName = hostName
         updated.lastContact = Date()
         try save(updated)
@@ -436,7 +516,7 @@ final class RuntimeDirectory {
         clearAgents(on: machine)
         agentRevisions[machine.id] = nil
         defaults.removeObject(forKey: avatarKey(machine))
-        defaults.removeObject(forKey: receiptsKey(machine.id))
+        clearConversationState(on: machine.id)
         defaults.set(try JSONEncoder().encode(machines), forKey: Self.storage)
     }
 }

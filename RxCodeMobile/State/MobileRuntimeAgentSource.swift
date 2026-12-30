@@ -11,6 +11,8 @@ struct MobileRuntimeAgentSource: MobileChatSource {
     let input: RemoteAgentInput
     var peer: String { contact.id }
     var messages: [ChatMessage] { input.messages }
+    var canDeleteSentMessages: Bool { contact.canChat }
+    var runtimePromptDeletions: RuntimePromptDeletions? { input.promptDeletions }
     var isStreaming: Bool { input.isStreaming }
     var isLoading: Bool { false }
     var isLoadingMore: Bool { false }

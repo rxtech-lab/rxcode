@@ -81,3 +81,46 @@ func rangeReadsKeepOriginalBytes(size: Int) async throws {
         #expect(try await fixture.send(range(0, 1, path: path), from: phone).error != nil)
     }
 }
+
+@Test func directDownloadsRequireAuthorizedLargeFileMetadataAndRecheckEachRange() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanup() }
+    let project = UUID()
+    let device = RuntimeIdentity()
+    let host = fixture.runtime
+    let url = "http://1.1.1.1:38151/runtime"
+    _ = try await host.bootstrap(device.id, setup: UUID())
+    let folder = try await link(fixture, project: project)
+    let file = folder.appendingPathComponent("video")
+    let data = Data(repeating: 42, count: RuntimeFileMetadata.attachmentLimit)
+    try data.write(to: file)
+    let command = RuntimeCommand.fileMetadata(project, path: "video")
+
+    func send(_ command: RuntimeCommand, rangesOnly: Bool = false) async throws -> RuntimeReply {
+        let id = UUID()
+        let request = try device.seal(command, to: host.identity.id, request: id)
+        let result = try await host.respond(to: request, downloadURL: url, rangesOnly: rangesOnly)
+        let reply = try device.open(result.envelope, as: RuntimeReply.self)
+        #expect(reply.id == id)
+        #expect(result.offerDownload == (reply.body.fileMetadata?.downloadURL != nil))
+        return reply.body
+    }
+
+    let exact = try #require(try await send(command).fileMetadata)
+    #expect(exact.downloadURL == nil)
+    try (data + Data([7])).write(to: file)
+    let info = try #require(try await send(command).fileMetadata)
+    #expect(info.downloadURL == url)
+    #expect(try await fixture.send(command, from: device).fileMetadata?.downloadURL == nil)
+    let range = RuntimeCommand.readRange(project, path: "video", revision: info.revision, offset: info.size - 1, count: 1)
+    #expect(try await send(range, rangesOnly: true).data == Data([7]))
+    for other in [command, .status, .delete(project, path: "video", revision: info.sha256)] {
+        await #expect(throws: RuntimeFailure.self) { try await send(other, rangesOnly: true) }
+    }
+    #expect(FileManager.default.fileExists(atPath: file.path))
+    _ = try await host.execute(.grant(device.id, [.status]))
+    #expect(try await send(command).fileMetadata == nil)
+    #expect(try await send(range, rangesOnly: true).error == "Device lacks permission")
+    _ = try await host.execute(.revoke(device.id))
+    await #expect(throws: RuntimeFailure.self) { try await send(range, rangesOnly: true) }
+}

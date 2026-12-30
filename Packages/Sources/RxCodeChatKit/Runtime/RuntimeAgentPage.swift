@@ -119,7 +119,7 @@ struct RuntimeAgentPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if page == .history || page == .subagents {
                     MachineConversations(machine: machine, agents: page == .history ? [agent] : profiles,
-                                         folders: folders, summaries: conversations, title: page.title, directory: directory, request: request)
+                                         folders: folders, summaries: conversations, title: page.title, directory: directory)
                 } else if rules.isEmpty {
                     ContentUnavailableView {
                         Label(page == .hooks ? "No Events Yet" : "No scheduled tasks", systemImage: page.symbol)

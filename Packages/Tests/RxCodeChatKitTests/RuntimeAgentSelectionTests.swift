@@ -34,6 +34,19 @@ struct RuntimeAgentSelectionTests {
             permissions: permissions, lingers: nil, capabilities: capabilities)
     }
 
+    @Test func promptDeletionsSurviveRelaunchOnlyForThePairedHost() throws {
+        try withDirectory { directory, defaults in
+            directory.updateStatus(status(build), on: build, route: "Direct")
+            let id = UUID()
+            try directory.deletePrompt(id, on: build.id)
+            let restored = RuntimeDirectory(defaults: defaults)
+            #expect(restored.deletedPrompts[build.id] == [id])
+            #expect(restored.deletedPrompts[lab.id] == nil)
+            restored.updateStatus(status(build, permissions: [.status]), on: build, route: "Direct")
+            #expect(RuntimeDirectory(defaults: defaults).deletedPrompts[build.id] == nil)
+        }
+    }
+
     @Test func relaunchShowsOfflineContactsUntilProfilesArrive() throws {
         try withDirectory { directory, defaults in
             let host = status(build, installed: [.acp("gemini")])

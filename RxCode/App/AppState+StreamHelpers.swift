@@ -39,6 +39,27 @@ extension AppState {
         return family
     }
 
+    func applyACPModeState(_ modeEvent: ACPModeStateEvent, sessionKey: String) {
+        updateState(sessionKey) { state in
+            state.acpAvailablePermissionModes = modeEvent.availableModes.isEmpty ? nil : modeEvent.availableModes
+            state.acpConfirmedPermissionMode = modeEvent.confirmedMode
+            state.acpHasNativeAutoMode = modeEvent.hasNativeAuto
+            state.acpNativeAutoName = modeEvent.nativeAutoName
+            state.acpIsAntigravity = modeEvent.isAntigravity
+            state.acpModeSwitchError = modeEvent.modeSwitchFailed ? modeEvent.failureMessage : nil
+            state.acpHoldNextPromptForManualConfirmation = modeEvent.holdNextPromptForManualConfirmation
+            if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
+                state.permissionMode = confirmed
+            }
+        }
+        if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
+            for target in registeredWindows()
+            where target.currentSessionId.map(resolveCurrentSessionId) == sessionKey {
+                target.sessionPermissionMode = confirmed
+            }
+        }
+    }
+
     // MARK: - Editing File Snapshot Capture
 
     /// Claude supplies a single file_path. A Codex patch can touch multiple paths.

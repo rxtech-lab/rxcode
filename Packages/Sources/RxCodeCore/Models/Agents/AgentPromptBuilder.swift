@@ -448,6 +448,9 @@ public enum AgentPromptBuilder {
         if AgentToolRoles.denial(of: IDEToolRegistry.agentRunBackgroundTaskTool.name, role: toolRole) == nil {
             lines.append("- \(tool("ide__agent_run_background_task")) — run a shell command in the background (builds, downloads, long scripts). You are told in this thread when it exits, with its output tail.")
         }
+        if toolRole != .teammate {
+            lines.append("- \(tool("ide__terminal_open")), \(tool("ide__terminal_read")), \(tool("ide__terminal_send")), \(tool("ide__terminal_ask")) and \(tool("ide__terminal_close")) — work in a live terminal that the user can watch on their Mac and phone. Use it for commands that need a real terminal: password prompts, sign-ins, setup wizards and other interactive programs. Operate the program yourself. When only the user can continue, ask with \(tool("ide__terminal_ask")): \"input\" for one value such as a password, \"choice\" for a decision, \"sign_in\" with the page's URL for a browser sign-in, \"takeover\" when they must use the terminal themselves. Never ask for a password or code in the chat, and never type one yourself. Close the terminal when you no longer need it.")
+        }
         if agent.notifiesPhone && hasPairedPhone && AgentToolRoles.denial(of: "ide__agent_notify_user", role: toolRole) == nil {
             lines.append("- \(tool("ide__agent_notify_user")) — send the user a short notification on their Mac and/or phone. Use it when a result, failure or question needs their attention while they may be away, for example after a scheduled run or a long job. Don't use it for every reply.")
         }

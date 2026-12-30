@@ -133,6 +133,8 @@ final class ProviderLogin {
       let pid = process.processIdentifier
       if pid > 1 { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
     }
+    // Foundation can keep the process, and with it these files.
+    for handle in [input, output, errors] { try? handle?.close() }
     process = nil
     input = nil
     output = nil

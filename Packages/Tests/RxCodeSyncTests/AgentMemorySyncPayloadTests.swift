@@ -63,6 +63,32 @@ struct AgentMemorySyncPayloadTests {
         #expect(decodedResult.memoryGraph == graph)
     }
 
+    @Test("every memory request keeps its fields over sync")
+    func memoryRequestsMapToPayloads() throws {
+        let agent = UUID(), scope = UUID(), note = UUID()
+        let requests: [AgentMemoryRequest] = [
+            .addNote(content: "Use short dates.", kind: .preference),
+            .updateNote(note, content: "Use long dates.", kind: .fact),
+            .deleteNote(note), .collections,
+            .documents(collection: "builds", pageToken: "next"), .graph,
+            .changeGraph(.deleteEntity(note))
+        ]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        for request in requests {
+            let payload = try #require(AgentRequestPayload(memory: request, agent: agent, scope: scope))
+            guard case .agentRequest(let received) = try roundTrip(.agentRequest(payload)) else {
+                Issue.record("Expected agent_request")
+                return
+            }
+            #expect(received.agentID == agent && received.memoryProjectID == scope)
+            let decoded = try #require(received.memoryRequest)
+            #expect(try encoder.encode(decoded) == encoder.encode(request))
+        }
+        #expect(AgentRequestPayload(memory: .notes, agent: agent, scope: scope) == nil)
+        #expect(AgentRequestPayload(operation: .memoryListDocuments, agentID: agent).memoryRequest == nil)
+    }
+
     @Test("older desktop agent result without memory fields decodes cleanly")
     func legacyResultDecodesWithNilMemoryFields() throws {
         let id = UUID()

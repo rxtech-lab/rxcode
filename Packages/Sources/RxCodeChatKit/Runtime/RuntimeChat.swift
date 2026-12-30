@@ -1,4 +1,5 @@
 import RuntimeProtocol
+import RxAgentManagement
 import RxCodeCore
 import SwiftUI
 
@@ -25,6 +26,8 @@ struct RuntimeChat: View {
     var task: ProjectTask?
     var availableAgents: [RuntimeAgent] = []
     var agentHeader: ((RemoteAgentChatActions?) -> AnyView)?
+    /// Shows the agent's pages in place of the chat. Without it, they open in a sheet.
+    var agentPage: ((AgentCapacity, RemoteAgentChatActions) -> AnyView)?
     /// A directory entry opens the latest personal chat. History links instead supply an exact turn.
     var directoryContact: RemoteAgentContact?
     var request: (@MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply)?
@@ -49,6 +52,7 @@ struct RuntimeChat: View {
     @State private var changes: String?
     @State private var offline = false
     @State private var page: AgentPage?
+    @State private var selection = AgentCapacity.chat
     @State private var calling = false
     @State private var confirmingStop = false
     @State private var initialized = false
@@ -148,7 +152,7 @@ struct RuntimeChat: View {
     private func actions(for agent: RuntimeAgent) -> RemoteAgentChatActions {
         func open(_ item: AgentPage) -> (() -> Void)? {
             guard item.isAvailable(on: status) else { return nil }
-            return { page = item }
+            return { present(item) }
         }
         return RemoteAgentChatActions(
             activity: (activeTurn ?? current)?.agentActivity ?? .idle,
@@ -157,6 +161,7 @@ struct RuntimeChat: View {
             canCall: canStart && canSubmit && !needsFreshChat && (!usesMobileAgentUI || (caller != nil && status?.canCallAgents == true)),
             call: { placeCall(to: agent) },
             newConversation: {
+                selection = .chat
                 personalChatID = UUID()
                 startingNewConversation = true
                 draft = ""
@@ -165,14 +170,27 @@ struct RuntimeChat: View {
                 provider = agent.provider
                 model = agent.model ?? ""
             },
-            history: { page = .history },
+            history: { present(.history) },
             subagents: open(.subagents), memory: open(.memory),
             schedules: open(.schedules), hooks: open(.hooks),
+            selection: visiblePage, show: { selection = $0 },
             makePage: { item in
                 guard item.isAvailable(on: status) else { return nil }
                 return RuntimeAgentPage(machine: machine, agent: agent, page: item, directory: directory,
                                         request: chatRequest, embedded: true)
             })
+    }
+
+    /// Events open in a sheet for every agent. The other pages stay in the agent's window when it has room for them.
+    private func present(_ item: AgentPage) {
+        if agentPage == nil || item == .hooks { page = item } else { selection = item.feature }
+    }
+
+    /// Without a connection or access, only the chat remains.
+    private var visiblePage: AgentCapacity {
+        guard agentPage != nil, directoryContact?.canChat != false,
+              AgentPage(selection)?.isAvailable(on: status) != false else { return .chat }
+        return selection
     }
 
     private func placeCall(to agent: RuntimeAgent) {
@@ -507,7 +525,9 @@ struct RuntimeChat: View {
             if let agent = personalAgent {
                 let contact = directoryContact ?? RemoteAgentContact(machine: machine, agent: agent, status: status,
                     isConnected: !offline && directory.routes[machine.id] != nil)
-                RuntimePersonalChat(contact: contact, directory: directory, actions: actions(for: agent),
+                let actions = actions(for: agent)
+                let covered = visiblePage != .chat
+                RuntimePersonalChat(contact: contact, directory: directory, actions: actions,
                     messages: RuntimeRun.agentTranscript(initialized ? timeline : cachedTimeline,
                                                          pending: submitting, sendingAt: sendingAt),
                     isStreaming: activeTurn != nil, canSend: canSubmit, needsFreshChat: needsFreshChat,
@@ -521,6 +541,18 @@ struct RuntimeChat: View {
                     agentStatus(agent)
                 }
                 .id(personalChatID)
+                // Stays in place under a page, so its draft and scroll position survive.
+                .opacity(covered ? 0 : 1)
+                .disabled(covered)
+                .accessibilityHidden(covered)
+                .overlay {
+                    if covered, let agentPage {
+                        agentPage(selection, actions).id(selection).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                #if os(macOS)
+                .onChange(of: covered) { if covered { NSApp.keyWindow?.makeFirstResponder(nil) } }
+                #endif
             } else {
                 projectConversation
             }

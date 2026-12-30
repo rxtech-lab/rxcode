@@ -30,6 +30,7 @@
         "MobileAgentConversationUITests/testMarkdownAttachmentOpensInAgentChat()",
         "MobileAgentConversationUITests/testColdLaunchAgentNotificationOpensCurrentConversation()",
         "MobileAgentConversationUITests/testSelectAndDeleteMultipleAgentMessages()",
+        "MobileAgentConversationUITests/testDirectionalTimesAndImmediateScrolling()",
         "MobileAgentConversationUITests/testImageStackSwipesWithoutOpeningPhoto()",
         "MobileAgentConversationUITests/testChatImageLinksOpenOnlyOnTap()",
         "MobileAgentConversationUITests/testAgentSentPhotoRendersFromEncryptedStorage()",

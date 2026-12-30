@@ -174,6 +174,8 @@ extension DesktopCloudAgentVisualTests {
         let remote = DesktopRemoteAgent(contact: contact, select: {}, edit: { XCTFail("Unexpected edit") })
         let chat = RemoteAgentConversation(contact: contact) { actions in
             remote.header(sidebarVisible: .constant(true), actions: actions)
+        } page: { feature, actions in
+            remote.page(feature, actions: actions)
         }
         .frame(width: 1120, height: 690)
         .environment(AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false))
@@ -236,15 +238,23 @@ extension DesktopCloudAgentVisualTests {
         live.phase = .running
         live.events.removeLast()
         var activity: AgentActivity?
+        var controls: RemoteAgentChatActions?
         let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: live,
             agentHeader: { actions in
                 activity = actions?.activity
+                controls = actions
                 XCTAssertNotNil(actions?.memory)
                 XCTAssertNotNil(actions?.schedules)
                 XCTAssertNotNil(actions?.subagents)
                 return AnyView(remote.header(sidebarVisible: .constant(true), actions: actions))
             },
+            agentPage: { AnyView(remote.page($0, actions: $1)) },
             request: { command, _ in
+                if case .agentMemory(agent.id, let memory) = command {
+                    var reply = RuntimeReply()
+                    reply.memory = try AgentMemoryFixture.reply(to: memory, agent: agent.id)
+                    return reply
+                }
                 guard case .history(let id, _, let offset, _) = command, id == turn.id else {
                     throw RuntimeFailure("Unexpected command")
                 }
@@ -256,6 +266,7 @@ extension DesktopCloudAgentVisualTests {
             }, directory: directory)
         let selection = AgentRuntimeSelection(directory: directory, editing: contact)
         let content = chat.frame(width: 1120, height: 690)
+            .agentMemoryPage { DesktopAgentMemoryView(source: $0) }
             .background(ClaudeTheme.background)
             .sheet(isPresented: Bindable(presentation).isPresented) {
                 AgentProfileEditor(profile: contact.profile, selectedPane: .models, runtime: selection)
@@ -286,6 +297,27 @@ extension DesktopCloudAgentVisualTests {
         }
         XCTAssertEqual(activity, .idle)
         try attachScreenshot(of: host.view, named: "macOS Remote Chat")
+
+        // Memory replaces the chat in the same window, as for an agent on this Mac.
+        try XCTUnwrap(controls?.memory)()
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(controls?.selection, .memory)
+        func memorySections(_ view: NSView) -> NSSegmentedControl? {
+            if let control = view as? NSSegmentedControl, control.segmentCount == 3 { return control }
+            return view.subviews.lazy.compactMap(memorySections).first
+        }
+        for (section, name) in ["Notes", "NoSQL", "Graph"].enumerated() {
+            let sections = try XCTUnwrap(memorySections(host.view))
+            sections.selectedSegment = section
+            sections.sendAction(sections.action, to: sections.target)
+            try await Task.sleep(for: .milliseconds(700))
+            try attachScreenshot(of: host.view, named: "macOS Remote Memory \(name)")
+        }
+        controls?.show(.chat)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(controls?.selection, .chat)
+        XCTAssertNil(memorySections(host.view))
         try await checkSheet(in: window, presentation: presentation, named: "macOS Remote Models",
                              minimumSize: NSSize(width: 820, height: 600))
         XCTAssertEqual(selection.draft(contact.profile).model, agent.model)
@@ -316,11 +348,41 @@ extension DesktopCloudAgentVisualTests {
             }
             return reply
         }
-        for (page, name) in [(AgentPage.memory, "Memory"), (.schedules, "Schedule"), (.subagents, "Assignment")] {
+        for (page, name) in [(AgentPage.schedules, "Schedule"), (.subagents, "Assignment")] {
             XCTAssertTrue(page.isAvailable(on: status))
             try await checkAgentSheet("macOS Remote \(name)", minimumSize: NSSize(width: 560, height: 520)) {
                 RuntimeAgentPage(machine: machine, agent: agent, page: page, directory: directory, request: request)
             }
+        }
+    }
+}
+
+/// Answers memory requests like a runtime that already has some of each kind.
+enum AgentMemoryFixture {
+    static func reply(to request: AgentMemoryRequest, agent: UUID) throws -> AgentMemoryReply {
+        switch request {
+        case .notes:
+            return .init(notes: [
+                .init(agentId: agent, content: "Check the macOS and iOS builds.", kind: .preference),
+                .init(agentId: agent, content: "Always flag changes to the pairing protocol.", kind: .fact)
+            ])
+        case .collections:
+            return .init(catalog: .init(activeStore: "SQLite", collections: [.init(name: "builds", count: 2)]))
+        case .documents:
+            return .init(page: .init(records: [
+                .init(id: "build-214", revision: "1", document: ["platform": "macOS", "result": "passed"]),
+                .init(id: "build-215", revision: "1", document: ["platform": "iOS", "result": "failed"])
+            ], pageToken: nil))
+        case .graph:
+            var graph = AgentMemoryGraph()
+            let release = AgentMemoryGraph.Entity(id: UUID(), name: "Release")
+            let tests = AgentMemoryGraph.Entity(id: UUID(), name: "Export Test")
+            try graph.apply(.saveEntity(release))
+            try graph.apply(.saveEntity(tests))
+            try graph.apply(.saveRelationship(.init(id: UUID(), source: release.id, target: tests.id, label: "depends on")))
+            return .init(graph: graph)
+        case .addNote, .updateNote, .deleteNote, .changeGraph:
+            throw MemoryDatabaseError.missingNote
         }
     }
 }

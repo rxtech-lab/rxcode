@@ -1,16 +1,17 @@
 /// Features implemented by a runtime. A feature never grants access on its own:
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
-    case fileRanges, agentInvites, voiceCalls
+    case agentSharedFiles, fileRanges, agentInvites, voiceCalls
     case conversationHistory, agentFollowUps, agentModelSwitching, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
     case resourceRevisions, skillBundles
-    case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, subagents
+    case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, agentMemoryDatabase, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
     case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
 
     package var permissions: Set<RuntimePermission> {
         switch self {
         case .agents, .agentArtwork, .projects, .taskBoards, .fileRanges: [.projects]
+        case .agentSharedFiles: [.projects, .execute, .modify]
         case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
         case .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
         // Typing into a terminal can run anything, like approving a command.
@@ -18,7 +19,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         case .modelRefresh: [.status, .execute]
         case .permissionModes: [.execute]
         case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
-        case .agentMemory: [.projects, .agents]
+        case .agentMemory, .agentMemoryDatabase: [.projects, .agents]
         case .agentAutomation, .subagents: [.projects, .agents, .execute]
         case .approvals: [.approve]
         case .previews: [.previews]
@@ -33,13 +34,13 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
+        case .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .subagents: return subagents == true
         case .isolation: return isolation != nil
         case .invites: return invites == true
         case .agentInvites: return false
-        case .toolDetails, .conversationHistory, .agentMemory, .agentAvatars, .agentArtwork, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
+        case .toolDetails, .conversationHistory, .agentMemory, .agentMemoryDatabase, .agentAvatars, .agentArtwork, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
         default: return true
         }
     }

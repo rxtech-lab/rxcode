@@ -62,7 +62,9 @@ struct StatusLineUsageTests {
         let claude = RateLimitUsage(fiveHourPercent: 7, sevenDayPercent: 15,
                                     fiveHourResetsAt: nil, sevenDayResetsAt: nil)
         _ = await limits.refresh(for: .claudeCode) { claude }
-        let labels = try footer.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        // The first candidate is the full layout; the others repeat its readings.
+        let labels = try footer.inspect().find(ViewType.ViewThatFits.self).hStack(0)
+            .findAll(ViewType.Text.self).compactMap { try? $0.string() }
         #expect(labels.filter { $0 == RateLimitUsage.formattedPercent(42) }.count == 1)
         #expect(!labels.contains(RateLimitUsage.formattedPercent(7)))
 
@@ -85,5 +87,40 @@ struct StatusLineUsageTests {
         let acpMenuLabel = try footer.inspect().find(ViewType.Menu.self).labelView()
             .findAll(ViewType.Text.self).compactMap { try? $0.string() }
         #expect(acpMenuLabel == ["ACP"])
+    }
+
+    @Test func narrowFooterCollapsesUsageIntoABarChart() async throws {
+        let bridge = ChatBridge()
+        let limits = AccountRateLimits()
+        let usage = RateLimitUsage(fiveHourPercent: 29, sevenDayPercent: 16,
+                                   fiveHourResetsAt: nil, sevenDayResetsAt: nil)
+        _ = await limits.refresh(for: .claudeCode) { usage }
+        bridge.accountRateLimits = limits
+        let layouts = try StatusLineView().environment(bridge).inspect().find(ViewType.ViewThatFits.self)
+
+        let condensed = try layouts.hStack(1).findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        #expect(condensed.contains(RateLimitUsage.formattedPercent(29)))
+        #expect(!condensed.contains("context"))
+
+        for index in [2, 3] {
+            let chart = try layouts.hStack(index).find(StatusUsageMiniChart.self).actualView()
+            #expect(chart.meters.map(\.id) == ["5h", "7d", "context"])
+            #expect(chart.meters.map(\.percent) == [29, 16, nil])
+        }
+        // Only the narrowest layout gives up the provider's name.
+        func providerLabel(_ index: Int) throws -> [String] {
+            try layouts.hStack(index).find(ViewType.Menu.self).labelView()
+                .findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        #expect(try providerLabel(2) == ["Claude Code"])
+        #expect(try providerLabel(3).isEmpty)
+    }
+
+    @Test func miniChartBarsStayInsideTheirTrack() {
+        #expect(StatusUsageMiniChart.fillHeight(for: nil) == 0)
+        #expect(StatusUsageMiniChart.fillHeight(for: 0) == 0)
+        #expect(StatusUsageMiniChart.fillHeight(for: 0.4) == 2)
+        #expect(StatusUsageMiniChart.fillHeight(for: 50) == StatusUsageMiniChart.barHeight / 2)
+        #expect(StatusUsageMiniChart.fillHeight(for: 140) == StatusUsageMiniChart.barHeight)
     }
 }

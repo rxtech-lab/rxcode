@@ -1,3 +1,5 @@
+import RxAgentManagement
+import RxCodeChatKit
 import Foundation
 import RxAuthSwift
 import RxCodeCore
@@ -499,6 +501,9 @@ extension FlowcyAgentState {
                 )
                 guard isCurrentCloudSend(sendID, in: id, session: session) else { return }
                 mergeCloudMessages([message], in: id)
+                if let account = activeAccountID, let agent = cloudContacts.first(where: { directConversation(for: $0)?.id == id }) {
+                    ShareDestination.donate(ShareDestination.cloud(agent).id(account: account))
+                }
                 pendingCloudSends.removeValue(forKey: id)
                 MobileHaptics.connected()
             } catch {
@@ -512,6 +517,59 @@ extension FlowcyAgentState {
 
     private func isCurrentCloudSend(_ sendID: UUID, in id: String, session: UUID) -> Bool {
         !Task.isCancelled && cloudSession == session && pendingCloudSends[id]?.id == sendID
+    }
+
+    // A cold launch can precede hydration. Resolve access from a fresh directory
+    // and a direct conversation before the first presigned upload.
+    func deliverCloudShare(_ share: AgentShare, folder: URL, checkAccess: () throws -> Void) async throws {
+        guard let account = activeAccountID, let api = cloudTransport, share.recipient.kind == .cloud,
+              share.recipient.account == ShareRecipient.key(account) else { throw ShareFailure.access }
+        let session = cloudSession
+        func checkSession(_ conversation: String? = nil) throws {
+            try Task.checkCancellation()
+            try checkAccess()
+            guard session == cloudSession, account == activeAccountID,
+                  conversation == nil || activeCloudConversationID != conversation || cloudConnection != .revoked
+            else { throw ShareFailure.access }
+        }
+        try checkSession()
+        let directory = try await api.contacts()
+        try checkSession()
+        guard let contact = directory.contacts.first(where: {
+            ShareDestination.cloud($0).id(account: account) == share.recipient.id
+        }), contact.allows(.chat), contact.status != "archived" else { throw ShareFailure.access }
+        let conversation = try await api.direct(agentId: contact.id)
+        let cid = conversation.id
+        try checkSession(cid)
+        guard conversation.kind == "direct",
+              conversation.members.filter({ $0.memberType == "agent" }).map(\.memberId) == [contact.id]
+        else { throw ShareFailure.access }
+        var attachments: [String] = []
+        for file in share.files {
+            let url = folder.appending(path: file.id.uuidString)
+            // A failed POST or process restart must reuse the same attachment IDs.
+            let receipt = folder.appending(path: ShareRecipient.key(cid, file.id.uuidString) + ".upload")
+            if let saved = await Task.detached(operation: { try? String(contentsOf: receipt, encoding: .utf8) }).value {
+                attachments.append(saved)
+                continue
+            }
+            let data = try await Task.detached { try Data(contentsOf: url, options: .mappedIfSafe) }.value
+            try checkSession(cid)
+            let type = UTType(filenameExtension: (file.name as NSString).pathExtension)?.preferredMIMEType
+            let uploaded = try await api.uploadAttachment(conversationId: cid, filename: file.name,
+                contentType: type ?? "application/octet-stream", data: data)
+            try await Task.detached {
+                try Data(uploaded.id.utf8).write(to: receipt, options: [.atomic, .completeFileProtection])
+            }.value
+            attachments.append(uploaded.id)
+        }
+        try checkSession(cid)
+        let message = try await api.postMessage(conversationId: cid, text: share.text, attachmentIds: attachments,
+            mentionedAgentIds: [], clientMessageId: share.id.uuidString)
+        guard message.conversationId == cid, message.clientMessageId == share.id.uuidString else { throw ShareFailure.access }
+        if activeAccountID == account && cloudSession == session {
+            mergeCloudMessages([message], in: cid)
+        }
     }
 
     private func mergeCloudMessages(_ messages: [CloudMessage], in id: String, lastSeq: Int? = nil) {

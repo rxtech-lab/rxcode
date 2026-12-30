@@ -38,6 +38,10 @@ public nonisolated struct RemoteAgentContact: Identifiable, Sendable {
             .compactMap(\.self).joined(separator: " · ")
     }
     public var canChat: Bool { isConnected && status?.allows(.conversations) == true }
+    public var acceptsSharedFiles: Bool {
+        canChat && machine.relay != nil && status?.allows(.agentSharedFiles) == true
+            && status?.installed.contains(agent.provider) == true
+    }
     public var supportsLiveBrowser: Bool { canChat && status?.allows(.agentLiveBrowser) == true }
 
     @MainActor public func browserFrame(for run: UUID, after revision: String?) async throws -> (revision: String?, image: Data?) {
@@ -159,21 +163,26 @@ public struct RemoteAgentConversation: View {
     @State private var editing = false
 
     private let header: ((RemoteAgentChatActions?) -> AnyView)?
+    private let page: ((AgentCapacity, RemoteAgentChatActions) -> AnyView)?
 
     public init(contact: RemoteAgentContact) {
         self.contact = contact
         self.header = nil
+        self.page = nil
     }
 
-    public init<Header: View>(contact: RemoteAgentContact,
-                              @ViewBuilder header: @escaping (RemoteAgentChatActions?) -> Header) {
+    /// The page replaces the chat below the header. The chat keeps its draft and stays up to date.
+    public init<Header: View, Page: View>(contact: RemoteAgentContact,
+                              @ViewBuilder header: @escaping (RemoteAgentChatActions?) -> Header,
+                              @ViewBuilder page: @escaping (AgentCapacity, RemoteAgentChatActions) -> Page) {
         self.contact = contact
         self.header = { AnyView(header($0)) }
+        self.page = { AnyView(page($0, $1)) }
     }
 
     public var body: some View {
         RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: nil,
-                    agentHeader: header, directoryContact: contact)
+                    agentHeader: header, agentPage: page, directoryContact: contact)
         .id(contact.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(macOS)
@@ -190,3 +199,31 @@ public struct RemoteAgentConversation: View {
         #endif
     }
 }
+
+#if os(iOS)
+public extension RemoteAgentContact {
+    /// Shares start an independent personal conversation. Never attach external
+    /// content to the most recent task or inherit a task's permission override.
+    @MainActor func receiveShare(_ text: String, id requestID: UUID, files: [RuntimeFileShare.File]) async throws {
+        guard let current = RemoteAgents.contacts.first(where: { $0.id == id }), current.canChat,
+              current.status?.installed.contains(current.agent.provider) == true,
+              !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw RuntimeFailure("Reconnect to the runtime and check chat access.")
+        }
+        let submission: RuntimeSubmission
+        let command: RuntimeCommand
+        if files.isEmpty {
+            submission = RuntimeSubmission(id: requestID, agent: current.agent.id,
+                provider: current.agent.provider, model: current.agent.model, prompt: text)
+            command = .submit(submission)
+        } else {
+            guard current.acceptsSharedFiles else { throw RuntimeFailure("Check runtime attachment access.") }
+            let share = RuntimeFileShare(id: requestID, agent: current.agent, caption: text, files: files)
+            submission = try share.submission()
+            command = .shareAgentFiles(share)
+        }
+        let reply = try await RuntimeDirectory.shared.request(command, on: current.machine, scope: .agentChat)
+        guard reply.runs?.first?.submission == submission else { throw URLError(.badServerResponse) }
+    }
+}
+#endif

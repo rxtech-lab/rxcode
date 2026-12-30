@@ -208,6 +208,28 @@ private let session = """
     #expect(!f.dockerLog().contains { $0.hasPrefix("run ") })
 }
 
+#if os(Linux)
+    /// The Docker check repeats while a device is connected. Each command used to leave a
+    /// pipe open, until the runtime couldn't start Docker anymore.
+    @Test func repeatedCommandsCloseTheirPipes() async throws {
+        let f = try Fixture(isolated: true)
+        defer { f.cleanup() }
+        try f.docker()
+        func pipes() throws -> Int {
+            try FileManager.default.contentsOfDirectory(atPath: "/proc/self/fd").filter {
+                (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/fd/" + $0))?.hasPrefix("pipe:") == true
+            }.count
+        }
+        let before = try pipes()
+        for _ in 0..<150 {
+            #expect(await f.runtime.checkDocker() != nil)
+            _ = try Workspace.git(f.root, ["--version"])
+        }
+        // Other tests open pipes at the same time, but not one for each of these commands.
+        #expect(try pipes() - before < 100)
+    }
+#endif
+
 @Test func isolationNeedsMaintenancePermission() async throws {
     let f = try Fixture()
     defer { f.cleanup() }

@@ -1702,6 +1702,22 @@
     "Cached %@ tokens" : {
 
     },
+    "Cached tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캐시된 토큰"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存的 token"
+          }
+        }
+      }
+    },
     "Call ended" : {
 
     },
@@ -4552,6 +4568,38 @@
     "I have a server address and a password or key." : {
 
     },
+    "I’m Done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已完成"
+          }
+        }
+      }
+    },
+    "I’ve Signed In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已登录"
+          }
+        }
+      }
+    },
     "id: optional unique identifier (UUID). Auto-generated on import if omitted." : {
       "localizations" : {
         "en" : {
@@ -5198,38 +5246,6 @@
     },
     "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
 
-    },
-    "I’m Done" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "완료했어요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我已完成"
-          }
-        }
-      }
-    },
-    "I’ve Signed In" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그인했어요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我已登录"
-          }
-        }
-      }
     },
     "Job Isolation" : {
 
@@ -5910,6 +5926,22 @@
     },
     "Model ID (default if empty)" : {
 
+    },
+    "Model RAM" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 RAM"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型内存"
+          }
+        }
+      }
     },
     "Model RAM %@" : {
 
@@ -7314,7 +7346,20 @@
 
     },
     "Release model from memory" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리에서 모델 해제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从内存中释放模型"
+          }
+        }
+      }
     },
     "Release model from memory?" : {
 
@@ -7661,6 +7706,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "响应进行中"
+          }
+        }
+      }
+    },
+    "Response time" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 시간"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应时间"
           }
         }
       }
@@ -8472,6 +8533,9 @@
     "Sending…" : {
 
     },
+    "Sent %@" : {
+
+    },
     "Sent to the agent" : {
       "localizations" : {
         "ko" : {
@@ -8502,6 +8566,22 @@
     },
     "Server URL" : {
 
+    },
+    "Session" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话"
+          }
+        }
+      }
     },
     "Session analysis report" : {
       "localizations" : {
@@ -10596,6 +10676,22 @@
     "Verifying file…" : {
 
     },
+    "Version" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
+          }
+        }
+      }
+    },
     "Version, model, and account status" : {
       "localizations" : {
         "en" : {
@@ -10654,6 +10750,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看"
+          }
+        }
+      }
+    },
+    "View all limits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 한도 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看所有限制"
           }
         }
       }

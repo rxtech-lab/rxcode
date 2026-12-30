@@ -1,17 +1,21 @@
 import Foundation
-import RxCodeCore
+#if canImport(SQLite3)
 import SQLite3
+#else
+import SwiftToolchainCSQLite
+#endif
 
 // The connection belongs to one EmbeddedMemoryStore actor. FULLMUTEX also
 // protects SQLite cleanup when the store is released on another executor.
-nonisolated final class SQLiteMemoryDatabase: MemoryRowDatabase, @unchecked Sendable {
+public final class SQLiteMemoryDatabase: MemoryRowDatabase, @unchecked Sendable {
     private let connection: OpaquePointer
-    let dialect = MemorySQLQuery.Dialect.sqlite
+    public static let fileName = "documents-v1.sqlite3"
+    public let dialect = MemorySQLQuery.Dialect.sqlite
 
-    init(directory: URL) throws {
+    public init(directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var handle: OpaquePointer?
-        let path = directory.appendingPathComponent("documents-v1.sqlite3").path
+        let path = directory.appendingPathComponent(Self.fileName).path
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK, let handle else {
             if let handle { sqlite3_close(handle) }
@@ -37,7 +41,7 @@ nonisolated final class SQLiteMemoryDatabase: MemoryRowDatabase, @unchecked Send
 
     deinit { sqlite3_close(connection) }
 
-    func transaction<T>(_ work: (any MemoryRowTransaction) throws -> T) throws -> T {
+    public func transaction<T>(_ work: (any MemoryRowTransaction) throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do {
             let result = try work(self)
@@ -49,11 +53,11 @@ nonisolated final class SQLiteMemoryDatabase: MemoryRowDatabase, @unchecked Send
         }
     }
 
-    func row(_ key: String, at location: MemoryDatabaseLocation) throws -> MemoryStoreRow? {
+    public func row(_ key: String, at location: MemoryDatabaseLocation) throws -> MemoryStoreRow? {
         try select("SELECT payload FROM memory WHERE location = ? AND store_key = ?", [location.key, key], decode).first
     }
 
-    func put(_ row: MemoryStoreRow, at location: MemoryDatabaseLocation) throws {
+    public func put(_ row: MemoryStoreRow, at location: MemoryDatabaseLocation) throws {
         let fields = row.record.map(MemoryFieldIndex.fields(for:)) ?? [:]
         let bindings = [location.key, row.key, row.kind.rawValue, row.collection, row.id,
                         String(decoding: try MemoryValidation.canonical(fields), as: UTF8.self),
@@ -66,23 +70,23 @@ nonisolated final class SQLiteMemoryDatabase: MemoryRowDatabase, @unchecked Send
         }
     }
 
-    func remove(_ key: String, at location: MemoryDatabaseLocation) throws {
+    public func remove(_ key: String, at location: MemoryDatabaseLocation) throws {
         try statement("DELETE FROM memory WHERE location = ? AND store_key = ?", [location.key, key]) { statement in
             guard sqlite3_step(statement) == SQLITE_DONE else { throw failure() }
         }
     }
 
-    func scan(_ query: MemorySQLQuery, suffix: String) throws -> [MemoryStoreRow] {
+    public func scan(_ query: MemorySQLQuery, suffix: String) throws -> [MemoryStoreRow] {
         try select("SELECT payload FROM memory \(suffix)", query.bindings, decode)
     }
 
-    func collections(at location: MemoryDatabaseLocation) throws -> [MemoryCollectionSummary] {
+    public func collections(at location: MemoryDatabaseLocation) throws -> [MemoryCollectionSummary] {
         try select("SELECT col_name, COUNT(*) FILTER (WHERE kind = 'record') FROM memory WHERE location = ? AND kind IN ('record', 'collection') GROUP BY col_name ORDER BY col_name", [location.key]) {
             .init(name: String(cString: sqlite3_column_text($0, 0)), count: Int(sqlite3_column_int64($0, 1)))
         }
     }
 
-    func status(at location: MemoryDatabaseLocation) throws -> MemoryStoreStatus {
+    public func status(at location: MemoryDatabaseLocation) throws -> MemoryStoreStatus {
         let counts = try select("SELECT COUNT(*) FILTER (WHERE kind = 'record'), COUNT(*) FILTER (WHERE kind = 'receipt') FROM memory WHERE location = ?", [location.key]) {
             (Int(sqlite3_column_int64($0, 0)), Int(sqlite3_column_int64($0, 1)))
         }

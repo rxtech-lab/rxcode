@@ -139,9 +139,21 @@ extension Runtime {
     /// Blocks until the process itself ends, unlike `waitUntilExit` on Linux. See `succeeded`.
     static func wait(for process: Process) -> Bool {
         while true {
-            if let success = succeeded(process) { return success }
+            if let success = succeeded(process) {
+                release(process)
+                return success
+            }
             Thread.sleep(forTimeInterval: 0.02)
         }
+    }
+
+    /// On Linux, the run loop of the launching thread keeps a finished process, and its
+    /// pipes, until `waitUntilExit` runs there. Commands that only use `succeeded` would
+    /// add up until the runtime can't open another file. Call this on the launching thread.
+    /// Gives up if a child still holds the process open, so also close its pipes.
+    static func release(_ process: Process) {
+        for _ in 0..<50 where process.isRunning { Thread.sleep(forTimeInterval: 0.001) }
+        if !process.isRunning { process.waitUntilExit() }
     }
 
     /// Nil while the process runs. On Linux, Foundation reports an exit only after

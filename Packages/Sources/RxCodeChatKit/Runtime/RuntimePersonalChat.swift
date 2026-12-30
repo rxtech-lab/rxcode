@@ -61,19 +61,14 @@ public struct RemoteAgentChatActions {
     public let memory: (() -> Void)?
     public let schedules: (() -> Void)?
     public let hooks: (() -> Void)?
+    /// The page that shows below the header, on hosts that keep the chat and its pages in one place.
+    public let selection: AgentCapacity
+    public let show: (AgentCapacity) -> Void
     let makePage: @MainActor (AgentPage) -> RuntimeAgentPage?
 
     /// Hosts with their own navigation stack can push a page using the chat's runtime connection.
     @MainActor public func destination(_ feature: AgentCapacity) -> (some View)? {
-        let page: AgentPage? = switch feature {
-        case .activity: .history
-        case .subagents: .subagents
-        case .memory: .memory
-        case .schedules: .schedules
-        case .events: .hooks
-        default: nil
-        }
-        return page.flatMap { makePage($0) }
+        AgentPage(feature).flatMap { makePage($0) }
     }
 }
 

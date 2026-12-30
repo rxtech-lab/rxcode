@@ -176,6 +176,10 @@ struct Container: Sendable {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
+        defer {
+            try? output.fileHandleForReading.close()
+            Runtime.release(process)
+        }
         let deadline = Date().addingTimeInterval(limit)
         var data = Data()
         while let part = ModelProbe.read(output.fileHandleForReading.fileDescriptor, until: deadline) {

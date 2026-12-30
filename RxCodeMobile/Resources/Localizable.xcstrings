@@ -5012,6 +5012,9 @@
     "Discard Recording" : {
 
     },
+    "Discard Share" : {
+
+    },
     "Discard the unsent message?" : {
 
     },
@@ -7274,6 +7277,9 @@
 
     },
     "Last seen %@ ago" : {
+
+    },
+    "Later" : {
 
     },
     "Latest" : {
@@ -12967,6 +12973,9 @@
 
     },
     "Settings menu item" : {
+
+    },
+    "Share Still Queued" : {
 
     },
     "Shared with this agent on every run. Keep credentials out of these notes." : {

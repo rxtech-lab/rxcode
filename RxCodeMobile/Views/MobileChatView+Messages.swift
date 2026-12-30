@@ -75,6 +75,12 @@ extension MobileChatView {
         }
         guard !messages.isEmpty else { return }
         didEstablishInitialScroll = true
+        // ChatTranscriptList places the initial agent rows synchronously. A
+        // second delayed request can override a drag that has already started.
+        if isAgentConversation {
+            isInitialMessageListHidden = false
+            return
+        }
         isInitialMessageListHidden = true
         requestPackageScrollToBottom(reason: reason)
         Task { @MainActor in

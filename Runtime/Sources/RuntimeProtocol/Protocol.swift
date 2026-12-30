@@ -1,3 +1,4 @@
+import AgentMemory
 import Foundation
 
 public enum RuntimePermission: String, CaseIterable, Codable, Sendable {
@@ -274,6 +275,8 @@ public enum RuntimeCommand: Codable, Sendable {
     case agentArtwork(UUID, revision: UUID)
     /// Update only the memory field if it still matches the editor's original value.
     case saveAgentMemory(UUID, memory: String?, expected: String?)
+    /// Notes, documents and the graph that an agent remembers. Requires `agentMemoryDatabase`.
+    case agentMemory(UUID, AgentMemoryRequest)
     case removeAgent(UUID)
     case automations(UUID)
     case saveAutomation(AgentAutomation)
@@ -301,6 +304,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case changes(UUID)
     case conversations(after: RuntimeConversationCursor?, limit: Int)
     case history(UUID, after: UUID?, event: Int, limit: Int)
+    case shareAgentFiles(RuntimeFileShare)
     case submit(RuntimeSubmission)
     case call(RuntimeCall)
     case fetch(UUID, after: Int)
@@ -327,6 +331,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var workspaces: [RuntimeWorkspace]?
     public var agents: [RuntimeAgent]?
     public var automations: [AgentAutomation]?
+    public var memory: AgentMemoryReply?
     public var runs: [RuntimeRun]?
     public var call: RuntimeCallState?
     public var conversations: [RuntimeConversation]?

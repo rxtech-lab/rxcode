@@ -22,6 +22,9 @@ struct RuntimeChatRelayTests {
         let historyLink = RuntimeChat(machine: machine, agent: nil, workspace: nil, initial: turn, directory: directory)
         #expect(historyLink.requestScope == .agentChat)
         let commands: [RuntimeCommand] = [
+            .shareAgentFiles(.init(id: UUID(), agent: agent, caption: "Review", files: [
+                .init(ticket: "fixture", key: Data(repeating: 1, count: 32), filename: "photo.png", size: 10)
+            ])),
             .submit(submission), .conversations(after: nil, limit: 16), .history(turn.id, after: nil, event: 0, limit: 16),
             .runs, .fetch(turn.id, after: 1), .decide(turn.id, approval: UUID(), allow: true), .interrupt(turn.id)
         ]

@@ -283,43 +283,17 @@ extension AppState {
             var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true, agentID: id)
             result.memoryScopes = options
             return result
-        case .memoryListCollections:
-            guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
-            let scope = MemoryDatabaseScope.profile(id, project: request.memoryProjectID ?? id)
-            let activeStore = try await agentMemoryDatabase.status(scope).active.title
-            let collections = try await agentMemoryDatabase.collections(scope).sorted { $0.name < $1.name }
-            var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true, agentID: id)
-            result.memoryCatalog = .init(activeStore: activeStore, collections: collections)
-            return result
-        case .memoryListDocuments:
-            guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
-            guard let collection = request.memoryCollection, !collection.isEmpty else {
-                throw AgentHubError.sendFailed(String(localized: "Choose a collection to inspect."))
+        case .memoryListCollections, .memoryListDocuments, .memoryReadGraph, .memoryApplyGraph,
+             .addMemory, .updateMemory, .deleteMemory:
+            guard let id = request.agentID else { throw AgentHubError.unknownAgent }
+            guard let command = request.memoryRequest else {
+                throw AgentHubError.sendFailed(String(localized: "The phone sent an invalid request."))
             }
-            let scope = MemoryDatabaseScope.profile(id, project: request.memoryProjectID ?? id)
-            let page = try await agentMemoryDatabase.search(
-                .init(collection: collection, limit: 30, pageToken: request.memoryPageToken),
-                scope: scope
-            )
+            let reply = try await answerAgentMemory(command, agent: id, scope: request.memoryProjectID)
             var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true, agentID: id)
-            result.memoryPage = page
-            return result
-        case .memoryReadGraph:
-            guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
-            let scope = MemoryDatabaseScope.profile(id, project: request.memoryProjectID ?? id)
-            let graph = try await AgentGraphMemoryStore.shared.read(scope: scope, in: activeWorkspace.storageURL)
-            var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true, agentID: id)
-            result.memoryGraph = graph
-            return result
-        case .memoryApplyGraph:
-            guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
-            guard let change = request.graphChange else {
-                throw AgentHubError.sendFailed(String(localized: "The phone sent an invalid graph update."))
-            }
-            let scope = MemoryDatabaseScope.profile(id, project: request.memoryProjectID ?? id)
-            let graph = try await AgentGraphMemoryStore.shared.apply(change, scope: scope, in: activeWorkspace.storageURL)
-            var result = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true, agentID: id)
-            result.memoryGraph = graph
+            result.memoryCatalog = reply.catalog
+            result.memoryPage = reply.page
+            result.memoryGraph = reply.graph
             return result
         default:
             throw AgentHubError.sendFailed(String(localized: "Unsupported phone action."))

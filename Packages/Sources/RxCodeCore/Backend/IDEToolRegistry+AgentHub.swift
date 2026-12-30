@@ -31,17 +31,7 @@ extension IDEToolRegistry {
         inputSchema: object([:])
     )
 
-    public static let agentMemoryTool = IDETool(
-        name: "ide__agent_memory",
-        description: "Read and maintain your own durable memory as an RxCode agent. action=list returns every note; add saves a new note; update replaces a note's content; delete removes one. Save preferences, facts and decisions worth keeping across conversations. Keep notes short and current; update instead of duplicating.",
-        visibility: .alwaysIDEOnly,
-        inputSchema: object([
-            "action": string("list, add, update or delete.", enum: ["list", "add", "update", "delete"]),
-            "id": string("Note id for update and delete."),
-            "content": string("Note text for add and update."),
-            "kind": string("preference, fact, decision or note. Defaults to note.", enum: ["preference", "fact", "decision", "note"]),
-        ], required: ["action"])
-    )
+    public static let agentMemoryTool = IDETool(AgentMemoryTools.notes)
 
     public static let agentRenameTool = IDETool(
         name: "ide__agent_rename",

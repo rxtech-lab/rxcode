@@ -133,6 +133,7 @@
 		ACD000000000000000000003 /* CouchbaseLiteSwift in Frameworks */ = {isa = PBXBuildFile; productRef = ACD000000000000000000002 /* CouchbaseLiteSwift */; };
 		ACD000000000000000000005 /* AgentMemoryDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD000000000000000000004 /* AgentMemoryDatabaseTests.swift */; };
 		ACD000000000000000000007 /* AgentGraphMemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD000000000000000000006 /* AgentGraphMemoryTests.swift */; };
+		AE6271B42FBC9001008929A6 /* RxCodeMobileShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AEC108FF599428109309AA11 /* CodingPlanUITests+Benchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC108FF599428109309AA12 /* CodingPlanUITests+Benchmark.swift */; };
 		AEC108FF599428109309AA21 /* AgentBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC108FF599428109309AA22 /* AgentBenchmarkTests.swift */; };
 		AECEF70C2F1C4AEB9A5A7E18 /* AgentHookTests+Assignments.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */; };
@@ -309,6 +310,13 @@
 			remoteGlobalIDString = 9FAFDA72455A43BA5125D11E;
 			remoteInfo = RxCodeDesktopWidget;
 		};
+		AE6271B62FBC9001008929A6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E67335302F7356F600FD26C7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AE6271A42FBC9001008929A6;
+			remoteInfo = RxCodeMobileShare;
+		};
 		D3516000000000000000000C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E67335302F7356F600FD26C7 /* Project object */;
@@ -365,6 +373,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				DF230BB42FBC9001008929A6 /* RxCodeMobileNotificationService.appex in Embed App Extensions */,
+				AE6271B42FBC9001008929A6 /* RxCodeMobileShare.appex in Embed App Extensions */,
 				DF22D8372FBE025D00E3ABFD /* RxCodeWidgetExtension.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
@@ -485,6 +494,7 @@
 		ACD000000000000000000004 /* AgentMemoryDatabaseTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentMemoryDatabaseTests.swift; sourceTree = "<group>"; };
 		ACD000000000000000000006 /* AgentGraphMemoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentGraphMemoryTests.swift; sourceTree = "<group>"; };
 		AD3DA07D5F884B7A9F233FD1 /* AgentConfirmationAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentConfirmationAttentionTests.swift; sourceTree = "<group>"; };
+		AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RxCodeMobileShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AEC108FF599428109309AA12 /* CodingPlanUITests+Benchmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanUITests+Benchmark.swift"; sourceTree = "<group>"; };
 		AEC108FF599428109309AA22 /* AgentBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentBenchmarkTests.swift; sourceTree = "<group>"; };
 		B1CC3F2940B81DED2D38C226 /* PetContinuityAndMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetContinuityAndMemoryTests.swift; sourceTree = "<group>"; };
@@ -603,6 +613,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		AE6271AA2FBC9001008929A6 /* Exceptions for "RxCodeMobileShare" folder in "RxCodeMobileShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AE6271A42FBC9001008929A6 /* RxCodeMobileShare */;
+		};
 		DF22D83B2FBE025D00E3ABFD /* Exceptions for "RxCodeWidget" folder in "RxCodeWidgetExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -642,6 +659,19 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		AE6271A92FBC9001008929A6 /* RxCodeMobileShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AE6271AA2FBC9001008929A6 /* Exceptions for "RxCodeMobileShare" folder in "RxCodeMobileShare" target */,
+			);
+			path = RxCodeMobileShare;
+			sourceTree = "<group>";
+		};
+		AE6271AF2FBC9001008929A6 /* AgentShareShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AgentShareShared;
+			sourceTree = "<group>";
+		};
 		D35160000000000000000003 /* RxCodeDesignPlayer */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = RxCodeDesignPlayer;
@@ -717,6 +747,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		6E17B0052FC8000100A10001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AE6271A62FBC9001008929A6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1107,7 +1144,9 @@
 				E673353A2F7356F600FD26C7 /* RxCode */,
 				6E17B0042FC8000100A10001 /* RxCodeUITests */,
 				DF230B502FBC7367008929A6 /* RxCodeMobile */,
+				AE6271AF2FBC9001008929A6 /* AgentShareShared */,
 				DF230BA92FBC9001008929A6 /* RxCodeMobileNotificationService */,
+				AE6271A92FBC9001008929A6 /* RxCodeMobileShare */,
 				DF230B622FBC7368008929A6 /* RxCodeMobileTests */,
 				DF230B6C2FBC7368008929A6 /* RxCodeMobileUITests */,
 				DF22D82B2FBE025C00E3ABFD /* RxCodeWidget */,
@@ -1128,6 +1167,7 @@
 				6E17B0032FC8000100A10001 /* RxCodeUITests.xctest */,
 				DF230B4F2FBC7367008929A6 /* RxCodeMobile.app */,
 				DF230BAB2FBC9001008929A6 /* RxCodeMobileNotificationService.appex */,
+				AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */,
 				DF230B5F2FBC7368008929A6 /* RxCodeMobileTests.xctest */,
 				DF230B692FBC7368008929A6 /* RxCodeMobileUITests.xctest */,
 				DF22D8262FBE025C00E3ABFD /* RxCodeWidgetExtension.appex */,
@@ -1203,6 +1243,29 @@
 			productReference = E220C5427FC34A8E7DDEADD9 /* RxCodeDesktopWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AE6271A42FBC9001008929A6 /* RxCodeMobileShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AE6271AE2FBC9001008929A6 /* Build configuration list for PBXNativeTarget "RxCodeMobileShare" */;
+			buildPhases = (
+				AE6271A52FBC9001008929A6 /* Sources */,
+				AE6271A62FBC9001008929A6 /* Frameworks */,
+				AE6271A72FBC9001008929A6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AE6271A92FBC9001008929A6 /* RxCodeMobileShare */,
+				AE6271AF2FBC9001008929A6 /* AgentShareShared */,
+			);
+			name = RxCodeMobileShare;
+			packageProductDependencies = (
+			);
+			productName = RxCodeMobileShare;
+			productReference = AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		D35160000000000000000001 /* RxCodeDesignPlayer */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D3516000000000000000000D /* Build configuration list for PBXNativeTarget "RxCodeDesignPlayer" */;
@@ -1258,9 +1321,11 @@
 			);
 			dependencies = (
 				DF230BB72FBC9001008929A6 /* PBXTargetDependency */,
+				AE6271B72FBC9001008929A6 /* PBXTargetDependency */,
 				DF22D8362FBE025D00E3ABFD /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				AE6271AF2FBC9001008929A6 /* AgentShareShared */,
 				DF230B502FBC7367008929A6 /* RxCodeMobile */,
 			);
 			name = RxCodeMobile;
@@ -1501,6 +1566,7 @@
 				6E17B0062FC8000100A10001 /* RxCodeUITests */,
 				DF230B4E2FBC7367008929A6 /* RxCodeMobile */,
 				DF230BA42FBC9001008929A6 /* RxCodeMobileNotificationService */,
+				AE6271A42FBC9001008929A6 /* RxCodeMobileShare */,
 				DF230B5E2FBC7368008929A6 /* RxCodeMobileTests */,
 				DF230B682FBC7368008929A6 /* RxCodeMobileUITests */,
 				DF22D8252FBE025C00E3ABFD /* RxCodeWidgetExtension */,
@@ -1524,6 +1590,13 @@
 			files = (
 				D35160000000000000000028 /* sample.rxdesign.json in Resources */,
 				D35160000000000000000029 /* design-maestro-hierarchy.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AE6271A72FBC9001008929A6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1661,6 +1734,13 @@
 				D38CA9781B15486DBE72D4F6 /* InspectorSplitTests.swift in Sources */,
 				3D13567112404FDA8DBE2DD7 /* InspectorSplitTests+Git.swift in Sources */,
 				193D3CC25BFD4F6B86CDAF47 /* InspectorSplitTests+GitWindow.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AE6271A52FBC9001008929A6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1914,6 +1994,11 @@
 			target = E67335372F7356F600FD26C7 /* RxCode */;
 			targetProxy = 6E17B0022FC8000100A10001 /* PBXContainerItemProxy */;
 		};
+		AE6271B72FBC9001008929A6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AE6271A42FBC9001008929A6 /* RxCodeMobileShare */;
+			targetProxy = AE6271B62FBC9001008929A6 /* PBXContainerItemProxy */;
+		};
 		BC9DD9CE1DAA92D5D395C09C /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = RxCode;
@@ -2063,6 +2148,69 @@
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RxCode.app/Contents/MacOS/RxCode";
+			};
+			name = Release;
+		};
+		AE6271AC2FBC9001008929A6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RxCodeMobileShare/RxCodeMobileShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T7GYB573Y6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RxCodeMobileShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.rxcodemobile.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AE6271AD2FBC9001008929A6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RxCodeMobileShare/RxCodeMobileShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T7GYB573Y6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RxCodeMobileShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.rxcodemobile.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
@@ -2635,6 +2783,15 @@
 			buildConfigurations = (
 				6E17B00C2FC8000100A10001 /* Release */,
 				6E17B00B2FC8000100A10001 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AE6271AE2FBC9001008929A6 /* Build configuration list for PBXNativeTarget "RxCodeMobileShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AE6271AC2FBC9001008929A6 /* Debug */,
+				AE6271AD2FBC9001008929A6 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

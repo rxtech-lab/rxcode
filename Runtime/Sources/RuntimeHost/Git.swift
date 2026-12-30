@@ -168,6 +168,10 @@ struct GitCloner: Sendable {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errors
         try process.run()
+        defer {
+            try? errors.fileHandleForReading.close()
+            Runtime.release(process)
+        }
         // Git can end before its output does, when SSH leaves a shared connection open.
         var data = Data()
         var success: Bool?

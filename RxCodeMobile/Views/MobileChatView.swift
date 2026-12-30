@@ -84,9 +84,6 @@ struct MobileChatView: View {
     /// Hides the thread while the initial delayed scroll is pending, avoiding
     /// a visible flash at the top before the view lands on the latest message.
     @State var isInitialMessageListHidden = true
-    /// Gates the scroll-up "load more" trigger until the initial scroll-to-
-    /// bottom has settled, so opening a thread doesn't immediately page back.
-    @State var didSettleInitialScroll = false
     /// True while the user is actively driving the scroll view (dragging or
     /// momentum). Layout- and keyboard-induced offset shifts happen outside
     /// these phases and must not be mistaken for a deliberate scroll-up.
@@ -200,8 +197,9 @@ struct MobileChatView: View {
                     isThinking: isThinking,
                     shouldScrollToBottom: packageShouldScrollToBottom,
                     scrollToBottomAnimated: packageScrollAnimated,
-                    hasMorePrevious: didSettleInitialScroll
-                        && source.hasMore && !source.isLoadingMore,
+                    // The list only requests history from user-driven scroll events.
+                    // A timer here would drop the first drag on a short page.
+                    hasMorePrevious: source.hasMore && !source.isLoadingMore,
                     tailSpacer: isAgentConversation ? MobileTranscriptLayout.agentTail : minTailSpacer
                 ),
                 isAtBottom: $isNearBottom,
@@ -255,16 +253,12 @@ struct MobileChatView: View {
             .onAppear {
                 establishInitialPackageScroll(reason: "onAppear")
             }
-            .task {
-                try? await Task.sleep(for: .seconds(0.8))
-                guard !Task.isCancelled else { return }
-                didSettleInitialScroll = true
-            }
             .onChange(of: isNearBottom) { _, nearBottom in
                 if nearBottom {
                     autoScrollEnabled = true
                     isPinningLatestTurnToTop = false
                 } else if didEstablishInitialScroll {
+                    viewportScrollTask?.cancel()
                     autoScrollEnabled = false
                 }
             }

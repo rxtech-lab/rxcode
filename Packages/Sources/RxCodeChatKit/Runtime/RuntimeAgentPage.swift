@@ -1,16 +1,38 @@
 import RuntimeProtocol
+import RxAgentManagement
 import SwiftUI
 
 enum AgentPage: String, CaseIterable, Identifiable {
     case subagents, memory, schedules, hooks, history
     var id: Self { self }
 
+    init?(_ feature: AgentCapacity) {
+        switch feature {
+        case .activity: self = .history
+        case .subagents: self = .subagents
+        case .memory: self = .memory
+        case .schedules: self = .schedules
+        case .events: self = .hooks
+        default: return nil
+        }
+    }
+
+    var feature: AgentCapacity {
+        switch self {
+        case .history: .activity
+        case .subagents: .subagents
+        case .memory: .memory
+        case .schedules: .schedules
+        case .hooks: .events
+        }
+    }
+
     func isAvailable(on status: RuntimeStatus?) -> Bool {
         guard let status else { return false }
         switch self {
         case .subagents: return status.allows(.subagents)
         case .memory:
-            return status.allows(.agents) && (status.allows(.agentMemory) ||
+            return status.allows(.agents) && (status.allows(.agentMemoryDatabase) || status.allows(.agentMemory) ||
                 (!status.supports(.agentMemory) && status.allows(.agentProfiles) && status.allows(.manageAgents)))
         case .schedules, .hooks: return status.allows(.agentAutomation)
         case .history: return status.allows(.conversations)
@@ -67,6 +89,7 @@ typealias RuntimeAgentRequest = @MainActor (RuntimeCommand) async throws -> Runt
 
 struct RuntimeAgentPage: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.agentMemoryPage) private var memoryPage
     let machine: ExecutionMachine
     let agent: RuntimeAgent
     let page: AgentPage
@@ -79,7 +102,6 @@ struct RuntimeAgentPage: View {
     @State private var folders: [RuntimeWorkspace] = []
     @State private var editing: AgentAutomation?
     @State private var profiles: [RuntimeAgent] = []
-    @State private var memoryDraft: RuntimeAgent?
     @State private var assigning = false
     @State private var error: String?
     @State private var loading = false
@@ -105,7 +127,7 @@ struct RuntimeAgentPage: View {
                         description: Text("Check this runtime’s version and your permissions in Device Access."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if page == .memory {
-                    memory
+                    memoryPage?(AgentMemorySource(machine: machine, agent: agent, directory: directory, request: request))
                 } else if page == .subagents && conversations.isEmpty {
                     ContentUnavailableView {
                         Label("No Subagents Yet", systemImage: page.symbol)
@@ -146,23 +168,16 @@ struct RuntimeAgentPage: View {
             }
             .navigationTitle(page.title)
             .toolbar {
-                ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } } }
+                if page != .memory {
+                    ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } } }
+                }
                 if page.isAvailable(on: status) {
-                    if page == .memory, let profile, profile.memory?.isEmpty == false {
-                        ToolbarItem { Button("Edit", systemImage: "pencil") { memoryDraft = profile } }
-                    } else if page == .subagents && !conversations.isEmpty {
+                    if page == .subagents && !conversations.isEmpty {
                         ToolbarItem { assign }
                     } else if !rules.isEmpty { ToolbarItem { add } }
                 }
                 if !embedded {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                }
-            }
-            .sheet(item: $memoryDraft) { draft in
-                RuntimeMemoryEditor(agent: draft, machine: machine, directory: directory, request: request) { saved in
-                    profiles = [saved]
-                    notice = saved.memory == nil ? "Memory cleared" : "Memory saved"
-                    successes += 1
                 }
             }
             .sheet(isPresented: $assigning) {
@@ -200,32 +215,11 @@ struct RuntimeAgentPage: View {
                 }
             }
             .sensoryFeedback(.selection, trigger: assigning) { $1 }
-            .sensoryFeedback(.selection, trigger: memoryDraft?.id) { $1 != nil }
             .sensoryFeedback(.selection, trigger: editing?.id) { $1 != nil }
         }
         .runtimeOperation(busy: loading, error: $error)
         .runtimeFeedback(activity: nil, notice: $notice, successes: successes)
-        .runtimeSize()
-    }
-
-    @ViewBuilder private var memory: some View {
-        if let profile, let text = profile.memory, !text.isEmpty {
-            ScrollView {
-                MarkdownContentView(text: text)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-            }
-        } else {
-            ContentUnavailableView {
-                Label("No Memory Yet", systemImage: page.symbol)
-            } description: {
-                Text("Save facts and preferences that \(agent.name) should remember on \(machine.name).")
-            } actions: {
-                if let profile {
-                    Button("Add Memory", systemImage: "plus") { memoryDraft = profile }.buttonStyle(.glassProminent)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        .modifier(RuntimePageSize(embedded: embedded))
     }
 
     private var assign: some View {
@@ -240,15 +234,14 @@ struct RuntimeAgentPage: View {
     }
 
     private func load() async {
-        guard page.isAvailable(on: status) else { return }
+        guard page != .memory, page.isAvailable(on: status) else { return }
         loading = true
         defer { loading = false }
         do {
-            if page == .memory || page == .subagents {
+            if page == .subagents {
                 profiles = try await request(.agents).agents ?? []
                 guard profile != nil else { throw RuntimeFailure("This agent is no longer available.") }
             }
-            if page == .memory { return }
             if status?.allows(.projects) == true {
                 folders = try await request(.workspaces).workspaces ?? []
             }
@@ -269,6 +262,14 @@ struct RuntimeAgentPage: View {
         try Task.checkCancellation()
         guard revision == runRevision, page.isAvailable(on: status) else { return }
         history = snapshot
+    }
+}
+
+/// A sheet needs a size. A page inside the agent's own window doesn't.
+private struct RuntimePageSize: ViewModifier {
+    let embedded: Bool
+    func body(content: Content) -> some View {
+        if embedded { content } else { content.runtimeSize() }
     }
 }
 

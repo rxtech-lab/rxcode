@@ -58,6 +58,7 @@ nonisolated enum RuntimeRequestScope {
 
     func requiresRelay(for command: RuntimeCommand) -> Bool {
         switch command {
+        case .shareAgentFiles: return true
         case .submit(let message):
             // Also covers speech transcribed into a personal chat message.
             return message.workspace == nil && (self == .agentChat || message.agent != nil)
@@ -137,6 +138,7 @@ private actor RuntimeConnection {
         let data = try JSONEncoder().encode(key.seal(command, to: machine.id, request: id))
         let timeout: TimeInterval
         switch command {
+        case .shareAgentFiles: timeout = 180
         case .clone, .install, .fileMetadata: timeout = 50
         default: timeout = 6
         }

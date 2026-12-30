@@ -388,6 +388,7 @@ final class RuntimeVisualTests: XCTestCase {
             case .conversations(let after, _):
                 reply.cursor = cursor
                 reply.conversations = after == cursor ? [] : RuntimeConversation.group([assignment])
+            case .agentMemory(let id, let memory): reply.memory = try AgentMemoryFixture.reply(to: memory, agent: id)
             default: throw RuntimeFailure("Unexpected command")
             }
             return reply
@@ -395,9 +396,15 @@ final class RuntimeVisualTests: XCTestCase {
         for page in [AgentPage.memory, .schedules, .subagents] {
             XCTAssertTrue(page.isAvailable(on: agentHost))
         }
-        try await capture("Remote Memory", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
-            RuntimeMemoryEditor(agent: agent, machine: machine, directory: directory, request: request) { _ in }
-        })
+        // The view that agents on a Mac use, with a runtime behind it.
+        for (section, name) in ["Remote Memory", "Remote NoSQL Memory", "Remote Graph Memory"].enumerated() {
+            try await capture(name, delay: .milliseconds(900), view:
+                RuntimeAgentPage(machine: machine, agent: agent, page: .memory, directory: directory,
+                                 request: request, embedded: true)
+                    .agentMemoryPage { MobileAgentMemoryView(source: $0) }, prepare: { window in
+                try self.selectSegment(section, in: window)
+            })
+        }
         try await capture("Remote Assignment", delay: .milliseconds(900), view: Color.clear.sheet(isPresented: .constant(true)) {
             RuntimeAgentPage(machine: machine, agent: agent, page: .subagents, directory: directory, request: request)
         })
@@ -663,7 +670,18 @@ final class RuntimeVisualTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.firstSubview(type, in: $0) }.first
     }
 
+    func selectSegment(_ index: Int, in window: UIWindow) throws {
+        func find(_ view: UIView) -> UISegmentedControl? {
+            (view as? UISegmentedControl) ?? view.subviews.lazy.compactMap(find).first
+        }
+        let control = try XCTUnwrap(find(window))
+        XCTAssertEqual(control.numberOfSegments, 3)
+        control.selectedSegmentIndex = index
+        control.sendActions(for: .valueChanged)
+    }
+
     func capture(_ name: String, delay: Duration = .milliseconds(500), view: some View,
+                         prepare: (@MainActor (UIWindow) throws -> Void)? = nil,
                          verify: @MainActor (UIWindow) throws -> Void = { _ in }) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -671,6 +689,10 @@ final class RuntimeVisualTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(for: delay)
+        if let prepare {
+            try prepare(window)
+            try await Task.sleep(for: delay)
+        }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

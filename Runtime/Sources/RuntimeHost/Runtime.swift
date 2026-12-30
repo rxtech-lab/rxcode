@@ -36,9 +36,11 @@ public actor Runtime {
     /// How long a call survives without its device. Replaced in tests.
     var callLease: TimeInterval = 45
     let terminals = TerminalStore()
-    var terminalBridges = [UUID: TerminalBridge]()
-    /// The adapter that connects an agent's client to its terminals.
-    let terminalAdapter: URL?
+    var terminalBridges = [UUID: ToolBridge]()
+    var memoryBridges = [UUID: ToolBridge]()
+    let memory: RuntimeMemory
+    /// The bundled rxcode-service handles terminals and HTTPS downloads.
+    let serviceAdapter: URL?
     var shares = [UInt16: Date]()
     var streams = [UUID: PreviewStream]()
     var installation: RuntimeInstallation?
@@ -64,10 +66,11 @@ public actor Runtime {
         root: URL, version: String = "dev", providerDirectory: URL? = nil, terminalAdapter: URL? = nil
     ) throws {
         self.providerDirectory = providerDirectory
-        self.terminalAdapter = terminalAdapter.flatMap {
+        self.serviceAdapter = terminalAdapter.flatMap {
             FileManager.default.isExecutableFile(atPath: $0.path) ? $0.resolvingSymlinksInPath() : nil
         }
         self.root = root
+        memory = RuntimeMemory(root: root)
         self.version = version
         workspaces = root.appendingPathComponent("workspaces", isDirectory: true)
         tasks = root.appendingPathComponent("tasks", isDirectory: true)
@@ -99,7 +102,7 @@ public actor Runtime {
             var run = try JSONDecoder().decode(RuntimeRun.self, from: Data(contentsOf: file))
             if run.phase.active {
                 Self.cleanSkills(for: run.id, under: root)
-                TerminalBridge.clean(run.id, under: root)
+                ToolBridge.clean(run.id, under: root)
                 Workspace.removeBrowserFrame(for: run, under: root)
                 run.phase = .interrupted
                 run.pending = nil
@@ -214,7 +217,7 @@ public actor Runtime {
                 // retry of the same envelope over the relay after direct acknowledgement loss.
                 // Calls carry their own ID for the same reason.
                 switch request.body {
-                case .submit, .call: try authorize(request.body, device: device)
+                case .submit, .shareAgentFiles, .call: try authorize(request.body, device: device)
                 case _ where request.body.mutates:
                     guard !paused else { throw RuntimeFailure("Maintenance in progress") }
                     var next = state
@@ -329,13 +332,13 @@ public actor Runtime {
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
                 .fileRanges, .agentLiveBrowser, .agentInvites, .agentApps,
-                .agents, .manageAgents, .agentProfiles, .agentAvatars, .agentArtwork, .deleteAgents, .agentAutomation, .agentMemory, .subagents,
+                .agents, .manageAgents, .agentProfiles, .agentAvatars, .agentArtwork, .deleteAgents, .agentAutomation, .agentMemory, .agentMemoryDatabase, .subagents,
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
             features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
             if canUpdate { features.insert(.maintenance) }
-            if terminalAdapter != nil { features.insert(.agentTerminals) }
+            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles]) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -423,6 +426,7 @@ public actor Runtime {
             next.automations = next.automations?.filter { $0.value.rule.agent != id }
             try commit(next)
             if let oldAvatar { try? FileManager.default.removeItem(at: avatarFile(oldAvatar)) }
+            try? await memory.remove(id)
         case .saveAgentLook(let id, let expected, let revision, let look, let png):
             guard var profile = state.agents[id] else { throw RuntimeFailure("Unknown agent") }
             guard profile.petLookId == expected, profile.avatarRevision == revision else {
@@ -462,6 +466,8 @@ public actor Runtime {
             next.agents[id] = profile
             try commit(next)
             reply.agents = [profile]
+        case .agentMemory(let id, let request):
+            reply.memory = try await answerMemory(request, agent: id)
         case .workspaces:
             reply.workspaces = try state.folders.map {
                 Workspace.info(id: $0.key, root: try folder($0.key))
@@ -513,6 +519,7 @@ public actor Runtime {
                 summary.events = []
                 return summary
             }
+        case .shareAgentFiles(let share): reply.runs = [try await receiveFiles(share, device: device)]
         case .submit(let submission): reply.runs = [try submit(submission, device: device)]
         case .call(let action):
             let (call, run) = try voiceCall(action, device: device)
@@ -549,6 +556,7 @@ public actor Runtime {
 extension RuntimeCommand {
     var mutates: Bool {
         switch self {
+        case .agentMemory(_, let request): request.changesMemory
         case .fileMetadata, .readRange, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end),
             .terminal(.list), .terminal(.output): false
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
@@ -565,6 +573,7 @@ extension RuntimeCommand {
         case .terminal: RuntimeCapability.agentTerminals.permissions
         case .agentBrowserFrame: RuntimeCapability.agentLiveBrowser.permissions
         case .automations, .saveAutomation, .removeAutomation: RuntimeCapability.agentAutomation.permissions
+        case .agentMemory: RuntimeCapability.agentMemoryDatabase.permissions
         case .saveAgentMemory, .saveAgentProfile, .saveAgentWithArtwork, .saveAgentLook: [.projects, .agents]
         case .agentArtwork: RuntimeCapability.agentArtwork.permissions
         case .removeAgent: [.agents]
@@ -573,6 +582,7 @@ extension RuntimeCommand {
         case .status: [.status]
         case .refreshModels: RuntimeCapability.modelRefresh.permissions
         case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]
+        case .shareAgentFiles: RuntimeCapability.agentSharedFiles.permissions
         case .submit(let submission) where submission.delegatedBy != nil: RuntimeCapability.subagents.permissions
         case .call: RuntimeCapability.voiceCalls.permissions
         case .submit, .interrupt: [.projects, .execute]

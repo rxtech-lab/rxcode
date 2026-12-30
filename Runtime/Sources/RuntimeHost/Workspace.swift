@@ -27,6 +27,7 @@ enum Workspace {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
+        defer { try? output.fileHandleForReading.close() }
         var data = Data()
         while let part = try output.fileHandleForReading.read(upToCount: 65536), !part.isEmpty {
             if data.count < 1_000_000 { data.append(part) }

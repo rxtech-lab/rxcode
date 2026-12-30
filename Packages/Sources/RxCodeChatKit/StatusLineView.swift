@@ -14,6 +14,8 @@ struct StatusLineView: View {
     @State private var showSevenDayPopover = false
     @State private var showContextPopover = false
     @State private var showAdvicePopover = false
+    @State private var showUsagePopover = false
+    @State private var showSessionPopover = false
     @State private var showACPUsage = false
     @State private var isRefreshingACPUsage = false
 
@@ -31,34 +33,39 @@ struct StatusLineView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            providerMenuSegment()
+            // Outranks the other segments, so the footer gives up the version, the
+            // duration and the accessory's text before it simplifies usage.
+            ViewThatFits(in: .horizontal) {
+                leadingSegments(.full)
+                leadingSegments(.condensed)
+                leadingSegments(.chart)
+                leadingSegments(.minimal)
+            }
+            .layoutPriority(2)
 
-            if chatBridge.agentProvider != .flowcy {
-                ClaudeThemeDivider().frame(height: 12)
-                usageSegments()
-                rateLimitAdviceSegment()
+            // Kept outside ViewThatFits: it loads its own data, and a second copy
+            // changing width could make the footer flip between layouts.
+            accessory
+                .layoutPriority(1)
 
-                if !chatBridge.studioKind.isStudio {
-                    ClaudeThemeDivider().frame(height: 12)
-                    contextSegment()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    durationSegment()
+                    if currentRuntimeVersion != nil {
+                        ClaudeThemeDivider().frame(height: 12)
+                        versionSegment()
+                    }
+                }
+                sessionInfoSegment { durationSegment() }
+                sessionInfoSegment {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textTertiary)
                 }
             }
-
-            accessory
-            Spacer(minLength: 0)
-
-            HStack(spacing: 4) {
-                Image(systemName: "stopwatch")
-                    .font(.system(size: ClaudeTheme.size(10)))
-                Text(formatTotalDuration(totalResponseDuration))
-            }
-            .foregroundStyle(ClaudeTheme.textTertiary)
-
-            if currentRuntimeVersion != nil {
-                ClaudeThemeDivider().frame(height: 12)
-                versionSegment()
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .lineLimit(1)
         .font(.system(size: ClaudeTheme.size(12), weight: .medium, design: .monospaced))
         .padding(.leading, 12)
         .padding(.trailing, 20)
@@ -172,7 +179,183 @@ struct StatusLineView: View {
         }
     }
 
-    // MARK: - Version Segment
+    // MARK: - Leading Segments
+
+    private func leadingSegments(_ density: StatusLineDensity) -> some View {
+        HStack(spacing: 10) {
+            providerMenuSegment(showsName: density.showsProviderName)
+
+            if chatBridge.agentProvider != .flowcy {
+                switch density {
+                case .full, .condensed:
+                    let condensed = density == .condensed
+                    ClaudeThemeDivider().frame(height: 12)
+                    usageSegments(condensed: condensed)
+                    rateLimitAdviceSegment()
+
+                    if !chatBridge.studioKind.isStudio {
+                        ClaudeThemeDivider().frame(height: 12)
+                        contextSegment(condensed: condensed)
+                    }
+                case .chart, .minimal:
+                    if hasUsageDetails {
+                        ClaudeThemeDivider().frame(height: 12)
+                        usageChartSegment()
+                    }
+                    rateLimitAdviceSegment()
+                }
+            }
+        }
+    }
+
+    // MARK: - Usage Chart
+
+    private var hasUsageDetails: Bool {
+        !usageMeters.isEmpty || chatBridge.agentProvider == .localAgent || chatBridge.acpUsageSnapshot != nil
+    }
+
+    /// The limits shown by the full footer, in the same order.
+    private var usageMeters: [StatusUsageMeter] {
+        var meters: [StatusUsageMeter] = []
+        let rateLimit = chatBridge.rateLimitUsage
+        switch chatBridge.agentProvider {
+        case .claudeCode:
+            meters = [fiveHourMeter(rateLimit?.fiveHourPercent, resetsAt: rateLimit?.fiveHourResetsAt),
+                      sevenDayMeter(rateLimit?.sevenDayPercent, resetsAt: rateLimit?.sevenDayResetsAt)]
+        case .codex:
+            if rateLimit?.hasFiveHourLimit ?? true {
+                meters.append(fiveHourMeter(rateLimit?.fiveHourPercent, resetsAt: rateLimit?.fiveHourResetsAt))
+            }
+            meters.append(sevenDayMeter(rateLimit?.sevenDayPercent, resetsAt: rateLimit?.sevenDayResetsAt))
+        case .acp:
+            if let snapshot = chatBridge.acpUsageSnapshot {
+                if let windows = snapshot.acpQuotaWindows() {
+                    if let metric = windows.fiveHour {
+                        meters.append(fiveHourMeter(metric.value ?? 0, resetsAt: metric.resetsAt))
+                    }
+                    if let metric = windows.weekly {
+                        meters.append(sevenDayMeter(metric.value ?? 0, resetsAt: metric.resetsAt))
+                    }
+                } else if let metric = highestPercentMetric(in: snapshot) {
+                    meters.append(StatusUsageMeter(id: "acp", icon: "chart.bar", title: Text(verbatim: metric.title),
+                                                   shortLabel: metric.title, percent: metric.value, resetsAt: metric.resetsAt))
+                }
+            } else if chatBridge.supportsACPUsage {
+                meters = [fiveHourMeter(nil, resetsAt: nil), sevenDayMeter(nil, resetsAt: nil)]
+            }
+        case .localAgent, .flowcy, .remote:
+            break
+        }
+        if !chatBridge.studioKind.isStudio {
+            meters.append(StatusUsageMeter(id: "context", icon: "memorychip", title: Text("Context window", bundle: .module),
+                                           shortLabel: String(localized: "context", bundle: .module),
+                                           percent: contextPercentage?.rounded(.towardZero)))
+        }
+        return meters
+    }
+
+    private func fiveHourMeter(_ percent: Double?, resetsAt: Date?) -> StatusUsageMeter {
+        StatusUsageMeter(id: "5h", icon: "clock", title: Text("5-hour rate limit", bundle: .module),
+                         shortLabel: String(localized: "5h", bundle: .module), percent: percent, resetsAt: resetsAt)
+    }
+
+    private func sevenDayMeter(_ percent: Double?, resetsAt: Date?) -> StatusUsageMeter {
+        StatusUsageMeter(id: "7d", icon: "calendar", title: Text("7-day rate limit", bundle: .module),
+                         shortLabel: String(localized: "7d", bundle: .module), percent: percent, resetsAt: resetsAt)
+    }
+
+    private func highestPercentMetric(in snapshot: UsagePluginSnapshot) -> UsageMetric? {
+        snapshot.metrics.filter { $0.unit == "%" && $0.value?.isFinite == true }
+            .max { ($0.value ?? 0) < ($1.value ?? 0) }
+    }
+
+    private func usageChartSegment() -> some View {
+        let meters = usageMeters
+        let summary = meters.map(\.summary).joined(separator: " · ")
+        return Button { showUsagePopover.toggle() } label: {
+            Group {
+                if meters.isEmpty {
+                    Image(systemName: "chart.bar")
+                        .font(.system(size: ClaudeTheme.size(10)))
+                        .foregroundStyle(ClaudeTheme.textTertiary)
+                } else {
+                    StatusUsageMiniChart(meters: meters)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(summary)
+        .accessibilityLabel(Text("Usage", bundle: .module))
+        .accessibilityValue(Text(verbatim: summary))
+        .accessibilityIdentifier("status-usage-chart")
+        .popover(isPresented: $showUsagePopover, arrowEdge: .top) {
+            StatusUsagePopover(meters: usageMeters, countdown: shortCountdown(until:)) {
+                usagePopoverFooter()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func usagePopoverFooter() -> some View {
+        if chatBridge.agentProvider == .localAgent {
+            StatusPopoverRow(icon: "memorychip", title: Text("Model RAM", bundle: .module),
+                             value: resourceBytes(localResources?.memory))
+            if showsLocalModelControls {
+                StatusPopoverRow(icon: "arrow.trianglehead.2.clockwise", title: Text("Cached tokens", bundle: .module),
+                                 value: localFooter?.cached.formatted() ?? "—")
+                Button {
+                    showUsagePopover = false
+                    requestModelRelease()
+                } label: {
+                    Text("Release model from memory", bundle: .module)
+                }
+                .disabled(!canReleaseModel)
+            }
+        } else if let snapshot = chatBridge.acpUsageSnapshot, chatBridge.agentProvider == .acp {
+            if let error = snapshot.error {
+                Text(verbatim: error)
+                    .foregroundStyle(ClaudeTheme.statusWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button {
+                showUsagePopover = false
+                showACPUsage = true
+            } label: {
+                Text("View all limits", bundle: .module)
+            }
+        }
+    }
+
+    // MARK: - Session Segments
+
+    private func durationSegment() -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "stopwatch")
+                .font(.system(size: ClaudeTheme.size(10)))
+            Text(formatTotalDuration(totalResponseDuration))
+        }
+        .foregroundStyle(ClaudeTheme.textTertiary)
+    }
+
+    /// Opens the duration and version when they don't both fit.
+    private func sessionInfoSegment(@ViewBuilder label: () -> some View) -> some View {
+        Button { showSessionPopover.toggle() } label: {
+            label()
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(Text("Session", bundle: .module))
+        .accessibilityLabel(Text("Session", bundle: .module))
+        .accessibilityValue(formatTotalDuration(totalResponseDuration))
+        .popover(isPresented: $showSessionPopover, arrowEdge: .top) {
+            StatusSessionPopover(duration: formatTotalDuration(totalResponseDuration),
+                                 version: currentRuntimeVersion.map { "\(currentRuntimeShortName) \($0)" })
+        }
+    }
 
     @ViewBuilder
     private func versionSegment() -> some View {
@@ -215,7 +398,7 @@ struct StatusLineView: View {
 
     // MARK: - Provider Menu
 
-    private func providerMenuSegment() -> some View {
+    private func providerMenuSegment(showsName: Bool) -> some View {
         Menu {
             // A runtime is chosen with its model, in the model picker.
             ForEach(AgentProvider.allCases.filter { $0 != .remote }, id: \.self) { provider in
@@ -242,7 +425,7 @@ struct StatusLineView: View {
             HStack(spacing: 4) {
                 Image(systemName: chatBridge.agentProvider == .codex ? "chevron.left.forwardslash.chevron.right" : "cpu")
                     .font(.system(size: ClaudeTheme.size(10)))
-                Text(currentProviderDisplayName)
+                if showsName { Text(currentProviderDisplayName) }
                 Image(systemName: "chevron.down")
                     .font(.system(size: ClaudeTheme.size(8), weight: .semibold))
                     .foregroundStyle(ClaudeTheme.textTertiary)
@@ -254,18 +437,20 @@ struct StatusLineView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Client: \(currentProviderDisplayName)")
+        .accessibilityLabel(Text(verbatim: currentProviderDisplayName))
     }
 
     // MARK: - Usage Segments
 
     @ViewBuilder
-    private func usageSegments() -> some View {
+    private func usageSegments(condensed: Bool) -> some View {
         let rateLimit = chatBridge.rateLimitUsage
         switch chatBridge.agentProvider {
         case .claudeCode:
             rateLimitSegment(
                 label: String(localized: "5h", bundle: .module),
                 icon: "clock",
+                condensed: condensed,
                 percent: rateLimit?.fiveHourPercent,
                 resetsAt: rateLimit?.fiveHourResetsAt,
                 isPresented: $showFiveHourPopover,
@@ -275,6 +460,7 @@ struct StatusLineView: View {
             rateLimitSegment(
                 label: String(localized: "7d", bundle: .module),
                 icon: "calendar",
+                condensed: condensed,
                 percent: rateLimit?.sevenDayPercent,
                 resetsAt: rateLimit?.sevenDayResetsAt,
                 isPresented: $showSevenDayPopover,
@@ -288,6 +474,7 @@ struct StatusLineView: View {
                 rateLimitSegment(
                     label: String(localized: "5h", bundle: .module),
                     icon: "clock",
+                    condensed: condensed,
                     percent: rateLimit?.fiveHourPercent,
                     resetsAt: rateLimit?.fiveHourResetsAt,
                     isPresented: $showFiveHourPopover,
@@ -298,6 +485,7 @@ struct StatusLineView: View {
             rateLimitSegment(
                 label: String(localized: "7d", bundle: .module),
                 icon: "calendar",
+                condensed: condensed,
                 percent: rateLimit?.sevenDayPercent,
                 resetsAt: rateLimit?.sevenDayResetsAt,
                 isPresented: $showSevenDayPopover,
@@ -305,47 +493,70 @@ struct StatusLineView: View {
                 body: "Tracks usage against Codex's rolling 7-day limit. Resets gradually as older requests age out."
             )
         case .localAgent:
-            Label("Model RAM \(resourceBytes(localResources?.memory))", systemImage: "memorychip")
+            Label {
+                if condensed {
+                    Text(verbatim: resourceBytes(localResources?.memory))
+                } else {
+                    Text("Model RAM \(resourceBytes(localResources?.memory))")
+                }
+            } icon: {
+                Image(systemName: "memorychip")
+            }
                 .help("Memory of the local model process, including model weights, cache, and runtime overhead. Excludes other apps and system memory.")
-            if !chatBridge.studioKind.isStudio || chatBridge.studioKind == .decision {
-                Label("Cached \(localFooter?.cached.formatted() ?? "—") tokens", systemImage: "arrow.trianglehead.2.clockwise")
-                    .help("Prompt tokens reused from cache by the latest model request. Resets when the model is released.")
+            if showsLocalModelControls {
+                if !condensed {
+                    Label("Cached \(localFooter?.cached.formatted() ?? "—") tokens", systemImage: "arrow.trianglehead.2.clockwise")
+                        .help("Prompt tokens reused from cache by the latest model request. Resets when the model is released.")
+                }
                 if localFooter?.preparing == true {
                     HStack(spacing: 4) {
                         ProgressView().controlSize(.mini)
-                        Text("Loading model…")
+                        if !condensed { Text("Loading model…") }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading model…")
                 }
                 Button {
-                    releaseModelID = localFooter?.modelID
-                    showReleaseConfirmation = true
+                    requestModelRelease()
                 } label: {
                     Image(systemName: "eject")
                 }
                 .buttonStyle(.plain)
-                .disabled(localFooter?.canRelease != true || chatBridge.isStreaming || isReleasing)
+                .disabled(!canReleaseModel)
                 .help("Release model from memory")
                 .accessibilityLabel("Release model from memory")
             }
         case .acp:
-            acpUsageSegments()
+            acpUsageSegments(condensed: condensed)
         case .flowcy, .remote:
             EmptyView()
         }
     }
 
+    private var showsLocalModelControls: Bool {
+        !chatBridge.studioKind.isStudio || chatBridge.studioKind == .decision
+    }
+
+    private var canReleaseModel: Bool {
+        localFooter?.canRelease == true && !chatBridge.isStreaming && !isReleasing
+    }
+
+    private func requestModelRelease() {
+        releaseModelID = localFooter?.modelID
+        showReleaseConfirmation = true
+    }
+
     @ViewBuilder
-    private func acpUsageSegments() -> some View {
+    private func acpUsageSegments(condensed: Bool) -> some View {
         if let snapshot = chatBridge.acpUsageSnapshot {
             if let windows = snapshot.acpQuotaWindows() {
                 Button { showACPUsage = true } label: {
                     HStack(spacing: 10) {
                         if let fiveHour = windows.fiveHour {
-                            acpWindowItem(label: String(localized: "5h", bundle: .module), icon: "clock", metric: fiveHour)
+                            acpWindowItem(label: String(localized: "5h", bundle: .module), icon: "clock", condensed: condensed, metric: fiveHour)
                         }
                         if let weekly = windows.weekly {
-                            acpWindowItem(label: String(localized: "7d", bundle: .module), icon: "calendar", metric: weekly)
+                            acpWindowItem(label: String(localized: "7d", bundle: .module), icon: "calendar", condensed: condensed, metric: weekly)
                         }
                         if snapshot.isStale() {
                             Image(systemName: "exclamationmark.triangle")
@@ -369,9 +580,8 @@ struct StatusLineView: View {
                                 Text("Usage limits")
                                     .foregroundStyle(ClaudeTheme.textSecondary)
                             }
-                        } else if let metric = snapshot.metrics.filter({ $0.unit == "%" && $0.value?.isFinite == true })
-                            .max(by: { ($0.value ?? 0) < ($1.value ?? 0) }) {
-                            Text(metric.title).lineLimit(1)
+                        } else if let metric = highestPercentMetric(in: snapshot) {
+                            if !condensed { Text(metric.title) }
                             Text(metric.formattedValue)
                                 .foregroundStyle(colorForPercent(metric.value ?? 0))
                         } else {
@@ -398,18 +608,20 @@ struct StatusLineView: View {
         }
     }
 
-    private func acpWindowItem(label: String, icon: String, metric: UsageMetric) -> some View {
+    private func acpWindowItem(label: String, icon: String, condensed: Bool, metric: UsageMetric) -> some View {
         let pct = metric.value ?? 0
         let countdown = metric.resetsAt.map(shortCountdown(until:)) ?? ""
         return HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.system(size: ClaudeTheme.size(10)))
-            Text(label)
-                .foregroundStyle(ClaudeTheme.textTertiary)
+            if !condensed {
+                Text(label)
+                    .foregroundStyle(ClaudeTheme.textTertiary)
+            }
             miniBar(percent: pct)
             Text(RateLimitUsage.formattedPercent(pct))
                 .foregroundStyle(colorForPercent(pct))
-            if !countdown.isEmpty {
+            if !condensed, !countdown.isEmpty {
                 Text(countdown)
                     .foregroundStyle(ClaudeTheme.textTertiary)
             }
@@ -464,6 +676,7 @@ struct StatusLineView: View {
     private func rateLimitSegment(
         label: String,
         icon: String,
+        condensed: Bool,
         percent: Double?,
         resetsAt: Date?,
         isPresented: Binding<Bool>,
@@ -473,13 +686,15 @@ struct StatusLineView: View {
         HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.system(size: ClaudeTheme.size(10)))
-            Text(label)
-                .foregroundStyle(ClaudeTheme.textTertiary)
+            if !condensed {
+                Text(label)
+                    .foregroundStyle(ClaudeTheme.textTertiary)
+            }
             if let pct = percent {
                 miniBar(percent: pct)
                 Text(RateLimitUsage.formattedPercent(pct))
                     .foregroundStyle(colorForPercent(pct))
-                if let resets = resetsAt {
+                if !condensed, let resets = resetsAt {
                     Text(shortCountdown(until: resets))
                         .foregroundStyle(ClaudeTheme.textTertiary)
                 }
@@ -498,12 +713,12 @@ struct StatusLineView: View {
     // MARK: - Context Segment
 
     @ViewBuilder
-    private func contextSegment() -> some View {
+    private func contextSegment(condensed: Bool) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "memorychip")
                 .font(.system(size: ClaudeTheme.size(10)))
-            Text("context", bundle: .module)
-            if chatBridge.agentProvider == .localAgent, let capacity = localResources?.context {
+            if !condensed { Text("context", bundle: .module) }
+            if !condensed, chatBridge.agentProvider == .localAgent, let capacity = localResources?.context {
                 Text("\(capacity.formatted()) tokens", bundle: .module)
                     .help("Configured context limit for the local model. Usage percentage appears after the agent reports it.")
             }
@@ -511,7 +726,7 @@ struct StatusLineView: View {
                 miniBar(percent: ctxPct)
                 Text("\(Int(ctxPct))%")
                     .foregroundStyle(colorForPercent(ctxPct))
-            } else if chatBridge.agentProvider != .localAgent || localResources?.context == nil {
+            } else if condensed || chatBridge.agentProvider != .localAgent || localResources?.context == nil {
                 Text("--")
             }
         }
@@ -589,9 +804,7 @@ struct StatusLineView: View {
     // MARK: - Helpers
 
     private func colorForPercent(_ pct: Double) -> Color {
-        if pct >= 90 { return ClaudeTheme.statusError }
-        if pct >= 70 { return ClaudeTheme.statusWarning }
-        return ClaudeTheme.statusSuccess
+        StatusUsageMeter.color(for: pct)
     }
 
     private func makeCountdownFormatter() -> DateComponentsFormatter {

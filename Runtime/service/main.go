@@ -382,6 +382,11 @@ func main() {
 		must(errors.New("Missing command"))
 	}
 	switch os.Args[1] {
+	case "download-attachment":
+		if len(os.Args) != 3 || downloadAttachment(os.Stdin, os.Stdout, os.Args[2], http.DefaultTransport) != nil {
+			// HTTP errors can include the signed storage URL.
+			log.Fatal("Could not download shared file")
+		}
 	case "download-client":
 		if len(os.Args) != 4 {
 			log.Fatal("Expected a registry URL and destination")

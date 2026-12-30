@@ -160,7 +160,10 @@ final class MobileAgentAttachmentDraft {
         to agent: AgentHubAgent,
         referencedProjectIDs: [UUID] = [],
         referencedCloudProjectIDs: [String] = [],
-        in state: MobileAppState
+        in state: MobileAppState,
+        requestID: UUID = UUID(),
+        checkAccess: () throws -> Void = {},
+        willSend: () throws -> Void = {}
     ) async throws -> String? {
         if pending?.phase == .delivered { pending = nil }
         guard !files.isEmpty, !isPreparing, pending == nil else { throw AgentAttachmentTransfer.TransferError.invalid }
@@ -168,8 +171,9 @@ final class MobileAgentAttachmentDraft {
             files: files, caption: caption, agent: agent,
             referencedProjectIDs: referencedProjectIDs, referencedCloudProjectIDs: referencedCloudProjectIDs
         )
+        pending?.id = requestID
         files.removeAll()
-        return try await deliver(in: state)
+        return try await deliver(in: state, checkAccess: checkAccess, willSend: willSend)
     }
 
     /// Sends the undelivered message again.
@@ -190,7 +194,7 @@ final class MobileAgentAttachmentDraft {
         self.pending = nil
     }
 
-    private func deliver(in state: MobileAppState) async throws -> String? {
+    private func deliver(in state: MobileAppState, checkAccess: () throws -> Void = {}, willSend: () throws -> Void = {}) async throws -> String? {
         guard let message = pending else { throw AgentAttachmentTransfer.TransferError.invalid }
         let id = message.id
         let peer = state.pairedDesktopPubkey
@@ -205,6 +209,7 @@ final class MobileAgentAttachmentDraft {
                 guard state.pairedDesktopPubkey == peer else { throw URLError(.networkConnectionLost) }
                 let data = try await file.dataForUpload(peer: peer, messageID: id, index: index)
                 let offset = uploaded
+                try checkAccess()
                 let ref = try await AgentAttachmentTransfer.upload(data, filename: file.name, token: token) { sent, _ in
                     Task { @MainActor in
                         guard self.pending?.id == id, self.pending?.phase == .uploading else { return }
@@ -226,6 +231,8 @@ final class MobileAgentAttachmentDraft {
             let request = AgentRequestPayload(clientRequestID: id, operation: .sendAttachment, agentID: message.agent.id, text: message.caption,
                 attachment: refs.count == 1 ? refs[0] : nil, attachments: refs.count > 1 ? refs : nil,
                 referencedProjectIDs: message.referencedProjectIDs, referencedCloudProjectIDs: message.referencedCloudProjectIDs)
+            try checkAccess()
+            try willSend()
             let result = try await state.performAgentRequest(request, timeout: .seconds(150))
             MobileHaptics.connected()
             if pending?.id == id {

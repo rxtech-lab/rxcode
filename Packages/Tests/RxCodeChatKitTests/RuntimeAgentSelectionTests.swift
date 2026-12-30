@@ -333,6 +333,47 @@ struct RuntimeAgentSelectionTests {
         #expect(cleared.tone == latest.tone && cleared.petLookId == "cat-buddy")
     }
 
+    @Test func remoteMemoryUsesTheSharedRequestsAndFallsBackOnOlderRuntimes() async throws {
+        let suite = "RuntimeAgentMemorySource.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        var agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "Review", provider: .codex, model: nil)
+        agent.memory = "Check both builds."
+
+        directory.updateStatus(status(build, capabilities: [.agents, .agentMemoryDatabase]), on: build, route: "Direct")
+        let catalog = AgentMemoryCatalog(activeStore: "SQLite", collections: [.init(name: "builds", count: 2)])
+        let current = AgentMemorySource(machine: build, agent: agent, directory: directory) { command in
+            guard case .agentMemory(agent.id, .collections) = command else { throw RuntimeFailure("Unexpected command") }
+            var reply = RuntimeReply()
+            reply.memory = .init(catalog: catalog)
+            return reply
+        }
+        #expect(current.hasDatabase && current.isConnected())
+        #expect(try await current.perform(.collections, agent.id).catalog?.collections.first?.name == "builds")
+
+        directory.updateStatus(status(build), on: build, route: "Direct")
+        let older = AgentMemorySource(machine: build, agent: agent, directory: directory) { command in
+            switch command {
+            case .agents: break
+            case .saveAgent(let profile): agent = profile
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            var reply = RuntimeReply()
+            reply.agents = [agent]
+            return reply
+        }
+        #expect(!older.hasDatabase)
+        let note = try #require(try await older.perform(.notes, agent.id).notes?.first)
+        #expect(note.id == agent.id && note.content == "Check both builds.")
+        let added = try await older.perform(.addNote(content: "Use short dates.", kind: .note), agent.id)
+        #expect(added.notes?.count == 1)
+        #expect(agent.memory == "Check both builds.\n\nUse short dates.")
+        #expect(try await older.perform(.deleteNote(note.id), agent.id).notes?.isEmpty == true)
+        #expect(agent.memory == nil)
+        await #expect(throws: RuntimeFailure.self) { try await older.perform(.graph, agent.id) }
+    }
+
     @Test func draftOnlyTransportsSupportedProfileFields() throws {
         try withDirectory { directory in
             directory.updateStatus(status(build), on: build, route: "Direct")

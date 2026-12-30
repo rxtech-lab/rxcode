@@ -4,6 +4,7 @@ import Testing
 import RxCodeCore
 
 @MainActor
+@Suite(.serialized)
 struct AgentMenuBarPresentationTests {
     @Test("The status badge stays free of subviews as unread counts change")
     func badgeRendering() {
@@ -69,7 +70,7 @@ struct AgentMenuBarPresentationTests {
     }
 
     @Test("Clicking the status item dismisses the compact or expanded panel exactly once")
-    func statusItemToggle() throws {
+    func statusItemToggle() async throws {
         let workspaces = WorkspaceManager()
         let controller = AgentMenuBarController()
         controller.bind(to: workspaces)
@@ -86,11 +87,17 @@ struct AgentMenuBarPresentationTests {
 
         let click = try mouseDown(at: NSPoint(x: frame.midX, y: frame.midY))
         #expect(click.window == nil)
+        let existing = Set(NSApp.windows)
         for expanded in [false, true] {
             controller.togglePopover()
             #expect(controller.isPresented)
             #expect(!controller.isExpanded)
+            let panel = try #require(NSApp.windows.first { !existing.contains($0) && $0 is NSPanel && $0.isVisible })
+            #expect(!panel.ignoresMouseEvents)
+            #expect(panel.contentView?.layer?.animation(forKey: "agentExit") == nil)
             controller.setExpanded(expanded, animated: false)
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(panel.isVisible)
 
             controller.dismissIfOutside(click, statusWindow: statusWindow)
             #expect(controller.isPresented)
@@ -98,12 +105,70 @@ struct AgentMenuBarPresentationTests {
             controller.togglePopover() // The status button's mouse-up action.
             #expect(!controller.isPresented)
             #expect(!controller.isExpanded)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                #expect(!panel.isVisible)
+            } else {
+                #expect(panel.isVisible && panel.ignoresMouseEvents)
+                #expect(controller.displayedMode == (expanded ? .expanded : .compact))
+                let exit = try #require(panel.contentView?.layer?.animation(forKey: "agentExit") as? CAAnimationGroup)
+                #expect(exit.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath } == ["opacity", "transform.scale"])
+            }
+            // Reopen immediately after the compact exit. Let the expanded exit finish.
+            if expanded {
+                let deadline = ContinuousClock.now + .seconds(2)
+                while panel.isVisible, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                #expect(!panel.isVisible)
+                #expect(controller.displayedMode == nil)
+            }
         }
 
         controller.togglePopover()
         let outside = try mouseDown(at: NSPoint(x: frame.maxX + 1, y: frame.midY))
         controller.dismissIfOutside(outside, statusWindow: statusWindow)
         #expect(!controller.isPresented)
+    }
+
+    @Test("The menu bar phone button hangs up an active call without closing the panel")
+    func hangUpCall() async throws {
+        let workspaces = WorkspaceManager()
+        let app = workspaces.frontmostAppState
+        let agent = AgentProfile(name: "Atlas", voiceMode: .localPipeline)
+        let chat = ChatSession(id: UUID().uuidString, projectId: agent.id, title: "Atlas", agentProvider: .codex)
+        app.agentProfiles = [agent]
+        app.allSessionSummaries = [chat.summary]
+        app.updateState(chat.id) { $0.messages = [ChatMessage(role: .user, content: "Hello")] }
+        let controller = AgentMenuBarController()
+        controller.bind(to: workspaces)
+        let existing = Set(NSApp.windows)
+        controller.open()
+        defer { controller.close() }
+        let panel = try #require(NSApp.windows.first { !existing.contains($0) && $0 is NSPanel && $0.isVisible })
+        try await Task.sleep(for: .milliseconds(250))
+
+        let call = DesktopThreadCall.shared
+        let target = try #require(call.target(for: chat.id, app: app))
+        let connect = call.connect
+        call.connect = { _ in } // Exercise the call lifecycle without starting hardware audio.
+        defer { call.connect = connect }
+        await call.start(target, app: app, audio: PairedVoiceAudioDriver())
+        let id = try #require(call.generation)
+        defer {
+            if call.generation == id { DesktopCallWindow.Owner.thread(id).hangUp() }
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        try capture(panel, name: "in-call")
+        try click(panel, at: NSPoint(x: panel.frame.width - 38, y: panel.frame.height - 28))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while call.target != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(call.generation == nil)
+        #expect(call.target == nil)
+        #expect(controller.isPresented)
+        try await Task.sleep(for: .milliseconds(150))
+        try capture(panel, name: "after-call")
     }
 
     @Test("The agent panel stays anchored, reverses a collapse, and reopens minimized")
@@ -168,13 +233,7 @@ struct AgentMenuBarPresentationTests {
         try capture(panel, name: "unread")
 
         // Click the preview itself, between the compact header and the composer.
-        let point = NSPoint(x: initial.width / 2, y: initial.height / 2)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            NSApp.postEvent(event, atStart: false)
-        }
+        try click(panel, at: NSPoint(x: initial.width / 2, y: initial.height / 2))
         let deadline = ContinuousClock.now + .seconds(2)
         while !controller.isExpanded, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -189,6 +248,25 @@ struct AgentMenuBarPresentationTests {
         try capture(panel, name: "expanding")
         try await Task.sleep(for: .milliseconds(360))
         try capture(panel, name: "expanded")
+
+        func transcript(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            return view.subviews.lazy.compactMap { transcript(in: $0) }.first
+        }
+        let content = try #require(panel.contentView)
+        let table = try #require(transcript(in: content))
+        let rowCount = table.numberOfRows
+        app.updateState(id) { state in
+            state.isStreaming = true
+            state.messages.append(ChatMessage(role: .assistant, content: "Checking the build", isStreaming: true))
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(table.numberOfRows == rowCount)
+        try capture(panel, name: "working")
+        app.updateState(id) { state in
+            state.messages.removeLast()
+            state.isStreaming = false
+        }
 
         controller.setExpanded(false)
         #expect(!app.isViewingChat(id))
@@ -220,6 +298,15 @@ struct AgentMenuBarPresentationTests {
         #expect(!controller.isExpanded)
         #expect(panel.frame == initial)
         #expect(!app.isViewingChat(id))
+    }
+
+    private func click(_ panel: NSWindow, at point: NSPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            NSApp.postEvent(event, atStart: false)
+        }
     }
 
     private func capture(_ panel: NSWindow, name: String) throws {

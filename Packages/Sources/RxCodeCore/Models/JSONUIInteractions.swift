@@ -80,8 +80,11 @@ public extension JSONUISpec {
                 }
                 guard let action = raw.objectValue, let type = action["type"]?.stringValue,
                       JSONUICatalog.actionTypes.contains(type) else {
-                    issues.append("\(path).\(key): use an action type invoke, present, dismiss, set, reset, submit, view_project, or view_thread.")
+                    issues.append("\(path).\(key): use an action type send_message, invoke, present, dismiss, set, reset, submit, view_project, or view_thread.")
                     continue
+                }
+                if type == "send_message" && (key != "action" || element.type != "Button" || JSONUIChatMessage(action) == nil) {
+                    issues.append("\(path).\(key): send_message requires a Button with text and a valid chat destination.")
                 }
                 if type == "invoke" && (key != "action" || element.type != "Button" ||
                     action["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false) {

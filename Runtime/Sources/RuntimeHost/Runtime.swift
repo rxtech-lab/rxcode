@@ -16,6 +16,7 @@ public actor Runtime {
         var agents: [UUID: RuntimeAgent] = [:]
         var automations: [UUID: AutomationState]?
         var folders: [UUID: String] = [:]
+        var flowcyProjectIDs: [UUID: String]?
         var setups: [UUID: String] = [:]
         var replay: [UUID: Date] = [:]
     }
@@ -474,25 +475,25 @@ public actor Runtime {
             reply.memory = try await answerMemory(request, agent: id)
         case .workspaces:
             reply.workspaces = try state.folders.map {
-                Workspace.info(id: $0.key, root: try folder($0.key))
+                Workspace.info(id: $0.key, root: try folder($0.key), flowcyProjectID: state.flowcyProjectIDs?[$0.key])
             }
         case .taskBoard(let id), .saveTaskBoard(let id, _, _):
             // Keep the board outside Git and the directory mounted into agent jobs.
             _ = try folder(id)
             reply = try Workspace.files(taskBoards, path: id.uuidString + ".json", command: command)
-        case .link(let id, let name):
+        case .link(let id, let name, let flowcyProjectID):
             let url = try Workspace.folder(name, under: workspaces, create: false)
-            try register(id, name)
-            reply.workspaces = [Workspace.info(id: id, root: url)]
-        case .clone(let id, let repo, let name, let branch, let credential):
+            try register(id, name, flowcyProjectID: flowcyProjectID)
+            reply.workspaces = [Workspace.info(id: id, root: url, flowcyProjectID: state.flowcyProjectIDs?[id])]
+        case .clone(let id, let repo, let name, let branch, let credential, let flowcyProjectID):
             if let denied = try await clone(
                 id, repository: repo, folder: name, branch: branch, credential: credential)
             {
                 return denied
             }
             try authorize(command, device: device)
-            try register(id, name)
-            reply.workspaces = [Workspace.info(id: id, root: try folder(id))]
+            try register(id, name, flowcyProjectID: flowcyProjectID)
+            reply.workspaces = [Workspace.info(id: id, root: try folder(id), flowcyProjectID: state.flowcyProjectIDs?[id])]
         case .fileMetadata(let id, let path), .readRange(let id, let path, _, _, _):
             reply = try await Workspace.transfer(folder(id), path: path, command: command)
             try authorize(command, device: device)
@@ -547,12 +548,16 @@ public actor Runtime {
         return try Workspace.folder(name, under: workspaces, create: false)
     }
 
-    private func register(_ id: UUID, _ name: String) throws {
+    private func register(_ id: UUID, _ name: String, flowcyProjectID: String?) throws {
         guard state.folders[id] == nil || state.folders[id] == name else {
             throw RuntimeFailure("Project is already linked")
         }
         var next = state
         next.folders[id] = name
+        if let flowcyProjectID, !flowcyProjectID.isEmpty {
+            if next.flowcyProjectIDs == nil { next.flowcyProjectIDs = [:] }
+            next.flowcyProjectIDs?[id] = flowcyProjectID
+        }
         try commit(next)
     }
 }

@@ -98,7 +98,7 @@ public enum JSONUITool {
     Deliver in-chat Agent apps directly with native JSON UI. Use presentation mini_app and top-level app
     {id: fresh UUID string, language: "javascript" or "swift", source: string, power?: true,
     interval?: seconds 15...86400, state?: initial JSON object}. Requires approval on Mac or paired iPhone. Reopen an existing app with just {id}.
-    The Mac toolbar and mobile pull-to-refresh invoke refresh. Omit refresh buttons. Other buttons use {type:"invoke", name:"calculate"}. Bind a display prop
+    The Mac toolbar and mobile pull-to-refresh invoke refresh. Omit refresh buttons. Handler buttons use {type:"invoke", name:"calculate"}. Chat buttons use send_message as described below. Bind a display prop
     with {bind:"field", fallback:"—"}. Source is a function body returning a JSON object patch.
     JS receives input.action, input.state, input.inputs and, with power:true, input.power
     (battery percent or null, source, charging, readAt, inputWatts, loadWatts, batteryWatts
@@ -136,6 +136,11 @@ public enum JSONUITool {
     { type: "view_project", projectId: "...", title?: "..." } opens native project details in a sheet;
     { type: "view_thread", threadId: "...", projectId?: "...", title?: "..." } opens native thread details in a sheet.
     When showing project progress or thread status cards, build progress from actual project records and thread status from the referenced thread. Show task counts or progress bars only when the records support them—never guess totals. Include a short plain-text `summary` so older clients can still read the answer.
+    In supported chats a Button action {type:"send_message", text:"Continue"} asks the user to confirm a new message in this chat.
+    Works inside mini apps too. Add projectId (UUID) for a new project chat and optionally threadId for an existing thread,
+    or use threadUrl from the thread list instead of both IDs. On mobile, deviceId selects an exact paired Mac ID for a project or thread.
+    Use only known IDs. Omit deviceId for the current workspace. Never include routing or permission overrides.
+    Only a user tap can send. Handler output, refresh, submit and confirmAction cannot send messages.
     Submit/reset operate on the enclosing Form, or all inputs outside a Form. An optional target Form id selects a scope.
     Presentation elements can live outside the root tree; their children follow the same tree rules.
     Only one presentation opens at a time; dismiss it before opening another. Action status appears in an overlay.

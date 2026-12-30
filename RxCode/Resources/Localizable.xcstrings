@@ -2615,6 +2615,9 @@
         }
       }
     },
+    "A new chat receives the commit message and diff for review. Session hooks are off. The commit requires an explicit pass from the agent." : {
+
+    },
     "A new chat thread starts in any project." : {
 
     },
@@ -4086,6 +4089,9 @@
     "Agent Browser" : {
 
     },
+    "Agent Chat" : {
+
+    },
     "Agent CLI Setup" : {
       "localizations" : {
         "ko" : {
@@ -4142,6 +4148,9 @@
 
     },
     "Agent Not Found" : {
+
+    },
+    "Agent prompt" : {
 
     },
     "Agent Prompts" : {
@@ -5005,7 +5014,7 @@
         }
       }
     },
-    "Applies across all workspaces on this Mac. Extra threads start in order as others finish. Lowering the limit lets running threads finish." : {
+    "Applies across all workspaces on this Mac. Personal agent chats don’t count toward the limit. Queued threads start in order. Lowering the limit lets running threads finish." : {
 
     },
     "Apply" : {
@@ -6089,6 +6098,9 @@
     "Back to %@" : {
 
     },
+    "Back to Commit" : {
+
+    },
     "Back to Conversation" : {
 
     },
@@ -6194,6 +6206,12 @@
           }
         }
       }
+    },
+    "Before Commit" : {
+
+    },
+    "Before Commit (%lld)" : {
+
     },
     "Before Session Start" : {
       "extractionState" : "stale",
@@ -7153,6 +7171,16 @@
     "Chat with Model" : {
 
     },
+    "Check %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "Check Again" : {
       "localizations" : {
         "en" : {
@@ -7353,6 +7381,9 @@
 
     },
     "Checks project files against your global and project rules." : {
+
+    },
+    "Checks the proposed files with Flowcy Lint. Partially staged files are checked in a temporary copy of the staged tree. Install Flowcy Lint in Settings." : {
 
     },
     "Cherry-pick Commit" : {
@@ -8944,6 +8975,9 @@
         }
       }
     },
+    "Commit blocked" : {
+
+    },
     "Commit changes" : {
 
     },
@@ -9257,6 +9291,9 @@
 
     },
     "Configure Planner and Reviewers…" : {
+
+    },
+    "Configure project hooks for commits and amends" : {
 
     },
     "Configure Service" : {
@@ -21304,6 +21341,9 @@
     "Mouth" : {
 
     },
+    "Move Down" : {
+
+    },
     "Move tasks to" : {
       "localizations" : {
         "zh-Hans" : {
@@ -21353,6 +21393,9 @@
           }
         }
       }
+    },
+    "Move Up" : {
+
     },
     "Moved this task from Pending Review to done" : {
       "localizations" : {
@@ -21821,6 +21864,9 @@
       }
     },
     "New reference" : {
+
+    },
+    "New Remote Chat" : {
 
     },
     "New Schedule" : {
@@ -22295,6 +22341,9 @@
       }
     },
     "No available %@ in the current selection." : {
+
+    },
+    "No Before Commit Hooks" : {
 
     },
     "No branches yet" : {
@@ -29869,6 +29918,9 @@
     "Run Benchmark" : {
 
     },
+    "Run checks in order when you commit or amend in RxCode’s Git dialog. A failed check stops the commit." : {
+
+    },
     "Run commands automatically at session lifecycle points. Hooks are configured per project." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -29886,10 +29938,10 @@
         }
       }
     },
-    "Run commands or built-in actions when a session starts or stops. Hooks are configured per project." : {
+    "Run Destination: %@" : {
 
     },
-    "Run Destination: %@" : {
+    "Run earlier" : {
 
     },
     "Run every action without asking." : {
@@ -29932,6 +29984,9 @@
 
     },
     "Run History…" : {
+
+    },
+    "Run later" : {
 
     },
     "Run Log" : {
@@ -29983,6 +30038,9 @@
 
     },
     "Run Profile: %@" : {
+
+    },
+    "Run project hooks when a session starts or stops, or before committing in the Git dialog." : {
 
     },
     "Run Queue" : {
@@ -34210,6 +34268,9 @@
     "Squash" : {
 
     },
+    "SSH — %@" : {
+
+    },
     "stable" : {
 
     },
@@ -34538,6 +34599,9 @@
 
     },
     "Stop and start this container with its current settings. Active connections will close." : {
+
+    },
+    "Stop Checks" : {
 
     },
     "Stop Code Review" : {

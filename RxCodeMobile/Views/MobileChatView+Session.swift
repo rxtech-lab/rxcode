@@ -119,6 +119,8 @@ extension MobileChatView {
                 }
             }
             .jsonUIMiniAppPresentation()
+            .environment(\.jsonUIChatHost, usesRuntime ? (runtimeChat?.cardHost ?? inheritedChatHost) :
+                state.pairedChatHost(session: resolvedSessionID, agent: attachmentAgent?.id))
             .environment(\.onJSONUIAction) { action in
                 guard !usesRuntime else { return }
                 MobileHaptics.buttonTap()

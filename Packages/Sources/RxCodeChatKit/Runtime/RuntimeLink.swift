@@ -124,14 +124,14 @@ struct RuntimeLink: View {
         guard !busy else { return }
         let id = project?.id ?? workspaceID
         #if os(iOS)
-        guard let command = draft.command(id: id, credential: credential) else { return }
+        guard let command = draft.command(id: id, credential: credential, flowcyProjectID: project?.cloudId) else { return }
         #else
         let command: RuntimeCommand =
             clone
             ? .clone(
                 id: id, repository: Self.address(repository), folder: name, branch: branch.isEmpty ? nil : branch,
-                credential: credential)
-            : .link(id: id, folder: name)
+                credential: credential, flowcyProjectID: project?.cloudId)
+            : .link(id: id, folder: name, flowcyProjectID: project?.cloudId)
         #endif
         busy = true
         Task {

@@ -232,6 +232,23 @@ struct RuntimeChat: View {
         return (current ?? cachedTimeline.last)?.conversationID?.uuidString
     }
 
+    @State private var cardSubmissionID: UUID?
+
+    private var runtimeCardHost: JSONUIChatHost {
+        let parent = current?.id
+        return { message in
+            guard message.target == .current else { throw JSONUIChatError.unavailable }
+            return JSONUIChatDelivery("Current runtime conversation") { requestID in
+                guard let parent, current?.id == parent, !needsFreshChat, !startingNewConversation,
+                      canSubmit, submitting == nil || submitting?.id == requestID else { throw JSONUIChatError.stale }
+                cardSubmissionID = requestID
+                guard await send(message.text, id: requestID) else {
+                    throw RuntimeFailure(errorMessage ?? "Message delivery was not confirmed.")
+                }
+            }
+        }
+    }
+
     private var runtimeChat: some View {
         conversation
             .agentTerminals(conversation: terminalConversation, isActive: activeTurn != nil) { command in
@@ -273,6 +290,8 @@ struct RuntimeChat: View {
                                      request: chatRequest)
                 }
             }
+            .jsonUIMiniAppPresentation()
+            .environment(\.jsonUIChatHost, runtimeCardHost)
             .sensoryFeedback(.selection, trigger: page) { $1 != nil }
             .confirmationDialog("Cancel this assignment?", isPresented: $confirmingStop, titleVisibility: .visible) {
                 Button("Cancel Assignment", role: .destructive) { stopRun() }
@@ -538,12 +557,13 @@ struct RuntimeChat: View {
                     messages: RuntimeRun.agentTranscript(history,
                                                          pending: submitting, sendingAt: sendingAt),
                     isStreaming: activeTurn != nil, canSend: canSubmit, needsFreshChat: needsFreshChat,
-                    pendingSubmission: submitting, approval: pendingApproval?.prompt,
+                    pendingSubmission: submitting, cardSubmissionID: cardSubmissionID,
+                    approval: pendingApproval?.prompt,
                     approvalSource: pendingApproval?.source, decide: approvalAction,
                     offline: offline, busy: busy,
                     connectionNotice: agentNotice, reconnect: reconnect,
                     missingProvider: status?.installed.contains(agent.provider) == false ? agent.provider.name : nil,
-                    send: send, stop: interrupt) {
+                    send: { await send($0) }, stop: interrupt) {
                     approvalControls
                     agentStatus(agent)
                 }
@@ -693,7 +713,7 @@ struct RuntimeChat: View {
         run { _ = try await chatRequest(.interrupt(turn.id)) }
     }
 
-    private func send(_ text: String) async -> Bool {
+    private func send(_ text: String, id: UUID = UUID()) async -> Bool {
         guard canSubmit, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // A retry must keep the original submission ID and prompt together.
         if let submitting, submitting.prompt != text { return false }
@@ -701,7 +721,7 @@ struct RuntimeChat: View {
         let parent = needsFreshChat ? nil : current
         let choice = nextModel
         let message = submitting ?? RuntimeSubmission(
-            workspace: workspace?.id, agent: actingAgent?.id, parent: parent?.id,
+            id: id, workspace: workspace?.id, agent: actingAgent?.id, parent: parent?.id,
             provider: choice.client, model: choice.model, prompt: text,
             taskID: task?.id ?? parent?.submission.taskID, delegatedBy: parent?.submission.delegatedBy,
             conversationID: status?.allows(.conversationHistory) == true ? parent?.conversationID : nil,

@@ -241,6 +241,33 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
         XCTAssertEqual(chat.latest?.phase, .interrupted)
     }
 
+    func testJSONUIRuntimeCardKeepsEvenAnIdenticalDraft() async throws {
+        var submissions: [RuntimeSubmission] = []
+        let session = try makeSession(submit: { message in
+            submissions.append(message)
+            return RuntimeRun(submission: message)
+        })
+        await session.refresh()
+        let thread = try XCTUnwrap(session.conversationSummaries.first)
+        let chat = MobileRuntimeChatSource(session: session, workspaceID: folder.id, conversation: thread)
+        await chat.refresh()
+        let parent = try XCTUnwrap(chat.latest)
+        chat.draft = "Check again"
+        let message = try XCTUnwrap(JSONUIChatMessage(["type": "send_message", "text": "Check again"]))
+        let delivery = try chat.cardHost(message)
+        let request = UUID()
+        try await delivery.send(request)
+        XCTAssertEqual(submissions.map(\.id), [request])
+        XCTAssertEqual(submissions.first?.parent, parent.id)
+        XCTAssertEqual(chat.draft, "Check again")
+        chat.revoke()
+        do {
+            try await delivery.send(UUID())
+            XCTFail("A revoked chat must reject card sends")
+        } catch JSONUIChatError.stale {}
+        XCTAssertEqual(submissions.count, 1)
+    }
+
     func testRuntimeRetryKeepsIdentityDraftAndHostScope() async throws {
         var submissions: [RuntimeSubmission] = []
         let session = try makeSession(submit: { message in
@@ -643,7 +670,7 @@ extension RuntimeVisualTests {
         try picker.repositoryButton(repo).inspect().button().tap()
         XCTAssertEqual(draft.flowcyFolder, "design-ios")
         let id = UUID()
-        guard case .clone(id, "https://github.com/studio/design-ios.git", "design-ios", nil, nil) =
+        guard case .clone(id, "https://github.com/studio/design-ios.git", "design-ios", nil, nil, "one") =
                 draft.command(id: id) else { return XCTFail("Unexpected Flowcy clone request") }
 
         let link = RuntimeLink(machine: machine, project: nil, draft: draft)

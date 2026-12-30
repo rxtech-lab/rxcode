@@ -12,6 +12,12 @@ struct RuntimeSidebarDestination: Identifiable {
     var id: String { "\(session.machine.id)/\(workspace)/\(conversation?.uuidString ?? "new")" }
 }
 
+extension DesktopRuntimeThread {
+    var destination: RuntimeSidebarDestination {
+        .init(session: session, workspace: workspaceID, conversation: conversation.id)
+    }
+}
+
 struct RuntimeSidebarChat: View {
     let destination: RuntimeSidebarDestination
     @Environment(\.dismiss) private var dismiss
@@ -70,7 +76,7 @@ struct RuntimeSidebarProjects: View {
                         let all = expandedHistory.contains(project.id)
                         ForEach(project.threads.prefix(all ? project.threads.count : 6)) { thread in
                             RuntimeSidebarThreadRow(thread: thread, showMachine: false) {
-                                open(.init(session: session, workspace: project.workspace.id, conversation: thread.conversation.id))
+                                open(thread.destination)
                             }
                         }
                         if project.threads.count > 6 {

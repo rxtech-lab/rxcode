@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RxCodeCore
 
 /// Shared by all workspaces. A turn keeps its place through provider fallback
 /// and session renames because its stream ID stays the same.
@@ -85,22 +86,24 @@ extension AppState {
         _ id: UUID, sessionKey: String, tempFilePaths: [String],
         operation: @escaping @MainActor () async -> Void
     ) async -> UUID? {
-        let scheduler = core.threadScheduler
-        let wait = scheduler.reserve(id)
+        // Keep the personal agent available even when its own helpers fill every slot.
+        let role = agentToolRole(forSession: sessionKey, turnID: id)
+        let scheduler = role == .mainAgent ? nil : core.threadScheduler
+        let wait = scheduler?.reserve(id)
         await beginTurnRecovery(sessionID: sessionKey, streamID: id)
         guard sessionStates[sessionKey]?.activeStreamId == id else {
-            scheduler.finish(id)
+            scheduler?.finish(id)
             for path in tempFilePaths { try? FileManager.default.removeItem(atPath: path) }
             return nil
         }
         sessionStates[sessionKey]?.streamTask = Task {
             defer {
-                scheduler.finish(id)
+                scheduler?.finish(id)
                 for path in tempFilePaths { try? FileManager.default.removeItem(atPath: path) }
                 agentTurnEnded(id, sessionKey: sessionKey)
             }
-            guard await scheduler.admitted(id, after: wait),
-                  sessionStates[sessionKey]?.activeStreamId == id else { return }
+            let admitted = await scheduler?.admitted(id, after: wait) ?? !Task.isCancelled
+            guard admitted, sessionStates[sessionKey]?.activeStreamId == id else { return }
             sessionStates[sessionKey]?.streamingStartDate = Date()
             await operation()
         }

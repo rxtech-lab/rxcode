@@ -55,9 +55,7 @@ extension AppState {
                 await ideMCPServer.setHandler(self)
             }
 
-            // Boot the on-device thread search index in the background. The actor
-            // loads cached chunks on `start`, then kicks off a one-time backfill
-            // of any threads that don't have chunks yet.
+            // Start search without loading vectors, then backfill missing threads once.
             let searchService = self.searchService
             let memoryService = self.memoryService
             let keepsGlobalRows = self.activeWorkspace.isPersonal

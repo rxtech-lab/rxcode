@@ -293,6 +293,8 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var phoneAvatarStudios: [String: PhoneAvatarStudio] = [:]
     @ObservationIgnored var agentHubBroadcastTask: Task<Void, Never>?
     @ObservationIgnored var agentHubPersistenceTask: Task<Void, Never>?
+    @ObservationIgnored var chatActionDeliveries: [UUID: ChatActionRequest] = [:]
+    @ObservationIgnored var completedChatActions: [UUID] = []
     let agentApps = AgentAppStore()
     var agentHubLoaded = false
     @ObservationIgnored var agentHubSaveRevision = 0

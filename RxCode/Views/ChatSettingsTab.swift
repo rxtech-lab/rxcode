@@ -508,7 +508,7 @@ struct ThreadLimitSection: View {
                 .accessibilityLabel("Maximum concurrent threads")
                 .accessibilityIdentifier("settings-max-concurrent-threads")
             }
-            Text("Applies across all workspaces on this Mac. Extra threads start in order as others finish. Lowering the limit lets running threads finish.")
+            Text("Applies across all workspaces on this Mac. Personal agent chats don’t count toward the limit. Queued threads start in order. Lowering the limit lets running threads finish.")
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

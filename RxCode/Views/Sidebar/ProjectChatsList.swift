@@ -153,17 +153,13 @@ struct ProjectChatsList: View {
             let item = row.item
             let remote = history.remote[item.summary.id]
             if let remote, history.remoteOnly.contains(item.summary.id) {
-                RuntimeSidebarThreadRow(thread: remote, showMachine: true) { open(remote) }
+                RuntimeSidebarThreadRow(thread: remote, showMachine: true) { onOpenRuntime(remote.destination) }
             } else {
                 chatRow(for: item.summary, remote: remote, indentLevel: row.depth, titleOverride: item.titleOverride,
                         showLabelChip: item.showLabelChip,
                         reviewDisclosure: disclosure(for: item.summary, children: childrenByParent[item.summary.id] ?? []))
             }
         }
-    }
-
-    private func open(_ thread: DesktopRuntimeThread) {
-        onOpenRuntime(.init(session: thread.session, workspace: project.id, conversation: thread.conversation.id))
     }
 
     private func isExpanded(_ id: String, children: [ChatSession.Summary]) -> Bool {
@@ -297,7 +293,7 @@ struct ProjectChatsList: View {
             onSelect: {
                 if let remote, !live {
                     appState.markCompletionRead(for: sessionId)
-                    open(remote)
+                    onOpenRuntime(remote.destination)
                 } else {
                     onSelectSession(sessionId)
                 }

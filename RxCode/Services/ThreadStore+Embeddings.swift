@@ -1,8 +1,22 @@
 import Foundation
+import os
 import SwiftData
 import RxCodeCore
 
 // MARK: - Thread Embedding Chunks
+
+nonisolated extension ThreadEmbeddingChunk {
+    /// Existing stores have a unique index on "threadId#chunkIndex", but no
+    /// index on threadId. "$" immediately follows "#" in binary sort order.
+    /// Check the owner too, since provider IDs may themselves contain "#".
+    static func forThread(_ threadId: String) -> FetchDescriptor<ThreadEmbeddingChunk> {
+        let lower = threadId + "#"
+        let upper = threadId + "$"
+        return FetchDescriptor(predicate: #Predicate {
+            $0.id >= lower && $0.id < upper && $0.threadId == threadId
+        }, sortBy: [SortDescriptor(\.id)])
+    }
+}
 
 @MainActor
 extension ThreadStore {
@@ -31,34 +45,29 @@ extension ThreadStore {
     }
 
     func loadEmbeddingChunks(threadId: String) -> [ThreadEmbeddingChunk] {
-        let descriptor = FetchDescriptor<ThreadEmbeddingChunk>(
-            predicate: #Predicate { $0.threadId == threadId },
-            sortBy: [SortDescriptor(\.chunkIndex, order: .forward)]
-        )
+        var descriptor = ThreadEmbeddingChunk.forThread(threadId)
+        descriptor.sortBy = [SortDescriptor(\.chunkIndex)]
         return (try? context.fetch(descriptor)) ?? []
     }
 
-    /// Replace all chunks for a thread atomically. Old rows are deleted first
-    /// so re-indexing cannot leave orphans behind.
-    func replaceEmbeddingChunks(threadId: String, chunks: [ThreadEmbeddingChunk]) {
-        deleteEmbeddingChunkRows(threadId: threadId)
-        for chunk in chunks {
-            context.insert(chunk)
+    /// Move the derived index along with a provider ID change. If the
+    /// destination already has an index, keep that complete set intact.
+    func renameEmbeddingChunks(from oldID: String, to newID: String) {
+        do {
+            let rows = try context.fetch(ThreadEmbeddingChunk.forThread(oldID))
+            guard !rows.isEmpty else { return }
+            let hasDestination = try context.fetchCount(ThreadEmbeddingChunk.forThread(newID)) > 0
+            for row in rows {
+                if hasDestination {
+                    context.delete(row)
+                } else {
+                    row.id = ThreadEmbeddingChunk.makeId(threadId: newID, index: row.chunkIndex)
+                    row.threadId = newID
+                }
+            }
+        } catch {
+            logger.error("Could not move thread embeddings: \(error.localizedDescription)")
         }
-        save()
-    }
-
-    func updateEmbeddingChunks(threadId: String, changed: [ThreadEmbeddingChunk], removed: [Int]) {
-        // SwiftData upserts changed rows by their unique thread/index ID.
-        if !removed.isEmpty {
-            let ids = removed.map { ThreadEmbeddingChunk.makeId(threadId: threadId, index: $0) }
-            let descriptor = FetchDescriptor<ThreadEmbeddingChunk>(
-                predicate: #Predicate { ids.contains($0.id) }
-            )
-            for row in (try? context.fetch(descriptor)) ?? [] { context.delete(row) }
-        }
-        for row in changed { context.insert(row) }
-        save()
     }
 
     func deleteEmbeddingChunks(threadId: String) {
@@ -68,16 +77,16 @@ extension ThreadStore {
 
     /// Wipe every persisted embedding chunk across all threads.
     func deleteAllEmbeddingChunks() {
-        let descriptor = FetchDescriptor<ThreadEmbeddingChunk>()
-        let rows = (try? context.fetch(descriptor)) ?? []
-        for row in rows { context.delete(row) }
-        save()
+        do {
+            try context.delete(model: ThreadEmbeddingChunk.self)
+            try context.save()
+        } catch {
+            logger.error("Could not clear thread embeddings: \(error.localizedDescription)")
+        }
     }
 
     func deleteEmbeddingChunkRows(threadId: String) {
-        let descriptor = FetchDescriptor<ThreadEmbeddingChunk>(
-            predicate: #Predicate { $0.threadId == threadId }
-        )
+        let descriptor = ThreadEmbeddingChunk.forThread(threadId)
         let rows = (try? context.fetch(descriptor)) ?? []
         for row in rows { context.delete(row) }
     }

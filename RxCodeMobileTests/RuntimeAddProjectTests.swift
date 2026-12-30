@@ -27,15 +27,15 @@ final class RuntimeAddProjectTests: XCTestCase {
         var draft = RuntimeProjectDraft(source: .flowcy)
         XCTAssertNil(draft.command(id: id))
         draft.select(try XCTUnwrap(choices.first))
-        guard case .clone(id, "https://github.com/team/Studio-iOS.git", "Studio-iOS", nil, nil) = draft.command(id: id)
+        guard case .clone(id, "https://github.com/team/Studio-iOS.git", "Studio-iOS", nil, nil, "a") = draft.command(id: id)
         else { return XCTFail("A bound project should need no manual input") }
         draft.flowcyFolder = "custom"
         draft.flowcyBranch = " feature/mobile "
         let signIn = RuntimeGitCredential(username: "dev", password: "fixture")
-        guard case .clone(id, "https://github.com/team/Studio-iOS.git", "custom", "feature/mobile", signIn) =
+        guard case .clone(id, "https://github.com/team/Studio-iOS.git", "custom", "feature/mobile", signIn, "a") =
                 draft.command(id: id, credential: signIn) else { return XCTFail("Retry lost the selected repository") }
         draft.select(choices[1])
-        guard case .clone(id, "https://github.com/partner/Studio-iOS.git", "Studio-iOS", nil, nil) = draft.command(id: id)
+        guard case .clone(id, "https://github.com/partner/Studio-iOS.git", "Studio-iOS", nil, nil, "b") = draft.command(id: id)
         else { return XCTFail("Changing projects must reset the suggested folder and branch") }
     }
 
@@ -50,12 +50,12 @@ final class RuntimeAddProjectTests: XCTestCase {
         draft.source = .flowcy
         draft.select(try XCTUnwrap(RuntimeRepository(.init(id: "a", repositoryFullName: "user/docs"))))
         draft.source = .clone
-        guard case .clone(id, "ssh://git@git.example/org/demo.git", "demo", "dev", nil) = draft.command(id: id)
+        guard case .clone(id, "ssh://git@git.example/org/demo.git", "demo", "dev", nil, nil) = draft.command(id: id)
         else { return XCTFail("Expected the manual SSH address") }
         draft.source = .folder
-        guard case .link(id, "demo") = draft.command(id: id) else { return XCTFail("Expected a folder link") }
+        guard case .link(id, "demo", nil) = draft.command(id: id) else { return XCTFail("Expected a folder link") }
         draft.source = .flowcy
-        guard case .clone(id, "https://github.com/user/docs.git", "docs", nil, nil) = draft.command(id: id)
+        guard case .clone(id, "https://github.com/user/docs.git", "docs", nil, nil, "a") = draft.command(id: id)
         else { return XCTFail("Expected the selected Flowcy repository") }
     }
 }

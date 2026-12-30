@@ -117,7 +117,7 @@ final class ThreadStore {
     func clearCachedRecords() throws {
         for row in try context.fetch(FetchDescriptor<ThreadSummaryRecord>()) { context.delete(row) }
         for row in try context.fetch(FetchDescriptor<BranchBriefingRecord>()) { context.delete(row) }
-        for row in try context.fetch(FetchDescriptor<ThreadEmbeddingChunk>()) { context.delete(row) }
+        try context.delete(model: ThreadEmbeddingChunk.self)
         try context.save()
     }
 
@@ -157,6 +157,7 @@ final class ThreadStore {
 
         guard !orphans.isEmpty || !orphanChunks.isEmpty else { return 0 }
 
+        let journals = orphans.compactMap { journalURL(for: $0) }
         for row in orphans { context.delete(row) }
         for id in orphanIds {
             legacyShellEditFilters[id] = nil
@@ -170,7 +171,7 @@ final class ThreadStore {
             deleteEmbeddingChunkRows(threadId: id)
         }
         for row in orphanChunks { context.delete(row) }
-        save()
+        save(discarding: journals)
 
         return orphans.count
     }
@@ -180,12 +181,14 @@ final class ThreadStore {
     /// Insert or update a thread row from a summary.
     func upsert(_ summary: ChatSession.Summary, cliSessionId: String? = nil, finalTranscriptSaved: Bool = false, benchmark: BenchmarkLink? = nil) {
         var updatesPlan = false
+        var journal: URL?
         let row: ChatThread
         if let existing = fetch(id: summary.id) {
             row = existing
             updatesPlan = existing.implementationPlanID != nil || existing.readableCodingPlanData != nil
             existing.apply(summary)
             if finalTranscriptSaved {
+                journal = journalURL(for: existing)
                 existing.hasUnfinishedTurn = summary.hasUnfinishedTurn
                 existing.unfinishedTranscript = nil
             }
@@ -198,7 +201,7 @@ final class ThreadStore {
             row.benchmarkID = benchmark.id
             row.benchmarkBaseCommit = benchmark.baseCommit
         }
-        save()
+        save(discarding: [journal].compactMap { $0 })
         if updatesPlan { onCodingPlansChanged?() }
     }
 
@@ -375,15 +378,31 @@ final class ThreadStore {
 
     func setTurnOutcome(sessionID: String, unfinished: Bool) {
         guard let row = fetch(id: sessionID) else { return }
+        let journal = unfinished ? nil : journalURL(for: row)
         row.hasUnfinishedTurn = unfinished
         if !unfinished { row.unfinishedTranscript = nil }
-        save()
+        save(discarding: [journal].compactMap { $0 })
     }
 
-    func saveUnfinishedTranscript(_ data: Data, sessionID: String) {
-        guard let row = fetch(id: sessionID), row.hasUnfinishedTurn == true else { return }
+    func saveUnfinishedTranscript(_ data: Data, sessionID: String) throws -> Bool {
+        guard let row = fetch(id: sessionID), row.hasUnfinishedTurn == true else { return false }
+        let old = journalURL(for: row)
         row.unfinishedTranscript = data
-        save()
+        try context.save()
+        if let old, old != journalURL(for: row) { discardJournals([old]) }
+        return true
+    }
+
+    private func journalURL(for row: ChatThread) -> URL? {
+        guard row.hasUnfinishedTurn == true else { return nil }
+        return TurnCheckpoint.reference(in: row.readableUnfinishedTranscript)?.url(in: storageRootURL)
+    }
+
+    private func discardJournals(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for url in urls { try? FileManager.default.removeItem(at: url) }
+        }
     }
 
     func setCheckoutBranch(sessionId: String, branch: String) {
@@ -397,6 +416,7 @@ final class ThreadStore {
     func renameId(from oldId: String, to newId: String) {
         guard oldId != newId else { return }
         guard let row = fetch(id: oldId) else { return }
+        var replacedJournal: URL?
         let renamesPlan = row.implementationPlanID != nil || row.readableCodingPlanData != nil
         if let existingAtNew = fetch(id: newId) {
             if existingAtNew.title == ChatSession.defaultTitle, row.title != ChatSession.defaultTitle {
@@ -414,6 +434,7 @@ final class ThreadStore {
             existingAtNew.benchmarkID = row.benchmarkID ?? existingAtNew.benchmarkID
             existingAtNew.benchmarkBaseCommit = row.benchmarkBaseCommit ?? existingAtNew.benchmarkBaseCommit
             if let unfinished = row.hasUnfinishedTurn {
+                replacedJournal = journalURL(for: existingAtNew)
                 existingAtNew.hasUnfinishedTurn = unfinished
                 existingAtNew.unfinishedTranscript = row.readableUnfinishedTranscript
             }
@@ -449,7 +470,8 @@ final class ThreadStore {
         renameHookStatus(from: oldId, to: newId)
         renameHookCards(from: oldId, to: newId)
         renameThreadSummary(from: oldId, to: newId)
-        save()
+        renameEmbeddingChunks(from: oldId, to: newId)
+        save(discarding: [replacedJournal].compactMap { $0 })
         if renamesPlan { onCodingPlansChanged?() }
     }
 
@@ -503,6 +525,7 @@ final class ThreadStore {
     func delete(id: String) {
         guard let row = fetch(id: id) else { return }
         let photos = row.agentPhotoMessagesData
+        let journal = journalURL(for: row)
         let deletesPlan = row.implementationPlanID != nil || row.readableCodingPlanData != nil || isCodingPlanVerification(parentID: row.parentThreadId)
         do { try deleteDesignRecords(for: [row]) }
         catch { logger.error("Could not remove design records: \(error.localizedDescription)"); return }
@@ -516,7 +539,7 @@ final class ThreadStore {
         deleteHookCardRows(sessionId: id)
         deleteThreadSummaryRow(sessionId: id)
         deleteEmbeddingChunkRows(threadId: id)
-        save()
+        save(discarding: [journal].compactMap { $0 })
         if let photos { discardBrowserScreenshots(in: [photos]) }
         if deletesPlan { onCodingPlansChanged?() }
     }
@@ -532,6 +555,7 @@ final class ThreadStore {
             let rows = try context.fetch(descriptor)
             let ids = rows.map(\.id)
             let photos = rows.compactMap(\.agentPhotoMessagesData)
+            let journals = rows.compactMap { journalURL(for: $0) }
             try deleteDesignRecords(for: rows)
             for row in rows { context.delete(row) }
             for id in ids {
@@ -543,7 +567,6 @@ final class ThreadStore {
                 deleteHookStatusRow(sessionId: id)
                 deleteHookCardRows(sessionId: id)
                 deleteThreadSummaryRow(sessionId: id)
-                deleteEmbeddingChunkRows(threadId: id)
             }
             if projectId == nil {
                 legacyShellEditFilters.removeAll()
@@ -562,21 +585,18 @@ final class ThreadStore {
                 for row in allSummaries { context.delete(row) }
                 let allBriefings = (try? context.fetch(FetchDescriptor<BranchBriefingRecord>())) ?? []
                 for row in allBriefings { context.delete(row) }
-                let allChunks = (try? context.fetch(FetchDescriptor<ThreadEmbeddingChunk>())) ?? []
-                for row in allChunks { context.delete(row) }
+                try context.delete(model: ThreadEmbeddingChunk.self)
             } else if let projectId {
                 let briefingDescriptor = FetchDescriptor<BranchBriefingRecord>(
                     predicate: #Predicate { $0.projectId == projectId }
                 )
                 let briefings = (try? context.fetch(briefingDescriptor)) ?? []
                 for row in briefings { context.delete(row) }
-                let chunkDescriptor = FetchDescriptor<ThreadEmbeddingChunk>(
-                    predicate: #Predicate { $0.projectId == projectId }
-                )
-                let chunks = (try? context.fetch(chunkDescriptor)) ?? []
-                for row in chunks { context.delete(row) }
+                try context.delete(model: ThreadEmbeddingChunk.self, where: #Predicate {
+                    $0.projectId == projectId || ids.contains($0.threadId)
+                })
             }
-            save()
+            save(discarding: journals)
             discardBrowserScreenshots(in: photos)
             onCodingPlansChanged?()
         } catch {
@@ -633,9 +653,12 @@ final class ThreadStore {
         save()
     }
 
-    func save() {
+    func save(discarding journals: [URL] = []) {
         guard context.hasChanges else { return }
-        do { try context.save() }
+        do {
+            try context.save()
+            discardJournals(journals)
+        }
         catch { logger.error("Save failed: \(error.localizedDescription)") }
     }
 }

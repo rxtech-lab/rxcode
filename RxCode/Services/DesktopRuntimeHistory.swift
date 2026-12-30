@@ -43,36 +43,105 @@ final class DesktopRuntimeHistory {
         }
     }
 
-    var projects: [DesktopRuntimeProject] {
-        sessions.flatMap { DesktopRuntimeProject.projects(on: $0) }
+    func projects(matching projects: [Project], origins: [String: String] = [:]) -> [DesktopRuntimeProject] {
+        guard !sessions.isEmpty else { return [] }
+        let index = RuntimeProjectIndex(projects, origins: origins)
+        return sessions.flatMap { DesktopRuntimeProject.projects(on: $0, matching: index) }
     }
 }
 
-/// A Linux path is only a display value. A workspace is linked to a local
-/// project by the UUID used by RuntimeLink, never by a matching name or path.
+/// A workspace linked explicitly by RuntimeLink keeps its UUID. Independently
+/// added checkouts need one unambiguous match, never a folder name or path.
+struct RuntimeProjectIndex {
+    private struct Entry {
+        let id: UUID
+        let repository: String?
+        let flowcy: String?
+    }
+    private let entries: [Entry]
+
+    /// Local projects only persist GitHub slugs. Resolve other Git hosts off the main actor.
+    nonisolated static func origins(at paths: [String]) async -> [String: String] {
+        await withTaskGroup(of: (String, String)?.self) { group in
+            for path in paths {
+                group.addTask {
+                    guard !Task.isCancelled, FileManager.default.fileExists(atPath: path + "/.git"),
+                          let origin = await GitHelper.run(["config", "--local", "--get", "remote.origin.url"],
+                                                           at: path, timeout: 5),
+                          let id = RuntimeWorkspace.repositoryID(for: origin) else { return nil }
+                    return (path, id)
+                }
+            }
+            var result: [String: String] = [:]
+            for await entry in group {
+                if let (path, id) = entry { result[path] = id }
+            }
+            return result
+        }
+    }
+
+    init(_ projects: [Project], origins: [String: String] = [:]) {
+        entries = projects.map { project in
+            let repository = project.gitHubRepo.flatMap { slug -> String? in
+                let value = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty else { return nil }
+                return RuntimeWorkspace.repositoryID(for: value.contains(":") ? value : "https://github.com/\(value)")
+            }
+            return Entry(id: project.id, repository: repository ?? origins[project.path], flowcy: project.cloudId)
+        }
+    }
+
+    func projectID(for workspace: RuntimeWorkspace) -> UUID {
+        if entries.contains(where: { $0.id == workspace.id }) { return workspace.id }
+        let repository = workspace.repositoryID
+        if let flowcy = workspace.flowcyProjectID, !flowcy.isEmpty {
+            let linked = entries.filter { $0.flowcy == flowcy }
+            if !linked.isEmpty {
+                let compatible = linked.filter { repository == nil || $0.repository == nil || $0.repository == repository }
+                return compatible.count == 1 ? compatible[0].id : workspace.id
+            }
+        }
+        guard let repository, !repository.isEmpty else { return workspace.id }
+        let matches = entries.filter {
+            $0.repository == repository && ($0.flowcy == nil || workspace.flowcyProjectID == nil)
+        }
+        return matches.count == 1 ? matches[0].id : workspace.id
+    }
+}
+
 struct DesktopRuntimeProject: Identifiable {
     let session: PairedRuntimeSession
     let workspace: RuntimeWorkspace
+    /// Used only for sidebar grouping. Runtime requests always use the host's workspace.
+    let projectID: UUID
     let threads: [DesktopRuntimeThread]
 
     var id: String { "\(session.machine.id)/\(workspace.id)" }
 
-    static func projects(on session: PairedRuntimeSession) -> [Self] {
+    static func projects(on session: PairedRuntimeSession, matching index: RuntimeProjectIndex = .init([])) -> [Self] {
         guard session.isPaired, let status = session.status,
               status.allows(.projects), status.allows(.conversations) else { return [] }
-        var grouped: [UUID: [DesktopRuntimeThread]] = [:]
+        var grouped: [UUID: [RuntimeConversation]] = [:]
         for chat in session.conversationSummaries {
             let run = chat.latest
             guard let workspace = run.submission.workspace, run.submission.delegatedBy == nil,
                   run.automationID == nil else { continue }
-            grouped[workspace, default: []].append(.init(session: session, conversation: chat))
+            grouped[workspace, default: []].append(chat)
         }
-        return session.folders.map { .init(session: session, workspace: $0, threads: grouped[$0.id] ?? []) }
+        return session.folders.map { workspace in
+            let projectID = index.projectID(for: workspace)
+            let threads = grouped[workspace.id, default: []].map {
+                DesktopRuntimeThread(session: session, workspaceID: workspace.id, projectID: projectID, conversation: $0)
+            }
+            return .init(session: session, workspace: workspace, projectID: projectID, threads: threads)
+        }
     }
 }
 
 struct DesktopRuntimeThread: Identifiable {
     let session: PairedRuntimeSession
+    let workspaceID: UUID
+    let projectID: UUID
     let conversation: RuntimeConversation
     var id: String { "runtime/\(session.machine.id)/\(conversation.id)" }
 
@@ -104,10 +173,10 @@ struct DesktopProjectHistory {
         guard !threads.isEmpty else { return }
         var exact: [Key: DesktopRuntimeThread] = [:]
         var legacy: [Key: [DesktopRuntimeThread]] = [:]
-        for thread in threads {
+        for thread in threads where thread.projectID == project {
             let chat = thread.conversation
             let turn = chat.latest.submission
-            guard turn.workspace == project, turn.agent == nil else { continue }
+            guard turn.agent == nil else { continue }
             let host = thread.session.machine.id
             for id in chat.runIDs + [chat.id] {
                 exact[Key(machine: host, client: turn.provider, id: id)] = thread
@@ -130,9 +199,8 @@ struct DesktopProjectHistory {
             remote[local.id] = match
             summaries[index].updatedAt = max(local.updatedAt, match.conversation.latest.created)
         }
-        for thread in threads where !represented.contains(thread.id) {
+        for thread in threads where thread.projectID == project && !represented.contains(thread.id) {
             let chat = thread.conversation
-            guard chat.latest.submission.workspace == project else { continue }
             remote[thread.id] = thread
             remoteOnly.insert(thread.id)
             summaries.append(ChatSession(id: thread.id, projectId: project, title: chat.title,

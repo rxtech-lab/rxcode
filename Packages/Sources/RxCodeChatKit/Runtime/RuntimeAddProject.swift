@@ -52,14 +52,15 @@ struct RuntimeProjectDraft {
         flowcyBranch = ""
     }
 
-    func command(id: UUID, credential: RuntimeGitCredential? = nil) -> RuntimeCommand? {
+    func command(id: UUID, credential: RuntimeGitCredential? = nil, flowcyProjectID: String? = nil) -> RuntimeCommand? {
         let name = (source == .flowcy ? flowcyFolder : folder).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
-        if source == .folder { return .link(id: id, folder: name) }
+        if source == .folder { return .link(id: id, folder: name, flowcyProjectID: flowcyProjectID) }
         let url = source == .flowcy ? selected?.address : RuntimeLink.address(repository)
         guard let url, !url.isEmpty else { return nil }
         let ref = (source == .flowcy ? flowcyBranch : branch).trimmingCharacters(in: .whitespacesAndNewlines)
-        return .clone(id: id, repository: url, folder: name, branch: ref.isEmpty ? nil : ref, credential: credential)
+        return .clone(id: id, repository: url, folder: name, branch: ref.isEmpty ? nil : ref,
+                      credential: credential, flowcyProjectID: source == .flowcy ? selected?.id : flowcyProjectID)
     }
 }
 

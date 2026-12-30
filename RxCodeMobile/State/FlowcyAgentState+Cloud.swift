@@ -432,6 +432,17 @@ extension FlowcyAgentState {
         return true
     }
 
+    func sendCardMessage(_ text: String, in id: String, requestID: UUID) async throws {
+        guard let cloudTransport, activeCloudConversationID == id, cloudConnection != .revoked,
+              pendingCloudSends[id] == nil else { throw JSONUIChatError.unavailable }
+        let session = cloudSession
+        let receipt = try await cloudTransport.postMessage(conversationId: id, text: text, attachmentIds: [],
+                                                            mentionedAgentIds: [], clientMessageId: requestID.uuidString)
+        guard session == cloudSession else { return }
+        cloudStoppedConversations.remove(id)
+        mergeCloudMessages([receipt], in: id)
+    }
+
     func sendCloudTapback(
         reaction: String,
         message: String,

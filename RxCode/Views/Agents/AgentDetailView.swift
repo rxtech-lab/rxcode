@@ -43,6 +43,9 @@ struct AgentDetailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.jsonUIChatHost, state.chatActionHost(
+            window: window, session: window.selectedProject?.id == agent.id ? window.currentSessionId : nil
+        ))
         .confirmClearingAgentMessages(isPresented: $confirmsClear, agentName: agent.displayName) {
             try await state.clearAgentMessages(agent.id, previousClearID: agent.lastMessageClearID)
         }

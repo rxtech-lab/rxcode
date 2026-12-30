@@ -16,6 +16,15 @@ extension AppState {
         sessionStates[sessionID]?.checkoutLookupStreamID = nil
         sessionStates[sessionID]?.todoContinuationSource = nil
         guard let index = allSessionSummaries.firstIndex(where: { $0.id == sessionID }) else { return }
+        var source = allSessionSummaries[index]
+        if source.hasUnfinishedTurn == true,
+           let prior = TurnCheckpoint.reference(in: threadStore.fetch(id: sessionID)?.readableUnfinishedTranscript),
+           prior.prefixCount > 0 {
+            // The previous run may have been promoted before its first full save.
+            source.id = prior.sessionID
+            source.origin = prior.origin
+            if source.id != sessionID { sessionStates[sessionID]?.supersededTranscriptIDs.insert(source.id) }
+        }
         if allSessionSummaries[index].hasUnfinishedTurn == true,
            allSessionSummaries[index].origin == .cliBacked {
             // A recovered Claude turn can contain output the CLI never committed to JSONL.
@@ -23,7 +32,16 @@ extension AppState {
             threadStore.upsert(allSessionSummaries[index])
         }
         sessionStates[sessionID]?.latestTurnID = streamID
+        sessionStates[sessionID]?.checkpointWriter = nil
+        sessionStates[sessionID]?.checkpointRegistered = false
         setTurnUnfinished(true, sessionID: sessionID)
+        let writer = await TurnCheckpoint.prepare(
+            summary: source, messages: sessionStates[sessionID]?.messages ?? [],
+            cwd: source.worktreePath ?? sessionProject(id: source.projectId)?.path ?? "",
+            persistence: persistence, root: threadStore.storageRootURL
+        )
+        guard sessionStates[sessionID]?.activeStreamId == streamID else { return }
+        sessionStates[sessionID]?.checkpointWriter = writer
         await checkpointTurn(sessionID: sessionID, streamID: streamID)
     }
 
@@ -32,7 +50,7 @@ extension AppState {
         guard let state = sessionStates[sessionID], state.activeStreamId == streamID,
               state.checkpointTask == nil else { return }
         sessionStates[sessionID]?.checkpointTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
             guard let self else { return }
             let key = resolveCurrentSessionId(sessionID)
             guard sessionStates[key]?.activeStreamId == streamID else { return }
@@ -45,21 +63,19 @@ extension AppState {
         guard sessionStates[sessionID]?.activeStreamId == streamID else { return }
         flushPendingUpdates(for: sessionID, forceText: true)
         sessionStates[sessionID]?.checkpointRevision += 1
-        guard let snapshot = sessionStates[sessionID] else { return }
+        guard let snapshot = sessionStates[sessionID], let writer = snapshot.checkpointWriter else { return }
         do {
-            let data = try await Self.encodeCheckpoint(snapshot.messages)
+            try await writer.append(snapshot.messages, revision: snapshot.checkpointRevision)
+            guard !snapshot.checkpointRegistered else { return }
             let key = resolveCurrentSessionId(sessionID)
             guard let current = sessionStates[key], current.activeStreamId == streamID,
                   current.checkpointRevision == snapshot.checkpointRevision else { return }
-            threadStore.saveUnfinishedTranscript(data, sessionID: key)
+            if try threadStore.saveUnfinishedTranscript(writer.checkpoint.reference(), sessionID: key) {
+                sessionStates[key]?.checkpointRegistered = true
+            }
         } catch {
             logger.error("Failed to checkpoint thread \(sessionID): \(error.localizedDescription)")
         }
-    }
-
-    @concurrent
-    private static func encodeCheckpoint(_ messages: [ChatMessage]) async throws -> Data {
-        try JSONEncoder().encode(messages)
     }
 
     func checkpointActiveTurns() async {
@@ -93,6 +109,7 @@ extension AppState {
     func settleTurn(sessionID: String, interrupted: Bool, preservePartialTranscript: Bool = false) {
         sessionStates[sessionID]?.checkpointTask?.cancel()
         sessionStates[sessionID]?.checkpointTask = nil
+        sessionStates[sessionID]?.checkpointWriter = nil
         guard let index = allSessionSummaries.firstIndex(where: { $0.id == sessionID }) else { return }
         allSessionSummaries[index].hasUnfinishedTurn = interrupted
         if (interrupted || preservePartialTranscript), allSessionSummaries[index].origin == .cliBacked {

@@ -244,6 +244,8 @@ public struct AgentRequestPayload: Codable, Sendable {
         case newConversation
         /// Sends `text` to the agent's conversation, starting it when needed.
         case sendMessage
+        /// Requires an exact project and optionally an existing conversation.
+        case sendChatAction
         case attachmentService
         case sendAttachment
         /// Creates a project thread with the supplied files on its first turn.
@@ -350,6 +352,7 @@ public struct AgentRequestPayload: Codable, Sendable {
     public var enabled: Bool?
     public var jobID: UUID?
     public var hookName: String?
+    public var chatProjectID: UUID?
     public var referencedProjectIDs: [UUID]?
     public var referencedCloudProjectIDs: [String]?
 

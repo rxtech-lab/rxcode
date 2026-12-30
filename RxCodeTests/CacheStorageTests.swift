@@ -8,6 +8,33 @@ import XCTest
 final class CacheStorageTests: XCTestCase {
     private static var retainedStores: [ThreadStore] = []
 
+    func testCloudPollWritesOnlySyncTimeUntilTheBoardChanges() async throws {
+        let workspace = AppWorkspace(id: UUID().uuidString, name: "Sync", createdAt: .now, updatedAt: .now)
+        let persistence = MockAppStatePersistence()
+        let app = AppState(core: AppCore(), workspace: workspace, persistence: persistence, startBackgroundServices: false)
+        let id = UUID()
+        defer { app.workspaceDefaults.set(nil as String?, for: "board.lastSync.\(id)") }
+        let initial = TaskBoard(versions: ["1"], cloudSync: .init(lastSyncedAt: Date(timeIntervalSince1970: 1)))
+        try await persistence.saveTaskBoard(initial, projectId: id)
+        var polled = initial
+        polled.cloudSync?.lastSyncedAt = Date(timeIntervalSince1970: 2)
+        app.finishBoardSync(polled, previous: initial, projectId: id)
+        await Task.yield()
+        let saved = await persistence.loadTaskBoard(projectId: id)
+        XCTAssertEqual(saved, initial)
+        app.taskBoards[id] = saved
+        XCTAssertEqual(app.cloudLastSyncedAt(for: id), polled.cloudSync?.lastSyncedAt)
+        var edited = polled
+        edited.versions.append("2")
+        app.taskBoards[id] = edited
+        app.finishBoardSync(edited, previous: polled, projectId: id)
+        for _ in 0..<50 {
+            if await persistence.loadTaskBoard(projectId: id) == edited { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("The cloud edit did not reach storage")
+    }
+
     func testLaunchRestoresThreadAndBriefingMergeStatusBeforeTheFirstPoll() async throws {
         let workspace = AppWorkspace(id: UUID().uuidString, name: "Launch", createdAt: .now, updatedAt: .now)
         let state = AppState(core: AppCore(), workspace: workspace, startBackgroundServices: false)

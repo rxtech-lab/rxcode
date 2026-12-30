@@ -108,7 +108,7 @@ extension RuntimeRun {
             prompt.agentReadAt = agentReadAt
         }
         var blocks: [MessageBlock] = []
-        var terminals: [String: ToolCall] = [:]
+        var cards: [String: ToolCall] = [:]
         var text = ""
         var separated = false
         // The reply's first text keeps the ID it had before cards could split it.
@@ -127,7 +127,7 @@ extension RuntimeRun {
                 separated = true
                 guard let tool = event.tool else { continue }
                 // Only cards that need the user belong here, like a terminal.
-                let previous = terminals[tool.id]
+                let previous = cards[tool.id]
                 var call = previous ?? ToolCall(id: "\(id.uuidString)/\(event.id)", name: tool.name)
                 if let json = tool.inputJSON,
                    let input = try? JSONDecoder().decode([String: JSONValue].self, from: Data(json.utf8)) {
@@ -137,8 +137,8 @@ extension RuntimeRun {
                     call.isError = failed
                     call.result = tool.output
                 }
-                guard previous != nil || AgentTerminalTool.card(for: call) != nil else { continue }
-                terminals[tool.id] = call
+                guard previous != nil || AgentTerminalTool.card(for: call) != nil || JSONUITool.matches(call) else { continue }
+                cards[tool.id] = call
                 if let index = blocks.firstIndex(where: { $0.toolCall?.id == call.id }) {
                     blocks[index] = .toolCall(call)
                 } else {
@@ -244,6 +244,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let canSend: Bool
     let needsFreshChat: Bool
     let pendingSubmission: RuntimeSubmission?
+    let cardSubmissionID: UUID?
     private var retryPrompt: String? { pendingSubmission?.prompt }
     let approval: RuntimeApproval?
     let approvalSource: String?
@@ -260,7 +261,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
     // History can confirm a submission even when the direct reply was lost.
     // Clear only that exact draft, never a replacement typed during the wait.
     private func reconcileDraft(_ previous: RuntimeSubmission?, _ current: RuntimeSubmission?) {
-        guard current == nil, let previous,
+        guard current == nil, let previous, previous.id != cardSubmissionID,
               messages.contains(where: { $0.id == previous.id && $0.role == .user && !$0.isSendingToAgent })
         else { return }
         #if os(macOS)
@@ -291,7 +292,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
                 Button("Retry Message", systemImage: "arrow.clockwise") {
                     Task {
                         guard await send(retryPrompt) else { return }
-                        if window.inputText == retryPrompt { window.inputText = "" }
+                        if pendingSubmission?.id != cardSubmissionID, window.inputText == retryPrompt { window.inputText = "" }
                     }
                 }
             }
@@ -357,7 +358,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
         guard let retryPrompt, canSend else { return nil }
         return {
             Task {
-                guard await send(retryPrompt), messageText(draft) == retryPrompt else { return }
+                guard await send(retryPrompt), pendingSubmission?.id != cardSubmissionID, messageText(draft) == retryPrompt else { return }
                 draft = ""
                 replyQuote = nil
             }

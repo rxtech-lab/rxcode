@@ -119,6 +119,23 @@ extension AppState {
 
     // MARK: - Persisting
 
+    /// Compare with the board from before the exchange. Individual sync steps
+    /// may already have applied remote edits to the in-memory board.
+    func finishBoardSync(_ board: TaskBoard, previous: TaskBoard, projectId: UUID) {
+        var baseline = previous
+        if let date = board.cloudSync?.lastSyncedAt, previous.cloudSync?.lastSyncedAt != nil {
+            baseline.cloudSync?.lastSyncedAt = date
+            if baseline == board {
+                taskBoards[projectId] = board
+                if previous.cloudSync?.lastSyncedAt != date {
+                    workspaceDefaults.set(date.timeIntervalSince1970, for: "board.lastSync.\(projectId)")
+                }
+                return
+            }
+        }
+        setTaskBoard(board, for: projectId, fromCloud: true)
+    }
+
     /// Replaces a project's board in memory and writes it back atomically.
     ///
     /// `fromCloud` marks a write made by cloud sync: it is not sent back to

@@ -42,8 +42,8 @@ extension RemoteRuntimeChatTests {
             return reply
         }
 
-        init(id: String, defaults: UserDefaults) throws {
-            machine = ExecutionMachine(id: id, direct: nil, relay: nil, name: "Build Server")
+        init(id: String, defaults: UserDefaults, name: String = "Build Server") throws {
+            machine = ExecutionMachine(id: id, direct: nil, relay: nil, name: name)
             directory = RuntimeDirectory(defaults: defaults)
             status = RuntimeStatus(name: machine.name, system: "Linux", architecture: "arm64",
                                    version: "test", cores: 8, memory: 0, uptime: 0, availableDisk: nil, active: 0,
@@ -51,6 +51,94 @@ extension RemoteRuntimeChatTests {
                                    lingers: nil, capabilities: [.projects, .conversations, .approvals])
             try directory.recordContact(with: machine, hostName: machine.name)
         }
+    }
+
+    func testRuntimeSidebarRequiresUnambiguousProjectIdentity() throws {
+        let local = Project(name: "Atlas", path: "/local/Atlas", gitHubRepo: "Team/Atlas", cloudId: "board")
+        let other = Project(name: "Atlas", path: "/other/Atlas", gitHubRepo: "team/atlas", cloudId: "other")
+        let repository = try XCTUnwrap(RuntimeWorkspace.repositoryID(for: "git@github.com:team/atlas.git"))
+        let remote = UUID()
+        func workspace(_ git: String?, _ cloud: String?, id: UUID? = nil) -> RuntimeWorkspace {
+            .init(id: id ?? remote, path: "/workspaces/Atlas", branch: nil, revision: nil, dirty: false,
+                  repositoryID: git, flowcyProjectID: cloud)
+        }
+        let index = RuntimeProjectIndex([local])
+        XCTAssertEqual(index.projectID(for: workspace(repository, nil)), local.id)
+        XCTAssertEqual(index.projectID(for: workspace(nil, "board")), local.id)
+        XCTAssertEqual(index.projectID(for: workspace(nil, nil)), remote)
+        XCTAssertEqual(index.projectID(for: workspace(repository, "other")), remote)
+        XCTAssertEqual(index.projectID(for: workspace("different", "board")), remote)
+        XCTAssertEqual(index.projectID(for: workspace(nil, nil, id: local.id)), local.id)
+        let multiple = RuntimeProjectIndex([other, local])
+        XCTAssertEqual(multiple.projectID(for: workspace(repository, nil)), remote)
+        XCTAssertEqual(multiple.projectID(for: workspace(repository, "board")), local.id)
+        XCTAssertEqual(multiple.projectID(for: workspace(repository, "board", id: other.id)), other.id)
+    }
+
+    func testRuntimeSidebarMatchesLocalGitOriginWithoutGitHubMetadata() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = Project(name: "Local", path: root.path)
+        _ = try await GitHelper.readOutput(["init", "-q"], at: root.path)
+        _ = try await GitHelper.readOutput(["remote", "add", "origin", "git@code.example:org/team/app.git"], at: root.path)
+        let origins = await RuntimeProjectIndex.origins(at: [root.path])
+        let workspace = RuntimeWorkspace(id: UUID(), path: "/linux/app", branch: nil, revision: nil, dirty: false,
+            repositoryID: RuntimeWorkspace.repositoryID(for: "https://code.example/org/team/app"))
+        XCTAssertEqual(RuntimeProjectIndex([project], origins: origins).projectID(for: workspace), project.id)
+    }
+
+    func testRuntimeSidebarMergesRemoteCheckoutAndOpensOriginalWorkspace() async throws {
+        let suite = "runtime.sidebar.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = try SidebarHost(id: "linux", defaults: defaults, name: "kvm4")
+        let project = Project(name: "github-pm", path: "", gitHubRepo: "RxTech-Lab/github-pm", cloudId: "board")
+        let workspace = RuntimeWorkspace(id: UUID(), path: "/root/.local/share/rxcode/workspaces/github-pm",
+            branch: "main", revision: nil, dirty: false,
+            repositoryID: RuntimeWorkspace.repositoryID(for: "https://github.com/rxtech-lab/github-pm.git"),
+            flowcyProjectID: "board")
+        host.workspaces = [workspace]
+        var previous = RuntimeRun(submission: .init(workspace: workspace.id, provider: .codex, prompt: "Review changes"))
+        previous.phase = .completed
+        var phone = RuntimeRun(submission: .init(workspace: workspace.id, provider: .claude, prompt: "Run the Linux tests"))
+        phone.phase = .running
+        host.runs = [previous, phone]
+        await host.session.refresh()
+
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        app.projects = [project, Project(name: "agent-skills", path: ""), Project(name: "flowcy-lint", path: "")]
+        let local = ChatSession(id: "local", projectId: project.id, title: "Update the release notes").summary
+        let mirror = ChatSession(id: "mirror", projectId: project.id, title: "Review the latest changes",
+                                 agentProvider: .remote, model: "linux::codex::").summary
+        app.allSessionSummaries = [local, mirror]
+        app.remoteConversationIDs = [mirror.id: previous.id]
+        app.core.runtimeHistory.reconcile([host.session.machine]) { _ in host.session }
+        let remote = app.core.runtimeHistory.projects(matching: app.projects)
+        XCTAssertEqual(remote.map(\.projectID), [project.id])
+        let history = DesktopProjectHistory(project: project.id, local: app.allSessionSummaries,
+            nativeIDs: app.remoteConversationIDs, threads: remote.flatMap(\.threads))
+        XCTAssertEqual(history.summaries.count, 3)
+        XCTAssertTrue(history.summaries.allSatisfy { $0.projectId == project.id })
+        XCTAssertEqual(history.remoteOnly.count, 1)
+        XCTAssertEqual(history.remote[mirror.id]?.destination.workspace, workspace.id)
+        let thread = try XCTUnwrap(history.remoteOnly.first.flatMap { history.remote[$0] })
+        XCTAssertEqual(thread.destination.workspace, workspace.id)
+        XCTAssertEqual(thread.destination.conversation, phone.id)
+        let state = WindowState()
+        state.selectedProject = project
+        let activity = app.sidebarRuns(in: state)
+        XCTAssertEqual(activity.map(\.projectName), [project.name])
+        XCTAssertEqual(activity.first?.projectID, project.id)
+        XCTAssertEqual(activity.first?.runtime?.id, thread.destination.id)
+        let sidebar = ProjectTreeView().frame(width: 340, height: 590)
+            .background(ClaudeTheme.sidebarBackground).environment(app).environment(state).environment(RepositoryStatus())
+        try await captureRuntimeView(sidebar, name: "macOS Merged Runtime Sidebar")
+        let chat = RuntimeSidebarChat(destination: thread.destination)
+            .frame(width: 760, height: 580).background(ClaudeTheme.background).environment(app).environment(state)
+        try await captureRuntimeView(chat, name: "macOS Merged Runtime Chat")
+        XCTAssertTrue(host.fetched.contains(phone.id))
+        XCTAssertEqual(app.allSessionSummaries.map(\.id), [local.id, mirror.id])
     }
 
     func testRuntimeSidebarPreservesMacMappingsWithoutCombiningPhoneOrTaskRoots() async throws {
@@ -134,7 +222,7 @@ extension RemoteRuntimeChatTests {
         app.projects = [project]
         app.allSessionSummaries = [ChatSession(id: "local", projectId: linked.id, title: "Update documentation").summary]
         app.core.runtimeHistory.reconcile([host.session.machine]) { _ in host.session }
-        let folder = try XCTUnwrap(app.core.runtimeHistory.projects.first { $0.workspace.id == remote.id })
+        let folder = try XCTUnwrap(app.core.runtimeHistory.projects(matching: app.projects).first { $0.workspace.id == remote.id })
         XCTAssertEqual(folder.threads.count, 1)
         XCTAssertEqual(folder.threads.first?.conversation.id, phone.id)
         XCTAssertEqual(folder.threads.first?.status, .awaitingPermission)

@@ -566,14 +566,6 @@ extension AppState {
             }
         } else {
             threadStore.deleteAll(projectId: projectId)
-            if let projectId {
-                Task.detached(priority: .utility) { [searchService] in await searchService.removeProject(id: projectId) }
-            } else {
-                let snapshotIds = ids
-                Task.detached(priority: .utility) { [searchService] in
-                    for id in snapshotIds { await searchService.removeThread(id: id) }
-                }
-            }
         }
         for id in ids {
             sessionStates.removeValue(forKey: id)

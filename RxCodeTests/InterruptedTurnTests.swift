@@ -26,6 +26,54 @@ final class InterruptedTurnTests: XCTestCase {
         app.allSessionSummaries = [session.summary]
     }
 
+    func testRecoveryReusesSavedHistoryAfterRenameAndSecondCrash() async throws {
+        let app = await openWorkspace()
+        let id = UUID().uuidString
+        let stream = UUID()
+        let history = ChatSession(id: id, projectId: project.id, title: "Recovery",
+                                  messages: [ChatMessage(role: .user, content: "Prior request"),
+                                             ChatMessage(role: .assistant, content: String(repeating: "Large history ", count: 100_000))],
+                                  agentProvider: .codex, model: "test", origin: .codexAppServer)
+        seed(history, in: app)
+        try await app.persistence.saveSession(history)
+        let first = window(for: history, app: app)
+        app.updateState(id) {
+            $0.messages.append(ChatMessage(role: .user, content: "New request"))
+            $0.isStreaming = true
+            $0.activeStreamId = stream
+        }
+        await app.beginTurnRecovery(sessionID: id, streamID: stream)
+        let checkpoint = try XCTUnwrap(TurnCheckpoint.reference(in: app.threadStore.fetch(id: id)?.readableUnfinishedTranscript))
+        XCTAssertEqual(checkpoint.prefixCount, 2)
+        let renamed = UUID().uuidString
+        app.promoteStreamingThread(from: id, to: renamed, cwd: project.path, in: first)
+        app.applyTextDelta("Working", for: renamed)
+        await app.checkpointActiveTurns()
+        let tail = try checkpoint.readTail(in: workspace.storageURL)
+        XCTAssertEqual(tail.map(\.content), ["New request", "Working"])
+        XCTAssertLessThan(try Data(contentsOf: checkpoint.url(in: workspace.storageURL)).count, 2048)
+        let reopened = await openWorkspace()
+        let summary = try XCTUnwrap(reopened.allSessionSummaries.first { $0.id == renamed })
+        let disk = await reopened.persistence.loadFullSession(summary: summary, cwd: project.path)
+        let restored = try XCTUnwrap(disk)
+        XCTAssertEqual(restored.messages.map(\.id), history.messages.map(\.id) + tail.map(\.id))
+        XCTAssertFalse(restored.messages.contains(where: \.isStreaming))
+        let next = UUID()
+        let second = window(for: restored, app: reopened)
+        reopened.updateState(renamed) {
+            $0.isStreaming = true
+            $0.activeStreamId = next
+            $0.messages.append(ChatMessage(role: .user, content: "More detail"))
+        }
+        await reopened.beginTurnRecovery(sessionID: renamed, streamID: next)
+        let resumed = try XCTUnwrap(TurnCheckpoint.reference(in: reopened.threadStore.fetch(id: renamed)?.readableUnfinishedTranscript))
+        XCTAssertEqual(resumed.prefixCount, 2)
+        XCTAssertEqual(try resumed.readTail(in: workspace.storageURL).map(\.content), ["New request", "Working", "More detail"])
+        let latest = await openWorkspace()
+        let again = await latest.persistence.loadFullSession(summary: summary, cwd: project.path)
+        XCTAssertEqual(again?.messages.map(\.id), reopened.messages(in: second).map(\.id))
+    }
+
     func testPlanningGoalDoesNotBecomeAnInterruptedChatTurn() async throws {
         let app = await openWorkspace()
         let window = WindowState()

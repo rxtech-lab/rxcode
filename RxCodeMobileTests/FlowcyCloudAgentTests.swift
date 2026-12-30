@@ -8,6 +8,29 @@ import XCTest
 
 @MainActor
 final class FlowcyCloudAgentTests: XCTestCase {
+    func testJSONUICardUsesActiveCloudConversationAndKeepsRetryID() async throws {
+        let transport = TestCloudAgentTransport()
+        let state = makeState(transport)
+        state.restore(accountID: "owner")
+        state.activeCloudConversationID = "chat"
+        let id = UUID()
+        await transport.rejectNextPost()
+        do {
+            try await state.sendCardMessage("Review", in: "chat", requestID: id)
+            XCTFail("Delivery error was lost")
+        } catch is URLError {}
+        try await state.sendCardMessage("Review", in: "chat", requestID: id)
+        XCTAssertEqual(state.cloudMessages["chat"]?.first?.text, "Review")
+        state.activeCloudConversationID = "other"
+        do {
+            try await state.sendCardMessage("Review", in: "chat", requestID: UUID())
+            XCTFail("Stale chat was accepted")
+        } catch JSONUIChatError.unavailable {}
+        let operations = await transport.operations
+        XCTAssertEqual(operations, Array(repeating: .post(conversation: "chat", text: "Review",
+                                                         attachments: [], id: id.uuidString), count: 2))
+    }
+
     func testChatAndAgentEditorShareAccountModels() async throws {
         let root = try makeStorageDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

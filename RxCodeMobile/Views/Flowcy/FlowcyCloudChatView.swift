@@ -101,6 +101,24 @@ struct FlowcyCloudChatView: View {
         }
     }
 
+    @Environment(\.jsonUIChatHost) private var pairedHost
+
+    private var cloudChatHost: JSONUIChatHost {
+        let session = agent.cloudSession
+        let id = conversation.id
+        return { message in
+            if message.target != .current {
+                guard let pairedHost else { throw JSONUIChatError.unavailable }
+                return try pairedHost(message)
+            }
+            return JSONUIChatDelivery("Current cloud conversation") { requestID in
+                guard agent.cloudSession == session, agent.activeCloudConversationID == id,
+                      conversation.kind == "group" || contact?.allows(.chat) == true else { throw JSONUIChatError.stale }
+                try await agent.sendCardMessage(message.text, in: id, requestID: requestID)
+            }
+        }
+    }
+
     var body: some View {
         let projection = CloudMessageTranscriptAdapter.project(
             messages: messages,
@@ -127,6 +145,8 @@ struct FlowcyCloudChatView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if connection != .revoked { composerBar }
         }
+        .jsonUIMiniAppPresentation()
+        .environment(\.jsonUIChatHost, cloudChatHost)
         .environment(\.cloudMentionNames, CloudChatMentions.names(members: mentionMembers, messages: messages))
         .onChange(of: cloud.projectSearchAccountID) { projects = [] }
         .overlayPreferenceValue(MobileAgentMentionPreference.self) { suggestions in

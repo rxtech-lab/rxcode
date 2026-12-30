@@ -195,6 +195,23 @@ final class MobileRuntimeChatSource: MobileChatSource {
         return await submit(text: text)
     }
 
+    private var cardSubmissionID: UUID?
+
+    var cardHost: JSONUIChatHost {
+        let original = conversationID
+        return { [weak self] message in
+            guard message.target == .current else { throw JSONUIChatError.unavailable }
+            return JSONUIChatDelivery("Current runtime conversation") { [weak self] requestID in
+                guard let self, original == conversationID, latest != nil, canSend, !isStreaming,
+                      queue.isEmpty else { throw JSONUIChatError.stale }
+                cardSubmissionID = requestID
+                guard await submit(text: message.text, id: requestID) else {
+                    throw RuntimeFailure(error ?? "Message delivery was not confirmed.")
+                }
+            }
+        }
+    }
+
     private func submit(text: String, id: UUID = UUID()) async -> Bool {
         guard canSend, let selection, !isStreaming else { return false }
         let message = RuntimeSubmission(id: id, workspace: workspaceID, agent: selectedAgentID, parent: latest?.id,
@@ -249,7 +266,7 @@ final class MobileRuntimeChatSource: MobileChatSource {
         if queue.first?.id == message.id {
             queue.removeFirst()
             queuedAfter = timeline.first { $0.submission.id == message.id }?.id
-        } else {
+        } else if message.id != cardSubmissionID {
             clearDraft(ifMatching: message.prompt)
         }
     }

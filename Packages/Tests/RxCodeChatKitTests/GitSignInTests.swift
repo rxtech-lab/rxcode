@@ -12,7 +12,7 @@ struct GitSignInTests {
 
     @Test func refusedCloneOpensSignIn() async throws {
         var commands: [RuntimeCommand] = []
-        let project = Project(name: "demo", path: "/tmp/demo", gitHubRepo: "owner/demo")
+        let project = Project(name: "demo", path: "/tmp/demo", gitHubRepo: "owner/demo", cloudId: "demo-board")
         let view = RuntimeLink(machine: machine, project: project) { command, _ in
             commands.append(command)
             throw GitAccessRequired(access: .init(host: "github.com", usesSSH: false))
@@ -22,7 +22,7 @@ struct GitSignInTests {
             try await wait { !commands.isEmpty }
         }
         #expect(commands.count == 1)
-        guard case .clone(project.id, "https://github.com/owner/demo", "demo", nil, nil) = commands.first else {
+        guard case .clone(project.id, "https://github.com/owner/demo", "demo", nil, nil, "demo-board") = commands.first else {
             Issue.record("Unexpected command")
             return
         }

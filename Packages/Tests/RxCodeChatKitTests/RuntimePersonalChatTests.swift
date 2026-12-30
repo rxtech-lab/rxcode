@@ -320,6 +320,21 @@ struct RuntimePersonalChatTests {
         #expect(first.projectMessages.first?.agentHasRead == nil)
     }
 
+    @Test func personalChatKeepsJSONUIInputAndOutcomeButHidesOtherTools() throws {
+        var run = turn()
+        let json = #"{"spec":{"root":"b","elements":{"b":{"type":"Button","props":{"label":"Go","action":{"type":"send_message","text":"Continue"}}}}}}"#
+        run.events = [
+            .init(id: 1, kind: .tool, text: "shell", tool: .init(id: "a", name: "shell")),
+            .init(id: 2, kind: .tool, text: "card", tool: .init(id: "b", name: "show_ui", inputJSON: json)),
+            .init(id: 3, kind: .tool, text: "card", tool: .init(id: "b", name: "show_ui", output: "Done", failed: false))
+        ]
+        let tools = run.agentMessages.flatMap(\.toolCalls)
+        #expect(tools.count == 1)
+        let card = try #require(tools.first)
+        #expect(card.result == "Done")
+        #expect(JSONUITool.payload(from: card.input).spec?.issues == [])
+    }
+
     @Test func chatKeepsStableBubblesWhileStreamingPublicText() {
         var run = turn()
         run.phase = .running

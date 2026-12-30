@@ -79,6 +79,10 @@ struct RuntimeChat: View {
         return status?.allows(.agentModelSwitching) != true
     }
 
+    private var canRetryInPlace: Bool {
+        status?.allows(.agentModelSwitching) == true && current?.canRetryPersonalLaunch(model: nextModel.model) == true
+    }
+
     var requestScope: RuntimeRequestScope {
         guard workspace == nil, initial?.submission.workspace == nil,
               agent != nil || initial?.submission.agent != nil else { return .standard }
@@ -109,7 +113,7 @@ struct RuntimeChat: View {
         guard let personalAgent, let current, current.isPersonalAgentMessage, !current.isVoiceCall,
               current.submission.agent == personalAgent.id, current.submission.provider == nextModel.client,
               activeTurn == nil else { return false }
-        return current.phase == .failed && current.session == nil
+        return current.phase == .failed && current.session == nil && !canRetryInPlace
     }
 
     private var agentNotice: String? {
@@ -137,7 +141,7 @@ struct RuntimeChat: View {
                 && (choice.model == current.submission.model || status?.allows(.agentModelSwitching) == true)
                 && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
         }
-        return current.session != nil || current.isVoiceCall || needsFreshChat
+        return current.session != nil || current.isVoiceCall || needsFreshChat || canRetryInPlace
             || (current.isPersonalAgentMessage && choice.client != current.submission.provider)
     }
 

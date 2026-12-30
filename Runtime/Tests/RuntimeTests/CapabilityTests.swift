@@ -20,6 +20,7 @@ import Testing
     #expect(paired.capabilities == admin.capabilities)
     #expect(paired.allows(.agents) && paired.allows(.conversations))
     #expect(paired.allows(.agentFollowUps))
+    #expect(paired.allows(.agentModelSwitching))
     #expect(paired.allows(.permissionModes))
     #expect(paired.allows(.taskBoards) && paired.allows(.modifyTaskBoards))
     #expect(!paired.allows(.manageAgents) && !paired.allows(.agentAutomation) && !paired.allows(.invites))
@@ -28,6 +29,7 @@ import Testing
     let limited = try #require(try await fixture.send(.status, from: phone).status)
     #expect(limited.supports(.permissionModes) && !limited.allows(.permissionModes))
     #expect(limited.supports(.agentFollowUps) && !limited.allows(.agentFollowUps))
+    #expect(limited.supports(.agentModelSwitching) && !limited.allows(.agentModelSwitching))
 }
 
 @Test func runtimeCapabilitiesAreForwardAndBackwardCompatible() throws {
@@ -43,6 +45,7 @@ import Testing
     #expect(!legacy.supports(.agentAvatars))
     #expect(!legacy.supports(.permissionModes))
     #expect(!legacy.supports(.agentFollowUps))
+    #expect(!legacy.supports(.agentModelSwitching))
     #expect(!legacy.supports(.agentMemory) && !legacy.supports(.subagents))
     #expect(!legacy.supports(.taskBoards) && !legacy.supports(.modifyTaskBoards))
     status.agentAutomation = true

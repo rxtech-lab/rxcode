@@ -4,10 +4,12 @@ import RuntimeProtocol
 /// Admission and replay rules shared by the headless host and observing clients.
 public enum ConversationState {
     public static func validate(_ submission: RuntimeSubmission, after latest: RuntimeRun) throws {
+        let retry = submission.conversationID == latest.conversationID
+            && latest.canRetryPersonalLaunch(model: submission.model)
         guard !latest.phase.active, latest.id == submission.parent,
               submission.conversationID == nil || submission.conversationID == latest.conversationID,
               submission.switchesAgentClient(after: latest)
-                || (submission.canFollow(latest.submission) && (latest.session != nil || latest.isVoiceCall)) else {
+                || (submission.canFollow(latest.submission) && (latest.session != nil || latest.isVoiceCall || retry)) else {
             throw RuntimeFailure("This conversation changed. Refresh before sending again.")
         }
     }

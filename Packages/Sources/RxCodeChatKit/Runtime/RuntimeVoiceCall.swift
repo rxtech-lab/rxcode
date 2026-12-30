@@ -193,7 +193,7 @@ struct RuntimeVoiceCall: View {
                 phase = "Waiting for a reply…"
                 let last = timeline.last
                 let submission = RuntimeSubmission(workspace: workspace?.id, agent: agent.id,
-                    parent: last?.session == nil && last?.isVoiceCall != true ? nil : last?.id, provider: agent.provider,
+                    parent: last?.id, provider: agent.provider,
                     model: agent.model, prompt: prompt, taskID: last?.submission.taskID,
                     conversationID: last?.conversationID, permissionMode: last?.submission.permissionMode)
                 let run = try await submit(submission, machine)

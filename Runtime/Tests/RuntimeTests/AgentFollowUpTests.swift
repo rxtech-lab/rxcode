@@ -1,11 +1,11 @@
 import Foundation
 import RuntimeProtocol
+import RxCodeRuntimeCore
 import Testing
 
 @testable import RuntimeHost
-import RxCodeRuntimeCore
 
-@Test(arguments: ["sameClient", "newClient", "switchBack", "otherAccount"])
+@Test(arguments: ["sameClient", "newClient", "switchBack", "otherAccount", "failedSwitch"])
 func personalModelSwitchPreservesHistoryAndResumesOnlyTheChosenClient(_ change: String) async throws {
     let f = try Fixture()
     defer { f.cleanup() }
@@ -40,8 +40,16 @@ func personalModelSwitchPreservesHistoryAndResumesOnlyTheChosenClient(_ change: 
     previous.add(.tool, "Private tool details")
     try await f.runtime.persist(previous)
     turns.append(previous)
+    if change == "failedSwitch" {
+        var failed = RuntimeRun(submission: .init(agent: agent.id, parent: previous.id, provider: .claude,
+            model: agent.model, prompt: "Undelivered message", conversationID: id))
+        failed.conversationID = id
+        failed.phase = .failed
+        try await f.runtime.persist(failed)
+        turns.append(failed)
+    }
 
-    let follow = RuntimeSubmission(agent: agent.id, parent: previous.id, provider: .claude, model: agent.model,
+    let follow = RuntimeSubmission(agent: agent.id, parent: turns.last?.id, provider: .claude, model: agent.model,
                                    prompt: "Follow up", conversationID: id)
     let accepted = try #require(try await f.runtime.execute(.submit(follow)).runs?.first)
     let completed = try await f.wait(accepted.id, for: .completed)
@@ -59,6 +67,7 @@ func personalModelSwitchPreservesHistoryAndResumesOnlyTheChosenClient(_ change: 
     #expect(prompt.contains("Original question") == !same)
     #expect(prompt.contains("Original answer") == !same)
     #expect(!prompt.contains("Private tool details"))
+    #expect(!prompt.contains("Undelivered message"))
     #expect(!prompt.contains("previous-session"))
     #expect(prompt.contains("Follow up"))
     if change == "switchBack" { #expect(!prompt.contains("Earlier message")) }

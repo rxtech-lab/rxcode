@@ -68,6 +68,44 @@ struct AgentMenuBarPresentationTests {
         #expect(app.totalUnreadAgentMessageCount == 1)
     }
 
+    @Test("Clicking the status item dismisses the compact or expanded panel exactly once")
+    func statusItemToggle() throws {
+        let workspaces = WorkspaceManager()
+        let controller = AgentMenuBarController()
+        controller.bind(to: workspaces)
+        defer { controller.close() }
+
+        let statusWindow = NSWindow(contentRect: NSRect(x: 400, y: 700, width: 34, height: 28),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let frame = statusWindow.frame
+        func mouseDown(at point: NSPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+
+        let click = try mouseDown(at: NSPoint(x: frame.midX, y: frame.midY))
+        #expect(click.window == nil)
+        for expanded in [false, true] {
+            controller.togglePopover()
+            #expect(controller.isPresented)
+            #expect(!controller.isExpanded)
+            controller.setExpanded(expanded, animated: false)
+
+            controller.dismissIfOutside(click, statusWindow: statusWindow)
+            #expect(controller.isPresented)
+            #expect(controller.isExpanded == expanded)
+            controller.togglePopover() // The status button's mouse-up action.
+            #expect(!controller.isPresented)
+            #expect(!controller.isExpanded)
+        }
+
+        controller.togglePopover()
+        let outside = try mouseDown(at: NSPoint(x: frame.maxX + 1, y: frame.midY))
+        controller.dismissIfOutside(outside, statusWindow: statusWindow)
+        #expect(!controller.isPresented)
+    }
+
     @Test("The agent panel stays anchored, reverses a collapse, and reopens minimized")
     func panelTransitions() async throws {
         let workspaces = WorkspaceManager()

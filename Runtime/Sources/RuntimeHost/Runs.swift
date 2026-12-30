@@ -141,7 +141,8 @@ extension Runtime {
         let previous = turns[...end].reversed().lazy.compactMap { self.runs[$0] }
             .prefix { $0.isPersonalAgentMessage && $0.submission.agent == run.submission.agent }
         guard let last = previous.first(where: { !$0.isVoiceCall }),
-              last.submission.provider != run.submission.provider else { return nil }
+              last.submission.provider != run.submission.provider
+                || last.canRetryPersonalLaunch(model: run.submission.model) else { return nil }
         let own = previous.first {
             $0.submission.provider == run.submission.provider && $0.account == run.account
                 && !$0.isVoiceCall && $0.session?.isEmpty == false

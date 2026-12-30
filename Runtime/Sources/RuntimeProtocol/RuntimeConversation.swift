@@ -110,6 +110,13 @@ extension RuntimeSubmission {
 }
 
 extension RuntimeRun {
+    /// A failed launch can leave an existing chat without a native session, especially
+    /// on the first turn after a client change. Keep the explicit host conversation.
+    public func canRetryPersonalLaunch(model: String?) -> Bool {
+        isPersonalAgentMessage && conversationID != nil && phase == .failed && !isVoiceCall
+            && session == nil && agentReadAt == nil && (submission.parent != nil || submission.model != model)
+    }
+
     /// Journal recovery and incremental history must agree on which turns belong together.
     public func follows(_ previous: Self) -> Bool {
         guard submission.parent == previous.id else { return false }

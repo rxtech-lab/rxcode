@@ -617,26 +617,34 @@ final class AgentMenuBarController: NSObject {
 
     // MARK: - Event Monitors (Outside Click + Scroll-to-Expand)
 
+    func dismissIfOutside(_ event: NSEvent, statusWindow: NSWindow?) {
+        guard isPresented, !isPresentingModal, let panel else { return }
+        let eventWindow = event.window
+        if eventWindow === panel { return }
+        // macOS can deliver the status item's mouse-down without its window.
+        // Let the button toggle once on mouse-up, even for those clicks.
+        if let statusWindow {
+            let point = eventWindow?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+            if eventWindow === statusWindow || statusWindow.frame.contains(point) { return }
+        }
+        // Keep menus/popovers spawned inside our panel open.
+        if let eventWindow, eventWindow.parent === panel || eventWindow.level.rawValue > panel.level.rawValue {
+            return
+        }
+        close()
+    }
+
     private func installEventMonitors() {
         removeEventMonitors()
 
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isPresented, !self.isPresentingModal else { return }
-                self.close()
-            }
+        let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        let handleMouseDown: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            self.dismissIfOutside(event, statusWindow: self.statusItem?.button?.window)
         }
-
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, self.isPresented, !self.isPresentingModal, let panel = self.panel else { return event }
-            let eventWindow = event.window
-            if eventWindow === panel { return event }
-            if let statusWindow = self.statusItem?.button?.window, eventWindow === statusWindow { return event }
-            // Keep menus/popovers spawned inside our panel open.
-            if let eventWindow, eventWindow.parent === panel || eventWindow.level.rawValue > panel.level.rawValue {
-                return event
-            }
-            self.close()
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown, handler: handleMouseDown)
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseDown) { event in
+            handleMouseDown(event)
             return event
         }
 

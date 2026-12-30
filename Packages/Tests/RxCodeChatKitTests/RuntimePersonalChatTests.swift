@@ -105,10 +105,12 @@ struct RuntimePersonalChatTests {
     }
 
     // The AppKit windows exercise the same application input system.
-    enum LastTurn: Sendable { case completed, active, failedWithSession, failedWithoutSession, changedModel, changedClient }
+    enum LastTurn: Sendable {
+        case completed, active, failedWithSession, failedWithoutSession, changedModel, changedClient, changedAfterFailure
+    }
 
     @Test(.serialized, arguments: [false, true], [LastTurn.completed, .active, .failedWithSession, .failedWithoutSession,
-                                                  .changedModel, .changedClient])
+                                                  .changedModel, .changedClient, .changedAfterFailure])
     func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, lastTurn: LastTurn) async throws {
         let active = lastTurn == .active
         let startsNew = lastTurn == .failedWithoutSession
@@ -130,8 +132,9 @@ struct RuntimePersonalChatTests {
         let cached = try #require(RuntimeDirectory(defaults: defaults).contacts.first)
         var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model, prompt: "Hi"))
         first.conversationID = first.id
-        first.phase = active ? .running : startsNew || lastTurn == .failedWithSession ? .failed : .completed
-        first.session = active || startsNew ? nil : "chat"
+        let missingSession = startsNew || lastTurn == .changedAfterFailure
+        first.phase = active ? .running : missingSession || lastTurn == .failedWithSession ? .failed : .completed
+        first.session = active || missingSession ? nil : "chat"
         if first.phase == .failed {
             first.failure = "Docker isn't running, or this Linux user can't use it."
         } else if !active {
@@ -207,7 +210,7 @@ struct RuntimePersonalChatTests {
         }
         try #require(conversationReady)
         var selected = agent
-        if lastTurn == .changedModel || lastTurn == .changedClient {
+        if lastTurn == .changedModel || lastTurn == .changedClient || lastTurn == .changedAfterFailure {
             selected.provider = lastTurn == .changedClient ? .claude : agent.provider
             selected.model = lastTurn == .changedClient ? "sonnet" : nil
             directory.updateAgents([selected], on: host, changedID: agent.id)

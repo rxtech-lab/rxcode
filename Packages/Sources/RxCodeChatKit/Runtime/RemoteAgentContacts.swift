@@ -163,21 +163,26 @@ public struct RemoteAgentConversation: View {
     @State private var editing = false
 
     private let header: ((RemoteAgentChatActions?) -> AnyView)?
+    private let page: ((AgentCapacity, RemoteAgentChatActions) -> AnyView)?
 
     public init(contact: RemoteAgentContact) {
         self.contact = contact
         self.header = nil
+        self.page = nil
     }
 
-    public init<Header: View>(contact: RemoteAgentContact,
-                              @ViewBuilder header: @escaping (RemoteAgentChatActions?) -> Header) {
+    /// The page replaces the chat below the header. The chat keeps its draft and stays up to date.
+    public init<Header: View, Page: View>(contact: RemoteAgentContact,
+                              @ViewBuilder header: @escaping (RemoteAgentChatActions?) -> Header,
+                              @ViewBuilder page: @escaping (AgentCapacity, RemoteAgentChatActions) -> Page) {
         self.contact = contact
         self.header = { AnyView(header($0)) }
+        self.page = { AnyView(page($0, $1)) }
     }
 
     public var body: some View {
         RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: nil,
-                    agentHeader: header, directoryContact: contact)
+                    agentHeader: header, agentPage: page, directoryContact: contact)
         .id(contact.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(macOS)

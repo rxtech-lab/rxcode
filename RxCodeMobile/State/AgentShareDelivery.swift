@@ -143,8 +143,16 @@ struct AgentShareDelivery: ViewModifier {
         guard phase == .active, Self.drainingAccounts.insert(account).inserted else { return }
         defer { Self.drainingAccounts.remove(account); status = nil }
         do {
-            let pending = try await Task.detached {
-                try AgentShareStore.shared().pending(account: ShareRecipient.key(account))
+            let pending = try await Task.detached { () throws -> [AgentShare] in
+                let store: AgentShareStore
+                do {
+                    store = try AgentShareStore.shared()
+                } catch ShareFailure.unavailable {
+                    // Without the App Group (e.g. unsigned builds) we cannot establish
+                    // that a share is queued. Retry discovery on the next activation.
+                    return []
+                }
+                return try store.pending(account: ShareRecipient.key(account))
             }.value
             for share in pending {
                 try Task.checkCancellation()

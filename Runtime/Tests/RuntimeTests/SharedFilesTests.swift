@@ -9,7 +9,20 @@ import Crypto
 @testable import RuntimeHost
 
 @Test func runtimeFileShareChecksPermissionsAndPublishesOnlyCompleteBatches() async throws {
-    let f = try Fixture()
+    let f = try Fixture(terminalAdapter: """
+        #!/bin/sh
+        set -eu
+        test "$#" -eq 2 && test "$1" = download-attachment || exit 1
+        ticket=$(cat)
+        case "$ticket" in
+            secret-ticket-0) file=photo ;;
+            secret-ticket-1|secret-ticket-2) file=text ;;
+            *) exit 1 ;;
+        esac
+        cd "$(dirname "$0")"
+        test "$(wc -c < "$file" | tr -d ' ')" = "$2"
+        cat "$file"
+        """)
     defer { f.cleanup() }
     let phone = RuntimeIdentity()
     _ = try await f.runtime.bootstrap(phone.id, setup: UUID())
@@ -51,9 +64,9 @@ import Crypto
     }
     #expect(!FileManager.default.fileExists(atPath: folder.path))
     _ = try await f.runtime.execute(.grant(phone.id, RuntimePermission.invited))
-    let run = try await f.runtime.receiveFiles(batch, device: phone.id) { file in
-        file.ticket == "secret-ticket-0" ? encryptedPhoto : encryptedText
-    }
+    try encryptedPhoto.write(to: f.root.appendingPathComponent("photo"))
+    try encryptedText.write(to: f.root.appendingPathComponent("text"))
+    let run = try #require(try await f.send(command, from: phone).runs?.first)
     let completed = try await f.wait(run.id, for: .completed)
     let prompt = try String(contentsOf: folder.deletingLastPathComponent().appendingPathComponent("message"), encoding: .utf8)
     #expect(prompt.contains("1-Image.png") && prompt.contains("2-Test_file.md") && prompt.contains("3-Test_file.md"))

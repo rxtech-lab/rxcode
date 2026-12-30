@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -11,9 +12,8 @@ struct AgentGraphMemoryView: View {
         var isRelationship: Bool { source != nil }
     }
 
-    let scope: MemoryDatabaseScope
-    let directory: URL
-    private let loadsFromStore: Bool
+    /// Nil in previews, which show a fixed graph.
+    private let source: AgentMemorySource?
 
     @State private var model: AgentGraphSceneModel
     @State private var query = ""
@@ -29,21 +29,15 @@ struct AgentGraphMemoryView: View {
     @State private var saving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let store = AgentGraphMemoryStore.shared
-
-    init(scope: MemoryDatabaseScope, directory: URL) {
-        self.scope = scope
-        self.directory = directory
-        self.loadsFromStore = true
+    init(source: AgentMemorySource) {
+        self.source = source
         self._model = State(initialValue: AgentGraphSceneModel())
         self._loading = State(initialValue: true)
     }
 
     #if DEBUG
     init(previewGraph: AgentMemoryGraph, mode: AgentGraphViewMode = .globe) {
-        self.scope = .profile(UUID())
-        self.directory = FileManager.default.temporaryDirectory
-        self.loadsFromStore = false
+        self.source = nil
         self._model = State(initialValue: AgentGraphSceneModel(previewGraph: previewGraph, mode: mode))
         self._loading = State(initialValue: false)
     }
@@ -61,10 +55,7 @@ struct AgentGraphMemoryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .disabled(saving || loading)
-        .task {
-            guard loadsFromStore else { return }
-            await reload()
-        }
+        .task(id: source?.id) { await reload() }
         .onChange(of: query) { _, next in
             model.applyFilter(query: next)
         }
@@ -167,12 +158,12 @@ struct AgentGraphMemoryView: View {
             .disabled(entities.isEmpty)
             .accessibilityIdentifier("agent-graph-add-relationship")
 
-            if loadsFromStore {
+            if source != nil {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task { await reload() }
                 }
                 .labelStyle(.iconOnly)
-                .help("Reload graph from disk")
+                .help("Reload Graph")
                 .accessibilityIdentifier("agent-graph-refresh")
             }
         }
@@ -379,24 +370,25 @@ struct AgentGraphMemoryView: View {
     }
 
     private func reload() async {
+        guard let source else { return }
         loading = true
         defer { loading = false }
         do {
-            let loaded = try await store.read(scope: scope, in: directory)
-            model.adopt(loaded)
+            model.adopt(try await source.graph())
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
     }
 
     private func save(_ change: AgentMemoryGraph.Change) {
+        guard let source else { return }
         editor = nil
         saving = true
         Task {
             defer { saving = false }
             do {
-                let updated = try await store.apply(change, scope: scope, in: directory)
-                model.adopt(updated)
+                model.adopt(try await source.graph(change))
                 if case .saveEntity(let entity) = change {
                     query = ""
                     model.inspected = .entity(entity.id)

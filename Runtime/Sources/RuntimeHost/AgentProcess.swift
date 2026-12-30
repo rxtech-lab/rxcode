@@ -20,7 +20,7 @@ final class AgentProcess {
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
     private(set) var container: Container?
-    /// The host asks for approval of these tools itself, with the command.
+    /// The host asks for approval of these tools itself, or they only reach the agent's own memory.
     private(set) var approvedTools: Set<String> = []
     private(set) var permissionMode = PermissionMode.default
     let executable: URL
@@ -46,12 +46,12 @@ final class AgentProcess {
         self.container = container
     }
 
-    func allowTerminals(_ provider: RuntimeProvider) {
-        approvedTools = Set(TerminalTool.allCases.map { "mcp__\(TerminalBridge.name)__\($0.rawValue)" })
-        // Codex otherwise stops waiting for the user after a minute.
+    func allow(_ bridge: ToolBridge, provider: RuntimeProvider, timeout: Int? = nil) {
+        approvedTools.formUnion(bridge.tools.map { "mcp__\(bridge.name)__\($0.name)" })
         guard provider == .codex else { return }
-        let server = "mcp_servers.\(TerminalBridge.name)"
-        arguments += ["\(server).tool_timeout_sec=660", "\(server).default_tools_approval_mode=\"approve\""]
+        let server = "mcp_servers.\(bridge.name)"
+        if let timeout { arguments.append("\(server).tool_timeout_sec=\(timeout)") }
+        arguments.append("\(server).default_tools_approval_mode=\"approve\"")
     }
 
     private func makeClient() -> any AgentClient {

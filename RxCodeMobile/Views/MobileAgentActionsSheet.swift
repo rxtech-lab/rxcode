@@ -277,7 +277,7 @@ struct MobileAgentActionsSheet: View, Equatable {
             }
         case .subagents: MobileAgentJobsView(agentID: agentID, assignments: true)
         case .activity: MobileAgentJobsView(agentID: agentID)
-        case .memory: MobileAgentMemoryView(agentID: agentID)
+        case .memory: MobilePairedAgentMemory(profile: menu.identity.profile)
         case .schedules: MobileAgentSchedulesView(agentID: agentID)
         case .events: MobileAgentEventsView(agentID: agentID).navigationTitle("Events")
         case .messages: MobileAgentMessagesView(agentID: agentID)

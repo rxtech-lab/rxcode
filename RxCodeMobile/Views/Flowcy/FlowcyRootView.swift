@@ -245,6 +245,7 @@ extension View {
     func mobileRuntimeAgentViews() -> some View {
         remoteAgentEditor { $0.mobileEditor }
             .remoteAgentAvatar { $0.mobileAvatar }
+            .agentMemoryPage { MobileAgentMemoryView(source: $0) }
             .remoteAgentCaller { RuntimeCallHost.shared.dial($0, on: .shared) }
             .runtimeProjectChat { session, workspaceID, runID, task in
                 MobileRuntimeHistoryChat(session: session, workspaceID: workspaceID, runID: runID, task: task)

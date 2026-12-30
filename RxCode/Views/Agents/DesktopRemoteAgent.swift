@@ -25,13 +25,14 @@ struct DesktopRemoteAgent: AgentInterface {
     }
     /// Runtime actions operate on the displayed conversation, including its
     /// current turn and any approvals. Only advertise actions the host supports.
-    private func withActions(_ actions: RemoteAgentChatActions?, show: @escaping (AgentCapacity) -> Void) -> Self {
+    private func withActions(_ actions: RemoteAgentChatActions?, showEmail: @escaping () -> Void) -> Self {
         guard let actions, contact.canChat else { return self }
         var agent = self
         agent.operations.register(.voiceChat, enabled: actions.canCall, perform: actions.call)
+        agent.operations.register(.chat) { actions.show(.chat) }
         agent.operations.register(.activity, perform: actions.history)
-        agent.operations.register(.apps) { show(.apps) }
-        agent.operations.register(.email) { show(.email) }
+        agent.operations.register(.apps) { actions.show(.apps) }
+        agent.operations.register(.email, perform: showEmail)
         if let subagents = actions.subagents { agent.operations.register(.subagents, perform: subagents) }
         if let memory = actions.memory { agent.operations.register(.memory, perform: memory) }
         if let schedules = actions.schedules { agent.operations.register(.schedules, perform: schedules) }
@@ -41,11 +42,12 @@ struct DesktopRemoteAgent: AgentInterface {
 
     @ViewBuilder
     func header(sidebarVisible: Binding<Bool>, actions: RemoteAgentChatActions?,
-                show: @escaping (AgentCapacity) -> Void = { _ in }) -> some View {
+                showEmail: @escaping () -> Void = {}) -> some View {
         let activity = actions?.activity ?? .idle
-        DesktopAgentHeader(agent: withActions(actions, show: show), sidebarVisible: sidebarVisible,
+        DesktopAgentHeader(agent: withActions(actions, showEmail: showEmail), sidebarVisible: sidebarVisible,
                            subtitle: contact.modelLine, pose: activity.avatarPose, tint: contact.tint,
-                           status: activity.avatarStatus, reconnecting: !contact.isConnected,
+                           status: activity.avatarStatus, selection: actions?.selection ?? .chat,
+                           reconnecting: !contact.isConnected,
                            additionalActions: actions.map { controls in
                                AnyView(Group {
                                    Button("New Conversation", systemImage: "square.and.pencil",
@@ -56,5 +58,15 @@ struct DesktopRemoteAgent: AgentInterface {
             if contact.isConnected { AgentActivityPill(activity: activity) }
         }
         ClaudeThemeDivider()
+    }
+
+    /// Pages below the header, as for an agent on this Mac.
+    @ViewBuilder
+    func page(_ feature: AgentCapacity, actions: RemoteAgentChatActions) -> some View {
+        if feature == .apps {
+            DesktopAgentApps(owner: contact.appOwner, runtime: contact)
+        } else {
+            NavigationStack { actions.destination(feature) }
+        }
     }
 }

@@ -9,20 +9,29 @@ import Synchronization
     import Darwin
 #endif
 
-/// Serves the terminal tools to one agent run over MCP. The agent's client
-/// starts a small adapter, also inside a container, that connects to this
-/// socket. The terminals themselves stay with the runtime.
-final class TerminalBridge: Sendable {
-    static let name = "rxcode-terminal"
-    static let instructions = """
+/// Serves some of the runtime's tools to one agent run over MCP. The agent's
+/// client starts a small adapter, also inside a container, that connects to
+/// this socket. The terminals and the memory themselves stay with the runtime.
+final class ToolBridge: Sendable {
+    struct Tool: Sendable {
+        let name: String
+        let description: String
+        let schema: Data
+        let readOnly: Bool
+    }
+
+    static let terminalName = "rxcode-terminal"
+    static let terminalInstructions = """
 
 
         Terminal: \(TerminalTool.guidance) Your terminals close when your turn ends, so wait for the user with \
         terminal_read and wait_for_user before you finish.
         """
 
-    typealias Call = @Sendable (TerminalTool, Data) async throws -> String
+    typealias Call = @Sendable (String, Data) async throws -> String
 
+    let name: String
+    let tools: [Tool]
     let socket: URL
     private let adapter: URL
     private let listener: Int32
@@ -33,23 +42,30 @@ final class TerminalBridge: Sendable {
 
     func resource(_ provider: RuntimeProvider) -> RuntimeResource {
         .init(
-            name: Self.name, kind: .mcp, provider: provider,
+            name: name, kind: .mcp, provider: provider,
             content: [adapter.path, "terminal", socket.path].joined(separator: "\n"))
     }
 
-    private static func file(_ run: UUID, under root: URL) -> URL {
+    static func terminalSocket(_ run: UUID, under root: URL) -> URL {
         // Unix limits the whole path to about a hundred bytes.
         root.appendingPathComponent("mcp/" + run.uuidString.prefix(8).lowercased())
     }
 
-    static func clean(_ run: UUID, under root: URL) {
-        unlink(file(run, under: root).path)
+    static func memorySocket(_ run: UUID, under root: URL) -> URL {
+        root.appendingPathComponent("mcp/" + run.uuidString.prefix(8).lowercased() + "m")
     }
 
-    init(run: UUID, root: URL, adapter: URL, call: @escaping Call) throws {
+    static func clean(_ run: UUID, under root: URL) {
+        unlink(terminalSocket(run, under: root).path)
+        unlink(memorySocket(run, under: root).path)
+    }
+
+    init(name: String, socket: URL, adapter: URL, tools: [Tool], call: @escaping Call) throws {
+        self.name = name
+        self.tools = tools
+        self.socket = socket
         self.adapter = adapter
         self.call = call
-        socket = Self.file(run, under: root)
         try FileManager.default.createDirectory(
             at: socket.deletingLastPathComponent(), withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
@@ -64,7 +80,7 @@ final class TerminalBridge: Sendable {
         let path = Array(socket.path.utf8)
         guard fd >= 0, path.count < MemoryLayout.size(ofValue: address.sun_path) else {
             if fd >= 0 { close(fd) }
-            throw RuntimeFailure("Terminals are unavailable")
+            throw RuntimeFailure("Agent tools are unavailable")
         }
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path) }
         unlink(socket.path)
@@ -75,7 +91,7 @@ final class TerminalBridge: Sendable {
         }
         guard bound == 0, chmod(socket.path, 0o600) == 0, listen(fd, 4) == 0 else {
             close(fd)
-            throw RuntimeFailure("Terminals are unavailable")
+            throw RuntimeFailure("Agent tools are unavailable")
         }
         listener = fd
         Thread.detachNewThread { [self] in accept() }
@@ -163,21 +179,21 @@ final class TerminalBridge: Sendable {
             reply["result"] = [
                 "protocolVersion": parameters["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [:] as [String: Any]],
-                "serverInfo": ["name": Self.name, "version": "1"],
+                "serverInfo": ["name": name, "version": "1"],
             ]
         case "ping": reply["result"] = [:] as [String: Any]
         case "tools/list":
             reply["result"] = [
-                "tools": TerminalTool.allCases.map { tool in
+                "tools": tools.map { tool in
                     [
-                        "name": tool.rawValue, "description": tool.summary,
+                        "name": tool.name, "description": tool.description,
                         "inputSchema": (try? JSONSerialization.jsonObject(with: tool.schema)) ?? [:],
-                        "annotations": ["readOnlyHint": tool == .read],
+                        "annotations": ["readOnlyHint": tool.readOnly],
                     ]
                 }
             ]
         case "tools/call":
-            guard let tool = (parameters["name"] as? String).flatMap(TerminalTool.init(rawValue:)),
+            guard let tool = parameters["name"] as? String, tools.contains(where: { $0.name == tool }),
                 let arguments = try? JSONSerialization.data(withJSONObject: parameters["arguments"] as? [String: Any] ?? [:])
             else {
                 reply["error"] = ["code": -32602, "message": "Unknown tool"]
@@ -187,7 +203,7 @@ final class TerminalBridge: Sendable {
             var failed = false
             do { text = try await call(tool, arguments) } catch {
                 failed = true
-                text = (error as? RuntimeFailure)?.message ?? "The terminal is unavailable."
+                text = (error as? RuntimeFailure)?.message ?? "This tool is unavailable."
             }
             reply["result"] = ["content": [["type": "text", "text": text]], "isError": failed]
         default: reply["error"] = ["code": -32601, "message": "Method not found"]
@@ -198,9 +214,9 @@ final class TerminalBridge: Sendable {
 
 extension Runtime {
     /// Personal chats have somebody to ask. Assignments and automations report to another agent or run unattended.
-    func terminalBridge(for run: RuntimeRun, resources: [RuntimeResource]) -> TerminalBridge? {
-        guard let terminalAdapter, run.isPersonalAgentMessage,
-            !resources.contains(where: { $0.kind == .mcp && $0.name == TerminalBridge.name })
+    func terminalBridge(for run: RuntimeRun, resources: [RuntimeResource]) -> ToolBridge? {
+        guard let serviceAdapter, run.isPersonalAgentMessage,
+            !resources.contains(where: { $0.kind == .mcp && $0.name == ToolBridge.terminalName })
         else { return nil }
         let id = run.id
         let conversation = (run.conversationID ?? id).uuidString
@@ -210,8 +226,14 @@ extension Runtime {
             case .codex, .claude: 600
             case .opencode, .acp: 50
             }
-        let bridge = try? TerminalBridge(run: id, root: root, adapter: terminalAdapter) { [self, terminals] tool, arguments in
-            try await terminals.call(
+        let tools = TerminalTool.allCases.map {
+            ToolBridge.Tool(name: $0.rawValue, description: $0.summary, schema: $0.schema, readOnly: $0 == .read)
+        }
+        let bridge = try? ToolBridge(
+            name: ToolBridge.terminalName, socket: ToolBridge.terminalSocket(id, under: root), adapter: serviceAdapter, tools: tools
+        ) { [self, terminals] name, arguments in
+            guard let tool = TerminalTool(rawValue: name) else { throw RuntimeFailure("Unknown tool") }
+            return try await terminals.call(
                 tool, arguments: arguments,
                 host: TerminalToolHost(
                     conversation: conversation,
@@ -258,11 +280,11 @@ extension Runtime {
                 executable: "/bin/sh", arguments: ["-c", shell, "sh", command ?? ""],
                 environment: process.environment, directory: folder)
         }
-        guard let terminalAdapter else { throw RuntimeFailure("Terminals are unavailable") }
+        guard let serviceAdapter else { throw RuntimeFailure("Terminals are unavailable") }
         let mark = "/tmp/.rxcode-terminal-" + UUID().uuidString
         let engine = container.engine
         let name = container.name
-        let adapter = terminalAdapter.path
+        let adapter = serviceAdapter.path
         return TerminalLaunch(
             executable: engine.docker.path,
             arguments: [
@@ -310,6 +332,11 @@ extension Container {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
+        defer {
+            try? output.fileHandleForReading.close()
+            if process.isRunning { process.terminate() }
+            Runtime.release(process)
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             try? request.fileHandleForWriting.write(contentsOf: input)
             try? request.fileHandleForWriting.close()
@@ -321,7 +348,6 @@ extension Container {
         {
             data.append(part)
         }
-        if process.isRunning { process.terminate() }
         return data.count <= HTTPExchange.responseLimit ? data : nil
     }
 }

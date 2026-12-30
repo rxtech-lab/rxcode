@@ -190,40 +190,9 @@ extension AppState {
     // MARK: Memory
 
     private func handleAgentMemoryTool(agent: AgentProfile, arguments: JSONValue) throws -> JSONValue {
-        let action = arguments["action"]?.stringValue ?? "list"
-        let kind = arguments["kind"]?.stringValue.flatMap(AgentMemoryNote.Kind.init(rawValue:))
-        switch action {
-        case "list":
-            return jsonTextResult(.array(agentMemory(agent.id).map(memoryJSON)))
-        case "add":
-            let note = try addAgentMemory(
-                agentId: agent.id, content: arguments["content"]?.stringValue ?? "",
-                kind: kind ?? .note, source: .agent
-            )
-            return jsonTextResult(.object(["saved": memoryJSON(note)]))
-        case "update":
-            let id = try uuidArgument(arguments["id"], name: "id")
-            guard agentMemoryNotes.first(where: { $0.id == id })?.agentId == agent.id else { throw AgentHubError.unknownMemory }
-            let note = try updateAgentMemory(id: id, content: arguments["content"]?.stringValue ?? "", kind: kind)
-            return jsonTextResult(.object(["updated": memoryJSON(note)]))
-        case "delete":
-            let id = try uuidArgument(arguments["id"], name: "id")
-            guard agentMemoryNotes.first(where: { $0.id == id })?.agentId == agent.id else { throw AgentHubError.unknownMemory }
-            deleteAgentMemory(id: id)
-            return textResult("Deleted memory note \(id.uuidString).")
-        default:
-            throw IDEToolError.invalidArguments("action must be list, add, update or delete.")
-        }
-    }
-
-    private func memoryJSON(_ note: AgentMemoryNote) -> JSONValue {
-        .object([
-            "id": .string(note.id.uuidString),
-            "kind": .string(note.kind.rawValue),
-            "content": .string(note.content),
-            "source": .string(note.source.rawValue),
-            "updated_at": .string(ISO8601DateFormatter().string(from: note.updatedAt)),
-        ])
+        let (result, updated) = try AgentMemoryTools.callNotes(arguments, agent: agent.id, notes: agentMemory(agent.id))
+        if let updated { try changeAgentMemory(agent.id) { $0 = updated } }
+        return textResult(result)
     }
 
     // MARK: Jobs

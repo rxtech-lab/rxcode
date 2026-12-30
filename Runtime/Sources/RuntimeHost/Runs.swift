@@ -91,6 +91,7 @@ extension Runtime {
             }
         }
         var instructions = profile?.prompt ?? ""
+        if let profile { instructions += try memoryInstructions(profile.id) }
         if let owner = submission.delegatedBy {
             guard let delegator = state.agents[owner], let profile, profile.id != owner,
                 submission.taskID == nil, !automated,
@@ -180,6 +181,12 @@ extension Runtime {
             available.append(bridge.resource(provider))
             programs += bridge.mounts
         }
+        let memoryTools = memoryBridge(for: run, resources: available)
+        if let memoryTools {
+            available.append(memoryTools.resource(provider))
+            // Docker refuses the same mount twice.
+            programs += memoryTools.mounts.filter { !programs.contains($0) }
+        }
         let skills: String
         do {
             skills = try skillInstructions(resources, for: run.id, mounts: &programs)
@@ -191,7 +198,8 @@ extension Runtime {
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: instructions + skills + run.browserInstructions + run.appInstructions
-                + (bridge == nil ? "" : TerminalBridge.instructions)
+                + (bridge == nil ? "" : ToolBridge.terminalInstructions)
+                + (memoryTools == nil ? "" : ToolBridge.memoryInstructions)
                 + (context == nil ? recentCall(before: run) : ""),
             resume: resume ?? context?.session)
         process.priorMessages = context?.messages ?? ""
@@ -204,7 +212,9 @@ extension Runtime {
                 process.authenticationMethod = settings(provider).methods[account?.uuidString ?? "default"]
             }
             try process.apply(available, provider: provider)
-            if bridge != nil { process.allowTerminals(provider) }
+            // Codex otherwise stops waiting for the user after a minute.
+            if let bridge { process.allow(bridge, provider: provider, timeout: 660) }
+            if let memoryTools { process.allow(memoryTools, provider: provider) }
             if isolation.enabled {
                 Task { await launch(process, run.id, device: device, directory: directory, programs: programs) }
             } else {
@@ -364,6 +374,7 @@ extension Runtime {
     func finish(_ id: UUID, phase: RuntimeRun.Phase, failure: String? = nil) throws {
         processes.removeValue(forKey: id)?.stop()
         closeTerminals(of: id)
+        memoryBridges.removeValue(forKey: id)?.stop()
         Self.cleanSkills(for: id, under: root)
         decisions.removeValue(forKey: id)?.resume(returning: false)
         guard var run = runs[id], run.phase.active else { return }

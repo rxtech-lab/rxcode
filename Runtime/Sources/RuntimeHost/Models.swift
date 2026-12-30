@@ -128,8 +128,10 @@ struct ModelProbe: Sendable {
         defer {
             container?.remove()
             try? input.fileHandleForWriting.close()
+            try? output.fileHandleForReading.close()
             let pid = process.processIdentifier
             if process.isRunning, pid > 1 { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
+            Runtime.release(process)
         }
         var connection = ModelConnection(
             input: input.fileHandleForWriting, output: output.fileHandleForReading, deadline: deadline)

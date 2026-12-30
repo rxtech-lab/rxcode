@@ -16,7 +16,7 @@ struct AgentHubView: View {
     @State private var page: AgentHubPage = .team
     @State private var draft: AgentProfile?
     @State private var editingRemote: RemoteAgentContact?
-    @State private var remotePage: AgentCapacity?
+    @State private var showsRemoteEmail = false
     @State private var deleting: AgentProfile?
     @State private var archiving: CloudAgentContact?
     @State private var deletingGroup: CloudConversation?
@@ -238,19 +238,17 @@ struct AgentHubView: View {
         case .remoteAgent(let id):
             if let agent = remoteAgents.first(where: { $0.contact.id == id }) {
                 RemoteAgentConversation(contact: agent.contact) { actions in
-                    agent.header(sidebarVisible: $showsSidebar, actions: actions) { remotePage = $0 }
+                    agent.header(sidebarVisible: $showsSidebar, actions: actions) { showsRemoteEmail = true }
+                } page: { page, actions in
+                    agent.page(page, actions: actions)
                 }
-                .sheet(item: $remotePage) { page in
+                .sheet(isPresented: $showsRemoteEmail) {
                     NavigationStack {
-                        Group {
-                            if page == .apps {
-                                DesktopAgentApps(owner: agent.contact.appOwner, runtime: agent.contact)
-                            } else if page == .email {
-                                LocalAgentMailboxView(id: agent.contact.mailboxID, name: agent.name, api: cloudAPI)
-                                    .id(cloudAccountID)
+                        LocalAgentMailboxView(id: agent.contact.mailboxID, name: agent.name, api: cloudAPI)
+                            .id(cloudAccountID)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { showsRemoteEmail = false } }
                             }
-                        }
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { remotePage = nil } } }
                     }
                     .frame(minWidth: 540, idealWidth: 620, minHeight: 480, idealHeight: 640, maxHeight: .infinity)
                 }
@@ -607,5 +605,6 @@ extension View {
             .remoteAgentEditor { contact in
                 AgentProfileEditor(profile: contact.profile, runtime: AgentRuntimeSelection(editing: contact))
             }
+            .agentMemoryPage { DesktopAgentMemoryView(source: $0) }
     }
 }

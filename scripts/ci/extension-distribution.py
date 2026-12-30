@@ -12,6 +12,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -69,11 +70,20 @@ def check_https(url):
 
 
 def fetch(url, limit=1024 * 1024):
-    with urlopen(check_https(url), timeout=30) as response:
-        check_https(response.geturl())
-        data = response.read(limit + 1)
-        require(len(data) <= limit, "Download exceeds the size limit")
-        return data, response.headers
+    # Only retry idempotent reads. A failed signature or bad payload must still stop the build.
+    for attempt in range(3):
+        try:
+            with urlopen(check_https(url), timeout=30) as response:
+                check_https(response.geturl())
+                data = response.read(limit + 1)
+                require(len(data) <= limit, "Download exceeds the size limit")
+                return data, response.headers
+        except HTTPError as error:
+            error.close()
+            if error.code not in (502, 503, 504) or attempt == 2:
+                raise
+            print(f"HTTP {error.code} fetching {urlparse(url).path}. Retrying.", flush=True)
+            time.sleep(2 ** attempt)
 
 
 def release_id(provider):

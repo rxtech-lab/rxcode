@@ -1,15 +1,15 @@
+import RxCodeChatKit
 import RxCodeCore
-import RxCodeSync
 import SwiftUI
 
 /// Interactive 3D globe & 2D plane Graph DB memory view for iPhone and iPad.
 struct MobileAgentGraphMemoryView: View {
-    @EnvironmentObject private var state: MobileAppState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let agentID: UUID
-    @Binding var project: UUID?
+    let source: AgentMemorySource
+    let scopes: [AgentMemorySource.Scope]
+    @Binding var scope: UUID
 
     @State private var model = MobileAgentGraphSceneModel()
     @State private var canvasSize: CGSize = .zero
@@ -24,21 +24,6 @@ struct MobileAgentGraphMemoryView: View {
     @State private var loading = true
     @State private var saving = false
 
-    private var projectID: UUID { project ?? agentID }
-
-    private var scopeOptions: [AgentResultPayload.MemoryScopeOption] {
-        var options = [AgentResultPayload.MemoryScopeOption(id: agentID, name: String(localized: "Agent Memory"))]
-        options += state.projects
-            .filter { $0.id != agentID }
-            .map { AgentResultPayload.MemoryScopeOption(id: $0.id, name: $0.name) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return options
-    }
-
-    private var activeScopeName: String {
-        scopeOptions.first(where: { $0.id == projectID })?.name ?? String(localized: "Agent Memory")
-    }
-
     private var entities: [AgentMemoryGraph.Entity] {
         model.graph.entities.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -48,98 +33,84 @@ struct MobileAgentGraphMemoryView: View {
     }
 
     var body: some View {
-        Group {
-            if !state.isPaired {
-                ContentUnavailableView(
-                    "Connect to Mac",
-                    systemImage: "laptopcomputer.slash",
-                    description: Text("Pair with RxCode on your Mac to view and edit Graph DB memory.")
-                )
+        VStack(spacing: 0) {
+            controlBar
+            Divider()
+            canvasStage
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .disabled(saving)
+        .task(id: scope) { await reload() }
+        .onChange(of: model.inspected) { _, inspected in
+            if inspected == nil {
+                popoverTask?.cancel()
+                popover = nil
+                showsCompactInspector = false
+            }
+        }
+        .sheet(isPresented: $showsCompactInspector, onDismiss: {
+            model.inspected = nil
+        }) {
+            compactInspectorSheet
+        }
+        .sheet(item: $editor) { item in
+            MobileAgentGraphEditorSheet(editor: item, entities: entities) { saved in
+                if let source = saved.source, let target = saved.target {
+                    save(.saveRelationship(.init(id: saved.id, source: source, target: target, label: saved.label)))
+                } else {
+                    save(.saveEntity(.init(id: saved.id, name: saved.label)))
+                }
+            }
+        }
+        .sheet(isPresented: $showsElements) {
+            MobileAgentGraphElementsSheet(
+                model: model,
+                onOpen: { element in
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        open(element, size: canvasSize)
+                    }
+                },
+                onFilter: { query in
+                    model.applyFilter(query: query)
+                },
+                onEdit: { element in
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        presentEditor(for: element)
+                    }
+                },
+                onDelete: { element in
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        requestDelete(for: element)
+                    }
+                }
+            )
+        }
+        .confirmationDialog(
+            "Delete from Graph Memory?",
+            isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+            presenting: deletion
+        ) { change in
+            Button("Delete", role: .destructive) { save(change) }
+        } message: { change in
+            if case .deleteEntity = change {
+                Text("The entity and its connected relationships will be deleted.")
             } else {
-                VStack(spacing: 0) {
-                    controlBar
-                    Divider()
-                    canvasStage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .disabled(saving)
-                .task(id: "\(state.isPaired)-\(projectID.uuidString)") {
-                    guard state.isPaired else { return }
-                    await reload()
-                }
-                .onChange(of: model.inspected) { _, inspected in
-                    if inspected == nil {
-                        popoverTask?.cancel()
-                        popover = nil
-                        showsCompactInspector = false
-                    }
-                }
-                .sheet(isPresented: $showsCompactInspector, onDismiss: {
-                    model.inspected = nil
-                }) {
-                    compactInspectorSheet
-                }
-                .sheet(item: $editor) { item in
-                    MobileAgentGraphEditorSheet(editor: item, entities: entities) { saved in
-                        if let source = saved.source, let target = saved.target {
-                            save(.saveRelationship(.init(id: saved.id, source: source, target: target, label: saved.label)))
-                        } else {
-                            save(.saveEntity(.init(id: saved.id, name: saved.label)))
-                        }
-                    }
-                }
-                .sheet(isPresented: $showsElements) {
-                    MobileAgentGraphElementsSheet(
-                        model: model,
-                        onOpen: { element in
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(250))
-                                open(element, size: canvasSize)
-                            }
-                        },
-                        onFilter: { query in
-                            model.applyFilter(query: query)
-                        },
-                        onEdit: { element in
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(250))
-                                presentEditor(for: element)
-                            }
-                        },
-                        onDelete: { element in
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(250))
-                                requestDelete(for: element)
-                            }
-                        }
-                    )
-                }
-                .confirmationDialog(
-                    "Delete from Graph Memory?",
-                    isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
-                    presenting: deletion
-                ) { change in
-                    Button("Delete", role: .destructive) { save(change) }
-                } message: { change in
-                    if case .deleteEntity = change {
-                        Text("The entity and its connected relationships will be deleted.")
-                    } else {
-                        Text("This relationship will be removed from the graph.")
-                    }
-                }
-                .alert("Graph Memory", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                    Button("OK", role: .cancel) { error = nil }
-                } message: {
-                    Text(error ?? "")
-                }
-                .overlay {
-                    if saving || (loading && entities.isEmpty) {
-                        ProgressView(saving ? "Saving Graph…" : "Loading Graph…")
-                            .padding(16)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }
+                Text("This relationship will be removed from the graph.")
+            }
+        }
+        .alert("Graph Memory", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
+        .overlay {
+            if saving || (loading && entities.isEmpty) {
+                ProgressView(saving ? "Saving Graph…" : "Loading Graph…")
+                    .padding(16)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -148,37 +119,7 @@ struct MobileAgentGraphMemoryView: View {
 
     private var controlBar: some View {
         HStack(spacing: 8) {
-            if scopeOptions.count > 1 {
-                MobileActionMenu {
-                    ForEach(scopeOptions) { option in
-                        Button {
-                            MobileHaptics.buttonTap()
-                            project = option.id == agentID ? nil : option.id
-                        } label: {
-                            if option.id == projectID {
-                                Label(option.name, systemImage: "checkmark")
-                            } else {
-                                Text(option.name)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "folder")
-                        Text(activeScopeName)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption2)
-                    }
-                    .font(.subheadline.weight(.medium))
-                }
-                .stableMenu(for: agentID, projectID, scopeOptions)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            } else {
-                Text(activeScopeName)
-                    .font(.subheadline.weight(.semibold))
-            }
+            AgentMemoryScopePicker(scopes: scopes, scope: $scope)
 
             Spacer(minLength: 0)
 
@@ -211,7 +152,7 @@ struct MobileAgentGraphMemoryView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .stableMenu(for: projectID, selectedEntityID, entities.isEmpty)
+            .stableMenu(for: scope, selectedEntityID, entities.isEmpty)
             .accessibilityLabel("Add")
             .accessibilityIdentifier("mobile-graph-add")
 
@@ -529,7 +470,7 @@ struct MobileAgentGraphMemoryView: View {
             } label: {
                 Label("Actions", systemImage: "ellipsis.circle")
             }
-            .stableMenu(for: projectID, element)
+            .stableMenu(for: scope, element)
         }
     }
 
@@ -572,11 +513,9 @@ struct MobileAgentGraphMemoryView: View {
         loading = true
         defer { loading = false }
         do {
-            let response = try await state.performAgentRequest(
-                AgentRequestPayload(operation: .memoryReadGraph, agentID: agentID, memoryProjectID: projectID)
-            )
-            model.adopt(response.memoryGraph ?? AgentMemoryGraph())
+            model.adopt(try await source.graph(scope: scope))
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
             MobileHaptics.connectionError()
         }
@@ -588,15 +527,7 @@ struct MobileAgentGraphMemoryView: View {
         Task {
             defer { saving = false }
             do {
-                let response = try await state.performAgentRequest(
-                    AgentRequestPayload(
-                        operation: .memoryApplyGraph,
-                        agentID: agentID,
-                        memoryProjectID: projectID,
-                        graphChange: change
-                    )
-                )
-                model.adopt(response.memoryGraph ?? AgentMemoryGraph())
+                model.adopt(try await source.graph(change, scope: scope))
                 MobileHaptics.connected()
             } catch {
                 self.error = error.localizedDescription

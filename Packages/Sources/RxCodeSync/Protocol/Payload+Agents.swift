@@ -418,16 +418,6 @@ public struct AgentResultPayload: Codable, Sendable {
         }
     }
 
-    public struct MemoryCatalog: Codable, Sendable {
-        public let activeStore: String
-        public let collections: [MemoryCollectionSummary]
-
-        public init(activeStore: String, collections: [MemoryCollectionSummary]) {
-            self.activeStore = activeStore
-            self.collections = collections
-        }
-    }
-
     public let clientRequestID: UUID
     public var groups: [ProjectGroup]?
     public var members: [GroupMember]?
@@ -443,7 +433,7 @@ public struct AgentResultPayload: Codable, Sendable {
     public var registration: AgentAttachmentTransfer.Registration?
     public var downloadURL: URL?
     public var memoryScopes: [MemoryScopeOption]?
-    public var memoryCatalog: MemoryCatalog?
+    public var memoryCatalog: AgentMemoryCatalog?
     public var memoryPage: MemoryDatabasePage?
     public var memoryGraph: AgentMemoryGraph?
     public var avatarImageModels: [String: String]?

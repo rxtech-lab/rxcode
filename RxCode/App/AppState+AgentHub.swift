@@ -430,38 +430,31 @@ extension AppState {
         agentMemoryNotes.filter { $0.agentId == agentId }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    @discardableResult
-    func addAgentMemory(
-        agentId: UUID,
-        content: String,
-        kind: AgentMemoryNote.Kind,
-        source: AgentMemoryNote.Source
-    ) throws -> AgentMemoryNote {
+    /// Changes one agent's notes with the same rules as on a runtime.
+    func changeAgentMemory<Result>(_ agentId: UUID, _ change: (inout [AgentMemoryNote]) throws -> Result) throws -> Result {
         guard agentProfile(id: agentId) != nil else { throw AgentHubError.unknownAgent }
-        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw AgentHubError.emptyMemory }
-        let note = AgentMemoryNote(agentId: agentId, content: text, kind: kind, source: source)
-        agentMemoryNotes.insert(note, at: 0)
-        agentMemoryNotes = AgentMemoryNote.pruned(agentMemoryNotes)
+        var notes = agentMemory(agentId)
+        let result = try change(&notes)
+        agentMemoryNotes = notes + agentMemoryNotes.filter { $0.agentId != agentId }
         persistAgentHub()
-        return note
+        return result
     }
 
-    @discardableResult
-    func updateAgentMemory(id: UUID, content: String, kind: AgentMemoryNote.Kind?) throws -> AgentMemoryNote {
-        guard let index = agentMemoryNotes.firstIndex(where: { $0.id == id }) else { throw AgentHubError.unknownMemory }
-        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw AgentHubError.emptyMemory }
-        agentMemoryNotes[index].content = String(text.prefix(AgentMemoryNote.contentLimit))
-        if let kind { agentMemoryNotes[index].kind = kind }
-        agentMemoryNotes[index].updatedAt = .now
-        persistAgentHub()
-        return agentMemoryNotes[index]
-    }
-
-    func deleteAgentMemory(id: UUID) {
-        agentMemoryNotes.removeAll { $0.id == id }
-        persistAgentHub()
+    /// Answers this Mac's memory views and those on a paired phone.
+    func answerAgentMemory(_ request: AgentMemoryRequest, agent: UUID, scope project: UUID? = nil) async throws -> AgentMemoryReply {
+        guard agentProfile(id: agent) != nil else { throw AgentHubError.unknownAgent }
+        switch request {
+        case .notes: break
+        case .addNote, .updateNote, .deleteNote:
+            try changeAgentMemory(agent) { try $0.apply(request, agent: agent) }
+        case .collections, .documents, .graph, .changeGraph:
+            let scope = MemoryDatabaseScope.profile(agent, project: project)
+            let database = agentMemoryDatabase
+            // Only the catalog names the database that is in use.
+            let store = if case .collections = request { try await database.status(scope).active.title } else { "" }
+            return try await request.database(database, store: store, graph: .shared, scope: scope, directory: activeWorkspace.storageURL)
+        }
+        return AgentMemoryReply(notes: agentMemory(agent))
     }
 
     // MARK: Remote access
@@ -614,7 +607,6 @@ extension AppState {
 
 enum AgentHubError: LocalizedError {
     case unknownAgent
-    case unknownMemory
     case unknownJob
     case unknownSchedule
     case unknownProject
@@ -624,7 +616,6 @@ enum AgentHubError: LocalizedError {
     case workerThreadArchived
     case workerProjectRemoved
     case emptyMessage
-    case emptyMemory
     case contactSelf
     case collaborationTooDeep
     case sendFailed(String)
@@ -632,7 +623,6 @@ enum AgentHubError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unknownAgent: String(localized: "This agent no longer exists.")
-        case .unknownMemory: String(localized: "This memory note no longer exists.")
         case .unknownJob: String(localized: "This job no longer exists.")
         case .unknownSchedule: String(localized: "This schedule no longer exists.")
         case .unknownProject: String(localized: "This project no longer exists.")
@@ -642,7 +632,6 @@ enum AgentHubError: LocalizedError {
         case .workerThreadArchived: String(localized: "The helper’s thread was archived.")
         case .workerProjectRemoved: String(localized: "The helper’s project was removed from RxCode.")
         case .emptyMessage: String(localized: "Write a message first.")
-        case .emptyMemory: String(localized: "A memory note can't be empty.")
         case .contactSelf: String(localized: "An agent can't send a request to itself.")
         case .collaborationTooDeep:
             String(localized: "This request is already \(AgentJob.maxCollaborationHops) hops deep between agents. Answer it yourself instead of passing it on.")

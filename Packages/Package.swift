@@ -43,6 +43,7 @@ let package = Package(
                 "CExternalDataReader",
                 "RxCodeExtensionDistribution",
                 "RxCodeExtensionSDK",
+                .product(name: "AgentMemory", package: "Runtime"),
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
                 .product(name: "libwebp", package: "libwebp-Xcode"),
             ],

@@ -35,7 +35,8 @@ struct AgentDetailView: View {
                     }
                 case .subagents: AgentSubagentsView(agent: agent, openThread: openThread)
                 case .activity: AgentActivityView(agent: agent, openThread: openThread)
-                case .memory: AgentMemoryView(agent: agent)
+                case .memory:
+                    DesktopAgentMemoryView(source: .init(agent: agent, state: state)) { AgentMemorySettingsLink() }
                 case .apps: DesktopAgentApps(owner: agent.id.uuidString)
                 case .schedules: ScheduledTasksView(agentID: agent.id)
                 }
@@ -534,65 +535,6 @@ struct AgentJobDetailSheet: View {
         }
         .frame(minWidth: 520, idealWidth: 560, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
         .overlay { if cancelling { PetActionStatusOverlay(message: String(localized: "Cancelling job…")).allowsHitTesting(false) } }
-    }
-}
-
-// MARK: - Memory
-
-struct AgentDefaultMemoryView: View {
-    @Environment(AppState.self) private var state
-    let agent: AgentProfile
-    @State private var deleting: AgentMemoryNote?
-
-    var body: some View {
-        let notes = state.agentMemory(agent.id)
-        Group {
-            if notes.isEmpty {
-                ContentUnavailableView(
-                    "No Memory Yet",
-                    systemImage: "brain",
-                    description: Text("\(agent.displayName) saves preferences, facts and decisions here as you talk.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(notes) { note in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Label(note.kind.displayName, systemImage: note.kind.systemImage)
-                                        .font(.system(size: ClaudeTheme.size(11), weight: .semibold))
-                                        .foregroundStyle(Color(hex: agent.colorHex))
-                                    Spacer()
-                                    Text(note.updatedAt.formatted(.relative(presentation: .named)))
-                                        .font(.system(size: ClaudeTheme.size(11)))
-                                        .foregroundStyle(ClaudeTheme.textTertiary)
-                                }
-                                MarkdownContentView(text: note.content, style: .rxCodeCompact)
-                            }
-                            .padding(12)
-                            .background(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium).fill(ClaudeTheme.surfacePrimary))
-                            .overlay(RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusMedium).strokeBorder(ClaudeTheme.borderSubtle))
-                            .contextMenu {
-                                Button("Delete Note…", role: .destructive) { deleting = note }
-                            }
-                        }
-                    }
-                    .padding(20)
-                    .frame(maxWidth: 760, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .confirmationDialog(
-            "Delete this memory note?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            presenting: deleting
-        ) { note in
-            Button("Delete Note", role: .destructive) { state.deleteAgentMemory(id: note.id) }
-        } message: { _ in
-            Text("\(agent.displayName) will no longer remember it.")
-        }
     }
 }
 

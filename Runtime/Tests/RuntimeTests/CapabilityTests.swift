@@ -10,6 +10,7 @@ import Testing
     _ = try await fixture.runtime.bootstrap(phone.id, setup: UUID())
     let admin = try #require(try await fixture.send(.status, from: phone).status)
     #expect(admin.capabilities != nil)
+    #expect(!admin.supports(.agentSharedFiles))
     #expect(admin.allows(.agentAvatars))
     #expect(admin.allows(.agentAutomation))
     #expect(admin.allows(.agentMemory) && admin.allows(.subagents))
@@ -48,6 +49,7 @@ import Testing
     #expect(!legacy.supports(.agentFollowUps))
     #expect(!legacy.supports(.agentModelSwitching))
     #expect(!legacy.supports(.agentMemory) && !legacy.supports(.subagents))
+    #expect(!legacy.supports(.agentMemoryDatabase))
     #expect(!legacy.supports(.taskBoards) && !legacy.supports(.modifyTaskBoards))
     status.agentAutomation = true
     #expect(try roundTrip().allows(.deleteAgents))

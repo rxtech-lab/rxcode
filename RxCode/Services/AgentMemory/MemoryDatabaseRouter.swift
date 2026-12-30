@@ -36,7 +36,7 @@ nonisolated struct MemoryRouteStatus: Sendable {
     let job: MemoryMigrationJob?
 }
 
-actor MemoryDatabaseRouter {
+actor MemoryDatabaseRouter: AgentMemoryDocuments {
     private struct Route: Codable {
         var active = MemoryDatabase.sqlite
         var generations: [MemoryDatabase: UUID] = [:]

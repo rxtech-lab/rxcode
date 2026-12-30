@@ -4,7 +4,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case agentSharedFiles, fileRanges, agentInvites, voiceCalls
     case conversationHistory, agentFollowUps, agentModelSwitching, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
     case resourceRevisions, skillBundles
-    case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, subagents
+    case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, agentMemoryDatabase, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
     case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
 
@@ -19,7 +19,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         case .modelRefresh: [.status, .execute]
         case .permissionModes: [.execute]
         case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
-        case .agentMemory: [.projects, .agents]
+        case .agentMemory, .agentMemoryDatabase: [.projects, .agents]
         case .agentAutomation, .subagents: [.projects, .agents, .execute]
         case .approvals: [.approve]
         case .previews: [.previews]
@@ -40,7 +40,7 @@ extension RuntimeStatus {
         case .isolation: return isolation != nil
         case .invites: return invites == true
         case .agentInvites: return false
-        case .toolDetails, .conversationHistory, .agentMemory, .agentAvatars, .agentArtwork, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
+        case .toolDetails, .conversationHistory, .agentMemory, .agentMemoryDatabase, .agentAvatars, .agentArtwork, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
         default: return true
         }
     }

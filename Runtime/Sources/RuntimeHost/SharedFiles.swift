@@ -1,33 +1,38 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import RuntimeProtocol
 
 extension Runtime {
-    /// Resolve tickets at the trusted service. A paired device cannot supply
-    /// an arbitrary URL for the host to fetch or a path outside the agent.
-    private static func download(_ file: RuntimeFileShare.File) async throws -> Data {
-        struct Download: Decodable { let url: URL }
-        var request = URLRequest(url: URL(string: "https://www.flowcy.dev/api/v1/rxcode/agent-attachments")!,
-                                 cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue(file.ticket, forHTTPHeaderField: "X-Transfer-Ticket")
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let url = try? JSONDecoder().decode(Download.self, from: data).url,
-              url.scheme == "https", url.host != nil else { throw RuntimeFailure("Shared file unavailable.") }
-        let (local, storage) = try await session.download(from: url)
-        defer { try? FileManager.default.removeItem(at: local) }
-        guard (storage as? HTTPURLResponse)?.statusCode == 200,
-              try local.resourceValues(forKeys: [.fileSizeKey]).fileSize == file.size + 28
-        else { throw RuntimeFailure("Incomplete shared file.") }
-        return try Data(contentsOf: local)
+    /// Keep HTTPS in the packaged Go adapter so the standalone Swift worker
+    /// can start without libcurl. Only the ticket crosses stdin, never the key.
+    @concurrent private static func download(_ file: RuntimeFileShare.File, using adapter: URL) async throws -> Data {
+        let process = Process()
+        let input = Pipe(), output = Pipe()
+        process.executableURL = adapter
+        process.arguments = ["download-attachment", String(file.size + 28)]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        defer {
+            try? input.fileHandleForWriting.close()
+            try? output.fileHandleForReading.close()
+        }
+        try input.fileHandleForWriting.write(contentsOf: Data(file.ticket.utf8))
+        try input.fileHandleForWriting.close()
+        let bytes = try output.fileHandleForReading.readToEnd()
+        guard wait(for: process), let bytes, bytes.count == file.size + 28 else {
+            throw RuntimeFailure("Incomplete shared file.")
+        }
+        return bytes
+    }
+
+    func receiveFiles(_ share: RuntimeFileShare, device: String?) async throws -> RuntimeRun {
+        guard let serviceAdapter else { throw RuntimeFailure("Shared file downloads are unavailable.") }
+        return try await receiveFiles(share, device: device) { try await Self.download($0, using: serviceAdapter) }
     }
 
     func receiveFiles(_ share: RuntimeFileShare, device: String?,
-                      download: @Sendable (RuntimeFileShare.File) async throws -> Data = Runtime.download) async throws -> RuntimeRun {
+                      download: @Sendable (RuntimeFileShare.File) async throws -> Data) async throws -> RuntimeRun {
         let submission = try share.submission()
         func check() throws {
             try Task.checkCancellation()

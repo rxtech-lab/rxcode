@@ -1,24 +1,27 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
-import RxCodeCore
 
-nonisolated struct MemoryStoredReceipt: Codable, Equatable, Sendable {
-    let fingerprint: String
-    let receipt: MemoryInsertReceipt
+public struct MemoryStoredReceipt: Codable, Equatable, Sendable {
+    public let fingerprint: String
+    public let receipt: MemoryInsertReceipt
 }
 
-nonisolated struct MemoryStoreRow: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case collection, record, receipt, version }
+public struct MemoryStoreRow: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case collection, record, receipt, version }
 
-    let kind: Kind
-    let collection: String
-    let id: String
-    let record: MemoryDatabaseRecord?
-    let receipt: MemoryStoredReceipt?
-    let version: String?
-    var key: String { "\(kind.rawValue):\(collection):\(id)" }
+    public let kind: Kind
+    public let collection: String
+    public let id: String
+    public let record: MemoryDatabaseRecord?
+    public let receipt: MemoryStoredReceipt?
+    public let version: String?
+    public var key: String { "\(kind.rawValue):\(collection):\(id)" }
 
-    init(record: MemoryDatabaseRecord, collection: String) {
+    public init(record: MemoryDatabaseRecord, collection: String) {
         self.kind = .record
         self.collection = collection
         self.id = record.id
@@ -27,7 +30,7 @@ nonisolated struct MemoryStoreRow: Codable, Equatable, Sendable {
         self.version = nil
     }
 
-    init(receipt: MemoryStoredReceipt, requestID: String) {
+    public init(receipt: MemoryStoredReceipt, requestID: String) {
         self.kind = .receipt
         self.collection = ""
         self.id = requestID
@@ -36,7 +39,7 @@ nonisolated struct MemoryStoreRow: Codable, Equatable, Sendable {
         self.version = nil
     }
 
-    init(collection: String) {
+    public init(collection: String) {
         self.kind = .collection
         self.collection = collection
         self.id = ""
@@ -45,7 +48,7 @@ nonisolated struct MemoryStoreRow: Codable, Equatable, Sendable {
         self.version = nil
     }
 
-    init(versionFor collection: String) {
+    public init(versionFor collection: String) {
         self.kind = .version
         self.collection = collection
         self.id = ""
@@ -55,26 +58,34 @@ nonisolated struct MemoryStoreRow: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated struct MemoryStoreStatus: Codable, Sendable {
-    let records: Int
-    let receipts: Int
-    let version: String?
-    var scopeIdentity: String? = nil
-    var collections = 0
+public struct MemoryStoreStatus: Codable, Sendable {
+    public let records: Int
+    public let receipts: Int
+    public let version: String?
+    public var scopeIdentity: String? = nil
+    public var collections = 0
+
+    public init(records: Int, receipts: Int, version: String?, scopeIdentity: String? = nil, collections: Int = 0) {
+        self.records = records
+        self.receipts = receipts
+        self.version = version
+        self.scopeIdentity = scopeIdentity
+        self.collections = collections
+    }
 }
 
-nonisolated protocol MemoryPhysicalStore: MemoryDocumentStore {
+public protocol MemoryPhysicalStore: MemoryDocumentStore {
     func status(at location: MemoryDatabaseLocation) async throws -> MemoryStoreStatus
     func rows(after key: String?, limit: Int, at location: MemoryDatabaseLocation) async throws -> [MemoryStoreRow]
     func stage(_ rows: [MemoryStoreRow], at location: MemoryDatabaseLocation) async throws
     func discard(_ location: MemoryDatabaseLocation) async throws
 }
 
-nonisolated struct MemorySQLQuery {
-    enum Dialect {
+public struct MemorySQLQuery {
+    public enum Dialect {
         case sqlite, couchbase
 
-        func field(_ name: String) -> String {
+        public func field(_ name: String) -> String {
             let key = MemoryFieldIndex.key(name)
             switch self {
             case .sqlite: return "json_extract(fields, '$.\(key)')"
@@ -83,21 +94,21 @@ nonisolated struct MemorySQLQuery {
         }
     }
 
-    var bindings: [String] = []
-    let dialect: Dialect
+    public var bindings: [String] = []
+    public let dialect: Dialect
 
-    mutating func bind(_ value: String) -> String {
+    public mutating func bind(_ value: String) -> String {
         bindings.append(value)
         return dialect == .sqlite ? "?\(bindings.count)" : "$p\(bindings.count)"
     }
 
-    func sortKey(_ field: String) -> String {
+    public func sortKey(_ field: String) -> String {
         let expression = dialect.field(field)
         let coalesce = dialect == .sqlite ? "COALESCE" : "IFMISSINGORNULL"
         return "CASE WHEN \(expression) = '4' THEN '0' ELSE \(coalesce)(\(expression), '0') END"
     }
 
-    mutating func predicate(_ condition: MemorySearch.Condition) -> String {
+    public mutating func predicate(_ condition: MemorySearch.Condition) -> String {
         let field = dialect.field(condition.field)
         let coalesce = dialect == .sqlite ? "COALESCE" : "IFMISSINGORNULL"
         let present = dialect == .sqlite ? "\(field) IS NOT NULL" : "\(field) IS NOT MISSING"
@@ -120,7 +131,7 @@ nonisolated struct MemorySQLQuery {
 
 // An engine transaction owns the revision check, document, receipt and version
 // changes. Both adapters use the same operations inside their native transaction.
-nonisolated protocol MemoryRowTransaction: AnyObject {
+public protocol MemoryRowTransaction: AnyObject {
     func row(_ key: String, at location: MemoryDatabaseLocation) throws -> MemoryStoreRow?
     func put(_ row: MemoryStoreRow, at location: MemoryDatabaseLocation) throws
     func remove(_ key: String, at location: MemoryDatabaseLocation) throws
@@ -129,12 +140,12 @@ nonisolated protocol MemoryRowTransaction: AnyObject {
     func status(at location: MemoryDatabaseLocation) throws -> MemoryStoreStatus
 }
 
-nonisolated protocol MemoryRowDatabase: MemoryRowTransaction, Sendable {
+public protocol MemoryRowDatabase: MemoryRowTransaction, Sendable {
     var dialect: MemorySQLQuery.Dialect { get }
     func transaction<T>(_ work: (any MemoryRowTransaction) throws -> T) throws -> T
 }
 
-actor EmbeddedMemoryStore: MemoryPhysicalStore {
+public actor EmbeddedMemoryStore: MemoryPhysicalStore {
     private struct Cursor: Codable {
         let signature: Data
         let lastID: String
@@ -143,7 +154,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
     private let open: @Sendable () throws -> any MemoryRowDatabase
     private var connection: (any MemoryRowDatabase)?
 
-    init(open: @escaping @Sendable () throws -> any MemoryRowDatabase) {
+    public init(open: @escaping @Sendable () throws -> any MemoryRowDatabase) {
         self.open = open
     }
 
@@ -154,15 +165,15 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         return database
     }
 
-    func collections(at location: MemoryDatabaseLocation) throws -> [MemoryCollectionSummary] {
+    public func collections(at location: MemoryDatabaseLocation) throws -> [MemoryCollectionSummary] {
         try database().collections(at: location)
     }
 
-    func status(at location: MemoryDatabaseLocation) throws -> MemoryStoreStatus {
+    public func status(at location: MemoryDatabaseLocation) throws -> MemoryStoreStatus {
         try database().transaction { try $0.status(at: location) }
     }
 
-    func search(_ request: MemorySearch, at location: MemoryDatabaseLocation) throws -> MemoryDatabasePage {
+    public func search(_ request: MemorySearch, at location: MemoryDatabaseLocation) throws -> MemoryDatabasePage {
         let db = try database()
         return try db.transaction { tx in
             let version = try tx.row("version:\(request.collection):", at: location)?.version ?? "empty"
@@ -206,7 +217,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         }
     }
 
-    func insert(_ request: MemoryInsert, at location: MemoryDatabaseLocation) throws -> MemoryInsertReceipt {
+    public func insert(_ request: MemoryInsert, at location: MemoryDatabaseLocation) throws -> MemoryInsertReceipt {
         let fingerprint = MemoryFieldIndex.fingerprint(.object([
             "collection": .string(request.collection), "id": request.id.map(JSONValue.string) ?? .null, "document": .object(request.document),
         ]))
@@ -237,7 +248,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         }
     }
 
-    func update(_ request: MemoryUpdate, at location: MemoryDatabaseLocation) throws -> MemoryDatabaseRecord {
+    public func update(_ request: MemoryUpdate, at location: MemoryDatabaseLocation) throws -> MemoryDatabaseRecord {
         try database().transaction { tx in
             guard let current = try tx.row("record:\(request.collection):\(request.id)", at: location)?.record else { throw MemoryDatabaseError.missing }
             guard current.revision == request.revision else { throw MemoryDatabaseError.conflict(current.revision) }
@@ -248,7 +259,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         }
     }
 
-    func delete(_ request: MemoryDelete, at location: MemoryDatabaseLocation) throws -> MemoryInsertReceipt {
+    public func delete(_ request: MemoryDelete, at location: MemoryDatabaseLocation) throws -> MemoryInsertReceipt {
         try database().transaction { tx in
             let key = "record:\(request.collection):\(request.id)"
             guard let record = try tx.row(key, at: location)?.record else { throw MemoryDatabaseError.missing }
@@ -264,7 +275,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         try tx.put(.init(versionFor: ""), at: location)
     }
 
-    func rows(after key: String?, limit: Int, at location: MemoryDatabaseLocation) throws -> [MemoryStoreRow] {
+    public func rows(after key: String?, limit: Int, at location: MemoryDatabaseLocation) throws -> [MemoryStoreRow] {
         let db = try database()
         var query = MemorySQLQuery(dialect: db.dialect)
         let scope = query.bind(location.key)
@@ -272,7 +283,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         return try db.scan(query, suffix: "WHERE location = \(scope) AND kind <> 'version' AND store_key > \(after) ORDER BY store_key LIMIT \(limit)")
     }
 
-    func stage(_ rows: [MemoryStoreRow], at location: MemoryDatabaseLocation) throws {
+    public func stage(_ rows: [MemoryStoreRow], at location: MemoryDatabaseLocation) throws {
         try database().transaction { tx in
             let summaries = try tx.collections(at: location)
             let names = Set(summaries.map(\.name)).union(rows.filter { $0.kind == .record || $0.kind == .collection }.map(\.collection))
@@ -285,7 +296,7 @@ actor EmbeddedMemoryStore: MemoryPhysicalStore {
         }
     }
 
-    func discard(_ location: MemoryDatabaseLocation) throws {
+    public func discard(_ location: MemoryDatabaseLocation) throws {
         let db = try database()
         var query = MemorySQLQuery(dialect: db.dialect)
         let scope = query.bind(location.key)

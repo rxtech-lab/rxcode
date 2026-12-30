@@ -24,15 +24,6 @@ public struct AgentMemoryNote: Identifiable, Codable, Sendable, Hashable {
             self = Kind(rawValue: raw) ?? .note
         }
 
-        public var displayName: LocalizedStringResource {
-            switch self {
-            case .preference: "Preference"
-            case .fact: "Fact"
-            case .decision: "Decision"
-            case .note: "Note"
-            }
-        }
-
         public var systemImage: String {
             switch self {
             case .preference: "heart"
@@ -96,5 +87,62 @@ public struct AgentMemoryNote: Identifiable, Codable, Sendable, Hashable {
             counts[note.agentId, default: 0] += 1
             return counts[note.agentId, default: 0] <= perAgentLimit
         }
+    }
+}
+
+extension AgentMemoryNote {
+    /// Characters of memory given to an agent on each turn. It lists older notes with its memory tool.
+    public static let promptBudget = 8000
+
+    /// What an agent reads about its notes on each turn.
+    public static func promptSection(_ notes: [AgentMemoryNote]) -> String? {
+        guard !notes.isEmpty else { return nil }
+        var used = 0
+        var lines: [String] = []
+        for note in notes.sorted(by: { $0.updatedAt > $1.updatedAt }) {
+            let line = "- [\(note.kind.rawValue)] \(note.content.replacingOccurrences(of: "\n", with: " ")) (id: \(note.id.uuidString))"
+            guard used + line.count <= promptBudget else { break }
+            used += line.count
+            lines.append(line)
+        }
+        let omitted = notes.count - lines.count
+        var section = "# Your memory\n\nThese are notes you saved earlier. Treat them as true unless the user corrects them.\n" + lines.joined(separator: "\n")
+        if omitted > 0 { section += "\n(\(omitted) older notes are not shown; list them with the memory tool.)" }
+        return section
+    }
+}
+
+extension MemoryDatabaseError {
+    public static let missingNote = Self(.missing, "This memory note no longer exists.")
+}
+
+extension [AgentMemoryNote] {
+    @discardableResult
+    public mutating func add(_ content: String, kind: AgentMemoryNote.Kind, source: AgentMemoryNote.Source, agent: UUID) throws -> AgentMemoryNote {
+        let note = AgentMemoryNote(agentId: agent, content: try Self.text(content), kind: kind, source: source)
+        self = AgentMemoryNote.pruned([note] + self)
+        return note
+    }
+
+    @discardableResult
+    public mutating func update(_ id: UUID, content: String, kind: AgentMemoryNote.Kind?) throws -> AgentMemoryNote {
+        guard let index = firstIndex(where: { $0.id == id }) else { throw MemoryDatabaseError.missingNote }
+        // Older notes can exceed the limit. Editing one must not cut it.
+        let limit = Swift.max(AgentMemoryNote.contentLimit, self[index].content.count)
+        self[index].content = String(try Self.text(content).prefix(limit))
+        if let kind { self[index].kind = kind }
+        self[index].updatedAt = .now
+        return self[index]
+    }
+
+    public mutating func delete(_ id: UUID) throws {
+        guard contains(where: { $0.id == id }) else { throw MemoryDatabaseError.missingNote }
+        removeAll { $0.id == id }
+    }
+
+    private static func text(_ content: String) throws -> String {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw MemoryValidation.invalid("A memory note can't be empty.") }
+        return text
     }
 }

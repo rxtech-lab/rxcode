@@ -89,12 +89,24 @@ struct MobileChatComposer: View {
             $0.scope == .flowcyAccount && $0.scopeID == cloud.projectSearchAccountID
         }.map(\.id)
         selectedProjectMentions = []
+        let recipient = cloud.projectSearchAccountID.flatMap { account in
+            if let attachmentAgent {
+                return ShareDestination.paired(attachmentAgent, state.pairedDesktopPubkey).id(account: account)
+            }
+            return runtimeAgent == nil ? nil : ShareRecipient.key(account, "runtime", sessionID)
+        }
         if !attachment.files.isEmpty, let agent = attachmentAgent {
             // The message moves into the transcript as a pending bubble,
             // which reports progress and offers a retry if it fails.
             if quote != nil { withAnimation(.snappy(duration: 0.2)) { replyQuote = nil } }
             let caption = quote.map { AgentMessageMarkup.reply(to: $0, text: message) } ?? message
-            Task { _ = try? await attachment.send(caption: caption, to: agent, referencedProjectIDs: projectIDs, referencedCloudProjectIDs: cloudProjectIDs, in: state) }
+            Task {
+                do {
+                    _ = try await attachment.send(caption: caption, to: agent, referencedProjectIDs: projectIDs,
+                                                  referencedCloudProjectIDs: cloudProjectIDs, in: state)
+                    if let recipient { ShareDestination.donate(recipient) }
+                } catch { /* The pending bubble offers retry. */ }
+            }
             return
         }
         if quote != nil { withAnimation(.snappy(duration: 0.2)) { replyQuote = nil } }
@@ -105,6 +117,8 @@ struct MobileChatComposer: View {
                 replyQuote = quote
                 deliveryFailed = true
                 MobileHaptics.connectionError()
+            } else if let recipient {
+                ShareDestination.donate(recipient)
             }
         }
     }

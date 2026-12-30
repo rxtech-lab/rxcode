@@ -1,7 +1,7 @@
 /// Features implemented by a runtime. A feature never grants access on its own:
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
-    case fileRanges, agentInvites, voiceCalls
+    case agentSharedFiles, fileRanges, agentInvites, voiceCalls
     case conversationHistory, agentFollowUps, agentModelSwitching, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
     case resourceRevisions, skillBundles
     case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, subagents
@@ -11,6 +11,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     package var permissions: Set<RuntimePermission> {
         switch self {
         case .agents, .agentArtwork, .projects, .taskBoards, .fileRanges: [.projects]
+        case .agentSharedFiles: [.projects, .execute, .modify]
         case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
         case .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
         // Typing into a terminal can run anything, like approving a command.
@@ -33,7 +34,7 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
+        case .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .subagents: return subagents == true
         case .isolation: return isolation != nil

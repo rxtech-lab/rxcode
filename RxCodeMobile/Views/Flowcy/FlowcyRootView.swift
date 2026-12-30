@@ -142,6 +142,7 @@ struct RootView: View {
         }
         .macScreenViewer(isPresented: $state.showingAgentScreen, state: state)
         .mobileRuntimeAgentViews()
+        .modifier(AgentShareDelivery(agent: agent))
         .environment(agent)
     }
 

@@ -301,6 +301,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case changes(UUID)
     case conversations(after: RuntimeConversationCursor?, limit: Int)
     case history(UUID, after: UUID?, event: Int, limit: Int)
+    case shareAgentFiles(RuntimeFileShare)
     case submit(RuntimeSubmission)
     case call(RuntimeCall)
     case fetch(UUID, after: Int)

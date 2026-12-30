@@ -225,6 +225,46 @@ final class FlowcyCloudAgentTests: XCTestCase {
         XCTAssertTrue(state.lastReceivedSeq.isEmpty)
     }
 
+    func testCloudShareRechecksAccessAndResumesAfterUpload() async throws {
+        let transport = TestCloudAgentTransport()
+        let root = try makeStorageDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let state = makeState(transport, storage: root)
+        state.restore(accountID: "owner")
+        let person = ShareRecipient(id: ShareRecipient.key("owner", "cloud", "nova"),
+            account: ShareRecipient.key("owner"), name: "Nova", source: "Cloud", kind: .cloud)
+        let a = UUID(), b = UUID()
+        let share = AgentShare(id: UUID(), created: .now, recipient: person, items: [
+            .text("Review"), .file(id: a, name: "A.md"), .file(id: b, name: "B.md")
+        ], note: "")
+        for id in [a, b] { try Data("Notes".utf8).write(to: root.appending(path: id.uuidString)) }
+        await transport.allowShare(false)
+        do {
+            try await state.deliverCloudShare(share, folder: root) {}
+            XCTFail("A contact with no chat permission must be rejected.")
+        } catch ShareFailure.access {}
+        let rejected = await transport.operations
+        XCTAssertTrue(rejected.isEmpty)
+        await transport.allowShare(true)
+        await transport.rejectNextPost()
+        do {
+            try await state.deliverCloudShare(share, folder: root) {}
+            XCTFail("Expected a failed POST.")
+        } catch is URLError {}
+        try await state.deliverCloudShare(share, folder: root) {}
+        let operations = await transport.operations
+        let post = TestCloudAgentTransport.Operation.post(conversation: "chat", text: "Review",
+            attachments: ["A.md", "B.md"], id: share.id.uuidString)
+        XCTAssertEqual(operations, [.upload(conversation: "chat", filename: "A.md"),
+                                    .upload(conversation: "chat", filename: "B.md"), post, post])
+        XCTAssertEqual(state.cloudMessages["chat"]?.count, 1)
+        state.restore(accountID: "other")
+        do {
+            try await state.deliverCloudShare(share, folder: root) {}
+            XCTFail("A different account cannot send the batch.")
+        } catch ShareFailure.access {}
+    }
+
     private func makeState(_ transport: TestCloudAgentTransport, storage: URL? = nil) -> FlowcyAgentState {
         FlowcyAgentState(storageDirectory: storage, cloudTransport: { _ in transport })
     }
@@ -303,7 +343,8 @@ private actor TestCloudAgentTransport: FlowcyCloudTransport {
     func uploadAttachment(conversationId: String?, filename: String, contentType: String,
                           data: Data) async throws -> CloudMessageAttachment {
         operations.append(.upload(conversation: conversationId, filename: filename))
-        return CloudMessageAttachment(id: "attachment", filename: filename, contentType: contentType, sizeBytes: data.count)
+        return CloudMessageAttachment(id: shareAllowed == true ? filename : "attachment", filename: filename,
+                                      contentType: contentType, sizeBytes: data.count)
     }
 
     func postMessage(conversationId: String, text: String, attachmentIds: [String],
@@ -330,7 +371,18 @@ private actor TestCloudAgentTransport: FlowcyCloudTransport {
                      senderId: "agent", senderName: "Agent", text: "Hello", createdAt: "2026-12-11T12:00:00Z")
     }
 
-    func contacts() async throws -> CloudContactsPayload { throw URLError(.unsupportedURL) }
+    private var shareAllowed: Bool?
+    func allowShare(_ allowed: Bool) { shareAllowed = allowed }
+
+    func contacts() async throws -> CloudContactsPayload {
+        guard let shareAllowed else { throw URLError(.unsupportedURL) }
+        let data = Data("""
+        {"id":"nova","name":"Nova","slug":"nova","initials":"N","instructions":"","status":"active",
+         "tag":"Cloud","avatarStatus":"none","capacities":\(shareAllowed ? #"["chat"]"# : "[]")}
+        """.utf8)
+        return .init(contacts: [try JSONDecoder().decode(CloudAgentContact.self, from: data)],
+                     groups: [], directConversations: [])
+    }
     func models(forceRefresh: Bool) async throws -> [CloudAgentModelOption] { [] }
     func createAgent(name: String, bio: String?, instructions: String, modelId: String?,
                      avatarPrompt: String?, generateAvatar: Bool?) async throws -> CloudAgentContact {
@@ -339,7 +391,13 @@ private actor TestCloudAgentTransport: FlowcyCloudTransport {
     func createGroup(title: String, agentIds: [String], maxExchangeTurns: Int?) async throws -> CloudConversation {
         throw URLError(.unsupportedURL)
     }
-    func direct(agentId: String) async throws -> CloudConversation { throw URLError(.unsupportedURL) }
+    func direct(agentId: String) async throws -> CloudConversation {
+        guard agentId == "nova", shareAllowed == true else { throw URLError(.unsupportedURL) }
+        return try JSONDecoder().decode(CloudConversation.self, from: Data("""
+        {"id":"chat","kind":"direct","lastSeq":0,"lastReadSeq":0,"maxExchangeTurns":6,"createdAt":"","updatedAt":"",
+         "members":[{"memberType":"agent","memberId":"nova","memberKey":"agent:nova","role":"member","name":"Nova"}]}
+        """.utf8))
+    }
     func generateAvatar(agentId: String, prompt: String?) async throws -> CloudAgentContact { throw URLError(.unsupportedURL) }
     func avatar(for agent: CloudAgentContact) async throws -> Data { Data() }
     func downloadAttachment(id: String) async throws -> Data { Data() }

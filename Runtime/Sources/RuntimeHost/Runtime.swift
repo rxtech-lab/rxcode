@@ -214,7 +214,7 @@ public actor Runtime {
                 // retry of the same envelope over the relay after direct acknowledgement loss.
                 // Calls carry their own ID for the same reason.
                 switch request.body {
-                case .submit, .call: try authorize(request.body, device: device)
+                case .submit, .shareAgentFiles, .call: try authorize(request.body, device: device)
                 case _ where request.body.mutates:
                     guard !paused else { throw RuntimeFailure("Maintenance in progress") }
                     var next = state
@@ -328,7 +328,7 @@ public actor Runtime {
             if device != nil && !paused { refreshDocker() }
             let permissions = device.flatMap { state.devices[$0] } ?? Set(RuntimePermission.allCases)
             var features: Set<RuntimeCapability> = [
-                .fileRanges, .agentLiveBrowser, .agentInvites, .agentApps,
+                .agentSharedFiles, .fileRanges, .agentLiveBrowser, .agentInvites, .agentApps,
                 .agents, .manageAgents, .agentProfiles, .agentAvatars, .agentArtwork, .deleteAgents, .agentAutomation, .agentMemory, .subagents,
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
@@ -513,6 +513,7 @@ public actor Runtime {
                 summary.events = []
                 return summary
             }
+        case .shareAgentFiles(let share): reply.runs = [try await receiveFiles(share, device: device)]
         case .submit(let submission): reply.runs = [try submit(submission, device: device)]
         case .call(let action):
             let (call, run) = try voiceCall(action, device: device)
@@ -573,6 +574,7 @@ extension RuntimeCommand {
         case .status: [.status]
         case .refreshModels: RuntimeCapability.modelRefresh.permissions
         case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]
+        case .shareAgentFiles: RuntimeCapability.agentSharedFiles.permissions
         case .submit(let submission) where submission.delegatedBy != nil: RuntimeCapability.subagents.permissions
         case .call: RuntimeCapability.voiceCalls.permissions
         case .submit, .interrupt: [.projects, .execute]

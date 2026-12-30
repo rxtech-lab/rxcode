@@ -36,6 +36,6 @@ let package = Package(
             .product(name: "RxAgentHeadless", package: "RxAgentSDK"),
         ]),
         .executableTarget(name: "rxcode", dependencies: ["RuntimeHost"]),
-        .testTarget(name: "RuntimeTests", dependencies: ["RuntimeHost", "RuntimeTerminals"])
+        .testTarget(name: "RuntimeTests", dependencies: ["RuntimeHost", "RuntimeTerminals"] + crypto)
     ]
 )

@@ -43,6 +43,7 @@ import Testing
     #expect(legacy.allows(.agents) && legacy.allows(.manageAgents))
     #expect(!legacy.allows(.agentProfiles) && !legacy.allows(.invites))
     #expect(!legacy.supports(.agentAvatars))
+    #expect(!legacy.supports(.agentSharedFiles))
     #expect(!legacy.supports(.permissionModes))
     #expect(!legacy.supports(.agentFollowUps))
     #expect(!legacy.supports(.agentModelSwitching))

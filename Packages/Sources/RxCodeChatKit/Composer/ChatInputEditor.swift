@@ -50,13 +50,14 @@ public final class ChatInputEditor {
         self.mentionArrowMonitor = nil
     }
 
-    public func attach(to editor: NSTextView, serverNames: [String]) {
+    public func attach(to editor: NSTextView, serverNames: [String], projects: [ProjectMentionSelection] = []) {
         textView = editor
         guard let clip = editor.superview else { return }
         let chips = ComposerMentionChipBackground()
         chips.editor = editor
         chips.threadLayout = ThreadMentionChipLayout(editor: editor)
         chips.mentions = MCPServerMentions(names: serverNames)
+        chips.projects = projects
         chips.setAccessibilityElement(false)
         chips.translatesAutoresizingMaskIntoConstraints = false
         clip.addSubview(chips, positioned: .below, relativeTo: editor)
@@ -76,9 +77,20 @@ final class ComposerMentionChipBackground: NSView {
     var threadLayout: ThreadMentionChipLayout?
     var horizontalInset: CGFloat = 2
     var mentions = MCPServerMentions(names: []) { didSet { needsDisplay = true } }
+    var projects: [ProjectMentionSelection] = [] { didSet { needsDisplay = true } }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func mentionRanges(in text: String) -> [NSRange] {
+        let ranges = mentions.ranges(in: text)
+        guard !projects.isEmpty else { return ranges }
+        let projectRanges = projects.compactMap { ProjectMentionMatcher.range(of: $0, in: text) }
+        // A server can share a name with a project or match the first word of its name.
+        return projectRanges + ranges.filter { range in
+            !projectRanges.contains { NSIntersectionRange(range, $0).length > 0 }
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let editor, let layout = editor.layoutManager, let container = editor.textContainer else { return }
@@ -89,7 +101,7 @@ final class ComposerMentionChipBackground: NSView {
         let inset = horizontalInset
         let text = editor.string
         let threads = threadLayout?.matches(in: text) ?? []
-        for range in mentions.ranges(in: text) where !threads.contains(where: {
+        for range in mentionRanges(in: text) where !threads.contains(where: {
             NSIntersectionRange(range, $0.range).length > 0
         }) {
             let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)

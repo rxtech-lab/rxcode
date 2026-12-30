@@ -231,6 +231,9 @@
     "%@ only" : {
 
     },
+    "%@ reads its notes before each reply." : {
+
+    },
     "%@ refused this sign-in. Check the username, and that the token can read this repository." : {
 
     },
@@ -240,23 +243,19 @@
     "%@ saved" : {
 
     },
+    "%@ saves preferences, facts and decisions here as you talk." : {
+
+    },
     "%@ tokens" : {
 
     },
     "%@ uninstalled" : {
 
     },
-    "%@ uses this memory in chats and scheduled tasks on %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ uses this memory in chats and scheduled tasks on %2$@."
-          }
-        }
-      }
-    },
     "%@ will be permanently deleted. This cannot be undone. The prompt will remain in this thread." : {
+
+    },
+    "%@ will no longer remember it." : {
 
     },
     "%@: %@" : {
@@ -978,9 +977,6 @@
     "Add MCP Server…" : {
 
     },
-    "Add Memory" : {
-
-    },
     "Add Model" : {
 
     },
@@ -1027,6 +1023,9 @@
           }
         }
       }
+    },
+    "Add Note" : {
+
     },
     "Add option" : {
 
@@ -1158,6 +1157,9 @@
 
     },
     "Agent folder" : {
+
+    },
+    "Agent Memory" : {
 
     },
     "Agent model" : {
@@ -1888,16 +1890,7 @@
     "Clear" : {
 
     },
-    "Clear Memory" : {
-
-    },
-    "Clear Memory…" : {
-
-    },
     "Clear Search" : {
-
-    },
-    "Clear this agent’s memory?" : {
 
     },
     "Click to preview" : {
@@ -2041,6 +2034,9 @@
       }
     },
     "Collapsed" : {
+
+    },
+    "Collection" : {
 
     },
     "Combine and send all queued messages as a single turn" : {
@@ -2395,6 +2391,9 @@
     "Connect Server" : {
 
     },
+    "Connect to %@ to see this memory." : {
+
+    },
     "Connect to the Mac to review this app." : {
 
     },
@@ -2715,10 +2714,16 @@
     "Could Not Create Token" : {
 
     },
+    "Could Not Load Documents" : {
+
+    },
     "Could Not Load Sandbox" : {
 
     },
     "Could Not Load Sandboxes" : {
+
+    },
+    "Could Not Save Note" : {
 
     },
     "Could not send your answer" : {
@@ -3130,10 +3135,19 @@
     "Delete Message?" : {
 
     },
+    "Delete Note" : {
+
+    },
+    "Delete Note…" : {
+
+    },
     "Delete task?" : {
 
     },
     "Delete Task…" : {
+
+    },
+    "Delete this memory note?" : {
 
     },
     "Delete Video from Disk?" : {
@@ -3438,6 +3452,9 @@
     "Documentation" : {
 
     },
+    "Documents saved by this agent will appear here." : {
+
+    },
     "Does this code match?" : {
 
     },
@@ -3666,9 +3683,6 @@
     "Edit Host" : {
 
     },
-    "Edit Memory" : {
-
-    },
     "Edit message..." : {
       "localizations" : {
         "en" : {
@@ -3713,6 +3727,12 @@
           }
         }
       }
+    },
+    "Edit Note" : {
+
+    },
+    "Edit Note…" : {
+
     },
     "Edit notebook" : {
       "extractionState" : "stale",
@@ -4234,9 +4254,6 @@
     "Exported Files" : {
 
     },
-    "Facts and preferences" : {
-
-    },
     "Failed" : {
 
     },
@@ -4487,6 +4504,9 @@
 
     },
     "Google usage limits" : {
+
+    },
+    "Graph DB" : {
 
     },
     "Group name" : {
@@ -5790,13 +5810,13 @@
     "Memory" : {
 
     },
-    "Memory cleared" : {
-
-    },
     "Memory of the local model process, including model weights, cache, and runtime overhead. Excludes other apps and system memory." : {
 
     },
     "Memory saved" : {
+
+    },
+    "Memory Type" : {
 
     },
     "Message" : {
@@ -6104,6 +6124,9 @@
     "New jobs can’t start" : {
 
     },
+    "New Note" : {
+
+    },
     "New Shortcut" : {
       "localizations" : {
         "en" : {
@@ -6201,6 +6224,9 @@
 
     },
     "No custom Git sources" : {
+
+    },
+    "No Documents Yet" : {
 
     },
     "No email address" : {
@@ -6369,6 +6395,12 @@
     "None installed" : {
 
     },
+    "NoSQL" : {
+
+    },
+    "Not Connected" : {
+
+    },
     "Not installed" : {
 
     },
@@ -6392,6 +6424,15 @@
       }
     },
     "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
+
+    },
+    "Note" : {
+
+    },
+    "Note actions" : {
+
+    },
+    "Note deleted" : {
 
     },
     "Nothing was generated" : {
@@ -8198,16 +8239,6 @@
     },
     "Save As…" : {
 
-    },
-    "Save facts and preferences that %@ should remember on %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Save facts and preferences that %1$@ should remember on %2$@."
-          }
-        }
-      }
     },
     "Save in Keychain (unlock with Touch ID)" : {
 
@@ -10323,6 +10354,9 @@
         }
       }
     },
+    "Type" : {
+
+    },
     "Type @ to choose a member." : {
 
     },
@@ -10475,6 +10509,9 @@
     "Update Now…" : {
 
     },
+    "Update Required" : {
+
+    },
     "Update Runtime" : {
 
     },
@@ -10491,6 +10528,9 @@
 
     },
     "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {
+
+    },
+    "Update the runtime on %@ to use NoSQL and graph memory." : {
 
     },
     "Update the runtime on %@?" : {

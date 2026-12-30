@@ -6,15 +6,29 @@ struct GitCommitSheet: View {
     @Binding var message: String
     var amend: GitAmendDraft? = nil
     var repairStore: GitWorkflowStore? = nil
+    var inspectorProject: Project? = nil
     @Environment(AppState.self) private var appState
     @Environment(RepositoryStatus.self) private var repository
     @Environment(\.dismiss) private var dismiss
     @State private var operation: LocalizedStringResource?
     @State private var error: String?
     @State private var commitFailure: GitOperationFailure?
+    @State private var editingHooks = false
+    @State private var hookRun: GitCommitHookRun?
+    @State private var checkTask: Task<Void, Never>?
     @FocusState private var editingMessage: Bool
 
+    private var project: Project? {
+        inspectorProject ?? repairStore?.repairProject(in: appState) ?? appState.projects.first { $0.path == tree.root }
+    }
+
+    private var commitHooks: [HookProfile] {
+        guard let project else { return [] }
+        return appState.hookProfiles(for: project.id).filter { $0.trigger == .beforeCommit && $0.enabled }
+    }
+
     private var canCommit: Bool {
+        if let project, appState.hookProfilesByProject[project.id] == nil { return false }
         if let amend, message == amend.message { return true }
         return (amend != nil || !tree.changes.staged.isEmpty)
             && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -37,10 +51,19 @@ struct GitCommitSheet: View {
     private var form: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
-                Label(checkoutLabel, systemImage: "arrow.triangle.branch")
-                    .font(.subheadline.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack {
+                    Label(checkoutLabel, systemImage: "arrow.triangle.branch")
+                        .font(.subheadline.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    if project != nil {
+                        Button("Before Commit (\(commitHooks.count))", systemImage: "checklist") { editingHooks = true }
+                            .controlSize(.small)
+                            .help("Configure project hooks for commits and amends")
+                            .accessibilityIdentifier("git-commit-hooks")
+                    }
+                }
                 messageHeader
                 TextEditor(text: $message)
                     .font(.body.monospaced())
@@ -61,13 +84,36 @@ struct GitCommitSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(amend == nil ? "Commit" : "Amend") { commit() }
                         .disabled(!canCommit)
+                        .accessibilityIdentifier("git-commit-submit")
                 }
             }
         }
         .frame(minWidth: 420, idealWidth: 520, maxWidth: .infinity, minHeight: 420, idealHeight: 560, maxHeight: .infinity)
-        .disabled(operation != nil)
-        .interactiveDismissDisabled(operation != nil)
-        .overlay { GitOperationOverlay(operation: operation) }
+        .disabled(operation != nil || hookRun != nil)
+        .interactiveDismissDisabled(operation != nil || hookRun != nil)
+        .overlay {
+            if let hookRun {
+                GitCommitHookProgress(run: hookRun) {
+                    if hookRun.failure != nil { self.hookRun = nil }
+                    else { checkTask?.cancel() }
+                }
+            } else {
+                GitOperationOverlay(operation: operation)
+            }
+        }
+        .task(id: project?.id) {
+            if let project { await appState.ensureHookProfilesLoaded(for: project.id) }
+        }
+        .onDisappear { checkTask?.cancel() }
+        .sheet(isPresented: $editingHooks) {
+            if let project {
+                NavigationStack {
+                    HookConfigurationsView(project: project, commitOnly: true) { editingHooks = false }
+                }
+                .frame(minWidth: 760, idealWidth: 820, maxWidth: .infinity,
+                       minHeight: 560, idealHeight: 620, maxHeight: .infinity)
+            }
+        }
         .alert("Git operation failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
@@ -133,8 +179,28 @@ struct GitCommitSheet: View {
     }
 
     private func commit() {
-        guard operation == nil, canCommit, let path = repository.path else { return }
+        guard operation == nil, hookRun == nil, canCommit, let path = repository.path else { return }
         let draft = message
+        let run = GitCommitHookRun(hooks: commitHooks)
+        if let project, !run.hooks.isEmpty {
+            hookRun = run
+            checkTask = Task {
+                let passed = await run.run(in: appState, project: project, tree: tree, amend: amend, message: draft)
+                checkTask = nil
+                guard passed, !Task.isCancelled, repository.path == path else {
+                    if run.failure == nil { hookRun = nil }
+                    if repository.path == path { await repository.refresh(at: path) }
+                    return
+                }
+                hookRun = nil
+                performCommit(draft, path: path)
+            }
+        } else {
+            performCommit(draft, path: path)
+        }
+    }
+
+    private func performCommit(_ draft: String, path: String) {
         operation = amend == nil ? "Committing…" : "Amending commit…"
         Task {
             let failure = await GitOperationFailure.run(amend == nil ? "Commit" : "Amend Commit") {
@@ -221,5 +287,89 @@ private struct GitCommitFilesView: View, Equatable {
             return String(tag.dropFirst(prefix.count))
         }
         return nil
+    }
+}
+
+/// The commit editor stays mounted behind this overlay so a failed check
+/// can return to the same draft and selection.
+private struct GitCommitHookProgress: View {
+    let run: GitCommitHookRun
+    let action: () -> Void
+    @State private var contentHeight: CGFloat = 160
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(run.failure == nil ? "Before Commit" : "Commit blocked")
+                    .font(.title3.weight(.semibold))
+                Spacer()
+                Text("Check \(run.index + 1) of \(run.hooks.count)")
+                    .monospacedDigit()
+                    .foregroundStyle(ClaudeTheme.textSecondary)
+            }
+            ScrollView {
+                checks.onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { contentHeight = $0 }
+            }
+            .frame(height: min(contentHeight, 240))
+            .scrollBounceBehavior(.basedOnSize)
+            HStack {
+                Spacer()
+                Button(run.failure == nil ? "Stop Checks" : "Back to Commit", action: action)
+                    .accessibilityIdentifier("git-commit-hook-action")
+            }
+        }
+        .padding(20)
+        .background(ClaudeTheme.surfacePrimary, in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(ClaudeTheme.borderSubtle) }
+        .shadow(color: .black.opacity(0.12), radius: 16, y: 5)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial)
+    }
+
+    private var checks: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(run.hooks.enumerated()), id: \.element.id) { index, hook in
+                HStack(spacing: 10) {
+                    icon(at: index).frame(width: 18, height: 18)
+                    Text(verbatim: hook.name.isEmpty ? hook.action.displayName : hook.name)
+                        .fontWeight(index == run.index ? .semibold : .regular)
+                    Spacer()
+                    if index == run.index, run.failure == nil {
+                        Text(run.started, style: .timer).monospacedDigit().foregroundStyle(ClaudeTheme.textSecondary)
+                    }
+                }
+                .opacity(index > run.index ? 0.6 : 1)
+                .accessibilityElement(children: .combine)
+            }
+            if let failure = run.failure {
+                Divider()
+                if run.hooks[run.index].action == .agentChat {
+                    BriefingMarkdownView(text: failure)
+                } else {
+                    Text(verbatim: failure).font(.callout.monospaced())
+                }
+            } else if !run.detail.isEmpty {
+                Divider()
+                Text(verbatim: run.detail).font(.callout.monospaced()).foregroundStyle(ClaudeTheme.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder private func icon(at index: Int) -> some View {
+        if index < run.index {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess).accessibilityLabel("Passed")
+        } else if index > run.index {
+            Image(systemName: "circle").foregroundStyle(ClaudeTheme.textSecondary).accessibilityLabel("Pending")
+        } else if run.failure != nil {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(ClaudeTheme.statusError).accessibilityLabel("Failed")
+        } else {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .foregroundStyle(ClaudeTheme.accentText)
+                .symbolEffect(.rotate, isActive: true)
+                .accessibilityLabel("Running")
+        }
     }
 }

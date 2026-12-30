@@ -6,6 +6,7 @@ struct HookConfigurationsView: View {
     @Environment(AppState.self) private var appState
 
     let project: Project
+    var commitOnly = false
     let closeSheet: () -> Void
 
     @State private var draft: [HookProfile] = []
@@ -24,15 +25,26 @@ struct HookConfigurationsView: View {
                     .task {
                         await appState.ensureHookProfilesLoaded(for: project.id)
                         guard !Task.isCancelled else { return }
-                        draft = appState.hookProfiles(for: project.id)
+                        draft = appState.hookProfiles(for: project.id).filter { !commitOnly || $0.trigger == .beforeCommit }
                         selectedId = draft.first?.id
                         loading = false
                     }
             } else if draft.isEmpty {
                 ContentUnavailableView {
-                    Label("No hooks yet", systemImage: "bolt.horizontal.circle")
+                    Label(commitOnly ? "No Before Commit Hooks" : "No hooks yet", systemImage: "bolt.horizontal.circle")
+                } description: {
+                    if commitOnly {
+                        Text("Run checks in order when you commit or amend in RxCode’s Git dialog. A failed check stops the commit.")
+                    }
                 } actions: {
                     addMenu
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if commitOnly {
+                HStack(spacing: 0) {
+                    hookList.frame(width: 250)
+                    Divider()
+                    detailPane.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 HSplitView {
@@ -47,7 +59,7 @@ struct HookConfigurationsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.name)
-        .navigationSubtitle("Project Hooks")
+        .navigationSubtitle(commitOnly ? "Before Commit" : "Project Hooks")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel", action: closeSheet)
@@ -69,6 +81,14 @@ struct HookConfigurationsView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer()
+                if commitOnly {
+                    Button("Move Up", systemImage: "chevron.up") { moveSelected(by: -1) }
+                        .disabled((selectedIndex ?? 0) == 0)
+                        .help("Run earlier")
+                    Button("Move Down", systemImage: "chevron.down") { moveSelected(by: 1) }
+                        .disabled((selectedIndex ?? draft.count) >= draft.count - 1)
+                        .help("Run later")
+                }
                 addMenu
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -111,7 +131,7 @@ struct HookConfigurationsView: View {
     @ViewBuilder
     private var detailPane: some View {
         if let idx = selectedIndex {
-            HookProfileDetailForm(hook: $draft[idx], project: project)
+            HookProfileDetailForm(hook: $draft[idx], project: project, commitOnly: commitOnly)
                 .id(draft[idx].id)
         } else {
             ContentUnavailableView("Select or add a hook to edit", systemImage: "bolt.horizontal.circle")
@@ -138,6 +158,8 @@ struct HookConfigurationsView: View {
     /// fall back to the per-type icon (matches `RunConfigurationsView`).
     private func iconName(for hook: HookProfile) -> String {
         switch hook.action {
+        case .lint: return "checklist"
+        case .agentChat: return "bubble.left.and.text.bubble.right"
         case .codeReview: return "checkmark.seal.fill"
         case .commitPush: return "arrow.up.circle.fill"
         case .sendMessage: return "paperplane.fill"
@@ -154,8 +176,27 @@ struct HookConfigurationsView: View {
 
     private var addMenu: some View {
         Menu {
+            if commitOnly {
+                commitActions
+            } else {
+                Menu("Before Commit") { commitActions }
+                sessionActions
+            }
+        } label: {
+            Label("Add Hook", systemImage: "plus")
+        }
+    }
+
+    @ViewBuilder private var commitActions: some View {
+        Button("Bash", systemImage: "terminal") { addHook(action: .command, trigger: .beforeCommit) }
+        Button("Flowcy Lint", systemImage: "checklist") { addHook(action: .lint, trigger: .beforeCommit) }
+        Button("Agent Chat", systemImage: "bubble.left.and.text.bubble.right") { addHook(action: .agentChat, trigger: .beforeCommit) }
+    }
+
+    @ViewBuilder private var sessionActions: some View {
+        Group {
             Menu("Command") {
-                ForEach(HookTrigger.allCases, id: \.self) { trigger in
+                ForEach(HookTrigger.allCases.filter { $0 != .beforeCommit }, id: \.self) { trigger in
                     Button {
                         addHook(action: .command, trigger: trigger)
                     } label: {
@@ -183,8 +224,6 @@ struct HookConfigurationsView: View {
             } label: {
                 Label(HookAction.clearThreadTemporaryFiles.displayName, systemImage: "trash")
             }
-        } label: {
-            Label("Add Hook", systemImage: "plus")
         }
     }
 
@@ -193,14 +232,20 @@ struct HookConfigurationsView: View {
     private func addHook(action: HookAction, trigger: HookTrigger) {
         let new = HookProfile(
             projectId: project.id,
-            name: action == .command ? "New Hook" : action.displayName,
+            name: action == .command ? (trigger == .beforeCommit ? "Bash" : "New Hook") : action.displayName,
             trigger: action.fixedTrigger ?? trigger,
             action: action,
             codeReview: action == .codeReview ? CodeReviewConfig() : nil,
-            sendMessage: action == .sendMessage ? SendMessageConfig() : nil
+            sendMessage: action == .sendMessage ? SendMessageConfig() : nil,
+            agentChat: action == .agentChat ? AgentChatHookConfig() : nil
         )
         draft.append(new)
         selectedId = new.id
+    }
+
+    private func moveSelected(by delta: Int) {
+        guard let index = selectedIndex, draft.indices.contains(index + delta) else { return }
+        draft.swapAt(index, index + delta)
     }
 
     private func deleteSelected() {
@@ -229,7 +274,8 @@ struct HookConfigurationsView: View {
             h.updatedAt = now
             return h
         }
-        appState.setHookProfiles(stamped, for: project.id)
+        let preserved = commitOnly ? appState.hookProfiles(for: project.id).filter { $0.trigger != .beforeCommit } : []
+        appState.setHookProfiles(preserved + stamped, for: project.id)
         closeSheet()
     }
 }

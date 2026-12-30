@@ -124,3 +124,71 @@ final class HooksSettingsTests: XCTestCase {
         add(attachment)
     }
 }
+
+extension HooksSettingsTests {
+    @Observable final class CommitDraft {
+        var presented = false
+        var message = "feat: add a search result limit"
+    }
+
+    func testCommitDialogKeepsDraftOnFailureAndCommitsAfterRetry() async throws {
+        let f = try await CommitHookFixture.make(in: self)
+        let repository = RepositoryStatus()
+        let watcher = Task { await repository.observe(f.root.path) }
+        defer { watcher.cancel() }
+        let draft = CommitDraft()
+        let first = f.bash("Check staged files", "git diff --cached --check")
+        let second = f.bash("Run unit tests", "echo 'Running SearchTests…'; sleep 2; echo 'SearchTests failed'; exit 1")
+        let lint = HookProfile(projectId: f.project.id, name: "Flowcy Lint", trigger: .beforeCommit, action: .lint)
+        let chat = HookProfile(projectId: f.project.id, name: "Agent Chat", trigger: .beforeCommit, action: .agentChat, agentChat: .init())
+        let session = HookProfile(projectId: f.project.id, name: "Session context")
+        f.app.setHookProfiles([session, first, second, lint, chat], for: f.project.id)
+        let root = Color.clear.frame(width: 1000, height: 760)
+            .sheet(isPresented: Bindable(draft).presented) {
+                GitCommitSheet(tree: f.tree, message: Bindable(draft).message, inspectorProject: f.project)
+                    .environment(f.app).environment(repository).appThemeForeground()
+            }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.orderBack(nil)
+        defer { window.close() }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        draft.presented = true
+        let edit = try await button("git-commit-hooks", in: window, sheet: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await capture(sheet, name: "Commit dialog")
+        XCTAssertEqual(edit.accessibilityPerformPress?(), true)
+        let apply = try await button(String(localized: "Apply"), in: sheet, sheet: true)
+        let editor = try XCTUnwrap(sheet.attachedSheet)
+        try await capture(editor, name: "Before Commit editor")
+        let duplicate = try await button(String(localized: "Duplicate Hook"), in: sheet, sheet: true)
+        let frame = try XCTUnwrap(duplicate.accessibilityFrame?())
+        XCTAssertGreaterThan(editor.frame.maxY - frame.midY, 48)
+        XCTAssertEqual(apply.accessibilityPerformPress?(), true)
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(f.app.hookProfiles(for: f.project.id).first, session)
+        let submit = try await button("git-commit-submit", in: window, sheet: true)
+        XCTAssertEqual(submit.accessibilityPerformPress?(), true)
+        _ = try await button("git-commit-hook-action", in: window, sheet: true)
+        try await Task.sleep(for: .milliseconds(500))
+        try await capture(sheet, name: "Checks running")
+        let back = try await button(String(localized: "Back to Commit"), in: window, sheet: true)
+        try await capture(sheet, name: "Check failed")
+        let before = await GitHelper.headCommit(at: f.root.path)
+        XCTAssertNil(before)
+        XCTAssertEqual(draft.message, "feat: add a search result limit")
+        XCTAssertEqual(back.accessibilityPerformPress?(), true)
+        f.app.setHookProfiles([session, first], for: f.project.id)
+        try await Task.sleep(for: .milliseconds(250))
+        let retry = try await button("git-commit-submit", in: window, sheet: true)
+        XCTAssertEqual(retry.accessibilityPerformPress?(), true)
+        let deadline = ContinuousClock.now + .seconds(8)
+        while draft.presented, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(40)) }
+        XCTAssertFalse(draft.presented)
+        XCTAssertEqual(draft.message, "")
+        let committed = try await GitHelper.readOutput(["log", "-1", "--format=%s"], at: f.root.path)
+        XCTAssertEqual(committed, "feat: add a search result limit\n")
+    }
+}

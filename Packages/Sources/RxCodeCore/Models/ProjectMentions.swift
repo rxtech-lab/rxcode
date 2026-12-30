@@ -406,6 +406,17 @@ public enum ProjectMentionMatcher {
         return kept.sorted { ($0.utf16Location ?? .max) < ($1.utf16Location ?? .max) }
     }
 
+    /// Checks the tracked occurrence against the editor's current text, which may be ahead of the draft.
+    public static func range(of selection: ProjectMentionSelection, in text: String) -> NSRange? {
+        guard let location = selection.utf16Location, location >= 0, !selection.name.isEmpty,
+              let start = stringIndex(forUTF16Offset: location, in: text),
+              isValidStartBoundary(at: start, in: text),
+              let range = text.range(of: "@\(selection.name)", options: [.anchored, .caseInsensitive],
+                                     range: start..<text.endIndex),
+              isValidEndBoundary(at: range.upperBound, in: text) else { return nil }
+        return NSRange(range, in: text)
+    }
+
     /// Formats resolved project mentions as structured prompt context for the agent runtime.
     public static func promptContext(
         for projectIDs: [String],

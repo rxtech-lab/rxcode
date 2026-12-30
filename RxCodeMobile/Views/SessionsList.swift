@@ -125,9 +125,10 @@ struct SessionsList: View {
                 let action = pendingProjectAction
                 pendingProjectAction = nil
                 action?()
-            }) {
+            }) { [projectMenuItems] in
+                // Capture the prefetched menu here so SwiftUI refreshes the sheet when it arrives.
                 if let project {
-                    projectActionsSheet(for: project)
+                    projectActionsSheet(for: project, menuItems: projectMenuItems)
                         .environment(\.closeRemoteWorkspace, nil)
                         .mobileSheetPresentation([.medium, .large])
                 }
@@ -372,7 +373,7 @@ struct SessionsList: View {
         showingProjectActions = false
     }
 
-    private func projectActionsSheet(for project: Project) -> some View {
+    private func projectActionsSheet(for project: Project, menuItems: [MenuItem]?) -> some View {
         NavigationStack {
             List {
                 MobileGitHubActions(repository: project.gitHubRepo, status: ciStatus, branch: currentBranch)
@@ -389,8 +390,8 @@ struct SessionsList: View {
                         selectProjectAction { createGroup = false; showGroups = true }
                     }
                 }
-                if let projectMenuItems {
-                    Section { projectActionRows(projectMenuItems) }
+                if let menuItems {
+                    Section { projectActionRows(menuItems) }
                 } else {
                     ProgressView("Loading…")
                 }

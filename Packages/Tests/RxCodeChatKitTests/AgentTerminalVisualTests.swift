@@ -34,14 +34,6 @@ import Testing
             #expect(screen.visibleRowsText(0..<5).contains { $0.contains("Frankfurt") })
         }
         guard let folder = ProcessInfo.processInfo.environment["RXCODE_TERMINAL_CAPTURE"] else { return }
-        if name != "cards" {
-            let shot = Process()
-            shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", folder + "/" + name + ".png"]
-            try shot.run()
-            while shot.isRunning { try await Task.sleep(for: .milliseconds(50)) }
-            return
-        }
         let picture = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
         frame.cacheDisplay(in: frame.bounds, to: picture)
         try picture.representation(using: .png, properties: [:])?

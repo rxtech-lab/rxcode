@@ -155,9 +155,25 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
 
 /// The latest provider installation. It outlives the request that started it.
 public struct RuntimeInstallation: Codable, Identifiable, Sendable, Equatable {
+    /// A snapshot of the current step. Package managers do not expose an aggregate download size.
+    public struct Progress: Codable, Sendable, Equatable {
+        public enum Phase: String, Codable, Sendable {
+            case resolving, downloading, extracting, installing, verifying
+        }
+        public var phase: Phase
+        public var downloadedBytes: Int64?
+        public var totalBytes: Int64?
+        public var bytesPerSecond: Int64?
+        public var packagesFetched: Int?
+
+        public init(_ phase: Phase) { self.phase = phase }
+    }
+
     public let id: UUID
     public let provider: RuntimeProvider
     public var uninstalling: Bool?
+    /// Absent for older runtimes, removals and completed jobs.
+    public var progress: Progress?
     public var finished = false
     public var error: String?
     public init(id: UUID = UUID(), provider: RuntimeProvider, finished: Bool = false, error: String? = nil) {

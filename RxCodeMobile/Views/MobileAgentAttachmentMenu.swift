@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor @Observable
 final class MobileAgentAttachmentDraft {
     nonisolated final class File: Sendable, Identifiable {
-        let id = UUID()
+        let id: UUID
         let name: String
         let url: URL
         let byteCount: Int
@@ -16,11 +16,22 @@ final class MobileAgentAttachmentDraft {
 
         init(name: String, data: Data, requiresImage: Bool = false, thumbnail: CGImage? = nil) throws {
             let prepared = try AgentAttachmentTransfer.prepareUpload(data, filename: name, requiresImage: requiresImage)
+            id = UUID()
             self.name = prepared.filename
             byteCount = prepared.data.count
             url = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
             try prepared.data.write(to: url, options: .atomic)
             self.thumbnail = prepared.isImage ? thumbnail ?? Self.makeThumbnail(from: prepared.data) : nil
+        }
+
+        init(restoring id: UUID, name: String, prepared: Data, image: Bool) throws {
+            self.id = id
+            self.name = name
+            byteCount = prepared.count
+            thumbnail = image ? Self.makeThumbnail(from: prepared) : nil
+            if image && thumbnail == nil { throw AgentAttachmentTransfer.TransferError.invalid }
+            url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try prepared.write(to: url, options: [.atomic, .completeFileProtection])
         }
 
         var encryptedByteCount: Int64 { Int64(byteCount) + 28 }
@@ -80,6 +91,12 @@ final class MobileAgentAttachmentDraft {
         var progress: Double = 0
         var phase: Phase = .uploading
         var deliveredSessionID: String?
+        let draftID = UUID()
+        var draftKey: MobileAgentDraftStore.Key?
+
+        func finishDraft() {
+            if let draftKey { MobileAgentDraftStore.shared.finish(draftID, for: draftKey) }
+        }
         var sentAt = Date()
 
         init(
@@ -162,6 +179,8 @@ final class MobileAgentAttachmentDraft {
         referencedCloudProjectIDs: [String] = [],
         in state: MobileAppState,
         requestID: UUID = UUID(),
+        draftKey: MobileAgentDraftStore.Key? = nil,
+        draft: MobileAgentDraftStore.Draft? = nil,
         checkAccess: () throws -> Void = {},
         willSend: () throws -> Void = {}
     ) async throws -> String? {
@@ -172,6 +191,10 @@ final class MobileAgentAttachmentDraft {
             referencedProjectIDs: referencedProjectIDs, referencedCloudProjectIDs: referencedCloudProjectIDs
         )
         pending?.id = requestID
+        if let pending, let draftKey, let draft {
+            pending.draftKey = draftKey
+            MobileAgentDraftStore.shared.save(draft, for: draftKey, delivery: pending.draftID)
+        }
         files.removeAll()
         return try await deliver(in: state, checkAccess: checkAccess, willSend: willSend)
     }
@@ -191,12 +214,17 @@ final class MobileAgentAttachmentDraft {
     /// has reached the transcript.
     func clearPending(id: PendingSend.ID? = nil) {
         guard let pending, id == nil || pending.id == id else { return }
+        pending.finishDraft()
         self.pending = nil
     }
 
     private func deliver(in state: MobileAppState, checkAccess: () throws -> Void = {}, willSend: () throws -> Void = {}) async throws -> String? {
         guard let message = pending else { throw AgentAttachmentTransfer.TransferError.invalid }
         let id = message.id
+        if let key = message.draftKey { MobileAgentDraftStore.flights.begin(message.draftID, for: key) }
+        defer {
+            if let key = message.draftKey { MobileAgentDraftStore.flights.end(message.draftID, for: key) }
+        }
         let peer = state.pairedDesktopPubkey
         var refs: [AgentAttachmentReference] = []
         do {
@@ -237,6 +265,7 @@ final class MobileAgentAttachmentDraft {
             MobileHaptics.connected()
             if pending?.id == id {
                 pending?.deliveredSessionID = result.sessionID
+                message.finishDraft()
                 pending?.phase = .delivered
                 // Older desktops assign their own transcript ID.
                 if result.messageID == nil {

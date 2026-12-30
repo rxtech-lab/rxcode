@@ -110,10 +110,13 @@ public struct RuntimeModelCatalog: Codable, Sendable, Equatable {
   public let models: [RuntimeModel]
   /// The runtime is still asking the client. Request the status again for the result.
   public let loading: Bool
-  public init(provider: RuntimeProvider, models: [RuntimeModel], loading: Bool = false) {
+  /// The client requested sign-in in the job environment. Older hosts omit this field.
+  public let requiresSignIn: Bool?
+  public init(provider: RuntimeProvider, models: [RuntimeModel], loading: Bool = false, requiresSignIn: Bool? = nil) {
     self.provider = provider
     self.models = models
     self.loading = loading
+    self.requiresSignIn = requiresSignIn
   }
 }
 

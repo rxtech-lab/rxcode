@@ -40,6 +40,7 @@ struct RuntimeChat: View {
     // While reconnecting, the transcript can render without giving the
     // composer, voice call or approval controls a session to act on.
     @State private var cachedTimeline: [RuntimeRun] = []
+    @State private var loadedPersonalCache = false
     @State private var startingNewConversation = false
     @State private var personalChatID = UUID()
     @State private var draft = ""
@@ -83,8 +84,10 @@ struct RuntimeChat: View {
         return status?.allows(.agentModelSwitching) != true
     }
 
-    private var canRetryInPlace: Bool {
-        status?.allows(.agentModelSwitching) == true && current?.canRetryPersonalLaunch(model: nextModel.model) == true
+    private var canRecoverInPlace: Bool {
+        guard let current, current.needsAgentChatRecovery, status?.allows(.conversationHistory) == true else { return false }
+        return status?.allows(.agentChatRecovery) == true
+            || (status?.allows(.agentModelSwitching) == true && current.canRetryPersonalLaunch(model: nextModel.model))
     }
 
     var requestScope: RuntimeRequestScope {
@@ -111,13 +114,13 @@ struct RuntimeChat: View {
             && initial?.submission.delegatedBy == nil
     }
 
-    /// Older hosts can lose the session when a job fails before launch.
-    /// They reject any submission that names the failed turn as its parent.
+    /// Older hosts reject a parent with no provider session. Leave the original
+    /// conversation in Activity until the host accepts the new message.
     private var needsFreshChat: Bool {
         guard let personalAgent, let current, current.isPersonalAgentMessage, !current.isVoiceCall,
               current.submission.agent == personalAgent.id, current.submission.provider == nextModel.client,
               activeTurn == nil else { return false }
-        return current.phase == .failed && current.session == nil && !canRetryInPlace
+        return current.session?.isEmpty != false && !canRecoverInPlace
     }
 
     private var agentNotice: String? {
@@ -145,7 +148,7 @@ struct RuntimeChat: View {
                 && (choice.model == current.submission.model || status?.allows(.agentModelSwitching) == true)
                 && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
         }
-        return current.session != nil || current.isVoiceCall || needsFreshChat || canRetryInPlace
+        return current.session?.isEmpty == false || current.isVoiceCall || needsFreshChat || canRecoverInPlace
             || (current.isPersonalAgentMessage && choice.client != current.submission.provider)
     }
 
@@ -347,6 +350,7 @@ struct RuntimeChat: View {
                 let saved = await directory.agentHistory.load(machine: machine.id, agent: contact.agent)
                 guard !Task.isCancelled else { return false }
                 cachedTimeline = saved
+                loadedPersonalCache = true
             }
             guard contact.canChat else { return false }
         }
@@ -527,8 +531,11 @@ struct RuntimeChat: View {
                     isConnected: !offline && directory.routes[machine.id] != nil)
                 let actions = actions(for: agent)
                 let covered = visiblePage != .chat
+                let history = initialized ? timeline : cachedTimeline
                 RuntimePersonalChat(contact: contact, directory: directory, actions: actions,
-                    messages: RuntimeRun.agentTranscript(initialized ? timeline : cachedTimeline,
+                    draftConversationID: history.last?.conversationID ?? history.first?.id,
+                    draftReady: initialized || loadedPersonalCache || startingNewConversation,
+                    messages: RuntimeRun.agentTranscript(history,
                                                          pending: submitting, sendingAt: sendingAt),
                     isStreaming: activeTurn != nil, canSend: canSubmit, needsFreshChat: needsFreshChat,
                     pendingSubmission: submitting, approval: pendingApproval?.prompt,

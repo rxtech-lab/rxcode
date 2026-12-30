@@ -8,6 +8,7 @@ extension Runtime {
         try JSONEncoder().encode(run).write(
             to: tasks.appendingPathComponent(run.id.uuidString + ".json"), options: .atomic)
         runs[run.id] = run
+        agentHistory.save(run)
         if let id = run.conversationID { conversations.update(id, run: run.id) }
     }
 
@@ -49,7 +50,7 @@ extension Runtime {
             conversationID = id
             if submission.provider == last.submission.provider {
                 account = last.account
-                resume = last.session
+                resume = last.session?.isEmpty == false ? last.session : nil
             }
         } else {
             conversationID = submission.conversationID ?? UUID()
@@ -118,8 +119,8 @@ extension Runtime {
     private func startFollowUp(after parent: RuntimeRun, id: UUID, device: String?) {
         guard let run = runs[id], run.phase == .accepted, processes[id] == nil else { return }
         do {
-            let session = parent.session
-            guard parent.phase == .completed, session?.isEmpty == false || parent.isVoiceCall,
+            let session = parent.session?.isEmpty == false ? parent.session : nil
+            guard parent.phase == .completed, session != nil || parent.isVoiceCall || parent.needsAgentChatRecovery,
                   parent.account == run.account, parent.conversationID == run.conversationID else {
                 throw RuntimeFailure("The previous message did not finish with a resumable session.")
             }
@@ -131,28 +132,6 @@ extension Runtime {
         } catch {
             try? finish(id, phase: .failed, failure: (error as? RuntimeFailure)?.message ?? "Could not start this follow-up.")
         }
-    }
-
-    /// A client can only resume its own session on the same account. When the user
-    /// switches back, supply the messages it missed while the other client replied.
-    private func clientChangeContext(for run: RuntimeRun) -> (session: String?, messages: String)? {
-        guard run.isPersonalAgentMessage, !run.isVoiceCall, let id = run.conversationID,
-              let turns = conversations.turns[id], let parent = run.submission.parent,
-              let end = turns.lastIndex(of: parent) else { return nil }
-        let previous = turns[...end].reversed().lazy.compactMap { self.runs[$0] }
-            .prefix { $0.isPersonalAgentMessage && $0.submission.agent == run.submission.agent }
-        guard let last = previous.first(where: { !$0.isVoiceCall }),
-              last.submission.provider != run.submission.provider
-                || last.canRetryPersonalLaunch(model: run.submission.model) else { return nil }
-        let own = previous.first {
-            $0.submission.provider == run.submission.provider && $0.account == run.account
-                && !$0.isVoiceCall && $0.session?.isEmpty == false
-        }
-        let lines = recentMessages(before: run, since: own?.id)
-        let transcript = lines.map { "\($0.role): \($0.text.debugDescription)" }.joined(separator: "\n")
-        let prefix = transcript.isEmpty ? "" :
-            "Recent chat history for context only. Act on the current message below.\n\(transcript)\n\nCurrent message:\n"
-        return (own?.session, prefix)
     }
 
     func startJob(
@@ -194,10 +173,11 @@ extension Runtime {
             try finish(run.id, phase: .failed, failure: "Could not prepare the installed skills.")
             return
         }
-        let context = clientChangeContext(for: run)
+        let projects = personalProjects(for: run)
+        let context = chatContext(for: run, resume: resume)
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
-            instructions: instructions + skills + run.browserInstructions + run.appInstructions
+            instructions: instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
                 + (memoryTools == nil ? "" : ToolBridge.memoryInstructions)
                 + (context == nil ? recentCall(before: run) : ""),
@@ -216,9 +196,9 @@ extension Runtime {
             if let bridge { process.allow(bridge, provider: provider, timeout: 660) }
             if let memoryTools { process.allow(memoryTools, provider: provider) }
             if isolation.enabled {
-                Task { await launch(process, run.id, device: device, directory: directory, programs: programs) }
+                Task { await launch(process, run.id, device: device, directory: directory, programs: programs, projects: projects.mounts) }
             } else {
-                process.start(runtime: self, run: run, permissionMode: permissionMode(for: submission, device: device))
+                process.start(runtime: self, run: run, device: device, permissionMode: permissionMode(for: submission, device: device))
                 run.phase = .running
                 try persist(run)
             }
@@ -235,7 +215,8 @@ extension Runtime {
     /// Starts an accepted run in its own container. The first one can wait for a download,
     /// so this doesn't hold up the reply to the device.
     private func launch(
-        _ process: AgentProcess, _ id: UUID, device: String?, directory: URL, programs: [Container.Mount]
+        _ process: AgentProcess, _ id: UUID, device: String?, directory: URL, programs: [Container.Mount],
+        projects: [Container.Mount]
     ) async {
         do {
             let engine = try await engine {
@@ -246,8 +227,17 @@ extension Runtime {
             // It can be interrupted while Docker gets ready.
             guard processes[id] === process, var run = runs[id] else { return }
             let submission = run.submission
-            if run.isPersonalAgentMessage, submission.parent != nil {
+            if run.isPersonalAgentMessage {
                 try authorize(.submit(submission), device: device)
+                // An image pull can outlive a permission change or folder replacement.
+                for mount in projects {
+                    let name = URL(fileURLWithPath: mount.source).lastPathComponent
+                    guard state.folders.values.contains(name),
+                          try Workspace.folder(name, under: workspaces, create: false).path == mount.source
+                    else { throw RuntimeFailure("Project is no longer available.") }
+                }
+            }
+            if run.isPersonalAgentMessage, submission.parent != nil {
                 guard !paused, let agent = submission.agent.flatMap({ state.agents[$0] }),
                       agent.provider == submission.provider, agent.model == submission.model else {
                     throw RuntimeFailure("Agent configuration changed. Reload its profile.")
@@ -257,9 +247,9 @@ extension Runtime {
             let container = try container(
                 engine, id: id, provider: provider, account: account, directory: directory,
                 key: (submission.workspace ?? submission.agent ?? id).uuidString, workspace: submission.workspace,
-                programs: programs)
+                programs: programs + projects)
             process.enter(container)
-            process.start(runtime: self, run: run, permissionMode: permissionMode(for: submission, device: device))
+            process.start(runtime: self, run: run, device: device, permissionMode: permissionMode(for: submission, device: device))
             run.phase = .running
             try persist(run)
         } catch {
@@ -268,6 +258,20 @@ extension Runtime {
                 id, phase: .failed,
                 failure: (error as? RuntimeFailure)?.message ?? "Could not start the agent's Docker container.")
         }
+    }
+
+    func recoverRejectedResume(_ id: UUID, device: String?) -> Bool {
+        guard !paused, let run = runs[id], run.isPersonalAgentMessage, !run.isVoiceCall, run.phase == .running,
+              run.session == nil, run.agentReadAt == nil, run.pending == nil,
+              run.events.allSatisfy({ $0.kind == .tool && $0.tool == nil }),
+              let process = processes[id], process.resume != nil,
+              let agent = run.submission.agent.flatMap({ state.agents[$0] }),
+              agent.provider == run.submission.provider, agent.model == run.submission.model,
+              (try? authorize(.submit(run.submission), device: device)) != nil else { return false }
+        let history = historyPrompt(before: run)
+        process.restart(runtime: self, run: run, device: device, mode: permissionMode(for: run.submission, device: device),
+                        history: history)
+        return true
     }
 
     func receive(_ event: AgentEvent, for id: UUID) {

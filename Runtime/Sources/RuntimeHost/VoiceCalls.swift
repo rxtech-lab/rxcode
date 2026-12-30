@@ -16,12 +16,7 @@ struct VoiceCall {
 /// What the realtime session needs on top of an ordinary job.
 struct CallRequest: Sendable {
     let offer: RuntimeCallOffer
-    let history: [Line]
-
-    struct Line: Sendable, Equatable {
-        let role: String
-        let text: String
-    }
+    let history: [AgentChatHistory.Line]
 }
 
 extension Runtime {
@@ -109,33 +104,6 @@ extension Runtime {
             }
             try? await Task.sleep(for: .seconds(max(remaining, 0.05)))
         }
-    }
-
-    /// Bounded public messages for a voice call or a change of client.
-    func recentMessages(before run: RuntimeRun, since session: UUID? = nil) -> [CallRequest.Line] {
-        var lines: [CallRequest.Line] = []
-        var room = 6000
-        guard let id = run.conversationID, let turns = conversations.turns[id],
-              let parent = run.submission.parent, let end = turns.lastIndex(of: parent) else { return [] }
-        for key in turns[...end].reversed() {
-            guard key != session, room > 0, lines.count < 24, let turn = runs[key],
-                  turn.isPersonalAgentMessage, turn.submission.agent == run.submission.agent else { break }
-            if turn.phase == .failed && turn.agentReadAt == nil && !turn.isVoiceCall { continue }
-            var said: [CallRequest.Line]
-            if turn.isVoiceCall {
-                said = turn.spoken.map { .init(role: $0.fromUser == true ? "user" : "assistant", text: $0.text) }
-            } else {
-                said = [.init(role: "user", text: turn.submission.prompt)]
-                let reply = turn.events.filter { $0.kind == .text }.map(\.text).joined()
-                said.append(.init(role: "assistant", text: reply))
-            }
-            for line in said.reversed() where !line.text.isEmpty && room > 0 && lines.count < 24 {
-                let text = String(line.text.prefix(min(room, 1000)))
-                room -= text.count
-                lines.append(.init(role: line.role, text: text))
-            }
-        }
-        return lines.reversed()
     }
 
     /// The text client's session doesn't contain what was said on a call.
@@ -233,7 +201,7 @@ extension AgentProcess {
         if let resume { thread["threadId"] = .string(resume) }
         let open = (method: resume == nil ? "thread/start" : "thread/resume", params: JSONValue.object(thread))
         // Thread instructions only reach the backing model. The speaking model sees these items.
-        let persona = CallRequest.Line(
+        let persona = AgentChatHistory.Line(
             role: "developer", text: Self.guidance + "\n\n" + String(instructions.prefix(5000)))
         let items = ([persona] + call.history).map {
             JSONValue.object(["role": .string($0.role), "text": .string($0.text)])

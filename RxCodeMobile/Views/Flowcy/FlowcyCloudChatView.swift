@@ -428,6 +428,11 @@ struct FlowcyCloudChatView: View {
                 sendEnabled: canSend, fieldIdentifier: "flowcy-agent-composer", sendIdentifier: "flowcy-agent-send"
             )
         }
+        .modifier(MobileAgentDraftPersistence(
+            key: agent.activeAccountID.map { .cloud($0, conversation.id) },
+            text: $prompt, attachments: draft, projects: $projects, quote: $replyQuote,
+            replyID: $replyToMessageID, pending: pending?.id
+        ))
     }
 
     private func sendPrompt() {
@@ -442,6 +447,10 @@ struct FlowcyCloudChatView: View {
             replyQuote: replyQuote,
             in: conversation.id
         ) else { return }
+        if let account = agent.activeAccountID, let pending {
+            MobileAgentDraftStore.shared.save(.init(text: prompt, files: draft.files, projects: projects,
+                quote: replyQuote, replyID: replyToMessageID), for: .cloud(account, conversation.id), delivery: pending.id)
+        }
         prompt = ""
         projects = []
         draft.files.removeAll()

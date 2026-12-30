@@ -18,6 +18,8 @@ import Testing
     ])
     var catalog = RuntimeCatalog()
     catalog.load(registry, architecture: "x86_64")
+    #expect(RuntimeCatalog.npmProviders == [.codex, .claude])
+    #expect(catalog.versions[.opencode] == nil)
     #expect(catalog.icon(for: .opencode) == "https://example.org/icon.svg")
     #expect(catalog.icon(for: .acp("opencode-v2")) == catalog.icon(for: .acp("opencode")))
     #expect(catalog.entries.map(\.id) == ["opencode"])
@@ -30,18 +32,41 @@ import SwiftUI
 import AppKit
 import ViewInspector
 
-@MainActor @Test func runtimeClientManageMenu() throws {
+@MainActor @Test func runtimeCatalogSearchOffersOnlyRegistryOpenCode() throws {
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+    let release = ACPRegistryAgent(id: "opencode", name: "OpenCode", version: "2.7.0", description: "",
+        distribution: .init(binary: ["linux-aarch64": .init(archive: "https://example.org/arm.tar.gz", cmd: "./opencode")]))
+    var catalog = RuntimeCatalog()
+    catalog.load(.init(version: "1", agents: [release]), architecture: "arm64")
+    let sheet = RuntimeCatalogSheet(machine: machine, catalog: catalog, checking: false, installed: [.opencode],
+        retry: {}, install: { _, _ in }, search: "opencod")
+    let labels = try sheet.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+    #expect(!labels.contains("Command-line agents"))
+    #expect(!labels.contains("opencode-ai"))
+    #expect(labels.contains("ACP registry"))
+    #expect(labels.contains("v" + release.version))
+    #expect(labels.filter { $0 == "Install…" }.count == 1)
+
+    let offline = RuntimeCatalogSheet(machine: machine, catalog: .init(unavailable: true), checking: false,
+        installed: [], retry: {}, install: { _, _ in }, search: "opencod")
+    let offlineLabels = try offline.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+    #expect(offlineLabels.contains("ACP registry"))
+    #expect(!offlineLabels.contains("Install…"))
+}
+
+@MainActor @Test(arguments: [RuntimeProvider.codex, .opencode, .acp("opencode")])
+func runtimeClientManageMenu(provider: RuntimeProvider) throws {
     let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
     for managed in [true, false] {
-        let client = RuntimeClient(id: .codex, name: "Codex", version: "0.180.0", path: "/bin/codex",
+        let client = RuntimeClient(id: provider, name: provider.name, version: nil, path: "/bin/client",
                                    configured: true, canUninstall: managed)
         let view = RuntimeClientsView(machine: machine, clients: [client], architecture: "arm64",
             installing: false, reload: {}, account: { _, _ in }, install: { _, _ in }, uninstall: { _ in })
         let menus = try view.inspect().findAll(ViewType.Menu.self)
         let menu = try #require(menus.first { (try? $0.labelView().text().string()) == "Manage…" })
         let actions = menu.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
-        #expect(actions == ["Install Latest Version…", "Check for Updates", "Sign In Again…", "Add Account…",
-                            "Manage Accounts…"] + (managed ? ["Remove…"] : []))
+        let updates = provider == .opencode ? [] : ["Install Latest Version…", "Check for Updates"]
+        #expect(actions == updates + ["Sign In Again…", "Add Account…", "Manage Accounts…"] + (managed ? ["Remove…"] : []))
     }
 }
 
@@ -86,10 +111,10 @@ import ViewInspector
         .init(id: .claude, name: "Claude Code", version: "2.1.358", path: "/home/dev/.local/bin/claude", canUninstall: true),
         .init(id: .codex, name: "Codex", version: "0.180.0", path: "/home/dev/.local/bin/codex",
               accounts: [account], active: account.id, configured: true, canUninstall: true),
-        .init(id: .opencode, name: "OpenCode", version: "2.6.6", path: "/home/dev/.local/bin/opencode", canUninstall: true),
+        .init(id: .acp("opencode"), name: "OpenCode 2", version: "2.6.6", path: "/home/dev/.local/bin/opencode", canUninstall: true),
         .init(id: .acp("gemini"), name: "Gemini CLI", version: "0.74.1", path: "/home/dev/.local/share/rxcode/clients/gemini", configured: true)
     ], architecture: "arm64", installing: false, reload: {}, account: { _, _ in }, install: { _, _ in }, uninstall: { _ in },
-       fetchCatalog: { _ in .init(versions: [.opencode: "2.6.7"]) })
+       fetchCatalog: { _ in .init(versions: [.acp("opencode"): "2.6.7"]) })
     let content = view.frame(width: 636, height: 455)
     let host = NSHostingView(rootView: content)
     #expect(host.fittingSize.width <= 636)
@@ -109,6 +134,19 @@ import ViewInspector
     defer { for image in artwork { image.setName(nil) } }
     try await captureRuntimeView(content.background(ClaudeTheme.background).tint(ClaudeTheme.accent),
                                  to: URL(fileURLWithPath: path))
+    var transfer = RuntimeInstallation.Progress(.downloading)
+    transfer.downloadedBytes = 75_600_000
+    transfer.totalBytes = 120_000_000
+    transfer.bytesPerSecond = 8_200_000
+    for progress in [transfer, .init(.extracting)] {
+        let preview = view.frame(width: 640, height: 600).disabled(true)
+            .runtimeFeedback(activity: "Installing Google Antigravity", notice: .constant(nil),
+                             successes: 0, installation: .init(progress: progress))
+            .background(ClaudeTheme.background).tint(ClaudeTheme.accent)
+        let url = URL(fileURLWithPath: path).deletingLastPathComponent()
+            .appendingPathComponent("mac-\(progress.phase.rawValue).png")
+        try await captureRuntimeView(preview, to: url)
+    }
 }
 
 @MainActor @Test(arguments: ["browser", "login", "antigravity"]) func runtimeSignInSheet(flow: String) async throws {
@@ -140,7 +178,7 @@ import ViewInspector
     }
 }
 
-@MainActor @Test func runtimeLoginLocalCallback() async throws {
+@MainActor @Test(arguments: [false, true]) func runtimeLoginLocalCallback(hasError: Bool) async throws {
     let listener = RuntimeLoginListener()
     defer { listener.stop() }
     var received: [String] = []
@@ -163,11 +201,24 @@ import ViewInspector
     let port = try #require(listeningPort)
     let session = URLSession(configuration: .ephemeral)
     defer { session.invalidateAndCancel() }
-    let path = "/return?code=abc&state=test"
+    let result = hasError ? "error=access_denied&error_description=private-detail" : "code=private-code"
+    let path = "/return?\(result)&state=test"
     let url = try #require(URL(string: "http://127.0.0.1:\(port)" + path))
     // The listener accepts and reads on the main actor, shared with parallel AppKit tests.
-    let (_, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 30))
-    #expect((response as? HTTPURLResponse)?.statusCode == 200)
+    let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 30))
+    let http = try #require(response as? HTTPURLResponse)
+    #expect(http.statusCode == 200)
+    #expect(http.mimeType == "text/html")
+    #expect(http.expectedContentLength == Int64(data.count))
+    #expect(http.value(forHTTPHeaderField: "Cache-Control") == "no-store")
+    #expect(http.value(forHTTPHeaderField: "Referrer-Policy") == "no-referrer")
+    #expect(http.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("default-src 'none'") == true)
+    let html = String(decoding: data, as: UTF8.self)
+    let title = hasError ? "Sign-in interrupted" : "Continue in RxCode"
+    #expect(html.contains("<h1>\(title)</h1>"))
+    #expect(html.contains(#"href="rxcode://""#))
+    #expect(!html.contains("private-"))
+    #expect(!html.contains("state=test"))
     #expect(received == [path])
 }
 #endif

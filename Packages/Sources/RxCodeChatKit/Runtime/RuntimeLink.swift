@@ -10,10 +10,17 @@ struct RuntimeLink: View {
     var request: @MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply = {
         try await RuntimeDirectory.shared.request($0, on: $1)
     }
+    #if os(iOS)
+    @State var draft = RuntimeProjectDraft(source: .clone)
+    @State private var prepared = false
+    @Environment(\.runtimeFlowcyProjects) private var cloud
+    private var clone: Bool { draft.source != .folder }
+    #else
     @State private var clone = true
     @State private var repository = ""
     @State private var name = ""
     @State private var branch = ""
+    #endif
     @State private var busy = false
     @State private var error: String?
     @State private var workspaceID = UUID()
@@ -21,6 +28,30 @@ struct RuntimeLink: View {
 
     var body: some View {
         NavigationStack {
+            #if os(iOS)
+            RuntimeAddProject(draft: $draft, project: project, machineName: machine.name)
+                .onAppear {
+                    guard !prepared else { return }
+                    prepared = true
+                    if project == nil, cloud != nil { draft.source = .flowcy }
+                    draft.folder = project?.name ?? ""
+                    if let repo = project?.gitHubRepo {
+                        draft.repository = repo.contains("://") ? repo : "https://github.com/" + repo
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", systemImage: "xmark") { dismiss() }
+                    }
+                    if draft.source != .flowcy || draft.selected != nil {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(draft.source == .flowcy ? "Add" : clone ? "Clone" : "Link") { submit() }
+                                .disabled(draft.command(id: workspaceID) == nil)
+                        }
+                    }
+                }
+                .navigationDestination(item: $access) { signIn($0) }
+            #else
             Form {
                 Section(machine.name) {
                     Picker("Working copy", selection: $clone) {
@@ -62,10 +93,12 @@ struct RuntimeLink: View {
                         .disabled(busy || name.isEmpty || (clone && repository.isEmpty))
                 }
             }
-            .navigationDestination(item: $access) { access in
-                GitSignIn(access: access, machineName: machine.name, busy: busy) { submit($0) }
-            }
+            .navigationDestination(item: $access) { signIn($0) }
+            #endif
         }
+        .disabled(busy)
+        .interactiveDismissDisabled(busy)
+        .sensoryFeedback(.impact, trigger: busy) { $1 }
         .overlay {
             if busy {
                 ProgressView("Preparing \(machine.name)…").padding().background(.regularMaterial)
@@ -83,15 +116,24 @@ struct RuntimeLink: View {
         .runtimeSize()
     }
 
+    private func signIn(_ access: RuntimeGitAccess) -> some View {
+        GitSignIn(access: access, machineName: machine.name, busy: busy) { submit($0) }
+    }
+
     private func submit(_ credential: RuntimeGitCredential? = nil) {
-        busy = true
+        guard !busy else { return }
         let id = project?.id ?? workspaceID
+        #if os(iOS)
+        guard let command = draft.command(id: id, credential: credential) else { return }
+        #else
         let command: RuntimeCommand =
             clone
             ? .clone(
                 id: id, repository: Self.address(repository), folder: name, branch: branch.isEmpty ? nil : branch,
                 credential: credential)
             : .link(id: id, folder: name)
+        #endif
+        busy = true
         Task {
             defer { busy = false }
             do {

@@ -22,6 +22,7 @@ import Testing
     #expect(paired.allows(.agents) && paired.allows(.conversations))
     #expect(paired.allows(.agentFollowUps))
     #expect(paired.allows(.agentModelSwitching))
+    #expect(paired.allows(.agentChatRecovery))
     #expect(paired.allows(.permissionModes))
     #expect(paired.allows(.taskBoards) && paired.allows(.modifyTaskBoards))
     #expect(!paired.allows(.manageAgents) && !paired.allows(.agentAutomation) && !paired.allows(.invites))
@@ -31,6 +32,7 @@ import Testing
     #expect(limited.supports(.permissionModes) && !limited.allows(.permissionModes))
     #expect(limited.supports(.agentFollowUps) && !limited.allows(.agentFollowUps))
     #expect(limited.supports(.agentModelSwitching) && !limited.allows(.agentModelSwitching))
+    #expect(limited.supports(.agentChatRecovery) && !limited.allows(.agentChatRecovery))
 }
 
 @Test func runtimeCapabilitiesAreForwardAndBackwardCompatible() throws {
@@ -48,6 +50,7 @@ import Testing
     #expect(!legacy.supports(.permissionModes))
     #expect(!legacy.supports(.agentFollowUps))
     #expect(!legacy.supports(.agentModelSwitching))
+    #expect(!legacy.supports(.agentChatRecovery))
     #expect(!legacy.supports(.agentMemory) && !legacy.supports(.subagents))
     #expect(!legacy.supports(.agentMemoryDatabase))
     #expect(!legacy.supports(.taskBoards) && !legacy.supports(.modifyTaskBoards))

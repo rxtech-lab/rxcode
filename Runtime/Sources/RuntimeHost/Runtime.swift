@@ -39,6 +39,7 @@ public actor Runtime {
     var terminalBridges = [UUID: ToolBridge]()
     var memoryBridges = [UUID: ToolBridge]()
     let memory: RuntimeMemory
+    let agentHistory: AgentChatHistory
     /// The bundled rxcode-service handles terminals and HTTPS downloads.
     let serviceAdapter: URL?
     var shares = [UInt16: Date]()
@@ -71,6 +72,7 @@ public actor Runtime {
         }
         self.root = root
         memory = RuntimeMemory(root: root)
+        agentHistory = AgentChatHistory(root: root.appendingPathComponent("agent-history", isDirectory: true))
         self.version = version
         workspaces = root.appendingPathComponent("workspaces", isDirectory: true)
         tasks = root.appendingPathComponent("tasks", isDirectory: true)
@@ -121,6 +123,7 @@ public actor Runtime {
                 guard var run = runs[id] else { continue }
                 run.conversationID = thread.id
                 run.recoverPersonalSession(after: previous)
+                agentHistory.save(run, ifMissing: true)
                 runs[id] = run
                 previous = run
             }
@@ -336,7 +339,8 @@ public actor Runtime {
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
-            features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
+            features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
+                                .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
             if canUpdate { features.insert(.maintenance) }
             if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles]) }
             reply.status = .init(

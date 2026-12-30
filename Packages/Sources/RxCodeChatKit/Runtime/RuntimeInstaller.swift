@@ -8,19 +8,30 @@ struct RuntimeInstaller {
     /// Whether the provider was available before this installation.
     let installed: Bool
     let request: (RuntimeCommand) async throws -> RuntimeReply
-    var pause: () async throws -> Void = { try await Task.sleep(for: .seconds(3)) }
+    var pause: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var now: () -> Date = { Date() }
 
-    func install(_ provider: RuntimeProvider, version: String? = nil) async throws {
-        try await perform(version.map { .installRegistry(provider, version: $0) } ?? .install(provider), provider)
+    func install(_ provider: RuntimeProvider, version: String? = nil,
+                 progress: (RuntimeInstallation.Progress) -> Void = { _ in }) async throws {
+        try await perform(version.map { .installRegistry(provider, version: $0) } ?? .install(provider),
+                          provider, progress: progress)
     }
 
     func uninstall(_ provider: RuntimeProvider) async throws {
         try await perform(.uninstall(provider), provider, uninstalling: true)
     }
 
-    private func perform(_ command: RuntimeCommand, _ provider: RuntimeProvider, uninstalling: Bool = false) async throws {
+    private func perform(_ command: RuntimeCommand, _ provider: RuntimeProvider, uninstalling: Bool = false,
+                         progress: (RuntimeInstallation.Progress) -> Void = { _ in }) async throws {
         var id: UUID?
+        var interval = Duration.seconds(3)
+        func observe(_ job: RuntimeInstallation) {
+            id = job.id
+            if let update = job.progress, !job.finished {
+                interval = .milliseconds(750)
+                progress(update)
+            }
+        }
         do {
             // Runtime 0.1.0 replies after npm exits, without an installation.
             guard let started = try await request(command).installation else {
@@ -31,14 +42,14 @@ struct RuntimeInstaller {
                 if let error = started.error { throw RuntimeFailure(error) }
                 return
             }
-            id = started.id
+            observe(started)
         } catch {
             guard Self.uncertain(error) else { throw error }
         }
         // The runtime stops npm after ten minutes. 0.1.0 has no limit and can't report a failure.
         let start = now()
         while now().timeIntervalSince(start) < (id == nil ? 300 : 660) {
-            try await pause()
+            try await pause(interval)
             let status: RuntimeStatus
             do {
                 guard let value = try await request(.status).status else { continue }
@@ -48,7 +59,7 @@ struct RuntimeInstaller {
                 continue
             }
             if let current = status.installation, current.id == id || (id == nil && current.provider == provider && (current.uninstalling == true) == uninstalling) {
-                id = current.id
+                observe(current)
                 guard current.finished else { continue }
                 if let error = current.error { throw RuntimeFailure(error) }
                 return

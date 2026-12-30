@@ -11,24 +11,31 @@ import Testing
     #expect(catalog.needsProbe(at: start))
     catalog.probe = UUID()
     #expect(!catalog.needsProbe(at: start))
-    catalog.finish(models, at: start)
+    catalog.finish(.success(models), at: start)
     #expect(!catalog.needsProbe(at: start.addingTimeInterval(3_599)))
     #expect(catalog.needsProbe(at: start.addingTimeInterval(3_600)))
-    for failure: [RuntimeModel]? in [nil, []] {
+    for failure: ModelProbeResult in [.failure(.unavailable), .success([]), .failure(.signInRequired)] {
         let now = catalog.expires
         catalog.finish(failure, at: now)
         #expect(catalog.models == models)
+        #expect(catalog.requiresSignIn == (failure == .failure(.signInRequired)))
         #expect(!catalog.needsProbe(at: now.addingTimeInterval(59)))
         #expect(catalog.needsProbe(at: now.addingTimeInterval(60)))
     }
+    catalog.finish(.success(models), at: catalog.expires)
+    #expect(!catalog.requiresSignIn)
 }
 
 extension Fixture {
     func models(_ provider: RuntimeProvider, _ key: RuntimeIdentity) async throws -> [RuntimeModel] {
+        try await modelCatalog(provider, key).models
+    }
+
+    func modelCatalog(_ provider: RuntimeProvider, _ key: RuntimeIdentity) async throws -> RuntimeModelCatalog {
         for _ in 0..<200 {
             let catalogs = try await send(.status, from: key).status?.models ?? []
             if let catalog = catalogs.first(where: { $0.provider == provider }), !catalog.loading {
-                return catalog.models
+                return catalog
             }
             try await Task.sleep(for: .milliseconds(30))
         }
@@ -167,7 +174,7 @@ extension Fixture {
     try await f.runtime.save(settings, for: provider)
     let key = RuntimeIdentity()
     _ = try await f.runtime.bootstrap(key.id, setup: UUID())
-    #expect(try await f.models(provider, key) == [])
+    #expect(try await f.modelCatalog(provider, key).requiresSignIn == true)
 
     // Changing the account asks again instead of waiting for the list to expire.
     let account = RuntimeAccount(name: "Work")
@@ -176,6 +183,67 @@ extension Fixture {
     settings.methods = [account.id.uuidString: "oauth"]
     try await f.runtime.save(settings, for: provider)
     #expect(try await f.models(provider, key) == [RuntimeModel(id: "pro", name: "Pro")])
+    #expect(try await f.modelCatalog(provider, key).requiresSignIn == false)
+}
+
+@Test func isolatedAntigravityReportsSignInEvenWhenSetupSucceeded() async throws {
+    let f = try Fixture(isolated: true)
+    defer { f.cleanup() }
+    try f.docker()
+    let provider = RuntimeProvider.acp("antigravity-acp")
+    let file = try f.client("antigravity", """
+        if [ "$1" = models ]; then
+            if [ -f "$0.ready" ]; then printf 'neon\\tNeon\\n'; exit 0; fi
+            echo 'Error: Please sign in to view available models.' >&2
+            exit 1
+        fi
+        \(Fixture.rpcReply)
+        read -r init
+        rpc_reply "$init" '{}'
+        read -r session
+        rpc_reply "$session" '{"code":-32000,"message":"Authentication required: private details"}' error
+        """)
+    try await f.registerAntigravity(file)
+    var settings = await f.runtime.settings(provider)
+    settings.configured.insert("default")
+    try await f.runtime.save(settings, for: provider)
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    let catalog = try await f.modelCatalog(provider, key)
+    #expect(catalog.models.isEmpty)
+    #expect(catalog.requiresSignIn == true)
+    #expect(!String(decoding: try JSONEncoder().encode(catalog), as: UTF8.self).contains("private details"))
+    try Data().write(to: file.appendingPathExtension("ready"))
+    _ = try await f.send(.refreshModels(provider), from: key)
+    let refreshed = try await f.modelCatalog(provider, key)
+    #expect(refreshed.requiresSignIn == false)
+    #expect(refreshed.models.map(\.id) == ["neon"])
+}
+
+@Test func olderModelCatalogsHaveUnknownSignInStatus() throws {
+    let payload = Data(#"{"provider":"acp:antigravity-acp","models":[],"loading":false}"#.utf8)
+    let catalog = try JSONDecoder().decode(RuntimeModelCatalog.self, from: payload)
+    #expect(catalog.requiresSignIn == nil)
+}
+
+@Test func nativeModelSignInRequiresAnExplicitAuthenticationError() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    _ = try f.client("codex", #"""
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r list
+        echo '{"id":2,"error":{"code":-32000,"message":"Server busy"}}'
+        """#)
+    _ = try f.client("claude", #"""
+        read -r init
+        echo '{"type":"control_response","response":{"request_id":"rxcode-models","subtype":"error","error":"Not logged in. Please run /login"}}'
+        """#)
+    let key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    #expect(try await f.modelCatalog(.codex, key).requiresSignIn == false)
+    #expect(try await f.modelCatalog(.claude, key).requiresSignIn == true)
 }
 
 @Test func probeStopsAtItsDeadline() throws {
@@ -183,7 +251,7 @@ extension Fixture {
     let probe = ModelProbe(
         provider: .acp("test"), executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["20"], environment: [:],
         directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
-    #expect(probe.run(limit: 0.3) == nil)
+    #expect(probe.run(limit: 0.3) == .failure(.unavailable))
     #expect(Date().timeIntervalSince(started) < 10)
 }
 
@@ -238,7 +306,7 @@ func installedAntigravityModels() throws {
         provider: .acp("antigravity"), executable: URL(fileURLWithPath: path), arguments: ["acp", "--process-per-session"],
         environment: ProcessInfo.processInfo.environment, directory: FileManager.default.temporaryDirectory,
         authenticationMethod: nil)
-    let models = try #require(probe.run())
+    let models = try probe.run().get()
     #expect(!models.isEmpty)
 }
 

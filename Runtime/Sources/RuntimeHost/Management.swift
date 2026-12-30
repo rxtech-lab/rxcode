@@ -98,20 +98,24 @@ extension Runtime {
         process.currentDirectoryURL = home
         process.arguments = [
             uninstalling ? "uninstall" : "install", "--global", "--prefix", npmPrefix.path,
-            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", uninstalling ? package : package + "@latest",
+            "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org",
         ]
+        if !uninstalling { process.arguments?.append("--loglevel=info") }
+        process.arguments?.append(uninstalling ? package : package + "@latest")
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        let monitor = uninstalling ? nil : InstallMonitor(process)
         do { try process.run() } catch { throw RuntimeFailure("Could not start npm on the runtime") }
         var started = RuntimeInstallation(provider: provider)
         started.uninstalling = uninstalling
+        started.progress = monitor?.progress
         installation = started
-        Task { await follow(process, for: started.id, limit: limit) }
+        Task { await follow(process, for: started.id, limit: limit, monitor: monitor) }
         return started
     }
 
-    private func follow(_ process: Process, for id: UUID, limit: TimeInterval) async {
+    private func follow(_ process: Process, for id: UUID, limit: TimeInterval, monitor: InstallMonitor?) async {
         let pid = process.processIdentifier
         let deadline = Date().addingTimeInterval(limit)
         var success = Self.succeeded(process)
@@ -122,9 +126,12 @@ extension Runtime {
                 kill(getpgid(pid) == pid ? -pid : pid, signal)
             }
             try? await Task.sleep(for: .milliseconds(250))
+            guard installation?.id == id else { return }
+            installation?.progress = monitor?.poll()
             success = Self.succeeded(process)
         }
         guard installation?.id == id else { return }
+        installation?.progress = nil
         installation?.finished = true
         if let provider = installation?.provider { catalogs[provider] = nil }
         if installation?.uninstalling == true {

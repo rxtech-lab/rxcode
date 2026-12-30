@@ -54,15 +54,21 @@ public struct RuntimeAgentModelPicker: View {
             if let error {
                 Text(error).foregroundStyle(.secondary)
             }
-            if !loading && !retrying && (error != nil || catalog?.models.isEmpty != false) {
-                Button("Reload Models", systemImage: "arrow.clockwise") {
-                    Task {
-                        retrying = true
-                        defer { retrying = false }
-                        await load(machine, reloading: selection.provider)
+            if !loading && !retrying {
+                if catalog?.requiresSignIn == true {
+                    HStack {
+                        Label("Not signed in", systemImage: "person.crop.circle.badge.exclamationmark")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        reloadButton(machine)
+                            #if os(iOS)
+                            .buttonStyle(.borderless)
+                            #endif
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                } else if error != nil || catalog?.models.isEmpty != false {
+                    reloadButton(machine)
                 }
-                .sensoryFeedback(.selection, trigger: retrying) { $1 }
             }
             DisclosureGroup("Custom model ID") {
                 TextField(client, text: $selection.model, prompt: Text("Client default"))
@@ -71,6 +77,17 @@ public struct RuntimeAgentModelPicker: View {
                     #endif
             }
         }
+    }
+
+    private func reloadButton(_ machine: ExecutionMachine) -> some View {
+        Button("Reload Models", systemImage: "arrow.clockwise") {
+            Task {
+                retrying = true
+                defer { retrying = false }
+                await load(machine, reloading: selection.provider)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: retrying) { $1 }
     }
 
     private func load(_ machine: ExecutionMachine, reloading provider: RuntimeProvider? = nil) async {

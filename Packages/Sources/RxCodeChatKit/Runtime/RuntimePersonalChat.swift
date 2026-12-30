@@ -210,7 +210,10 @@ public struct RemoteAgentInput {
     public let replyQuote: Binding<String?>
     public let isStreaming: Bool
     public let canSend: Bool
-    public let send: (String) -> Void
+    public let draftConversationID: UUID?
+    public let draftReady: Bool
+    public let submitDraft: (String) async -> Bool
+    @MainActor public func send(_ text: String) { Task { _ = await submitDraft(text) } }
     public let react: ((AgentTapback?, String, UUID?) -> Void)?
     public let stop: () -> Void
 }
@@ -234,6 +237,8 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let contact: RemoteAgentContact
     let directory: RuntimeDirectory
     let actions: RemoteAgentChatActions
+    let draftConversationID: UUID?
+    let draftReady: Bool
     let messages: [ChatMessage]
     let isStreaming: Bool
     let canSend: Bool
@@ -341,7 +346,8 @@ struct RuntimePersonalChat<Accessory: View>: View {
             offline: offline, busy: busy, connectionNotice: connectionNotice, reconnect: reconnect,
             missingProvider: missingProvider, retry: retryAction,
             text: $draft, replyQuote: $replyQuote, isStreaming: isStreaming,
-            canSend: canSend && retryPrompt == nil, send: submit, react: reaction, stop: stop
+            canSend: canSend && retryPrompt == nil, draftConversationID: draftConversationID,
+            draftReady: draftReady, submitDraft: submit, react: reaction, stop: stop
         ))
         .onChange(of: pendingSubmission, reconcileDraft)
         .onChange(of: messages.isEmpty) { if messages.isEmpty { replyQuote = nil } }
@@ -362,17 +368,18 @@ struct RuntimePersonalChat<Accessory: View>: View {
         replyQuote.map { AgentMessageMarkup.reply(to: $0, text: text) } ?? text
     }
 
-    private func submit(_ text: String) {
+    private func submit(_ text: String) async -> Bool {
         let quote = replyQuote
         let message = messageText(text)
         let original = draft
         draft = ""
         replyQuote = nil
-        Task {
-            guard !(await send(message)), draft.isEmpty, replyQuote == nil else { return }
+        if await send(message) { return true }
+        if draft.isEmpty, replyQuote == nil {
             draft = original
             replyQuote = quote
         }
+        return false
     }
     #endif
 }

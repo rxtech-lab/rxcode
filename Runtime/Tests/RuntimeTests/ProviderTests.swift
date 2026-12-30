@@ -73,7 +73,7 @@ func installedOpenCodeModels() async throws {
     let probe = ModelProbe(
         provider: .opencode, executable: file, arguments: [], environment: ProcessInfo.processInfo.environment,
         directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
-    let models = try #require(probe.run())
+    let models = try probe.run().get()
     print(models.map(\.id))
     #expect(!models.isEmpty)
 }
@@ -86,7 +86,7 @@ func installedNativeModels(_ provider: RuntimeProvider) throws {
     let probe = ModelProbe(
         provider: provider, executable: file, arguments: [], environment: ProcessInfo.processInfo.environment,
         directory: FileManager.default.temporaryDirectory, authenticationMethod: nil)
-    let models = try #require(probe.run())
+    let models = try probe.run().get()
     #expect(!models.isEmpty)
 }
 

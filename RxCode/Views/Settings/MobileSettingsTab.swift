@@ -23,9 +23,8 @@ struct MobileSettingsTab: View {
                         AnyView(EmbeddedTerminalView(executable: "/usr/bin/ssh", arguments: arguments, onProcessTerminated: onExit)
                             .frame(minWidth: 700, minHeight: 500, maxHeight: .infinity))
                     })
-                }, terminal: { arguments in
-                    AnyView(EmbeddedTerminalView(executable: "/usr/bin/ssh", arguments: arguments)
-                        .frame(minWidth: 700, minHeight: 500, maxHeight: .infinity))
+                }, openTerminal: { machine, arguments, disconnect in
+                    RuntimeTerminalWindow.open(machine: machine, arguments: arguments, disconnect: disconnect)
                 })
                 pairedSection
                 MobileAvailabilitySection(sync: sync)

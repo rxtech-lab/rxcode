@@ -278,6 +278,22 @@ struct RemoteAgentTests {
         }
     }
 
+    @Test func modelPickersMarkOnlyTheClientThatRequestedSignIn() throws {
+        let client = RuntimeProvider.acp("review")
+        try withProfilePicker(catalogs: [
+            .init(provider: .codex, models: [.init(id: "a", name: "A")]),
+            .init(provider: .claude, models: []),
+            .init(provider: client, models: [], requiresSignIn: true)
+        ]) { selection, machine, status in
+            let sections = selection.modelSections(fallback: [])
+            #expect(sections.map(\.title) == ["Codex", "Claude Code", "Review CLI · Not signed in"])
+            let projects = RemoteAgents.sections(machines: [machine], statuses: [machine.id: status], codex: [], claude: [])
+            #expect(projects.last?.title == "Build Server · Review CLI · Not signed in")
+            #expect(sections.last?.models.map(\.id) == ["build::acp:review::"])
+            #expect(projects.flatMap(\.models).map(\.key) == sections.flatMap(\.models).map(\.key))
+        }
+    }
+
     @Test func profilePickerUsesLocalNativeCatalogsOnlyWhenMissingOnTheHost() throws {
         let fallback = [
             AgentModelSection(id: "codex", title: "Codex", provider: .codex, models: [

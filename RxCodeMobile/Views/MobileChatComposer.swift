@@ -48,6 +48,15 @@ struct MobileChatComposer: View {
 
     private var usesRuntime: Bool { runtimeChat != nil || runtimeAgent != nil }
 
+    private var draftKey: MobileAgentDraftStore.Key? {
+        guard let account = cloud.projectSearchAccountID else { return nil }
+        if let runtimeAgent, runtimeAgent.draftReady {
+            return .runtime(account, sessionID, runtimeAgent.draftConversationID)
+        }
+        guard let attachmentAgent, !state.pairedDesktopPubkey.isEmpty else { return nil }
+        return .paired(account, state.pairedDesktopPubkey, attachmentAgent.id, attachmentAgent.profile.lastMessageClearID)
+    }
+
     private var projectCandidates: [ProjectMentionCandidate] {
         guard !usesRuntime, cloud.projectSearchAccountID == nil else { return [] }
         return ProjectMentionCandidate.from(projects: state.projects, scopeID: state.pairedDesktopPubkey)
@@ -57,7 +66,7 @@ struct MobileChatComposer: View {
         MobileAgentComposer(quote: isAgentConversation ? replyQuote : nil, clearQuote: { replyQuote = nil }) {
             if let notice = runtimeAgent?.composerNotice { MobileAgentNoticeView(notice: notice) }
             MobileInputBar(
-                text: draft, isStreaming: isStreaming, onSend: runtimeAgent?.send ?? send,
+                text: draft, isStreaming: isStreaming, onSend: send,
                 onStop: onStop, onResume: onResume, canSendWithoutText: !usesRuntime && attachment.hasAttachments,
                 clearsTextOnSend: !usesRuntime,
                 attachmentDraft: attachmentAgent == nil || usesRuntime ? nil : attachment,
@@ -69,6 +78,8 @@ struct MobileChatComposer: View {
                 fieldIdentifier: isFirstMessage ? "agent-first-message-composer" : "chat-input"
             )
         }
+        .modifier(MobileAgentDraftPersistence(key: draftKey, text: draft, attachments: attachment,
+            projects: $selectedProjectMentions, quote: $replyQuote, pending: attachment.pending?.draftID))
         .mobileAttachmentFeedback(attachment)
         .alert("Could Not Send Message", isPresented: $deliveryFailed) {
             Button("OK", role: .cancel) {}
@@ -78,6 +89,21 @@ struct MobileChatComposer: View {
     }
 
     private func send(_ message: String) {
+        let key = draftKey
+        if let runtimeAgent {
+            let id = UUID()
+            if let key {
+                MobileAgentDraftStore.flights.begin(id, for: key)
+                MobileAgentDraftStore.shared.save(.init(text: draft.wrappedValue, quote: replyQuote), for: key, delivery: id)
+            }
+            Task {
+                let sent = await runtimeAgent.submitDraft(message)
+                guard let key else { return }
+                if sent { MobileAgentDraftStore.shared.finish(id, for: key) }
+                MobileAgentDraftStore.flights.end(id, for: key)
+            }
+            return
+        }
         if runtimeChat != nil {
             Task { _ = await onSend(message, [], []) }
             return
@@ -93,17 +119,19 @@ struct MobileChatComposer: View {
             if let attachmentAgent {
                 return ShareDestination.paired(attachmentAgent, state.pairedDesktopPubkey).id(account: account)
             }
-            return runtimeAgent == nil ? nil : ShareRecipient.key(account, "runtime", sessionID)
+            return nil
         }
         if !attachment.files.isEmpty, let agent = attachmentAgent {
             // The message moves into the transcript as a pending bubble,
             // which reports progress and offers a retry if it fails.
             if quote != nil { withAnimation(.snappy(duration: 0.2)) { replyQuote = nil } }
             let caption = quote.map { AgentMessageMarkup.reply(to: $0, text: message) } ?? message
+            let saved = MobileAgentDraftStore.Draft(text: message, files: attachment.files, projects: reconciled, quote: quote)
             Task {
                 do {
                     _ = try await attachment.send(caption: caption, to: agent, referencedProjectIDs: projectIDs,
-                                                  referencedCloudProjectIDs: cloudProjectIDs, in: state)
+                                                  referencedCloudProjectIDs: cloudProjectIDs, in: state,
+                                                  draftKey: key, draft: saved)
                     if let recipient { ShareDestination.donate(recipient) }
                 } catch { /* The pending bubble offers retry. */ }
             }

@@ -157,7 +157,7 @@ extension FlowcyAgentState {
         cloudGroups.removeAll { $0.id == id }
         unsubscribeCloudConversation(id)
         cloudSendTasks.removeValue(forKey: id)?.task.cancel()
-        pendingCloudSends.removeValue(forKey: id)
+        finishCloudSend(in: id)
         cloudMessages.removeValue(forKey: id)
         lastReceivedSeq.removeValue(forKey: id)
         cloudTypingConversations.remove(id)
@@ -326,7 +326,7 @@ extension FlowcyAgentState {
                     }
                     if let pending = pendingCloudSends[id],
                        messages.contains(where: { $0.conversationId == id && $0.clientMessageId == pending.clientMessageID }) {
-                        pendingCloudSends.removeValue(forKey: id)
+                        finishCloudSend(in: id)
                         cloudSendTasks.removeValue(forKey: id)?.task.cancel()
                         MobileHaptics.connected()
                     }
@@ -363,7 +363,7 @@ extension FlowcyAgentState {
                     cloudConnection = .revoked
                     cloudReadTask?.cancel()
                     cloudSendTasks.removeValue(forKey: id)?.task.cancel()
-                    pendingCloudSends.removeValue(forKey: id)
+                    finishCloudSend(in: id)
                     cloudMessages.removeValue(forKey: id)
                     lastReceivedSeq.removeValue(forKey: id)
                     cloudTypingConversations.remove(id)
@@ -406,6 +406,11 @@ extension FlowcyAgentState {
         try await performCloudAction { try await $0.stop(conversationId: conversationID) }
         if activeCloudConversationID == conversationID { cloudAgentPoses.removeAll() }
         cloudStoppedConversations.insert(conversationID)
+    }
+
+    private func finishCloudSend(in id: String) {
+        guard let send = pendingCloudSends.removeValue(forKey: id), let account = activeAccountID else { return }
+        MobileAgentDraftStore.shared.finish(send.id, for: .cloud(account, id))
     }
 
     func sendCloudMessage(_ text: String, files: [MobileAgentAttachmentDraft.File] = [],
@@ -466,7 +471,7 @@ extension FlowcyAgentState {
 
     func discardCloudMessage(in conversationID: String) {
         guard case .failed? = pendingCloudSends[conversationID]?.phase else { return }
-        pendingCloudSends.removeValue(forKey: conversationID)
+        finishCloudSend(in: conversationID)
     }
 
     private func deliverCloudMessage(in id: String) {
@@ -504,7 +509,7 @@ extension FlowcyAgentState {
                 if let account = activeAccountID, let agent = cloudContacts.first(where: { directConversation(for: $0)?.id == id }) {
                     ShareDestination.donate(ShareDestination.cloud(agent).id(account: account))
                 }
-                pendingCloudSends.removeValue(forKey: id)
+                finishCloudSend(in: id)
                 MobileHaptics.connected()
             } catch {
                 guard isCurrentCloudSend(sendID, in: id, session: session) else { return }

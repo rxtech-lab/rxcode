@@ -140,6 +140,9 @@
         }
       }
     },
+    "%@ · Not signed in" : {
+
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -6424,6 +6427,9 @@
       }
     },
     "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
+
+    },
+    "Not signed in" : {
 
     },
     "Note" : {

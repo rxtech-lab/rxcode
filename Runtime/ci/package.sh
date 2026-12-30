@@ -28,7 +28,8 @@ swift build -c release --static-swift-stdlib
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp .build/release/rxcode "$stage/"
-(cd service && go test ./... && CGO_ENABLED=0 go build -trimpath -o "$stage/rxcode-service" .)
+# The archive carries VERSION. Container builds may lack access to the checkout's Git metadata.
+(cd service && go test ./... && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o "$stage/rxcode-service" .)
 printf '%s\n' "$version" > "$stage/VERSION"
 "$stage/rxcode" self-check
 export HOME="$stage/home" RXCODE_RELAY=""

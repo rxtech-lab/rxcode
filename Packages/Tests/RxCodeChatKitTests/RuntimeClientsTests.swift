@@ -165,7 +165,8 @@ import ViewInspector
     defer { session.invalidateAndCancel() }
     let path = "/return?code=abc&state=test"
     let url = try #require(URL(string: "http://127.0.0.1:\(port)" + path))
-    let (_, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 3))
+    // The listener accepts and reads on the main actor, shared with parallel AppKit tests.
+    let (_, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 30))
     #expect((response as? HTTPURLResponse)?.statusCode == 200)
     #expect(received == [path])
 }

@@ -58,12 +58,25 @@ extension AvatarDesign {
         }
 
         private var border: [Int] {
-            (0..<width).flatMap { [$0, (height - 1) * width + $0] } + (0..<height).flatMap { [$0 * width, ($0 + 1) * width - 1] }
+            var indices: [Int] = []
+            indices.reserveCapacity(2 * (width + height))
+            let lastRow = (height - 1) * width
+            for x in 0..<width {
+                indices.append(x)
+                indices.append(lastRow + x)
+            }
+            for y in 0..<height {
+                let row = y * width
+                indices.append(row)
+                indices.append(row + width - 1)
+            }
+            return indices
         }
 
         /// A character may touch one edge, so most of the border decides.
         var hasClearBorder: Bool {
-            border.count(where: { pixels[$0 * 4 + 3] < 16 }) * 10 >= border.count * 7
+            let edge = border
+            return edge.count(where: { pixels[$0 * 4 + 3] < 16 }) * 10 >= edge.count * 7
         }
 
         /// Reject a mask that lost the character or kept the backdrop.

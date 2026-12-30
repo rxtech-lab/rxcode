@@ -239,6 +239,7 @@ extension PetController {
         agentOverride: TaskAgentConfig? = nil,
         attachments: [AgentAttachment] = [],
         history: [AgentMessage] = [],
+        toolFree: Bool = false,
         boundAppState: AppState? = nil
     ) async throws -> PetCustomAgentResponder.ResolvedTurnSetup {
         guard let appState = boundAppState ?? appState else {
@@ -263,14 +264,23 @@ extension PetController {
         }
 
         var client: any RxAgentCore.AgentClient
-        let acpID = appState.acpSelectionParts(for: requestedModel)?.clientId ?? appState.selectedACPClientId
-        appState.bindManagedMCP(sessionKey: sessionKey, projectID: targetProject?.id, provider: provider,
-                                acpClientID: acpID, profileID: agentProfile(in: appState)?.id)
+        if !toolFree {
+            let acpID = appState.acpSelectionParts(for: requestedModel)?.clientId ?? appState.selectedACPClientId
+            appState.bindManagedMCP(sessionKey: sessionKey, projectID: targetProject?.id, provider: provider,
+                                    acpClientID: acpID, profileID: agentProfile(in: appState)?.id)
+        }
         switch provider {
         case .claudeCode:
-            client = ClaudeCodeClient()
+            client = ClaudeCodeClient(extraArguments: toolFree ? ["--strict-mcp-config", "--tools", ""] : [])
         case .codex:
-            client = CodexClient()
+            if toolFree {
+                client = try await appState.codex.makeToolFreeClient()
+            } else {
+                guard let binary = await appState.codex.findCodexBinary() else { throw CodexAppServer.CodexError.binaryNotFound }
+                client = CodexClient(binaryPath: binary, configOverrides: SDKBackendFactory.codexClientOverrides(
+                    hasBridge: true, allowsComputerUse: false
+                ))
+            }
         case .acp:
             let split = appState.acpSelectionParts(for: requestedModel)
             let clientID = split?.clientId ?? appState.selectedACPClientId
@@ -281,13 +291,13 @@ extension PetController {
                 throw VoiceError.unavailable("No enabled ACP client is configured. Add or enable one in Settings → Agent.")
             }
             client = acpClient
-        case .flowcy:
+        case .flowcy, .remote:
             throw VoiceError.unavailable("Choose a tool-capable agent in Pet Settings.")
         case .localAgent:
             if requestedModel == nil || requestedModel?.isEmpty == true {
                 requestedModel = appState.localModels.installed.first { !$0.studioKind.isStudio }?.id
             }
-            let ideTools = IDEToolHarnessBridge.makeAllTools(
+            let ideTools = toolFree ? [] : IDEToolHarnessBridge.makeAllTools(
                 capabilities: provider.staticCapabilities,
                 additionalTools: appState.voiceCallTools(forSession: sessionKey)
                     + (await appState.managedMCPTools(sessionKey: sessionKey)),
@@ -306,18 +316,25 @@ extension PetController {
             )
         }
 
+        // A review must omit the bridge from both the client launch and the request.
+        // Keep the designer's conversation, memory and bypass permissions out of it.
+        if toolFree {
+            let request = AgentSendRequest(
+                threadID: SDKAgentBackend.threadID(forSessionKey: sessionKey),
+                prompt: userText, attachments: attachments, workingDirectory: URL(fileURLWithPath: cwdPath),
+                model: requestedModel, effort: effectiveAgent.effort, contextText: contextOverride ?? "",
+                allowedTools: []
+            )
+            return .init(client: client, sendRequest: request, sessionKey: sessionKey)
+        }
+
         let idePort = await appState.ideMCPServer.allocate(
             sessionKey: sessionKey,
             capabilities: provider.staticCapabilities
         )
         let bridge = idePort.map { IDEMCPServer.bridgeCommand(forPort: $0) }
-        if provider == .codex {
-            guard bridge != nil, let binary = await appState.codex.findCodexBinary() else {
-                throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex voice.")
-            }
-            client = CodexClient(binaryPath: binary, configOverrides: SDKBackendFactory.codexClientOverrides(
-                hasBridge: true, allowsComputerUse: false
-            ))
+        if provider == .codex && bridge == nil {
+            throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex.")
         }
         var sdkMCPs: [RxAgentCore.MCPServerSpec] = []
         if let bridge {
@@ -389,7 +406,7 @@ extension PetController {
             return hasEnabled
                 ? .ready
                 : .needsSetup("No ACP client is enabled. Enable one in Settings → Agent or pick another custom agent.")
-        case .flowcy:
+        case .flowcy, .remote:
             return .needsSetup("Choose a tool-capable agent in Pet Settings.")
         case .localAgent:
             let hasChatModel = appState.localModels.installed.contains { !$0.studioKind.isStudio }

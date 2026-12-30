@@ -39,7 +39,7 @@ public enum HookAction: String, Codable, Sendable, CaseIterable, Hashable {
     /// condition. Fires once per session (reset when the user sends a new
     /// message). Pairs with `.afterSessionStop`.
     case sendMessage
-    /// Move the finished thread's managed scratch folders to Trash.
+    /// Permanently delete the finished thread's managed scratch folders.
     case clearThreadTemporaryFiles
 
     public var displayName: String {

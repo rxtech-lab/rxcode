@@ -93,7 +93,7 @@ extension AppState {
 
     /// The agent's first conversation, created before any provider has named it
     /// so that the first messages have somewhere to appear.
-    private func openAgentConversationThread(_ agent: AgentProfile, messageID: UUID) -> String {
+    func openAgentConversationThread(_ agent: AgentProfile, messageID: UUID) -> String {
         let config = resolvedAgentConfig(agent)
         let provider = config.provider ?? selectedAgentProvider
         let model = config.model ?? fallbackModel(for: provider, project: agentConversationProject(agent))

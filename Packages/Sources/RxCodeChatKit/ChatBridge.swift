@@ -1,5 +1,6 @@
 import Foundation
 import RxCodeCore
+import RuntimeProtocol
 
 /// Per-window observable bridge between chat views (RxCodeChatKit) and the app-layer services.
 ///
@@ -14,6 +15,7 @@ public final class ChatBridge {
     public var messages: [ChatMessage] = []
     /// The active thread's checkout, used to resolve relative edit paths in chat.
     public var workingDirectory: String?
+    public var runtimeWorkspace: ((ChatMessage.RuntimeOrigin) -> RuntimeWorkspace?)?
     public var isStreaming: Bool = false
     public var interruptedSessionID: String?
     public var isThinking: Bool = false
@@ -94,6 +96,10 @@ public final class ChatBridge {
     public var mcpMentionNamesHandler: ((String?) async -> [String])?
     public var threadMentionCandidatesHandler: (() -> [ChatSession.Summary])?
     public var projectMentionCandidatesHandler: (() -> [ProjectMentionCandidate])?
+    /// A personal runtime accepts one text prompt at a time. Keep its composer
+    /// available for drafting while the previous turn finishes.
+    var acceptsOnlyText = false
+    var canSubmit = true
     public var sendHandler: (() async -> Void)?
     /// Attaches transcript text the user selected to a composer. `nil` hides
     /// the selection actions.
@@ -252,6 +258,12 @@ public final class ChatBridge {
     /// surfaces these) and decided plans (inline chip renders the outcome).
     /// Superseded plans are excluded so a re-emitted plan replaces the prior one.
     public var pendingPlans: [PendingPlan] {
+        Self.pendingPlans(in: messages, planDecisionSummaries: planDecisionSummaries)
+    }
+
+    public static func pendingPlans(
+        in messages: [ChatMessage], planDecisionSummaries: [String: String]
+    ) -> [PendingPlan] {
         var collected: [PendingPlan] = []
         for message in messages {
             for block in message.blocks {

@@ -160,6 +160,7 @@ struct ProjectChatRow: View {
     var reviewPassed: Bool? = nil
     var hasFileChanges = false
     var pullRequest: ThreadPullRequest? = nil
+    var onOpenLocal: (() -> Void)? = nil
 
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
@@ -251,6 +252,7 @@ struct ProjectChatRow: View {
             // The title takes every point the accessories don't use, so it only
             // truncates against what is actually on screen.
             HStack(spacing: 6) {
+                if appState.usesRemoteRuntime(summary) { RemoteRuntimeIcon() }
                 Text(title)
                     .font(.system(size: ClaudeTheme.size(13), weight: isCurrent ? .medium : .regular))
                     .foregroundStyle(isCurrent ? ClaudeTheme.textPrimary : ClaudeTheme.textSecondary)
@@ -421,6 +423,10 @@ struct ProjectChatRow: View {
 
     @ViewBuilder
     private var rowMenu: some View {
+        if let onOpenLocal {
+            Button("Open Local History", systemImage: "desktopcomputer", action: onOpenLocal)
+            Divider()
+        }
         if linkedTask != nil {
             Button(action: onOpenTask) {
                 Label("Jump to Task", systemImage: "link")

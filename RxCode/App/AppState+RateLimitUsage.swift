@@ -25,7 +25,7 @@ extension AppState {
         case .codex:
             // The menu can open before startup finishes discovering the installed agents.
             fetch = { [codex] in await codex.fetchRateLimits() }
-        case .acp, .localAgent, .flowcy:
+        case .acp, .localAgent, .flowcy, .remote:
             return nil
         }
 
@@ -65,7 +65,7 @@ extension AppState {
             await refreshCodexRateLimitUsage(forceRefresh: forceRefresh)
         case .acp:
             await refreshACPUsage(for: selectedModel, clientID: selectedACPClientId, forceRefresh: forceRefresh)
-        case .localAgent, .flowcy:
+        case .localAgent, .flowcy, .remote:
             break
         }
     }

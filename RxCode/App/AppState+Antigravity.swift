@@ -182,7 +182,7 @@ extension AppState {
         }
     }
 
-    func refreshAntigravityInstallation(removeMissingOfficialClients: Bool = false) async {
+    func refreshAntigravityInstallation(removeMissingOfficialClients: Bool = false, discoverModels: Bool = true) async {
         pruneLegacyAntigravityCatalogClients()
 
         // Re-scan PATH after removal because the SDK may have cached the old binary path.
@@ -206,12 +206,11 @@ extension AppState {
 
         await refreshAntigravityAccountStatus()
 
-        // If signed in and the primary client has no discovered models yet, probe them
-        // in the background so New Thread immediately shows reported models & thinking levels.
-        if antigravitySignedIn, let primary = primaryAntigravityClient,
-           primary.models.isEmpty, (primary.modelOptions ?? []).isEmpty {
+        if discoverModels, antigravitySignedIn, let primary = primaryAntigravityClient,
+           let probe = startACPCatalog(primary) {
             Task { [weak self] in
-                await self?.refreshACPClientModels(id: primary.id)
+                await probe.value
+                guard !probe.isCancelled else { return }
                 if let model = self?.primaryAntigravityClient?.models.first {
                     await self?.loadReasoningLevels(
                         for: .acp,
@@ -232,6 +231,11 @@ extension AppState {
         }
         let status = await AntigravityRuntime.shared.accountStatus(for: installation)
         guard antigravityInstallation == installation else { return }
+        if antigravitySignedIn, status.state != .unknown,
+           !status.isSignedInWithGoogle || status.accountEmail != antigravityAccountStatus.accountEmail,
+           let primary = primaryAntigravityClient {
+            invalidateACPCatalog(primary.id, clearModels: true)
+        }
         antigravityAccountStatus = status
     }
 
@@ -254,6 +258,7 @@ extension AppState {
                 updated.installedVersion = version
                 changed = true
             }
+            if changed { invalidateACPCatalog(updated.id) }
             if updated.iconURL == nil, let registryIcon {
                 updated.iconURL = registryIcon
                 changed = true
@@ -493,13 +498,13 @@ extension AppState {
         for client in acpClients where Self.isAntigravityClient(client) {
             await acp.retireSessions(clientId: client.id)
         }
-        await refreshAntigravityInstallation()
+        await refreshAntigravityInstallation(discoverModels: false)
         guard antigravitySignedIn else { return false }
 
         if let primary = primaryAntigravityClient {
             if let index = acpClients.firstIndex(where: { $0.id == primary.id }) {
                 acpClients[index].authMethodId = "oauth-personal"
-                saveACPClients()
+                invalidateACPCatalog(primary.id, clearModels: true)
             }
             await refreshACPClientModels(id: primary.id)
             if let refreshed = acpClients.first(where: { $0.id == primary.id }) {
@@ -532,12 +537,12 @@ extension AppState {
             throw AntigravityRuntime.RuntimeError.unsupportedAction("Google Antigravity CLI is not installed.")
         }
 
-        for idx in acpClients.indices where Self.isAntigravityClient(acpClients[idx]) {
-            acpClients[idx].authMethodId = nil
-            acpClients[idx].thinkingLevelsByModel = nil
-            acpThinkingLevelsByClient[acpClients[idx].id] = nil
+        antigravityAccountStatus = AntigravityAccountStatus(state: .signedOut)
+        for client in antigravityClients {
+            guard let index = acpClients.firstIndex(where: { $0.id == client.id }) else { continue }
+            acpClients[index].authMethodId = nil
+            invalidateACPCatalog(client.id, clearModels: true)
         }
-        saveACPClients()
         await refreshAntigravityAccountStatus()
         await refreshUsagePlugins()
         scheduleMobileSnapshotBroadcast()

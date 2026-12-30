@@ -185,7 +185,7 @@ struct AgentModelMenuRows: View {
                     }
                 }
                 if section.provider == .flowcy, appState.isSignedIn {
-                    Button("Reload Flowcy Models") { Task { await appState.refreshFlowcyModels() } }
+                    Button("Reload Flowcy Models") { Task { await appState.refreshFlowcyModels(forceRefresh: true) } }
                         .disabled(appState.flowcyModelRequestID != nil)
                         .help(appState.flowcyModelError ?? "Refresh the model list from Flowcy.")
                 }
@@ -246,11 +246,14 @@ struct ChatDetailModifiers: ViewModifier {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var chatViewID = UUID()
 
+    private var visibleRequests: [PermissionRequest] {
+        let session = appState.resolveCurrentSessionId(windowState.currentSessionId ?? windowState.newSessionKey)
+        return windowState.pendingPermissions.filter { $0.isShown(inSession: session) }
+    }
+
     var presentedRequest: PermissionRequest? {
         guard let id = windowState.presentedPermissionId else { return nil }
-        return windowState.pendingPermissions.first {
-            $0.id == id && $0.isShown(inSession: windowState.currentSessionId)
-        }
+        return visibleRequests.first { $0.id == id }
     }
 
     var presentedPermissionModalRequest: PermissionRequest? {
@@ -328,7 +331,7 @@ struct ChatDetailModifiers: ViewModifier {
                 if let request = presentedRequest, request.toolName == "AskUserQuestion" {
                     QuestionSheetView(
                         request: request,
-                        remainingCount: max(0, windowState.pendingPermissions.count - 1),
+                        remainingCount: max(0, visibleRequests.count - 1),
                         onSubmit: { answers in
                             windowState.submitQuestionAnswersHandler?(request.id, answers)
                         },
@@ -341,6 +344,7 @@ struct ChatDetailModifiers: ViewModifier {
                             windowState.skipQuestionHandler?(request.id)
                         }
                     )
+                    .id(request.promptID)
                     .environment(appState)
                     .environment(windowState)
                 }
@@ -395,6 +399,14 @@ struct ChatDetailModifiers: ViewModifier {
                         manager: appState.agentClientManager,
                         clientID: appState.sdkClientID(for: .acp, acpClientID: AppState.antigravityCanonicalClientID)
                     )
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { windowState.remoteSetupModel != nil },
+                set: { if !$0 { windowState.remoteSetupModel = nil } }
+            )) {
+                if let model = windowState.remoteSetupModel {
+                    RemoteProjectSetup(model: model, project: windowState.selectedProject)
                 }
             }
             .sheet(isPresented: Bindable(windowState).showEffortPicker) {

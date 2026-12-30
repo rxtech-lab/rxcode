@@ -159,6 +159,9 @@
         }
       }
     },
+    "%@ Default" : {
+
+    },
     "%@ gets a message in its conversation when a selected event happens. You can also ask it to start or stop following one." : {
 
     },
@@ -848,7 +851,10 @@
         }
       }
     },
-    "Active computer" : {
+    "Active Mac" : {
+
+    },
+    "Active Mac updated" : {
 
     },
     "Activity" : {
@@ -945,6 +951,9 @@
         }
       }
     },
+    "Add a project on %@ in Projects to get started." : {
+
+    },
     "Add a project on your Mac to plan its tasks here." : {
       "localizations" : {
         "zh-Hans" : {
@@ -956,6 +965,7 @@
       }
     },
     "Add a QR code" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -1185,6 +1195,9 @@
         }
       }
     },
+    "Agent Access Required" : {
+
+    },
     "Agent Clients" : {
       "localizations" : {
         "en" : {
@@ -1224,6 +1237,9 @@
       }
     },
     "Agent Memory" : {
+
+    },
+    "Agent Model" : {
 
     },
     "Agent operation failed." : {
@@ -1413,13 +1429,13 @@
     "Allow Computer Use" : {
 
     },
+    "Allow Once" : {
+
+    },
     "Allowances for automation and release tools." : {
 
     },
     "Animation frame" : {
-
-    },
-    "Another call is already in progress on your Mac." : {
 
     },
     "another device" : {
@@ -1499,6 +1515,12 @@
       }
     },
     "Appearance" : {
+
+    },
+    "Approve on your Mac or in the terminal only if both codes match." : {
+
+    },
+    "Approve on your Mac or in the terminal. If a code appears, check that both codes match." : {
 
     },
     "Approves this version and starts a new thread on your Mac to implement it." : {
@@ -1759,12 +1781,6 @@
         }
       }
     },
-    "Audio" : {
-
-    },
-    "Audio route" : {
-
-    },
     "Auto" : {
 
     },
@@ -1880,6 +1896,9 @@
 
     },
     "Avatar Studio" : {
+
+    },
+    "Awaiting approval" : {
 
     },
     "Awaiting the Draft" : {
@@ -2172,6 +2191,9 @@
     "Briefing timeline" : {
 
     },
+    "Briefing Unavailable" : {
+
+    },
     "Briefings appear here after threads finish on your Mac." : {
       "localizations" : {
         "en" : {
@@ -2331,6 +2353,9 @@
         }
       }
     },
+    "Changes Unavailable" : {
+
+    },
     "Channel" : {
 
     },
@@ -2343,7 +2368,16 @@
     "Chats and review feedback appear here after this task runs on your Mac." : {
 
     },
+    "Check that %@ is up to date and this device has access to agents and tasks." : {
+
+    },
     "Check your connection and try again." : {
+
+    },
+    "Check your project and conversation access on %@." : {
+
+    },
+    "Checking access…" : {
 
     },
     "Checking account…" : {
@@ -2378,6 +2412,9 @@
 
     },
     "Choose a Model" : {
+
+    },
+    "Choose a parent on this board that won’t create a dependency cycle." : {
 
     },
     "Choose a run to stop" : {
@@ -2417,6 +2454,9 @@
         }
       }
     },
+    "Choose Model" : {
+
+    },
     "Choose one" : {
       "localizations" : {
         "en" : {
@@ -2438,6 +2478,12 @@
           }
         }
       }
+    },
+    "Choose Pair Runtime in the workspace menu to connect a Mac or server." : {
+
+    },
+    "Choose Photo" : {
+
     },
     "Choose Photos" : {
 
@@ -2598,6 +2644,12 @@
 
     },
     "Clear Filter" : {
+
+    },
+    "Click Pair device on your Mac." : {
+
+    },
+    "Clone a repository or link an existing folder on %@." : {
 
     },
     "Close" : {
@@ -2779,6 +2831,9 @@
         }
       }
     },
+    "Coding Agent" : {
+
+    },
     "Coding plan" : {
 
     },
@@ -2873,9 +2928,6 @@
     "Completed" : {
 
     },
-    "Computer name" : {
-
-    },
     "Computer Status" : {
       "localizations" : {
         "en" : {
@@ -2953,6 +3005,9 @@
       }
     },
     "Confirmation needed: %@. Tap to review." : {
+
+    },
+    "Connect" : {
 
     },
     "Connect a Mac first." : {
@@ -3059,9 +3114,6 @@
         }
       }
     },
-    "Connect New Remote" : {
-
-    },
     "Connect Notifications" : {
 
     },
@@ -3106,6 +3158,9 @@
     "Connect to Mac" : {
 
     },
+    "Connect to this runtime?" : {
+
+    },
     "Connect to your Mac and try again." : {
       "localizations" : {
         "en" : {
@@ -3137,21 +3192,6 @@
     "Connected Chats: %lld" : {
 
     },
-    "Connected directly over the internet." : {
-
-    },
-    "Connected directly over your local network." : {
-
-    },
-    "Connected through the relay server %@. Messages stay end-to-end encrypted." : {
-
-    },
-    "Connected through the relay server. Messages stay end-to-end encrypted." : {
-
-    },
-    "Connecting" : {
-
-    },
     "Connecting to %@" : {
       "localizations" : {
         "en" : {
@@ -3174,13 +3214,14 @@
         }
       }
     },
+    "Connecting to %@…" : {
+
+    },
     "Connecting to Mac…" : {
 
     },
-    "Connecting to your Mac…" : {
-
-    },
     "Connecting…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3247,9 +3288,6 @@
         }
       }
     },
-    "Connection: %@" : {
-
-    },
     "Connections (%lld)" : {
 
     },
@@ -3274,6 +3312,9 @@
           }
         }
       }
+    },
+    "Continue" : {
+
     },
     "Continues the task's existing chat and moves it back into progress." : {
       "localizations" : {
@@ -3329,6 +3370,12 @@
     "Conversation" : {
 
     },
+    "Conversation changed." : {
+
+    },
+    "Conversation unavailable." : {
+
+    },
     "Copied" : {
 
     },
@@ -3378,9 +3425,6 @@
 
     },
     "Could Not Save" : {
-
-    },
-    "Could Not Save Agent" : {
 
     },
     "Could Not Save Automation" : {
@@ -3954,6 +3998,9 @@
     "Current" : {
 
     },
+    "Current Avatar" : {
+
+    },
     "Current branch" : {
       "localizations" : {
         "en" : {
@@ -4297,7 +4344,16 @@
     "Delete %@" : {
 
     },
+    "Delete %@?" : {
+
+    },
+    "Delete Agent" : {
+
+    },
     "Delete agent and its schedules, memory, and jobs?" : {
+
+    },
+    "Delete Agent…" : {
 
     },
     "Delete document?" : {
@@ -4498,6 +4554,9 @@
     "Deleting %@…" : {
 
     },
+    "Deleting agent…" : {
+
+    },
     "Deleting environment…" : {
       "localizations" : {
         "ko" : {
@@ -4666,6 +4725,9 @@
           }
         }
       }
+    },
+    "Design on Mac" : {
+
     },
     "Design Studio" : {
 
@@ -4888,9 +4950,6 @@
         }
       }
     },
-    "Direct" : {
-
-    },
     "Direct · LAN%@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4912,6 +4971,9 @@
           }
         }
       }
+    },
+    "Direct: %@" : {
+
     },
     "Direction" : {
 
@@ -5322,6 +5384,9 @@
     "Email me about GitHub Actions vulnerabilities" : {
 
     },
+    "Empty File" : {
+
+    },
     "Empty Folder" : {
       "localizations" : {
         "en" : {
@@ -5502,6 +5567,9 @@
         }
       }
     },
+    "Enter Pairing Link" : {
+
+    },
     "Entities (%lld)" : {
 
     },
@@ -5607,6 +5675,9 @@
           }
         }
       }
+    },
+    "Facts and preferences" : {
+
     },
     "Failed" : {
 
@@ -6451,6 +6522,9 @@
     "From" : {
 
     },
+    "From subagent “%@”" : {
+
+    },
     "General" : {
 
     },
@@ -6574,6 +6648,7 @@
       }
     },
     "Go to **Settings → Mobile** and tap *Pair new device*." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6608,9 +6683,6 @@
 
     },
     "Group name" : {
-
-    },
-    "Hang Up" : {
 
     },
     "Has its own task board" : {
@@ -6800,6 +6872,9 @@
     "Importing ruleset…" : {
 
     },
+    "In Mac settings, choose Pair New Device or Show QR Code for a runtime. On Linux, run rxcode pair." : {
+
+    },
     "Initialize Git" : {
       "localizations" : {
         "ko" : {
@@ -6891,6 +6966,12 @@
           }
         }
       }
+    },
+    "Install %@ on this runtime to continue." : {
+
+    },
+    "Install a coding client on %@ before starting a thread." : {
+
     },
     "Install CI upload token" : {
       "localizations" : {
@@ -7071,6 +7152,9 @@
     "Invalid Directory" : {
 
     },
+    "Invalid or expired invitation. Generate a new pairing code and try again." : {
+
+    },
     "Invalid or expired pairing code." : {
       "localizations" : {
         "en" : {
@@ -7122,6 +7206,9 @@
     "Keep Editing" : {
 
     },
+    "Keep Working" : {
+
+    },
     "Key" : {
       "localizations" : {
         "en" : {
@@ -7145,12 +7232,6 @@
       }
     },
     "Labels" : {
-
-    },
-    "LAN" : {
-
-    },
-    "Language Settings" : {
 
     },
     "Laptop" : {
@@ -7201,6 +7282,9 @@
     "Latest Release" : {
 
     },
+    "Latest Response" : {
+
+    },
     "Latest: %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7244,6 +7328,9 @@
         }
       }
     },
+    "Link a project in Projects to plan tasks here." : {
+
+    },
     "Linked Tasks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7278,6 +7365,9 @@
       }
     },
     "Live Browser" : {
+
+    },
+    "Live Browser will reconnect when %@ is available." : {
 
     },
     "Live Browser will reconnect when your Mac is available." : {
@@ -7440,6 +7530,9 @@
       }
     },
     "Loading messages from Mac…" : {
+
+    },
+    "Loading models" : {
 
     },
     "Loading models from %@…" : {
@@ -7686,6 +7779,9 @@
         }
       }
     },
+    "Mac renamed" : {
+
+    },
     "Mac Screen" : {
 
     },
@@ -7750,6 +7846,7 @@
       }
     },
     "Make sure RxCode is open on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7815,9 +7912,6 @@
         }
       }
     },
-    "Manage Computer" : {
-
-    },
     "Manage end-to-end encrypted secrets, CI auto-update scans, indexed docs, and release workflows." : {
       "localizations" : {
         "ko" : {
@@ -7834,10 +7928,14 @@
         }
       }
     },
-    "Manage Paired Computers" : {
+    "Manage Mac" : {
+
+    },
+    "Manage Paired Runtimes" : {
 
     },
     "Manage your cloud projects without connecting to a Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -7846,6 +7944,9 @@
           }
         }
       }
+    },
+    "Manage your cloud projects without connecting to a runtime." : {
+
     },
     "Manage…" : {
 
@@ -8108,12 +8209,6 @@
         }
       }
     },
-    "Minimize" : {
-
-    },
-    "Minimize call" : {
-
-    },
     "Mints a DOCS_UPLOAD_TOKEN and installs it as the repo's GitHub Actions secret so CI can publish docs automatically." : {
       "localizations" : {
         "ko" : {
@@ -8206,9 +8301,6 @@
         }
       }
     },
-    "Mute" : {
-
-    },
     "Name" : {
       "localizations" : {
         "en" : {
@@ -8294,6 +8386,9 @@
     "New Cloud Agent" : {
 
     },
+    "New Conversation" : {
+
+    },
     "New environment" : {
       "localizations" : {
         "ko" : {
@@ -8317,9 +8412,6 @@
 
     },
     "New Group Chat" : {
-
-    },
-    "New Mac Agent" : {
 
     },
     "New Project" : {
@@ -8468,6 +8560,9 @@
 
     },
     "No %@ animation yet." : {
+
+    },
+    "No Active Display" : {
 
     },
     "No Activity Yet" : {
@@ -8960,7 +9055,7 @@
         }
       }
     },
-    "No Paired Computers" : {
+    "No Paired Runtimes" : {
 
     },
     "No Project Cards" : {
@@ -8987,6 +9082,12 @@
           }
         }
       }
+    },
+    "No projects are available to this device on %@." : {
+
+    },
+    "No projects are linked to %@." : {
+
     },
     "No QR code found in that image." : {
       "localizations" : {
@@ -9743,9 +9844,6 @@
         }
       }
     },
-    "Offline" : {
-
-    },
     "OK" : {
       "localizations" : {
         "en" : {
@@ -9790,7 +9888,13 @@
         }
       }
     },
+    "On an administrator’s device, open %@ → Paired Devices and Permissions. Select this device and enable “Manage agents, skills and MCP”." : {
+
+    },
     "Only" : {
+
+    },
+    "Only connect to a runtime you trust." : {
 
     },
     "Only the selected text is quoted." : {
@@ -9816,6 +9920,7 @@
       }
     },
     "Open **RxCode** on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9836,6 +9941,9 @@
           }
         }
       }
+    },
+    "Open a thread to view its progress." : {
+
     },
     "Open Advisory" : {
 
@@ -9964,9 +10072,6 @@
     "Open RxCode on your Mac to sync this Swift filter view." : {
 
     },
-    "Open Settings" : {
-
-    },
     "Open System Notification Settings" : {
 
     },
@@ -9977,6 +10082,9 @@
 
     },
     "Opening chat…" : {
+
+    },
+    "Opening Mac…" : {
 
     },
     "Opening notification…" : {
@@ -10151,6 +10259,9 @@
         }
       }
     },
+    "Pair Runtime" : {
+
+    },
     "Pair with RxCode on your Mac to browse NoSQL agent memory." : {
 
     },
@@ -10161,6 +10272,7 @@
 
     },
     "Pair with your Mac" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10205,10 +10317,8 @@
         }
       }
     },
-    "Paired Computers" : {
-
-    },
     "Paired Macs" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10229,6 +10339,15 @@
           }
         }
       }
+    },
+    "Paired Runtimes" : {
+
+    },
+    "Pairing link" : {
+
+    },
+    "Pairing removed" : {
+
     },
     "Pairing with your Mac…" : {
       "localizations" : {
@@ -10251,6 +10370,9 @@
           }
         }
       }
+    },
+    "Pairing with your runtime…" : {
+
     },
     "Passage" : {
 
@@ -10455,6 +10577,9 @@
     "Preparing attachment" : {
 
     },
+    "Preparing avatar…" : {
+
+    },
     "Preparing design…" : {
 
     },
@@ -10623,6 +10748,9 @@
     "Project summaries" : {
 
     },
+    "Project threads on %@ will appear here." : {
+
+    },
     "Project Unavailable" : {
 
     },
@@ -10733,6 +10861,9 @@
         }
       }
     },
+    "Question from “%@”" : {
+
+    },
     "Queue a message..." : {
       "localizations" : {
         "en" : {
@@ -10814,7 +10945,7 @@
     "Recent Runs" : {
 
     },
-    "Recognition Language" : {
+    "Reconnecting" : {
 
     },
     "Reconnecting in %llds" : {
@@ -10865,6 +10996,9 @@
         }
       }
     },
+    "Refresh Access" : {
+
+    },
     "Refresh this project before running its tasks." : {
 
     },
@@ -10874,7 +11008,7 @@
     "Relationships (%lld)" : {
 
     },
-    "Relay" : {
+    "Relay: %@" : {
 
     },
     "Release" : {
@@ -10982,6 +11116,15 @@
       }
     },
     "Reload Models" : {
+
+    },
+    "Remote" : {
+
+    },
+    "Remote · Offline" : {
+
+    },
+    "Remote · Online" : {
 
     },
     "Remote Tasks" : {
@@ -11180,6 +11323,9 @@
     "Removes the repository and its automatic scan schedule." : {
 
     },
+    "Removing pairing…" : {
+
+    },
     "Removing repository…" : {
 
     },
@@ -11205,9 +11351,6 @@
         }
       }
     },
-    "Rename Computer" : {
-
-    },
     "Rename Entity…" : {
 
     },
@@ -11215,7 +11358,6 @@
 
     },
     "Rename Mac" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11236,6 +11378,9 @@
           }
         }
       }
+    },
+    "Rename Runtime" : {
+
     },
     "Rename Thread" : {
       "localizations" : {
@@ -11490,6 +11635,9 @@
     "Retry Loading Models" : {
 
     },
+    "Retry Message" : {
+
+    },
     "Retry portrait for %@" : {
 
     },
@@ -11548,6 +11696,9 @@
           }
         }
       }
+    },
+    "Review the prompt before sending. Running a task leaves it in the same column." : {
+
     },
     "Review the suggestion. You can edit every detail after choosing Use Draft." : {
 
@@ -11610,9 +11761,6 @@
     "Role and standing instructions" : {
 
     },
-    "Round trip %lld ms." : {
-
-    },
     "Run" : {
       "localizations" : {
         "zh-Hans" : {
@@ -11636,10 +11784,10 @@
         }
       }
     },
-    "Run on First Available Mac" : {
+    "Run As" : {
 
     },
-    "Run on Mac" : {
+    "Run on First Available Mac" : {
 
     },
     "Run Profile Error" : {
@@ -11708,6 +11856,9 @@
         }
       }
     },
+    "Run Task" : {
+
+    },
     "Run the task with its agent to see what it was asked and what it answered." : {
       "localizations" : {
         "zh-Hans" : {
@@ -11717,6 +11868,9 @@
           }
         }
       }
+    },
+    "Run this task to see its connected chats." : {
+
     },
     "Run with Agent" : {
       "localizations" : {
@@ -11788,6 +11942,21 @@
     "Runs privately on this device without a paired Mac." : {
 
     },
+    "Runtime" : {
+
+    },
+    "Runtime Feature Unavailable" : {
+
+    },
+    "Runtime renamed" : {
+
+    },
+    "Runtime Request Failed" : {
+
+    },
+    "Runtime Unavailable" : {
+
+    },
     "RxCode keeps this browser session separate from your regular Safari data." : {
       "localizations" : {
         "ko" : {
@@ -11854,6 +12023,9 @@
     "Saving automation settings…" : {
 
     },
+    "Saving avatar…" : {
+
+    },
     "Saving file…" : {
       "localizations" : {
         "ko" : {
@@ -11898,7 +12070,7 @@
     "Saving…" : {
 
     },
-    "Say hello to start the conversation. It carries on between your Mac and this phone." : {
+    "Say hello to start the conversation." : {
 
     },
     "Scan" : {
@@ -12002,7 +12174,11 @@
         }
       }
     },
+    "Scan the pairing code shown in RxCode or by rxcode pair." : {
+
+    },
     "Scan the QR code from RxCode Settings on your Mac to control threads and approvals from this device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12025,6 +12201,7 @@
       }
     },
     "Scan the QR code shown on your Mac with this app." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12047,6 +12224,7 @@
       }
     },
     "Scan the QR code shown on your Mac, or pick a screenshot from your library." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12067,6 +12245,9 @@
           }
         }
       }
+    },
+    "Scan the QR code with Camera or use the button below." : {
+
     },
     "Scan Unavailable" : {
 
@@ -12174,6 +12355,9 @@
           }
         }
       }
+    },
+    "Screen Sharing" : {
+
     },
     "Screen Sharing Ended" : {
 
@@ -12392,6 +12576,7 @@
       }
     },
     "Securely link this device to RxCode in seconds." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12595,7 +12780,7 @@
     "Send this assignment again?" : {
 
     },
-    "Sending to your Mac…" : {
+    "Sending decision…" : {
 
     },
     "Sending…" : {
@@ -12784,6 +12969,9 @@
     "Settings menu item" : {
 
     },
+    "Shared with this agent on every run. Keep credentials out of these notes." : {
+
+    },
     "Shorten the request to %lld characters for this provider." : {
 
     },
@@ -12816,9 +13004,6 @@
 
     },
     "Show Sidebar" : {
-
-    },
-    "Shows how this device reaches your Mac" : {
 
     },
     "Shows the full request" : {
@@ -13110,9 +13295,6 @@
         }
       }
     },
-    "Speaker" : {
-
-    },
     "SSE" : {
       "localizations" : {
         "ko" : {
@@ -13207,6 +13389,12 @@
         }
       }
     },
+    "Start a new thread to continue. The agent didn’t return a session." : {
+
+    },
+    "Start a thread from Projects." : {
+
+    },
     "Start Debate" : {
 
     },
@@ -13236,6 +13424,9 @@
       }
     },
     "Started" : {
+
+    },
+    "Starting a thread requires a connected runtime, an installed coding client and permission to run projects." : {
 
     },
     "Starting Code Review…" : {
@@ -13608,6 +13799,9 @@
     "Switches to this Mac" : {
 
     },
+    "Switching Mac…" : {
+
+    },
     "Symbol" : {
 
     },
@@ -13655,6 +13849,9 @@
         }
       }
     },
+    "Syncing with Runtime" : {
+
+    },
     "System" : {
 
     },
@@ -13672,6 +13869,9 @@
 
     },
     "Tap a workflow to view its file. Long-press for more options." : {
+
+    },
+    "Tap Wake Screen to turn on the Mac’s display." : {
 
     },
     "Target" : {
@@ -13736,6 +13936,9 @@
 
     },
     "Task Progress" : {
+
+    },
+    "Task prompts and responses appear here after a run." : {
 
     },
     "Task update unavailable" : {
@@ -13805,6 +14008,9 @@
         }
       }
     },
+    "That code expired. Scan the new one on your Mac." : {
+
+    },
     "The agent is working on this task; it moves on when the turn finishes." : {
       "localizations" : {
         "zh-Hans" : {
@@ -13824,6 +14030,9 @@
           }
         }
       }
+    },
+    "The call could not connect through %@. Check its connection and that Codex is signed in there." : {
+
     },
     "The change applies when you save automation settings." : {
 
@@ -13893,6 +14102,9 @@
 
     },
     "The helper may already have acted. Check its thread before retrying." : {
+
+    },
+    "The invitation expired." : {
 
     },
     "The Mac could not complete the request." : {
@@ -14048,6 +14260,9 @@
     "The page will appear when the agent opens its browser." : {
 
     },
+    "The page will appear when this agent shares a browser screenshot during a run." : {
+
+    },
     "The paired Mac changed before the request finished." : {
       "localizations" : {
         "ko" : {
@@ -14087,6 +14302,9 @@
 
     },
     "The session on %@ hasn't started yet. Try again in a moment." : {
+
+    },
+    "The turn changed. Review the queued messages in your draft before sending." : {
 
     },
     "The workflow runs on the latest commit of this branch." : {
@@ -14152,7 +14370,16 @@
     "Thinking level: %@" : {
 
     },
+    "This custom avatar appears on the Mac where it was created. This device shows its symbol." : {
+
+    },
     "This Device" : {
+
+    },
+    "This device needs permission to view conversations on %@." : {
+
+    },
+    "This device needs project access to view tasks." : {
 
     },
     "This file is no longer available on your phone. Files the agent sends stay available for 7 days; open it on your Mac." : {
@@ -14162,6 +14389,9 @@
 
     },
     "This input is required." : {
+
+    },
+    "This item has changed. Refresh the task board and try again." : {
 
     },
     "This location has no visible folders." : {
@@ -14209,6 +14439,9 @@
       }
     },
     "This Mac hasn't shared its models yet. Reconnect and try again." : {
+
+    },
+    "This message is unavailable." : {
 
     },
     "This passkey can't unlock secrets — it doesn't support the PRF extension. Use the passkey you enrolled with." : {
@@ -14268,6 +14501,9 @@
         }
       }
     },
+    "This permission request is unavailable." : {
+
+    },
     "this project" : {
       "localizations" : {
         "en" : {
@@ -14315,7 +14551,11 @@
     "This project is not linked to a GitHub repository." : {
 
     },
+    "This project’s task board is unavailable. Reconnect to the runtime and try again." : {
+
+    },
     "This QR has expired. Generate a new one on your Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14336,6 +14576,9 @@
           }
         }
       }
+    },
+    "This queued message can no longer be edited." : {
+
     },
     "This relationship will be removed from the graph." : {
 
@@ -14401,6 +14644,9 @@
         }
       }
     },
+    "This removes %@ from this device. You can pair it again later." : {
+
+    },
     "This removes %@ from your Mac's global MCP configuration." : {
       "localizations" : {
         "en" : {
@@ -14423,7 +14669,7 @@
         }
       }
     },
-    "This removes the computer from this device. You can pair it again later." : {
+    "This removes the profile, schedules and events. Files and conversation history remain on Linux." : {
 
     },
     "This removes the repository and its indexed documents from docs search." : {
@@ -14461,6 +14707,9 @@
     "This request is too long to show in full. Review the rest on your Mac." : {
 
     },
+    "This runtime saves the avatar choice on this device only." : {
+
+    },
     "This settings form couldn't be rendered. Edit the raw JSON instead." : {
       "localizations" : {
         "ko" : {
@@ -14476,6 +14725,9 @@
           }
         }
       }
+    },
+    "This task board is incompatible with this project." : {
+
     },
     "This task is running on %@. It moves on when that run finishes." : {
 
@@ -14626,6 +14878,9 @@
 
     },
     "To change your plan or payment details, sign in to your Flowcy account in a web browser." : {
+
+    },
+    "To make changes, enable “Manage agents, skills and MCP” in Paired Devices and Permissions on %@." : {
 
     },
     "Today" : {
@@ -15020,6 +15275,9 @@
         }
       }
     },
+    "Unknown Mac" : {
+
+    },
     "Unknown Workflow" : {
 
     },
@@ -15027,9 +15285,6 @@
 
     },
     "Unmark as Release Workflow" : {
-
-    },
-    "Unmute" : {
 
     },
     "Unrecognized pairing link. Generate a new QR code on your Mac." : {
@@ -15055,6 +15310,7 @@
       }
     },
     "Unrecognized QR. Try scanning the one from the Mac app." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15096,10 +15352,19 @@
         }
       }
     },
+    "Update %@ to a version that supports Live Browser." : {
+
+    },
     "Update Flowcy on your Mac to view workflow files, or rescan workflows." : {
 
     },
     "Update RxCode on your Mac to change this chat’s model." : {
+
+    },
+    "Update the runtime in Settings to manage project tasks." : {
+
+    },
+    "Update the runtime to share custom artwork across devices." : {
 
     },
     "Updated" : {
@@ -15314,9 +15579,6 @@
     "Use AI to remove incompatible updates when dependency CI fails" : {
 
     },
-    "Use Connect New Remote to pair a Mac." : {
-
-    },
     "Use Draft" : {
 
     },
@@ -15364,7 +15626,7 @@
     "Use Text" : {
 
     },
-    "Use This Computer" : {
+    "Use This Mac" : {
 
     },
     "Use Workspace" : {
@@ -15583,12 +15845,6 @@
     "Voice Chat" : {
 
     },
-    "Voice Input" : {
-
-    },
-    "Voice Input Unavailable" : {
-
-    },
     "Voice mode" : {
 
     },
@@ -15604,10 +15860,16 @@
     "Waiting for a Tab" : {
 
     },
+    "Waiting for an authorized device to respond." : {
+
+    },
     "Waiting for Host Sync" : {
 
     },
     "Waiting for your answer" : {
+
+    },
+    "Wake Screen" : {
 
     },
     "Watch" : {
@@ -15810,6 +16072,9 @@
         }
       }
     },
+    "Workspace Changes" : {
+
+    },
     "Workspace Default follows Settings → Tasks on your Mac. Follow Agent uses the current conversation model. Changes apply only to new subagents." : {
 
     },
@@ -15900,6 +16165,9 @@
 
     },
     "You can change models when this turn finishes." : {
+
+    },
+    "You need project editing access to change this task board." : {
 
     },
     "You no longer have access to this conversation." : {

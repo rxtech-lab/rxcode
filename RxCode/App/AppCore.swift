@@ -28,6 +28,7 @@ final class AppCore {
     let workspaceRegistry: WorkspaceRegistry
     let threadScheduler: ThreadScheduler
     let accountRateLimits = AccountRateLimits()
+    let runtimeHistory = DesktopRuntimeHistory()
     /// Process-wide listener for the optional, user-configured memory MCP API.
     /// Its handler follows the frontmost workspace through `WorkspaceManager`.
     let memoryMCPServer = IDEMCPServer()

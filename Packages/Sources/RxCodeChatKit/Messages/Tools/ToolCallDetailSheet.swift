@@ -3,6 +3,7 @@ import RxCodeCore
 
 struct ToolCallDetailSheet: View {
     let toolCall: ToolCall
+    var unknownOutcome = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -78,6 +79,7 @@ struct ToolCallDetailSheet: View {
     }
 
     private var statusText: String {
+        if unknownOutcome { return String(localized: "Outcome unknown", bundle: .module) }
         if toolCall.isError, !(toolCall.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Failed"
         }

@@ -1,5 +1,5 @@
+import RxCodeChatKit
 import AppKit
-import RxAuthSwift
 import RxCodeCore
 import SwiftUI
 
@@ -9,7 +9,7 @@ struct TaskCardModelRow: View {
     @State private var menuAnchor = NSView()
 
     let task: ProjectTask
-    let board: TaskBoard
+    let canEdit: Bool
     let isUpdating: Bool
     let onSelect: (AgentModel?) -> Void
     let onEditEffort: () -> Void
@@ -43,12 +43,11 @@ struct TaskCardModelRow: View {
     }
 
     var body: some View {
-        let canEdit = board.canEditCard(assigneeIds: task.assigneeIds, userID: appState.rxAuth.user?.id)
         if agent.isAssigned || canEdit {
             ClaudeThemeDivider()
             HStack(spacing: 8) {
                 if agent.isAssigned {
-                    thinkingLevel(canEdit: canEdit)
+                    thinkingLevel
                 }
                 if canEdit {
                     modelMenu
@@ -65,7 +64,7 @@ struct TaskCardModelRow: View {
     }
 
     @ViewBuilder
-    private func thinkingLevel(canEdit: Bool) -> some View {
+    private var thinkingLevel: some View {
         let selection = appState.taskModelSelection(for: task)
         let levels = appState.reasoningLevels(for: selection.provider, model: selection.model)
         let saved = agent.effort.flatMap { $0.isEmpty ? nil : $0 }
@@ -100,7 +99,7 @@ struct TaskCardModelRow: View {
         .background(TaskModelMenuAnchor(view: menuAnchor).allowsHitTesting(false))
         .disabled(isUpdating)
         .pointerCursorOnHover()
-        .help("Change task model")
+        .help("Change task model (\(modelTitle))")
         .accessibilityLabel(Text(modelTitle))
         .accessibilityIdentifier("task-card-model-\(task.id.uuidString)")
     }
@@ -129,11 +128,11 @@ struct TaskCardModelRow: View {
     }
 
     private var footerLabel: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            Spacer(minLength: 0)
             Text(modelTitle)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer(minLength: 0)
             if agent.isAssigned {
                 providerIcon
                     .frame(width: 14, height: 14)
@@ -157,14 +156,15 @@ struct TaskCardModelRow: View {
         case .codex:
             Image("CodexProvider")
                 .resizable()
-                .renderingMode(.original)
+                .renderingMode(.template)
                 .scaledToFit()
+                .foregroundStyle(ClaudeTheme.textPrimary)
         case .acp:
             let clientId = appState.acpSelectionParts(for: agent.model)?.clientId
             let iconURL = appState.acpClients.first(where: { $0.id == clientId })?.iconURL
             ACPIconView(url: iconURL, size: 14)
-        case .localAgent, .flowcy:
-            Image(systemName: provider == .flowcy ? "cloud" : "desktopcomputer")
+        case .localAgent, .flowcy, .remote:
+            Image(systemName: provider == .flowcy ? "cloud" : provider == .remote ? "server.rack" : "desktopcomputer")
                 .resizable()
                 .scaledToFit()
                 .foregroundStyle(.secondary)

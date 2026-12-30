@@ -1,0 +1,25 @@
+{
+  "enabled_providers": [
+    "fixture"
+  ],
+  "provider": {
+    "fixture": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Fixture",
+      "options": {
+        "baseURL": "http://127.0.0.1:18889/v1",
+        "apiKey": "fixture"
+      },
+      "models": {
+        "fixture": {
+          "name": "Fixture"
+        }
+      }
+    }
+  },
+  "model": "fixture/fixture",
+  "small_model": "fixture/fixture",
+  "permission": {
+    "edit": "ask"
+  }
+}

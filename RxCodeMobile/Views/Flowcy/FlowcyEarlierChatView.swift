@@ -12,7 +12,7 @@ struct FlowcyEarlierChatView: View {
     @State private var action = FlowcyCloudAction()
 
     var body: some View {
-        FlowcyCloudTranscript(items: transcriptItems) { _ in EmptyView() }
+        MobileAgentTranscript(items: transcriptItems, accessibilityIdentifier: "flowcy-agent-transcript") { _ in EmptyView() }
             .navigationTitle(conversation.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaBar(edge: .bottom) {

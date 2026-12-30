@@ -18,6 +18,9 @@ public struct PermissionRequest: Identifiable, Sendable {
     /// The main agent conversation that also shows this request, when a
     /// subagent's thread raised it, so the user can decide without leaving it.
     public var relaySessionId: String?
+    /// The chat turn waiting for this prompt. A late answer may arrive
+    /// while the same thread is already running a different turn.
+    public var requestingStreamID: UUID?
 
     public init(
         id: String,

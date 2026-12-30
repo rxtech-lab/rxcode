@@ -39,6 +39,7 @@ struct NewThreadSheet: View {
     /// new thread — so the send button can't spin forever.
     @State private var submitWatchdog: Task<Void, Never>?
     @State private var submitError: String?
+    @State private var runtimeRequest: (id: UUID, prompt: String, model: String?)?
 
     // Restore model choices on this device and seed the remaining settings from the Mac.
     @State private var draft: String
@@ -69,7 +70,7 @@ struct NewThreadSheet: View {
                 VStack(spacing: 28) {
                     header
                     NewThreadComposer(
-                        text: $draft, attachments: attachments, isSubmitting: isSubmitting,
+                        text: $draft, attachments: attachments, allowsPhotos: state.runtimeSession == nil, isSubmitting: isSubmitting,
                         focusDismissalGeneration: focusDismissalGeneration, onSubmit: submit
                     )
                     NewThreadConfigStrip(
@@ -94,7 +95,9 @@ struct NewThreadSheet: View {
             .mobileDismissesKeyboardOnScroll(.interactively)
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .overlay {
-                if let uploadProgress {
+                if state.runtimeSession != nil, isSubmitting {
+                    ProgressView("Starting thread…").padding().glassEffect()
+                } else if let uploadProgress {
                     VStack(spacing: 8) {
                         let fraction = Double(uploadProgress.sent) / Double(max(uploadProgress.total, 1))
                         Text(uploadProgress.sent < uploadProgress.total ? "Uploading photos" : "Starting thread…")
@@ -129,6 +132,12 @@ struct NewThreadSheet: View {
                              agent: .init(provider: selectedProvider, model: selectedModelID),
                              action: .create { createdDebateID = $0 })
                 .mobileSheetPresentation([.large])
+        }
+        .task { await state.runtimeSession?.loadModels() }
+        .onChange(of: state.runtimeSession?.modelSections.first?.models.first?.id, initial: true) { _, first in
+            guard state.runtimeSession != nil, !hasPickedModelSettings else { return }
+            selectedProvider = .remote
+            selectedModelID = first
         }
         .onChange(of: state.desktopSettings, initial: true) { _, settings in
             seedConfigIfNeeded(settings)
@@ -183,7 +192,7 @@ struct NewThreadSheet: View {
     // MARK: - Actions
 
     private func seedConfigIfNeeded(_ settings: MobileSettingsSnapshot?) {
-        guard let settings else { return }
+        guard state.runtimeSession == nil, let settings else { return }
         if !didSeedPermissionMode {
             didSeedPermissionMode = true
             selectedPermissionMode = settings.permissionMode
@@ -205,6 +214,19 @@ struct NewThreadSheet: View {
         guard !isSubmitting, !attachments.isPreparing, !body.isEmpty || !files.isEmpty else { return }
         isSubmitting = true
         MobileHaptics.buttonTap()
+        if let runtime = state.runtimeSession {
+            let id = runtimeRequest.flatMap { $0.prompt == body && $0.model == selectedModelID ? $0.id : nil } ?? UUID()
+            runtimeRequest = (id, body, selectedModelID)
+            Task {
+                do {
+                    let runID = try await runtime.startThread(
+                        id: id, workspaceID: projectID, modelID: selectedModelID, prompt: body
+                    )
+                    openSession(runID.uuidString)
+                } catch { failSubmit(error.localizedDescription) }
+            }
+            return
+        }
         newThreadLogger.info("[NewThread] submit project=\(projectID.uuidString, privacy: .public) attachments=\(files.count, privacy: .public) pendingBranchOps=\(state.inFlightBranchOps.count, privacy: .public) connection=\(String(describing: state.connectionState), privacy: .public)")
         Task {
             // Make sure the desktop has parked the picked branch's worktree
@@ -300,6 +322,7 @@ struct NewThreadSheet: View {
 private struct NewThreadComposer: View {
     @Binding var text: String
     let attachments: MobileAgentAttachmentDraft
+    let allowsPhotos: Bool
     let isSubmitting: Bool
     let focusDismissalGeneration: Int
     let onSubmit: (String) -> Void
@@ -351,14 +374,15 @@ private struct NewThreadComposer: View {
                 .disabled(isSubmitting)
 
                 HStack(spacing: 8) {
-                    MobileComposerButton("Attach Photos", systemImage: "plus") {
-                        MobileHaptics.buttonTap()
-                        isFocused = false
-                        pickingPhotos = true
+                    if allowsPhotos {
+                        MobileComposerButton("Attach Photos", systemImage: "plus") {
+                            MobileHaptics.buttonTap()
+                            isFocused = false
+                            pickingPhotos = true
+                        }
+                        .disabled(isSubmitting || attachments.isPreparing)
+                        .accessibilityIdentifier("new-thread-attach-photos")
                     }
-                    .disabled(isSubmitting || attachments.isPreparing)
-                    .accessibilityIdentifier("new-thread-attach-photos")
-
                     MobileVoiceMicButton(text: $text, session: voiceSession)
                         .disabled(isSubmitting)
                         .accessibilityIdentifier("new-thread-voice-input")

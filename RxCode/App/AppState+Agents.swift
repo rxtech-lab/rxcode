@@ -24,6 +24,7 @@ extension AppState {
             return backend
         case .localAgent: return localAgentBackend
         case .flowcy: return flowcyCloudBackend.sdkBackend
+        case .remote: return remoteRuntimeBackend
         }
     }
 
@@ -81,6 +82,7 @@ extension AppState {
 
     func addACPClient(_ spec: ACPClientSpec) {
         acpClients.append(spec)
+        if !spec.models.isEmpty { localModelDiscovery.receivedCatalog(.acp(spec.id)) }
         if let persisted = spec.thinkingLevelsByModel, !persisted.isEmpty {
             acpThinkingLevelsByClient[spec.id] = persisted
         }
@@ -97,8 +99,16 @@ extension AppState {
             || previous.extraEnv != spec.extraEnv
             || previous.installedVersion != spec.installedVersion
         var updated = spec
-        if launchChanged {
-            acpThinkingLevelsByClient[spec.id] = nil
+        let credentialsChanged = previous.authMethodId != spec.authMethodId || previous.extraEnv != spec.extraEnv
+        if launchChanged || previous.enabled != spec.enabled || credentialsChanged {
+            invalidateACPCatalog(spec.id)
+        }
+        if credentialsChanged {
+            updated.models = []
+            updated.modelConfigId = nil
+            updated.modelOptions = nil
+            updated.thinkingLevelsByModel = nil
+        } else if launchChanged {
             if updated.thinkingLevelsByModel == previous.thinkingLevelsByModel {
                 updated.thinkingLevelsByModel = nil
             }
@@ -126,7 +136,7 @@ extension AppState {
             }
         }
         acpClients.removeAll { $0.id == id }
-        acpThinkingLevelsByClient[id] = nil
+        invalidateACPCatalog(id)
         let usageIDs = Set(usageDashboard.integrations.filter { $0.pluginID.hasPrefix("acp-") && $0.resource == id }.map(\.id))
         usageDashboard.integrations.removeAll { usageIDs.contains($0.id) }
         usageDashboard.cards.removeAll { usageIDs.contains($0.integrationID) }
@@ -180,6 +190,7 @@ extension AppState {
         progress?(ACPInstallerService.Progress(phase: .preparing))
         updated = try await preparedInstalledSpec(updated, agentId: agent.id)
         updateACPClient(updated)
+        if !updated.models.isEmpty { localModelDiscovery.receivedCatalog(.acp(id)) }
     }
 
     /// A package launch must actually start the selected release before its
@@ -226,7 +237,7 @@ extension AppState {
         await acp.retireSessions(clientId: id)
         guard let index = acpClients.firstIndex(where: { $0.id == id }) else { return }
         acpClients[index].authMethodId = nil
-        saveACPClients()
+        invalidateACPCatalog(id, clearModels: true)
     }
 
     /// Returns true when the user must finish provider selection in Terminal.
@@ -250,7 +261,7 @@ extension AppState {
         for name in variableNames {
             acpClients[idx].extraEnv[name] = nil
         }
-        saveACPClients()
+        invalidateACPCatalog(id, clearModels: true)
         return terminalOpened
     }
 
@@ -299,7 +310,7 @@ extension AppState {
         try await acp.authenticate(spec: spec, methodId: methodId, cwd: NSHomeDirectory())
         guard let idx = acpClients.firstIndex(where: { $0.id == id }) else { return }
         acpClients[idx].authMethodId = methodId
-        saveACPClients()
+        invalidateACPCatalog(id, clearModels: true)
         await refreshACPClientModels(id: id)
     }
 
@@ -311,7 +322,7 @@ extension AppState {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             acpClients[idx].extraEnv[name] = trimmed.isEmpty ? nil : trimmed
         }
-        saveACPClients()
+        invalidateACPCatalog(id, clearModels: true)
         await refreshACPClientModels(id: id)
     }
 
@@ -330,28 +341,16 @@ extension AppState {
             if methodId == "rxcode-opencode-account" {
                 acpClients[index].extraEnv["OPENCODE_API_KEY"] = nil
             }
-            saveACPClients()
         }
+        invalidateACPCatalog(id, clearModels: true)
         await acp.retireSessions(clientId: id)
         await refreshACPClientModels(id: id)
     }
 
-    /// Re-probes an installed client and persists the result. If the probe
-    /// fails or the agent doesn't expose a model selector, the picker falls
-    /// back to the built-in defaults for known registry agents.
+    /// Explicit reload bypasses the TTL but still joins an in-flight probe.
     func refreshACPClientModels(id: String) async {
-        guard let idx = acpClients.firstIndex(where: { $0.id == id }) else { return }
-        let current = acpClients[idx]
-        acpThinkingLevelsByClient[id] = nil
-        let updated = await probedSpec(current, agentId: current.registryId ?? current.id)
-        if let liveIdx = acpClients.firstIndex(where: { $0.id == id }) {
-            acpClients[liveIdx] = updated
-            if let persisted = updated.thinkingLevelsByModel, !persisted.isEmpty {
-                acpThinkingLevelsByClient[id] = persisted
-            }
-            saveACPClients()
-            scheduleMobileSnapshotBroadcast()
-        }
+        guard let current = acpClients.first(where: { $0.id == id }) else { return }
+        await startACPCatalog(current, force: true)?.value
     }
 
     func probedSpec(_ spec: ACPClientSpec, agentId: String) async -> ACPClientSpec {
@@ -393,7 +392,8 @@ extension AppState {
     func applyDiscoveredACPModels(
         clientId: String, config: ACPModelConfig, thinkingLevels: [String: [ReasoningLevel]] = [:]
     ) {
-        guard let idx = acpClients.firstIndex(where: { $0.id == clientId }) else { return }
+        guard !config.options.isEmpty, let idx = acpClients.firstIndex(where: { $0.id == clientId && $0.enabled }) else { return }
+        localModelDiscovery.receivedCatalog(.acp(clientId))
         let newModels = config.options.map { $0.value }
         var updated = acpClients[idx]
         logger.info("[ACP] applying discovered models clientId=\(clientId, privacy: .public) configId=\(config.configId, privacy: .public) current=\(config.currentValue ?? "nil", privacy: .public) models=\(newModels.count) [\(Self.acpModelListDescription(config.options), privacy: .public)]")

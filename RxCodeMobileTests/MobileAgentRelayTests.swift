@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import XCTest
@@ -5,6 +6,52 @@ import XCTest
 
 @MainActor
 final class MobileAgentRelayTests: XCTestCase {
+    func testMainChatReviewsHelperPlansWithoutLoadingTheirTranscripts() {
+        let state = MobileAppState()
+        state.pairedDesktopPubkey = "desktop"
+        state.sessionIDRedirects = ["pending-main": "main", "pending-helper": "helper"]
+        let first = RelayedPlanPayload(sessionID: "pending-main", subagent: .init(sessionID: "pending-helper", title: "Build"),
+                                       toolUseID: "plan", markdown: "# Build")
+        let second = RelayedPlanPayload(sessionID: "main", subagent: .init(sessionID: "other-helper", title: "Test"),
+                                        toolUseID: "plan", markdown: "# Test")
+        func receive(_ plans: [RelayedPlanPayload]?, from peer: String = "desktop") {
+            let queue = ConfirmationQueuePayload(confirmations: [], relayedPlans: plans)
+            state.handleInbound(.init(from: state.identity.publicKey, fromHex: peer, payload: .confirmationQueue(queue)))
+        }
+        receive([first, second])
+        let reviews = state.planReviews(sessionID: "main")
+        XCTAssertEqual(reviews.map(\.sessionID), ["helper", "other-helper"])
+        XCTAssertEqual(reviews.map(\.plan.markdown), ["# Build", "# Test"])
+        XCTAssertEqual(Set(reviews.map(\.id)).count, 2)
+        XCTAssertTrue(state.planReviews(sessionID: "unrelated").isEmpty)
+        receive([], from: "inactive-desktop")
+        XCTAssertEqual(state.planReviews(sessionID: "main"), reviews)
+        receive([second])
+        XCTAssertEqual(state.planReviews(sessionID: "pending-main"), Array(reviews.suffix(1)))
+        receive(nil)
+        XCTAssertTrue(state.planReviews(sessionID: "main").isEmpty)
+    }
+
+    func testSubagentPromptsAreSharedOnlyWithTheirMainConversation() {
+        let state = MobileAppState()
+        state.sessionIDRedirects = ["pending-main": "main", "pending-helper": "helper"]
+        let source = SubagentPromptSource(sessionID: "pending-helper", title: "Build")
+        state.pendingQuestions = [.init(toolUseID: "question", sessionID: "pending-main", toolInputJSON: "{}", subagent: source)]
+        state.pendingConfirmations = [.init(id: "permission", sessionID: "pending-main", projectID: nil, title: "Allow Bash?",
+            message: nil, confirmLabel: "Allow", cancelLabel: "Deny", isDestructive: false,
+            permission: .init(toolName: "Bash", summary: "swift test", inputJSON: "{}"), subagent: source)]
+        for session in ["main", "helper"] {
+            XCTAssertEqual(state.pendingQuestions(sessionID: session).map(\.toolUseID), ["question"])
+            XCTAssertEqual(MobileMacChatSource(state: state, sessionID: session).permissions.map(\.id), ["permission"])
+        }
+        XCTAssertTrue(state.pendingQuestions(sessionID: "other").isEmpty)
+        XCTAssertTrue(state.pendingConfirmations(sessionID: "other").isEmpty)
+        state.pendingQuestions = []
+        state.pendingConfirmations = []
+        XCTAssertTrue(state.pendingQuestions(sessionID: "main").isEmpty)
+        XCTAssertTrue(state.pendingConfirmations(sessionID: "main").isEmpty)
+    }
+
     func testOnlyVisibleSupportedAgentChatCanSelectRelayStream() {
         XCTAssertNotNil(target(visible: true, supported: true))
         XCTAssertNil(target(visible: false, supported: true))
@@ -45,6 +92,54 @@ final class MobileAgentRelayTests: XCTestCase {
 
         XCTAssertTrue(history.acceptStreamingRevision(4))
         XCTAssertFalse(history.apply(page([finish]), session: "agent-session", messages: &messages))
+    }
+
+    func testSnapshotMatchingHiddenRelayTailStillLoadsEarlierChat() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let selected = try XCTUnwrap(target(visible: true, supported: true))
+        let state = makeState(cache, selected)
+        let session = selected.session
+        await state.restoreThreadHistory(session: session, peer: selected.peer)
+
+        let earlier = ChatMessage(role: .user, content: "How did the build go?")
+        let tool = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        let subscription = try XCTUnwrap(state.agentRelaySubscription)
+        XCTAssertTrue(state.applyAgentRelayPage(page([entry(tool, revision: 1)]), to: subscription))
+        XCTAssertTrue(ChatTranscriptListItem.items(for: state.messages(sessionID: session), agentConversation: true).isEmpty)
+        state.applyThreadHistoryPage([tool], hasMore: true, session: session, agentRelayRevision: 1)
+        XCTAssertTrue(state.hasMoreMessages(sessionID: session))
+        XCTAssertEqual(state.threadHistoryAnchors[session], tool.id)
+
+        let reopened = makeState(cache, selected)
+        await reopened.restoreThreadHistory(session: session, peer: selected.peer)
+        XCTAssertTrue(reopened.hasMoreMessages(sessionID: session))
+        reopened.applyThreadHistoryPage([earlier], hasMore: false, session: session, before: tool.id)
+        XCTAssertEqual(reopened.messages(sessionID: session), [earlier, tool])
+        XCTAssertFalse(reopened.hasMoreMessages(sessionID: session))
+        _ = await cache.load(MobileAgentHistory.self, peer: selected.peer, session: session)
+    }
+
+    func testReopeningHiddenOnlyCacheWithNoAnchorRequiresNewSnapshot() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MobileAgentHistoryCache(root: root)
+        let selected = try XCTUnwrap(target(visible: true, supported: true))
+        let state = makeState(cache, selected)
+        let tool = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        var relay = try XCTUnwrap(state.agentRelayHistory[selected.session])
+        relay.cursor = "already-replayed"
+        relay.snapshotRevision = 1
+        cache.save(MobileAgentHistory(messages: [tool], relay: relay), peer: selected.peer, session: selected.session)
+
+        await state.restoreThreadHistory(session: selected.session, peer: selected.peer)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.needsSnapshot, true)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.cursor, relay.cursor)
+        state.applyThreadHistoryPage([tool], hasMore: true, session: selected.session, agentRelayRevision: 1)
+        XCTAssertEqual(state.agentRelayHistory[selected.session]?.needsSnapshot, false)
+        XCTAssertEqual(state.threadHistoryAnchors[selected.session], tool.id)
+        _ = await cache.load(MobileAgentHistory.self, peer: selected.peer, session: selected.session)
     }
 
     func testCheckpointSurvivesReopenAndRejectsPreviousSubscriptionAfterSwitch() async throws {

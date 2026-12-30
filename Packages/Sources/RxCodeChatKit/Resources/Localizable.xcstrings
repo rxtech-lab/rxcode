@@ -130,6 +130,16 @@
         }
       }
     },
+    "%@ · localhost:%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · localhost:%2$@"
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -162,6 +172,18 @@
         }
       }
     },
+    "%@ couldn’t clone this repository. If it is private, update the runtime to sign in to Git from here, or set up Git on the server." : {
+
+    },
+    "%@ Default" : {
+
+    },
+    "%@ did not accept the call." : {
+
+    },
+    "%@ doesn’t accept the key yet. Check that you added it to an account that can open this repository." : {
+
+    },
     "%@ groups updates into a digest in your direct chat." : {
 
     },
@@ -181,14 +203,58 @@
         }
       }
     },
+    "%@ installed" : {
+
+    },
+    "%@ is offline." : {
+
+    },
+    "%@ is up to date" : {
+
+    },
     "%@ Model Settings" : {
+
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ on %@" : {
 
     },
     "%@ only" : {
 
     },
+    "%@ refused this sign-in. Check the username, and that the token can read this repository." : {
+
+    },
+    "%@ removed" : {
+
+    },
+    "%@ saved" : {
+
+    },
     "%@ tokens" : {
 
+    },
+    "%@ uninstalled" : {
+
+    },
+    "%@ uses this memory in chats and scheduled tasks on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ uses this memory in chats and scheduled tasks on %2$@."
+          }
+        }
+      }
     },
     "%@ will be permanently deleted. This cannot be undone. The prompt will remain in this thread." : {
 
@@ -215,6 +281,9 @@
           }
         }
       }
+    },
+    "%@/s" : {
+
     },
     "%@%@" : {
       "localizations" : {
@@ -255,6 +324,9 @@
     "%lld active" : {
 
     },
+    "%lld awaiting approval" : {
+
+    },
     "%lld commands" : {
       "localizations" : {
         "en" : {
@@ -273,6 +345,19 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 个命令"
+          }
+        }
+      }
+    },
+    "%lld CPUs" : {
+
+    },
+    "%lld custom Git source%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld custom Git source%2$@"
           }
         }
       }
@@ -339,6 +424,19 @@
           }
         }
       }
+    },
+    "%lld of %lld permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld permissions"
+          }
+        }
+      }
+    },
+    "%lld paired devices" : {
+
     },
     "%lld Selected" : {
 
@@ -463,6 +561,9 @@
     "+%lld" : {
 
     },
+    "~/.local/share/rxcode/workspaces/%@" : {
+
+    },
     "−%lld" : {
 
     },
@@ -503,6 +604,9 @@
 
     },
     "1 file changed" : {
+
+    },
+    "1 paired device" : {
 
     },
     "1 tool call" : {
@@ -595,6 +699,9 @@
           }
         }
       }
+    },
+    "192.0.2.10 or server.example.com" : {
+
     },
     "A command with this name already exists." : {
       "localizations" : {
@@ -753,7 +860,31 @@
     "Access enabled" : {
 
     },
+    "Access token" : {
+
+    },
+    "Access update failed" : {
+
+    },
+    "Account" : {
+
+    },
+    "Account name" : {
+
+    },
+    "Account selected" : {
+
+    },
+    "Accounts, settings and conversations will stay on the server." : {
+
+    },
+    "ACP registry" : {
+
+    },
     "ACP usage limits" : {
+
+    },
+    "Actions for %@" : {
 
     },
     "Activity" : {
@@ -801,6 +932,15 @@
     "Add a named agent in Agents to get started." : {
 
     },
+    "Add a skill catalog from a GitHub repository" : {
+
+    },
+    "Add Account" : {
+
+    },
+    "Add Account…" : {
+
+    },
     "Add an option, e.g. billing: payments and refunds" : {
 
     },
@@ -828,6 +968,18 @@
           }
         }
       }
+    },
+    "Add Git Source" : {
+
+    },
+    "Add Manually…" : {
+
+    },
+    "Add MCP Server…" : {
+
+    },
+    "Add Memory" : {
+
     },
     "Add Model" : {
 
@@ -885,6 +1037,34 @@
     "Add Pose" : {
 
     },
+    "Add Project…" : {
+
+    },
+    "Add Runtime" : {
+
+    },
+    "Add Skill…" : {
+
+    },
+    "Add the Key to Your Account…" : {
+
+    },
+    "Add this app to your Mac to review its code. It runs only after approval." : {
+
+    },
+    "Add this key to your account on %@, then try again. The private key stays on %@, and agents there can use it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add this key to your account on %1$@, then try again. The private key stays on %2$@, and agents there can use it."
+          }
+        }
+      }
+    },
+    "Add to Mac for Review" : {
+
+    },
     "Add working directory to session" : {
       "localizations" : {
         "en" : {
@@ -910,6 +1090,9 @@
     "Advanced" : {
 
     },
+    "Advanced settings" : {
+
+    },
     "Advanced Settings…" : {
 
     },
@@ -928,6 +1111,9 @@
           }
         }
       }
+    },
+    "Agent Actions" : {
+
     },
     "Agent asked %d questions" : {
       "comment" : "Inline summary when the assistant invokes AskUserQuestion with multiple questions. %d is the number of questions.",
@@ -962,10 +1148,22 @@
         }
       }
     },
+    "Agent Availability" : {
+
+    },
+    "Agent Chat requires a relay. Enable the relay on this runtime and pair it again." : {
+
+    },
     "Agent Events" : {
 
     },
+    "Agent folder" : {
+
+    },
     "Agent model" : {
+
+    },
+    "Agent sent" : {
 
     },
     "Agent: %@" : {
@@ -992,6 +1190,12 @@
           }
         }
       }
+    },
+    "Agents" : {
+
+    },
+    "Agents will be able to use every file and program of the Linux account." : {
+
     },
     "All" : {
 
@@ -1078,7 +1282,13 @@
     "Allow access" : {
 
     },
+    "Allow Once" : {
+
+    },
     "Allow this agent to send email, update tasks and manage GitHub work using your Flowcy account." : {
+
+    },
+    "Allow this device to edit agents, models, avatars and memory, schedule tasks and assign subagents. Only enable this for a trusted device." : {
 
     },
     "Allow this MCP App tool call?" : {
@@ -1109,6 +1319,12 @@
     "An agent assigned this work. It runs as its own turn. Removing it cancels the assignment." : {
 
     },
+    "An agent installs %@." : {
+
+    },
+    "An agent on this Mac finds and fixes the problem over SSH." : {
+
+    },
     "Analyze security vulnerabilities" : {
       "localizations" : {
         "en" : {
@@ -1127,6 +1343,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分析安全漏洞"
+          }
+        }
+      }
+    },
+    "Answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
           }
         }
       }
@@ -1153,6 +1385,9 @@
     "App Unavailable" : {
 
     },
+    "Applies to new jobs" : {
+
+    },
     "Approve" : {
 
     },
@@ -1162,16 +1397,31 @@
     "Approve a front view, then let your selected agent refine the layers. Preview eight motions before publishing." : {
 
     },
+    "Approve access for %@ in your browser. Keep this sheet open until sign-in finishes." : {
+
+    },
     "Approve and Run" : {
+
+    },
+    "Approve on your Mac or in the terminal only if both codes match" : {
 
     },
     "Apps" : {
 
     },
+    "Ask %@ to create an app." : {
+
+    },
     "Ask a question to decide…" : {
 
     },
+    "Ask a runtime administrator to grant Agents access in Device Access." : {
+
+    },
     "Ask again with these options" : {
+
+    },
+    "Ask an administrator for Projects and Agents access on %@." : {
 
     },
     "Ask in Chat" : {
@@ -1180,13 +1430,25 @@
     "Ask in Side Chat" : {
 
     },
+    "Ask the owner of %@ for its fingerprint. Continue only if it matches this one." : {
+
+    },
+    "Ask the runtime administrator to link this project or choose another runtime." : {
+
+    },
     "Ask this agent to build a live app, such as a Mac battery monitor." : {
 
     },
     "Aspect Ratio" : {
 
     },
+    "Assign" : {
+
+    },
     "Assign a task" : {
+
+    },
+    "Assign a task to another agent on %@ and follow its progress here." : {
 
     },
     "Assign an address to receive email for %@." : {
@@ -1195,10 +1457,16 @@
     "Assign Email Address…" : {
 
     },
+    "Assign Task" : {
+
+    },
     "Assign work with @" : {
 
     },
     "Assigned" : {
+
+    },
+    "Assigning agent" : {
 
     },
     "Assistant: %@" : {
@@ -1251,7 +1519,13 @@
     "Audio Settings" : {
 
     },
+    "Authenticate…" : {
+
+    },
     "Authentication" : {
+
+    },
+    "Authorize Codex" : {
 
     },
     "Auto" : {
@@ -1294,10 +1568,16 @@
     "Automatically reply to email senders" : {
 
     },
+    "Available" : {
+
+    },
     "Available tools (%lld)" : {
 
     },
     "Back" : {
+
+    },
+    "Back to Browser Sign-In" : {
 
     },
     "Back to Sandboxes" : {
@@ -1325,7 +1605,16 @@
     "Both eyes open, mouth closed" : {
 
     },
+    "Branch (default if empty)" : {
+
+    },
     "Browse Flowcy Tools" : {
+
+    },
+    "Browse Marketplace…" : {
+
+    },
+    "Build" : {
 
     },
     "Built-in command names are ignored on import and are never exported." : {
@@ -1413,7 +1702,16 @@
     "Cached %@ tokens" : {
 
     },
+    "Call ended" : {
+
+    },
     "Callback: %@" : {
+
+    },
+    "Can't load %@" : {
+
+    },
+    "Can’t use this archive" : {
 
     },
     "Cancel" : {
@@ -1438,7 +1736,13 @@
         }
       }
     },
+    "Cancel Assignment" : {
+
+    },
     "Cancel Reply" : {
+
+    },
+    "Cancel this assignment?" : {
 
     },
     "Captured %@" : {
@@ -1475,10 +1779,70 @@
     "Change: %lld%%" : {
 
     },
+    "Change…" : {
+
+    },
+    "Changes" : {
+
+    },
+    "Changes · %@" : {
+
+    },
     "Changes apply to this project's tasks, stories and saved views immediately." : {
 
     },
+    "Check Again" : {
+
+    },
+    "Check for Updates" : {
+
+    },
+    "Check the runtime, name and coding client." : {
+
+    },
+    "Check this runtime’s version and your permissions in Device Access." : {
+
+    },
+    "Check your project and conversation access on %@." : {
+
+    },
+    "Check your runtime connection and the workspace path." : {
+
+    },
+    "Checking Docker…" : {
+
+    },
+    "Checking the runtime archive…" : {
+
+    },
+    "Checking…" : {
+
+    },
+    "Choose a connected runtime with a coding client and access to run projects." : {
+
+    },
+    "Choose a paired runtime." : {
+
+    },
+    "Choose a server to view its details and install it." : {
+
+    },
+    "Choose Agent" : {
+
+    },
     "Choose among %lld options" : {
+
+    },
+    "Choose an available project and coding client on this runtime." : {
+
+    },
+    "Choose an image with the tools your projects need. It must include Git and Node.js, and can’t be based on Alpine Linux. The next job downloads it." : {
+
+    },
+    "Choose Another File…" : {
+
+    },
+    "Choose File…" : {
 
     },
     "Choose Files…" : {
@@ -1487,13 +1851,46 @@
     "Choose Folder…" : {
 
     },
+    "Choose Machine" : {
+
+    },
     "Choose Plan Mode in the Add menu to draft and review an implementation plan." : {
+
+    },
+    "Choose Runtime" : {
+
+    },
+    "Choose this runtime when creating an agent in the Agents tab." : {
+
+    },
+    "Choose where to run “%@”. Review the prompt before sending. The board status stays unchanged." : {
+
+    },
+    "Choose which machine to configure" : {
 
     },
     "Clear" : {
 
     },
+    "Clear Memory" : {
+
+    },
+    "Clear Memory…" : {
+
+    },
+    "Clear Search" : {
+
+    },
+    "Clear this agent’s memory?" : {
+
+    },
     "Click to preview" : {
+
+    },
+    "Client" : {
+
+    },
+    "Client default" : {
 
     },
     "Client ID" : {
@@ -1514,6 +1911,15 @@
           }
         }
       }
+    },
+    "Clone" : {
+
+    },
+    "Clone a repository or link a folder that is already on %@." : {
+
+    },
+    "Clone Repository" : {
+
     },
     "Close" : {
       "localizations" : {
@@ -1585,6 +1991,15 @@
       }
     },
     "Codex is waiting to use your computer. Confirm to allow computer use for the rest of this session." : {
+
+    },
+    "Coding agent" : {
+
+    },
+    "Coding agent on %@" : {
+
+    },
+    "Coding Agents" : {
 
     },
     "Collapse" : {
@@ -1683,6 +2098,9 @@
         }
       }
     },
+    "Command-line agents" : {
+
+    },
     "Commands" : {
       "localizations" : {
         "en" : {
@@ -1772,6 +2190,9 @@
       }
     },
     "Concurrent" : {
+
+    },
+    "Configuration on %@" : {
 
     },
     "Configure Claude in Chrome" : {
@@ -1921,7 +2342,16 @@
     "Confirm group change" : {
 
     },
+    "Confirm with Touch ID…" : {
+
+    },
     "Connect" : {
+
+    },
+    "Connect & Set Up" : {
+
+    },
+    "Connect a Linux server" : {
 
     },
     "Connect GitHub account to Claude Code on the web" : {
@@ -1958,7 +2388,25 @@
     "Connect to your Mac to load apps." : {
 
     },
+    "Connect to your Mac to review and run this app." : {
+
+    },
+    "Connecting to %@…" : {
+
+    },
+    "Connecting…" : {
+
+    },
+    "Connection" : {
+
+    },
     "Connection name" : {
+
+    },
+    "Connection settings" : {
+
+    },
+    "Connection works" : {
 
     },
     "Connections" : {
@@ -2008,6 +2456,9 @@
         }
       }
     },
+    "Continue" : {
+
+    },
     "Continue from this image" : {
 
     },
@@ -2048,6 +2499,12 @@
     "Continues from" : {
 
     },
+    "Conversation unavailable." : {
+
+    },
+    "Conversations" : {
+
+    },
     "Copied" : {
       "localizations" : {
         "en" : {
@@ -2066,6 +2523,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已复制"
+          }
+        }
+      }
+    },
+    "Copied. Paste it on the sign-in page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사했습니다. 로그인 페이지에 붙여넣으세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制。请粘贴到登录页面。"
           }
         }
       }
@@ -2120,7 +2593,16 @@
     "Copy Email Address" : {
 
     },
+    "Copy full device ID" : {
+
+    },
+    "Copy Full Device ID" : {
+
+    },
     "Copy image" : {
+
+    },
+    "Copy Key" : {
 
     },
     "Copy last response to clipboard" : {
@@ -2223,6 +2705,22 @@
     "Could Not Load Sandboxes" : {
 
     },
+    "Could not send your answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변을 보낼 수 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法发送你的回答"
+          }
+        }
+      }
+    },
     "Couldn't Continue from Video" : {
 
     },
@@ -2253,13 +2751,22 @@
     "Couldn't Generate Video" : {
 
     },
+    "Couldn’t Install Server" : {
+
+    },
     "Couldn’t load connections." : {
+
+    },
+    "Couldn’t Load Marketplace" : {
 
     },
     "Couldn't Make Audio" : {
 
     },
     "Couldn’t Open File" : {
+
+    },
+    "Couldn’t pair a device" : {
 
     },
     "Couldn't reach the current response — still queued, sends when it ends." : {
@@ -2276,7 +2783,13 @@
     "Couldn’t Rename Group" : {
 
     },
+    "Couldn’t rename runtime" : {
+
+    },
     "Couldn’t Save Address" : {
+
+    },
+    "Couldn’t save file" : {
 
     },
     "Couldn’t Save Host" : {
@@ -2316,7 +2829,13 @@
     "Create a Live2D avatar" : {
 
     },
+    "Create a Token…" : {
+
+    },
     "Create an agent to choose the events it follows." : {
+
+    },
+    "Create another agent on %@ with an installed coding client to assign work." : {
 
     },
     "Create new file" : {
@@ -2348,10 +2867,16 @@
     "Create Webhook Token" : {
 
     },
+    "Creating a code…" : {
+
+    },
     "Creating group…" : {
 
     },
     "Creating token…" : {
+
+    },
+    "Credentials required" : {
 
     },
     "Cubism model · 11 layers · 8 motions" : {
@@ -2381,6 +2906,12 @@
           }
         }
       }
+    },
+    "Custom model ID" : {
+
+    },
+    "Daily" : {
+
     },
     "Daily usage and session history visualization" : {
       "localizations" : {
@@ -2430,7 +2961,36 @@
 
     },
     "Decline" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거절"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
+          }
+        }
+      }
+    },
+    "Declined" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거절됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝"
+          }
+        }
+      }
     },
     "Deep multi-agent cloud code review" : {
       "localizations" : {
@@ -2476,6 +3036,12 @@
         }
       }
     },
+    "Default" : {
+
+    },
+    "Default (usually 22)" : {
+
+    },
     "Default agent" : {
 
     },
@@ -2511,6 +3077,16 @@
         }
       }
     },
+    "Delete %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$@ on %2$@?"
+          }
+        }
+      }
+    },
     "Delete %lld Messages?" : {
 
     },
@@ -2518,6 +3094,12 @@
 
     },
     "Delete App…" : {
+
+    },
+    "Delete event?" : {
+
+    },
+    "Delete Event…" : {
 
     },
     "Delete from Disk…" : {
@@ -2532,7 +3114,19 @@
     "Delete Message?" : {
 
     },
+    "Delete task?" : {
+
+    },
+    "Delete Task…" : {
+
+    },
     "Delete Video from Disk?" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Deleted" : {
 
     },
     "Deleting Message…" : {
@@ -2541,7 +3135,13 @@
     "Deleting Messages…" : {
 
     },
+    "Deleting this agent is unavailable." : {
+
+    },
     "Deleting…" : {
+
+    },
+    "Deletion applies only to this device. The agent keeps its conversation history." : {
 
     },
     "Delivered" : {
@@ -2550,7 +3150,28 @@
     "Delivery" : {
 
     },
+    "Delivery unconfirmed." : {
+
+    },
     "Deny" : {
+
+    },
+    "Deploy and Restart" : {
+
+    },
+    "Deploy Local Build" : {
+
+    },
+    "Deploy Local Build…" : {
+
+    },
+    "Deploy to %@?" : {
+
+    },
+    "Deploy…" : {
+
+    },
+    "Deployment paused" : {
 
     },
     "Describe a new action in up to 32 letters, numbers, spaces or hyphens. Each name must be unique." : {
@@ -2615,6 +3236,9 @@
         }
       }
     },
+    "Destination" : {
+
+    },
     "Detail Description (optional)" : {
       "localizations" : {
         "en" : {
@@ -2660,6 +3284,21 @@
       }
     },
     "Detected File Changes" : {
+
+    },
+    "Device Access" : {
+
+    },
+    "Device ID copied" : {
+
+    },
+    "Device ID starting with %@" : {
+
+    },
+    "Device paired" : {
+
+    },
+    "Device Permissions" : {
 
     },
     "Diagnose installation/configuration" : {
@@ -2731,6 +3370,9 @@
     "Digest interval" : {
 
     },
+    "Direct" : {
+
+    },
     "Disable" : {
       "localizations" : {
         "en" : {
@@ -2753,6 +3395,15 @@
         }
       }
     },
+    "Disabled" : {
+
+    },
+    "Discard and Reload" : {
+
+    },
+    "Disk free" : {
+
+    },
     "Dislike" : {
 
     },
@@ -2762,13 +3413,31 @@
     "Dismiss status" : {
 
     },
+    "Docker" : {
+
+    },
+    "Docker Image" : {
+
+    },
     "Documentation" : {
+
+    },
+    "Does this code match?" : {
+
+    },
+    "Don’t Pair" : {
 
     },
     "Done" : {
 
     },
+    "Download" : {
+
+    },
     "Download %@" : {
+
+    },
+    "Downloading from %@" : {
 
     },
     "Downloading…" : {
@@ -2856,6 +3525,9 @@
         }
       }
     },
+    "Each job gets its own container with the project, the coding agent and its sign-in. Other projects and files on the server stay out of reach. Containers can use the network." : {
+
+    },
     "Each shortcut supports these properties:" : {
       "localizations" : {
         "en" : {
@@ -2881,7 +3553,13 @@
     "Earlier work may have started. Check for side effects before retrying." : {
 
     },
+    "Edit" : {
+
+    },
     "Edit Access" : {
+
+    },
+    "Edit Agent" : {
 
     },
     "Edit CLAUDE.md memory file" : {
@@ -2943,6 +3621,9 @@
     "Edit Email Address…" : {
 
     },
+    "Edit Event" : {
+
+    },
     "Edit file" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2967,6 +3648,9 @@
       }
     },
     "Edit Host" : {
+
+    },
+    "Edit Memory" : {
 
     },
     "Edit message..." : {
@@ -3037,6 +3721,9 @@
         }
       }
     },
+    "Edit permissions or revoke access" : {
+
+    },
     "Edit Prompt" : {
 
     },
@@ -3064,6 +3751,9 @@
           }
         }
       }
+    },
+    "Edit Task" : {
+
     },
     "Edit Text" : {
 
@@ -3130,6 +3820,9 @@
     "Emphasize" : {
 
     },
+    "Empty folder" : {
+
+    },
     "Enable" : {
       "localizations" : {
         "en" : {
@@ -3177,13 +3870,70 @@
     "Enabled" : {
 
     },
+    "End" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束"
+          }
+        }
+      }
+    },
     "End attempt" : {
 
+    },
+    "End Call" : {
+
+    },
+    "End hour  %lld" : {
+
+    },
+    "End Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 종료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束终端"
+          }
+        }
+      }
+    },
+    "End this terminal?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널을 종료할까요?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要结束此终端吗？"
+          }
+        }
+      }
     },
     "Engine and setup agent" : {
 
     },
     "Engine and setup agent for this studio" : {
+
+    },
+    "Enter a Code Instead" : {
 
     },
     "Enter plan mode" : {
@@ -3207,6 +3957,25 @@
           }
         }
       }
+    },
+    "Enter this code on the sign-in page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 페이지에 이 코드를 입력하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在登录页面输入此代码。"
+          }
+        }
+      }
+    },
+    "Enter your server password when prompted." : {
+
     },
     "error" : {
       "localizations" : {
@@ -3246,10 +4015,22 @@
         }
       }
     },
+    "Event" : {
+
+    },
     "Events" : {
 
     },
     "Events sent to this agent’s webhook URL." : {
+
+    },
+    "Executable path, then one argument per line" : {
+
+    },
+    "Execution and agent configuration can run programs as the Linux account. Grant these permissions only to trusted devices." : {
+
+    },
+    "Execution machines" : {
 
     },
     "Execution Mode" : {
@@ -3437,6 +4218,9 @@
     "Exported Files" : {
 
     },
+    "Facts and preferences" : {
+
+    },
     "Failed" : {
 
     },
@@ -3446,7 +4230,22 @@
     "Fallback Models" : {
 
     },
+    "File Actions" : {
+
+    },
     "File missing" : {
+
+    },
+    "File name" : {
+
+    },
+    "File on %@" : {
+
+    },
+    "File saved" : {
+
+    },
+    "File unavailable" : {
 
     },
     "Files" : {
@@ -3494,7 +4293,29 @@
     "Finished computer use" : {
 
     },
+    "Finishing sign-in…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 완료 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成登录…"
+          }
+        }
+      }
+    },
     "First Page" : {
+
+    },
+    "Fix with Agent" : {
+
+    },
+    "Fix with Agent…" : {
 
     },
     "Flowcy" : {
@@ -3512,7 +4333,28 @@
     "Flowcy Tools" : {
 
     },
+    "Folder name" : {
+
+    },
+    "Folder unavailable" : {
+
+    },
     "Follow Agent" : {
+
+    },
+    "For example, ubuntu" : {
+
+    },
+    "Forget Password" : {
+
+    },
+    "Forget saved SSH password for %@?" : {
+
+    },
+    "Forget saved SSH password?" : {
+
+    },
+    "Forget…" : {
 
     },
     "Frame Rate (fps)" : {
@@ -3528,6 +4370,9 @@
 
     },
     "From the Model Card" : {
+
+    },
+    "Full access" : {
 
     },
     "Full silhouette with clear margins" : {
@@ -3655,6 +4500,12 @@
     "Hidden Views" : {
 
     },
+    "Hostname" : {
+
+    },
+    "Hourly" : {
+
+    },
     "How can I help you?" : {
       "localizations" : {
         "en" : {
@@ -3677,7 +4528,28 @@
         }
       }
     },
+    "How do you sign in?" : {
+
+    },
+    "How do you want to fix it?" : {
+
+    },
     "How far a refine moves away from the source image. Lower keeps the composition; higher follows the new prompt more." : {
+
+    },
+    "HTTPS or SSH repository URL" : {
+
+    },
+    "HTTPS server URL" : {
+
+    },
+    "HTTPS server URL for SSE" : {
+
+    },
+    "I have a pairing link from my server." : {
+
+    },
+    "I have a server address and a password or key." : {
 
     },
     "id: optional unique identifier (UUID). Auto-generated on import if omitted." : {
@@ -3702,7 +4574,16 @@
         }
       }
     },
+    "If SSH shows a new fingerprint, compare it with the server owner’s copy before typing yes." : {
+
+    },
     "If the primary model is unavailable, the agent and its helpers try these models in order. Each provider may receive your request and recent messages." : {
+
+    },
+    "If the repository is private and %@ can’t open it, you can sign in to Git in the next step." : {
+
+    },
+    "Image" : {
 
     },
     "Image %lld of %lld" : {
@@ -3992,6 +4873,65 @@
         }
       }
     },
+    "Install" : {
+
+    },
+    "Install %@" : {
+
+    },
+    "Install %@ on %@ before sending." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ on %2$@ before sending."
+          }
+        }
+      }
+    },
+    "Install %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ on %2$@?"
+          }
+        }
+      }
+    },
+    "Install %@?" : {
+
+    },
+    "Install a client in Coding Agents on this runtime first." : {
+
+    },
+    "Install a coding agent on %@ to get started." : {
+
+    },
+    "Install a coding client on %@ first." : {
+
+    },
+    "Install a test archive from this Mac over SSH" : {
+
+    },
+    "Install Client" : {
+
+    },
+    "Install Client…" : {
+
+    },
+    "Install Developer Tools" : {
+
+    },
+    "Install Latest Version…" : {
+
+    },
+    "Install on %@" : {
+
+    },
+    "Install Runtime" : {
+
+    },
     "Install Slack app" : {
       "localizations" : {
         "en" : {
@@ -4014,7 +4954,44 @@
         }
       }
     },
+    "Install the latest %@ with npm on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install the latest %1$@ with npm on %2$@?"
+          }
+        }
+      }
+    },
+    "Install the signed version %@." : {
+
+    },
+    "Install when idle" : {
+
+    },
+    "Install…" : {
+
+    },
+    "Installed" : {
+
+    },
+    "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+
+    },
+    "Installed version" : {
+
+    },
+    "Installing %@…" : {
+
+    },
+    "Installing…" : {
+
+    },
     "Instruction" : {
+
+    },
+    "Instructions" : {
 
     },
     "Interactive (Terminal)" : {
@@ -4085,6 +5062,9 @@
       }
     },
     "Interactive View" : {
+
+    },
+    "Interrupt" : {
 
     },
     "Interrupt and send all now" : {
@@ -4160,6 +5140,12 @@
         }
       }
     },
+    "Invalid or expired invitation. Generate a new pairing code and try again." : {
+
+    },
+    "Invitation" : {
+
+    },
     "isInteractive: true runs the command in the interactive terminal." : {
       "localizations" : {
         "en" : {
@@ -4210,6 +5196,53 @@
         }
       }
     },
+    "It connects to %@ directly, even when this Mac is off. To change what it can do, open Paired Devices and Permissions." : {
+
+    },
+    "I’m Done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已完成"
+          }
+        }
+      }
+    },
+    "I’ve Signed In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인했어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我已登录"
+          }
+        }
+      }
+    },
+    "Job Isolation" : {
+
+    },
+    "Job isolation on %@" : {
+
+    },
+    "Jobs run in Docker, but it isn’t installed on this server. Set it up or turn off isolation." : {
+
+    },
+    "Jobs run in Docker, but this runtime can’t reach it. Start Docker, give the Linux user access, or turn off isolation." : {
+
+    },
     "json" : {
       "localizations" : {
         "ko" : {
@@ -4229,6 +5262,30 @@
     "Jump between your messages" : {
 
     },
+    "Keep credentials in the runtime environment. Server settings are visible to administrators." : {
+
+    },
+    "Keep Draft" : {
+
+    },
+    "Keep Running After Logout" : {
+
+    },
+    "Keep Running…" : {
+
+    },
+    "Keep this window open. Never share the code." : {
+
+    },
+    "Keep Working" : {
+
+    },
+    "Keep your agents running while your Mac is offline." : {
+
+    },
+    "Key passphrase" : {
+
+    },
     "Language and Length" : {
 
     },
@@ -4241,7 +5298,25 @@
     "Last Page" : {
 
     },
+    "Launch command" : {
+
+    },
+    "Leave blank to use your SSH settings or Mac username." : {
+
+    },
     "Like" : {
+
+    },
+    "Link" : {
+
+    },
+    "Link Existing Folder" : {
+
+    },
+    "Linux stops the runtime when you sign out. Turn on lingering to keep it running and start it at boot." : {
+
+    },
+    "Linux stops this runtime when you sign out of the server. RxCode can keep it running." : {
 
     },
     "List available skills" : {
@@ -4265,6 +5340,9 @@
           }
         }
       }
+    },
+    "Listening…" : {
+
     },
     "Live2D model" : {
 
@@ -4294,10 +5372,22 @@
     "Load More" : {
 
     },
+    "Loading %@…" : {
+
+    },
     "Loading agents…" : {
 
     },
+    "Loading catalog…" : {
+
+    },
+    "Loading devices…" : {
+
+    },
     "Loading events…" : {
+
+    },
+    "Loading file…" : {
 
     },
     "Loading mailbox…" : {
@@ -4306,10 +5396,22 @@
     "Loading model…" : {
 
     },
+    "Loading models…" : {
+
+    },
+    "Loading registry…" : {
+
+    },
     "Loading Sandbox…" : {
 
     },
     "Loading Sandboxes…" : {
+
+    },
+    "Loading server details…" : {
+
+    },
+    "Loading servers…" : {
 
     },
     "Loading tools…" : {
@@ -4319,6 +5421,15 @@
 
     },
     "Local" : {
+
+    },
+    "Local Build" : {
+
+    },
+    "Local Runtime Build" : {
+
+    },
+    "localhost:%@" : {
 
     },
     "Log in to Anthropic account" : {
@@ -4368,7 +5479,29 @@
     "Logs" : {
 
     },
+    "Lost the connection to %@. The agent may still be working there." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@과(와)의 연결이 끊겼습니다. 에이전트가 계속 작업 중일 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 %@ 的连接已断开。代理可能仍在那里工作。"
+          }
+        }
+      }
+    },
     "Love" : {
+
+    },
+    "Machine unavailable" : {
+
+    },
+    "macOS · %@ · Local" : {
 
     },
     "made in %lld min %lld s" : {
@@ -4390,6 +5523,9 @@
     "Mailbox unavailable" : {
 
     },
+    "Maintenance" : {
+
+    },
     "Make a Decision" : {
 
     },
@@ -4403,6 +5539,12 @@
 
     },
     "Manage" : {
+
+    },
+    "Manage Accounts" : {
+
+    },
+    "Manage Accounts…" : {
 
     },
     "Manage agent configuration" : {
@@ -4427,6 +5569,9 @@
         }
       }
     },
+    "Manage agents, skills and MCP" : {
+
+    },
     "Manage background tasks" : {
       "localizations" : {
         "en" : {
@@ -4448,6 +5593,9 @@
           }
         }
       }
+    },
+    "Manage clients and accounts on %@." : {
+
     },
     "Manage cloud scheduled tasks" : {
       "localizations" : {
@@ -4492,6 +5640,9 @@
           }
         }
       }
+    },
+    "Manage configuration on" : {
+
     },
     "Manage IDE integration" : {
       "localizations" : {
@@ -4584,6 +5735,9 @@
     "Manage Webhook…" : {
 
     },
+    "Manage…" : {
+
+    },
     "Manual refresh" : {
 
     },
@@ -4593,10 +5747,22 @@
     "Maximum length: %lld tokens" : {
 
     },
+    "May stop after logout" : {
+
+    },
     "MCP" : {
 
     },
     "MCP Marketplace" : {
+
+    },
+    "MCP Server" : {
+
+    },
+    "MCP Servers" : {
+
+    },
+    "MCP servers give agents on %@ access to more tools." : {
 
     },
     "Members" : {
@@ -4605,7 +5771,16 @@
     "Members can hand off work using a structured reply. Plain messages go to the default agent." : {
 
     },
+    "Memory" : {
+
+    },
+    "Memory cleared" : {
+
+    },
     "Memory of the local model process, including model weights, cache, and runtime overhead. Excludes other apps and system memory." : {
+
+    },
+    "Memory saved" : {
 
     },
     "Message" : {
@@ -4629,6 +5804,9 @@
           }
         }
       }
+    },
+    "Message %@" : {
+
     },
     "Message %lld of %lld" : {
       "localizations" : {
@@ -4690,6 +5868,15 @@
     "Mini App" : {
 
     },
+    "Missed runs are combined into one when Linux comes back online." : {
+
+    },
+    "Missing runtime status" : {
+
+    },
+    "Missing thread acknowledgement." : {
+
+    },
     "Mobile app QR code" : {
       "localizations" : {
         "en" : {
@@ -4718,6 +5905,12 @@
     "Model" : {
 
     },
+    "Model discovery timed out on %@." : {
+
+    },
+    "Model ID (default if empty)" : {
+
+    },
     "Model RAM %@" : {
 
     },
@@ -4727,10 +5920,22 @@
     "Model Settings…" : {
 
     },
+    "Models" : {
+
+    },
+    "Modified" : {
+
+    },
     "Move down" : {
 
     },
     "Move up" : {
+
+    },
+    "Mute" : {
+
+    },
+    "Muted" : {
 
     },
     "Name" : {
@@ -4824,6 +6029,9 @@
     "Negative prompt" : {
 
     },
+    "New code in %@" : {
+
+    },
     "New Command" : {
       "localizations" : {
         "en" : {
@@ -4846,7 +6054,22 @@
         }
       }
     },
+    "New Conversation" : {
+
+    },
+    "New devices use this name when they scan your pairing code. Later changes stay on this Mac." : {
+
+    },
+    "New Event" : {
+
+    },
+    "New File" : {
+
+    },
     "New Group" : {
+
+    },
+    "New jobs can’t start" : {
 
     },
     "New Shortcut" : {
@@ -4870,6 +6093,9 @@
           }
         }
       }
+    },
+    "New Task" : {
+
     },
     "Next" : {
 
@@ -4899,10 +6125,16 @@
     "Next page" : {
 
     },
+    "Next run" : {
+
+    },
     "No Activity Yet" : {
 
     },
     "No Agents" : {
+
+    },
+    "No agents on %@" : {
 
     },
     "No Apps" : {
@@ -4930,10 +6162,22 @@
         }
       }
     },
+    "No clients installed" : {
+
+    },
+    "No conversations yet" : {
+
+    },
+    "No custom Git sources" : {
+
+    },
     "No email address" : {
 
     },
     "No emails yet" : {
+
+    },
+    "No Events Yet" : {
 
     },
     "No exported files" : {
@@ -4948,7 +6192,32 @@
     "No logs recorded" : {
 
     },
+    "No longer needed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 필요 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再需要"
+          }
+        }
+      }
+    },
     "No matches" : {
+
+    },
+    "No matching servers" : {
+
+    },
+    "No MCP servers yet" : {
+
+    },
+    "No Memory Yet" : {
 
     },
     "No Model Settings Yet" : {
@@ -4958,6 +6227,15 @@
 
     },
     "No Parameters" : {
+
+    },
+    "No permissions" : {
+
+    },
+    "No preview available. Save the original file to open it in another app." : {
+
+    },
+    "No projects yet" : {
 
     },
     "No results found" : {
@@ -4985,6 +6263,12 @@
     "No Sandboxes" : {
 
     },
+    "No scheduled tasks" : {
+
+    },
+    "No servers available" : {
+
+    },
     "No shortcuts" : {
       "localizations" : {
         "en" : {
@@ -5006,6 +6290,15 @@
           }
         }
       }
+    },
+    "No skills available" : {
+
+    },
+    "No skills yet" : {
+
+    },
+    "No Subagents Yet" : {
+
     },
     "No subject" : {
 
@@ -5041,13 +6334,50 @@
     "None" : {
 
     },
+    "None installed" : {
+
+    },
+    "Not installed" : {
+
+    },
+    "Not installed. New jobs won’t start while isolation is on." : {
+
+    },
+    "Not Now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后再说"
+          }
+        }
+      }
+    },
+    "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
+
+    },
     "Nothing was generated" : {
+
+    },
+    "OAuth" : {
 
     },
     "OAuth settings" : {
 
     },
+    "Off" : {
+
+    },
     "Offline" : {
+
+    },
+    "Offline · Reconnecting" : {
 
     },
     "ok" : {
@@ -5089,10 +6419,56 @@
         }
       }
     },
+    "Once" : {
+
+    },
+    "Online" : {
+
+    },
     "Only approve code you trust. It can run while the app window is closed." : {
 
     },
+    "Only committed changes travel through Git. Files on your other devices will stay where they are." : {
+
+    },
+    "Only connect to a runtime you trust." : {
+
+    },
+    "Only connect to a server you trust. This Mac will have full access to its runtime." : {
+
+    },
+    "Only install clients you trust. They can execute commands as your Linux user." : {
+
+    },
+    "Only pair if your device shows the same code. It can then open projects, change files, run tasks and approve actions on %@." : {
+
+    },
+    "Only this agent’s runs in the selected workspace trigger a follow-up. Follow-ups cannot trigger other events." : {
+
+    },
     "Open" : {
+
+    },
+    "Open %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %@"
+          }
+        }
+      }
+    },
+    "Open %@ on this device ↗" : {
+
+    },
+    "Open a project or an agent to start working on %@." : {
 
     },
     "Open in browser" : {
@@ -5122,6 +6498,12 @@
 
     },
     "Open preview" : {
+
+    },
+    "Open SSH Terminal" : {
+
+    },
+    "Open Terminal" : {
 
     },
     "Open the plan to accept or reject" : {
@@ -5156,6 +6538,28 @@
         }
       }
     },
+    "Open the sign-in page on this device and enter the code for %@." : {
+
+    },
+    "Opening SSH terminal…" : {
+
+    },
+    "Opening terminal…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 여는 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打开终端…"
+          }
+        }
+      }
+    },
     "Opens a mini app" : {
 
     },
@@ -5163,6 +6567,25 @@
 
     },
     "Opens the image" : {
+
+    },
+    "Opens the live terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 터미널 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开实时终端"
+          }
+        }
+      }
+    },
+    "Opens the repair options for this server" : {
 
     },
     "Optional longer description shown in command details" : {
@@ -5234,6 +6657,12 @@
         }
       }
     },
+    "Other Devices" : {
+
+    },
+    "Outcome unknown" : {
+
+    },
     "Output" : {
 
     },
@@ -5265,6 +6694,9 @@
     "Override guidance (CFG)" : {
 
     },
+    "Overview" : {
+
+    },
     "Page %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -5275,10 +6707,65 @@
         }
       }
     },
+    "Pair a Phone or Tablet" : {
+
+    },
+    "Pair Device" : {
+
+    },
+    "Pair Device…" : {
+
+    },
+    "Pair Existing Runtime" : {
+
+    },
+    "Pair Runtime" : {
+
+    },
+    "Pair with %@" : {
+
+    },
+    "Paired Devices and Permissions" : {
+
+    },
+    "Paired Mac" : {
+
+    },
+    "Pairing failed" : {
+
+    },
+    "Pairing link" : {
+
+    },
+    "Pairing QR code" : {
+
+    },
+    "Pairing…" : {
+
+    },
     "Parameters" : {
 
     },
+    "Password" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码"
+          }
+        }
+      }
+    },
     "Pause" : {
+
+    },
+    "Permissions" : {
 
     },
     "Photos" : {
@@ -5462,6 +6949,9 @@
     "POST a JSON object with a bearer token and an X-Delivery-ID header. Reuse the delivery ID when retrying." : {
 
     },
+    "Preparing %@…" : {
+
+    },
     "Preparing images…" : {
 
     },
@@ -5487,6 +6977,9 @@
 
     },
     "Preview image" : {
+
+    },
+    "Preview unavailable" : {
 
     },
     "Previous" : {
@@ -5542,7 +7035,19 @@
         }
       }
     },
+    "Private key file" : {
+
+    },
+    "Private Previews" : {
+
+    },
+    "Processor" : {
+
+    },
     "Project" : {
+
+    },
+    "Project access required" : {
 
     },
     "Project folder unavailable" : {
@@ -5551,10 +7056,22 @@
     "Project Groups" : {
 
     },
+    "Project setup unavailable" : {
+
+    },
+    "Project unavailable" : {
+
+    },
     "Projects" : {
 
     },
     "Prompt tokens reused from cache by the latest model request. Resets when the model is released." : {
+
+    },
+    "Provider" : {
+
+    },
+    "Public key of %@" : {
 
     },
     "Pull a web session into this terminal" : {
@@ -5629,8 +7146,27 @@
     "Reading the model card…" : {
 
     },
+    "Ready" : {
+
+    },
     "Reassign" : {
 
+    },
+    "Reconnecting…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 연결 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接…"
+          }
+        }
+      }
     },
     "Reduce permission prompts by scanning transcripts" : {
       "localizations" : {
@@ -5675,6 +7211,12 @@
     "Refresh" : {
 
     },
+    "Refresh agents and check for updates" : {
+
+    },
+    "Refresh code" : {
+
+    },
     "Refresh every %lld seconds" : {
 
     },
@@ -5682,6 +7224,9 @@
 
     },
     "Refresh Settings" : {
+
+    },
+    "Refreshing catalog…" : {
 
     },
     "Refreshing usage…" : {
@@ -5714,6 +7259,9 @@
           }
         }
       }
+    },
+    "Registry unavailable" : {
+
     },
     "Reject" : {
       "localizations" : {
@@ -5759,6 +7307,9 @@
         }
       }
     },
+    "Relay" : {
+
+    },
     "Release model" : {
 
     },
@@ -5766,6 +7317,12 @@
 
     },
     "Release model from memory?" : {
+
+    },
+    "Reload" : {
+
+    },
+    "Reload Models" : {
 
     },
     "Reload plugins" : {
@@ -5812,6 +7369,22 @@
         }
       }
     },
+    "Remote Runtime" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时"
+          }
+        }
+      }
+    },
     "Remove" : {
       "localizations" : {
         "ko" : {
@@ -5831,6 +7404,19 @@
     "Remove %@" : {
 
     },
+    "Remove %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ from %2$@?"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+
+    },
     "Remove fallback model?" : {
 
     },
@@ -5846,7 +7432,19 @@
     "Remove Selection" : {
 
     },
+    "Remove…" : {
+
+    },
+    "Removing %@…" : {
+
+    },
+    "Rename" : {
+
+    },
     "Rename Group" : {
+
+    },
+    "Rename Runtime" : {
 
     },
     "Rename session" : {
@@ -5871,7 +7469,28 @@
         }
       }
     },
+    "Rename…" : {
+
+    },
     "Renaming group…" : {
+
+    },
+    "Reopen this agent to change its model." : {
+
+    },
+    "Repair or Update" : {
+
+    },
+    "Repair over SSH" : {
+
+    },
+    "Repair paused" : {
+
+    },
+    "Repair…" : {
+
+    },
+    "Repeat" : {
 
     },
     "Repeat execution (e.g. /loop 5m /foo)" : {
@@ -5892,6 +7511,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重复执行（例如 /loop 5m /foo）"
+          }
+        }
+      }
+    },
+    "Replace %@ with the signed version %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Replace %1$@ with the signed version %2$@."
           }
         }
       }
@@ -5918,6 +7547,12 @@
 
     },
     "Replying to" : {
+
+    },
+    "Repository" : {
+
+    },
+    "Request failed on %@" : {
 
     },
     "Reset" : {
@@ -6011,6 +7646,9 @@
         }
       }
     },
+    "Resources" : {
+
+    },
     "Response in progress" : {
       "localizations" : {
         "ko" : {
@@ -6026,6 +7664,12 @@
           }
         }
       }
+    },
+    "Restart %@ if idle?" : {
+
+    },
+    "Restart…" : {
+
     },
     "Restore" : {
 
@@ -6080,13 +7724,16 @@
     "Resume" : {
 
     },
+    "Resume Download" : {
+
+    },
     "Resume the interrupted conversation" : {
 
     },
     "Retry" : {
 
     },
-    "Retry Live2D Build" : {
+    "Retry Message" : {
 
     },
     "Retry order" : {
@@ -6094,6 +7741,22 @@
     },
     "Retry with a new attempt" : {
 
+    },
+    "Return here after you sign in. Your password stays with the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 후 여기로 돌아오세요. 암호는 해당 웹사이트에만 전달됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录后请返回此处。你的密码只会提供给该网站。"
+          }
+        }
+      }
     },
     "Reuse prompt" : {
 
@@ -6202,6 +7865,19 @@
     "Review the front view" : {
 
     },
+    "Revoke Access" : {
+
+    },
+    "Revoke access for %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke access for %1$@ on %2$@?"
+          }
+        }
+      }
+    },
     "Rewind to a previous point" : {
       "localizations" : {
         "en" : {
@@ -6224,7 +7900,16 @@
         }
       }
     },
+    "Route" : {
+
+    },
     "Run" : {
+
+    },
+    "Run a follow-up when this agent finishes work." : {
+
+    },
+    "Run as" : {
 
     },
     "Run as terminal command" : {
@@ -6272,7 +7957,31 @@
         }
       }
     },
+    "Run completed" : {
+
+    },
+    "Run failed" : {
+
+    },
     "Run generated code on %@?" : {
+
+    },
+    "Run interrupted" : {
+
+    },
+    "Run jobs directly on %@?" : {
+
+    },
+    "Run jobs in Docker" : {
+
+    },
+    "Run on" : {
+
+    },
+    "Run rxcode pair in your Linux terminal and paste the pairing link here." : {
+
+    },
+    "Run this command in the RxCode repository, then choose the .tar.gz file from Runtime/dist." : {
 
     },
     "Running" : {
@@ -6298,6 +8007,45 @@
       }
     },
     "Running App action…" : {
+
+    },
+    "Running now" : {
+
+    },
+    "Runtime" : {
+
+    },
+    "Runtime archive" : {
+
+    },
+    "Runtime MCP Server" : {
+
+    },
+    "Runtime name" : {
+
+    },
+    "Runtime no longer paired" : {
+
+    },
+    "Runtime renamed" : {
+
+    },
+    "Runtime request failed" : {
+
+    },
+    "Runtime Skill" : {
+
+    },
+    "Runtime unavailable" : {
+
+    },
+    "Runtime version" : {
+
+    },
+    "Runtime Version" : {
+
+    },
+    "Runtime Version and Updates" : {
 
     },
     "RxCode shortcut export file." : {
@@ -6344,6 +8092,12 @@
         }
       }
     },
+    "RxCode will use the runtime on your server or install the signed preview if needed." : {
+
+    },
+    "RxCode won’t save this information." : {
+
+    },
     "Sampling Steps" : {
 
     },
@@ -6381,6 +8135,58 @@
         }
       }
     },
+    "Save As…" : {
+
+    },
+    "Save facts and preferences that %@ should remember on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save facts and preferences that %1$@ should remember on %2$@."
+          }
+        }
+      }
+    },
+    "Save in Keychain (unlock with Touch ID)" : {
+
+    },
+    "Save password in Keychain" : {
+
+    },
+    "Save Schedule" : {
+
+    },
+    "Save to Files" : {
+
+    },
+    "Saved" : {
+
+    },
+    "Saved in Keychain" : {
+
+    },
+    "Saved in Keychain (Touch ID)" : {
+
+    },
+    "Saved in Keychain. Unlock with Touch ID to sign in." : {
+
+    },
+    "Saved in Keychain. Unlock with your Mac password to sign in." : {
+
+    },
+    "Saved password removed" : {
+
+    },
+    "Saved SSH hosts" : {
+
+    },
+    "Saved SSH password didn’t work" : {
+
+    },
+    "Saving %@…" : {
+
+    },
     "Saving address…" : {
 
     },
@@ -6399,7 +8205,22 @@
     "Scale to zero enabled" : {
 
     },
+    "Scan with Camera on your phone or tablet, or choose Pair Runtime in RxCode." : {
+
+    },
+    "Schedules" : {
+
+    },
     "Scope" : {
+
+    },
+    "Screenshot unavailable" : {
+
+    },
+    "Screenshots" : {
+
+    },
+    "Search agents" : {
 
     },
     "Search commands..." : {
@@ -6447,6 +8268,12 @@
         }
       }
     },
+    "Search MCP servers" : {
+
+    },
+    "Search skills…" : {
+
+    },
     "Search the Web" : {
 
     },
@@ -6466,6 +8293,18 @@
 
     },
     "seed %lld" : {
+
+    },
+    "Seen %@" : {
+
+    },
+    "Select a device to change its permissions or revoke access." : {
+
+    },
+    "Select an account for new conversations. Existing conversations keep their original account." : {
+
+    },
+    "Select an MCP server" : {
 
     },
     "Select Messages" : {
@@ -6499,6 +8338,9 @@
     "Selection: %@" : {
 
     },
+    "Self-update is unavailable. Use a signed installation managed by the user service." : {
+
+    },
     "Send" : {
       "localizations" : {
         "en" : {
@@ -6520,6 +8362,22 @@
           }
         }
       }
+    },
+    "Send %@ to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Send %1$@ to %2$@?"
+          }
+        }
+      }
+    },
+    "Send %@ to this runtime" : {
+
+    },
+    "Send Agent" : {
+
     },
     "Send all as one" : {
       "localizations" : {
@@ -6599,10 +8457,50 @@
     "Send this queued message now" : {
 
     },
+    "Send…" : {
+
+    },
     "Senders will need the new token for future deliveries." : {
 
     },
+    "Sending %@…" : {
+
+    },
     "Sending queued instruction" : {
+
+    },
+    "Sending…" : {
+
+    },
+    "Sent to the agent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 보냄"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送给智能体"
+          }
+        }
+      }
+    },
+    "Server address" : {
+
+    },
+    "Server connected" : {
+
+    },
+    "Server details" : {
+
+    },
+    "Server password" : {
+
+    },
+    "Server URL" : {
 
     },
     "Session analysis report" : {
@@ -6721,6 +8619,19 @@
         }
       }
     },
+    "Set up an SSH key for %@ on %@, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Set up an SSH key for %1$@ on %2$@, then try again."
+          }
+        }
+      }
+    },
+    "Set Up Docker" : {
+
+    },
     "Set up GitHub Actions app" : {
       "localizations" : {
         "en" : {
@@ -6742,6 +8653,12 @@
           }
         }
       }
+    },
+    "Set up over SSH" : {
+
+    },
+    "Set Up…" : {
+
     },
     "Setting Up…" : {
 
@@ -6775,6 +8692,12 @@
       }
     },
     "Settings Mode" : {
+
+    },
+    "Setup paused" : {
+
+    },
+    "SHA-256" : {
 
     },
     "Share free 1-week passes" : {
@@ -6981,6 +8904,25 @@
     "Show more (%lld more lines)" : {
 
     },
+    "Show QR Code…" : {
+
+    },
+    "Show Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示终端"
+          }
+        }
+      }
+    },
     "Show View JSON" : {
 
     },
@@ -7021,7 +8963,40 @@
     "Sign in through your browser. Flowcy receives an access token. Sign in again when it expires." : {
 
     },
+    "Sign in to %@" : {
+
+    },
+    "Sign In to %@" : {
+
+    },
+    "Sign in to check the server’s processor, then choose a runtime archive from this Mac." : {
+
+    },
     "Sign in to Flowcy to manage email" : {
+
+    },
+    "Sign in with %@" : {
+
+    },
+    "Sign in with SSH" : {
+
+    },
+    "Sign In…" : {
+
+    },
+    "Sign-in complete" : {
+
+    },
+    "Sign-in configured" : {
+
+    },
+    "Sign-in method" : {
+
+    },
+    "Signing in on %@ over your paired connection." : {
+
+    },
+    "Size" : {
 
     },
     "Skill" : {
@@ -7046,6 +9021,18 @@
           }
         }
       }
+    },
+    "Skill Marketplace" : {
+
+    },
+    "Skills" : {
+
+    },
+    "Skills are standing instructions for agents running on %@." : {
+
+    },
+    "Skip Reply" : {
+
     },
     "Slash Command Manager" : {
       "localizations" : {
@@ -7094,7 +9081,34 @@
     "Some messages were deleted. The remaining messages are still selected." : {
 
     },
+    "Speaking…" : {
+
+    },
     "Speech" : {
+
+    },
+    "Speech is transcribed on this device and sent to the chat after a pause." : {
+
+    },
+    "SSH" : {
+
+    },
+    "SSH Password" : {
+
+    },
+    "SSH port" : {
+
+    },
+    "SSH server" : {
+
+    },
+    "SSH settings" : {
+
+    },
+    "Stable releases" : {
+
+    },
+    "Standing instructions included on each turn" : {
 
     },
     "Start a new conversation" : {
@@ -7118,6 +9132,12 @@
           }
         }
       }
+    },
+    "Start a task on Linux even when your devices are offline." : {
+
+    },
+    "Start hour  %lld" : {
+
     },
     "Start image required" : {
 
@@ -7180,6 +9200,12 @@
     "Steer the current response or interrupt and send" : {
 
     },
+    "Step 1 of 2" : {
+
+    },
+    "Step 2 of 2" : {
+
+    },
     "Steps appear here while a video is being prepared and rendered." : {
 
     },
@@ -7205,8 +9231,13 @@
         }
       }
     },
+    "Stored in Keychain on this Mac and protected by Touch ID." : {
+
+    },
+    "Stored in Keychain on this Mac." : {
+
+    },
     "Subagent" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7228,7 +9259,16 @@
         }
       }
     },
+    "Subagent · %@" : {
+
+    },
+    "Subagent folder" : {
+
+    },
     "Subagent model" : {
+
+    },
+    "Subagents" : {
 
     },
     "Submit feedback/bug report" : {
@@ -7257,6 +9297,9 @@
 
     },
     "Switch" : {
+
+    },
+    "Switch %@ account" : {
 
     },
     "Switch to horizontal scroll" : {
@@ -7298,6 +9341,12 @@
 
     },
     "Tapback" : {
+
+    },
+    "Task assigned" : {
+
+    },
+    "Task execution unavailable" : {
 
     },
     "Tell Claude what to change" : {
@@ -7344,16 +9393,137 @@
         }
       }
     },
+    "Terminal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端"
+          }
+        }
+      }
+    },
+    "Terminal closed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 닫힘"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已关闭"
+          }
+        }
+      }
+    },
+    "Terminal ended with code %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널이 코드 %lld(으)로 종료됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已结束，代码 %lld"
+          }
+        }
+      }
+    },
+    "Terminal finished" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 완료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端已完成"
+          }
+        }
+      }
+    },
+    "Terminal running" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 실행 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端正在运行"
+          }
+        }
+      }
+    },
     "Terminate" : {
 
     },
     "Terminate Sandbox?" : {
 
     },
+    "Test Connection" : {
+
+    },
+    "The agent couldn’t complete this request." : {
+
+    },
+    "The agent on %@ stopped with an error. Check that it is signed in on that runtime, then try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 에이전트가 오류로 중지되었습니다. 해당 런타임에 로그인되어 있는지 확인한 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上的代理因错误停止。请确认它已在该运行时上登录，然后重试。"
+          }
+        }
+      }
+    },
+    "The agent was interrupted on %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 에이전트가 중단되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理在 %@ 上被中断。"
+          }
+        }
+      }
+    },
     "The attached image is refined with your message" : {
 
     },
     "The audio file is no longer on this device." : {
+
+    },
+    "The file is outside this workspace." : {
 
     },
     "The image file is no longer on this device." : {
@@ -7381,10 +9551,48 @@
         }
       }
     },
+    "The local sign-in port is busy. Close other sign-in windows and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 로그인 포트가 사용 중입니다. 다른 로그인 창을 닫고 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地登录端口正被占用。请关闭其他登录窗口后重试。"
+          }
+        }
+      }
+    },
     "The member will lose access to this group." : {
 
     },
     "The model will load again when you send the next message." : {
+
+    },
+    "The password saved in Keychain was rejected by %@. You can sign in manually in Terminal or forget the saved password." : {
+
+    },
+    "The program stops, and the agent is told that it ended." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램이 중지되고 에이전트에게 종료되었다고 알립니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序会停止，智能体会收到终端已结束的通知。"
+          }
+        }
+      }
+    },
+    "The runtime restarts. Pairing, projects and conversations stay on the server." : {
 
     },
     "The saved value of %lld frames resolves to %lld for this model." : {
@@ -7400,6 +9608,12 @@
     "The saved value of %lld is ignored for this model." : {
 
     },
+    "The server is asking for more information." : {
+
+    },
+    "The server will run unsigned build %@ as your SSH user. RxCode will restart the runtime if it’s idle." : {
+
+    },
     "The setup agent is reading this model's README to build its settings" : {
 
     },
@@ -7407,6 +9621,28 @@
 
     },
     "The setup agent reads each prompt and chooses these settings within the ranges below, starting from the values you set." : {
+
+    },
+    "The subagent uses its own model and memory. Only the task instructions are shared." : {
+
+    },
+    "The terminal did not respond" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널이 응답하지 않음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "终端没有响应"
+          }
+        }
+      }
+    },
+    "The token is sent encrypted and saved on %@ in a file only its Linux user can read. Agents on that runtime can use it." : {
 
     },
     "The tool returned an empty result." : {
@@ -7427,7 +9663,13 @@
     "Thinking level" : {
 
     },
+    "This account is configured on %@." : {
+
+    },
     "This app was deleted or has not synced yet." : {
+
+    },
+    "This build is unsigned. Only deploy code you trust to run on the server." : {
 
     },
     "This changes access for %@ only." : {
@@ -7458,8 +9700,36 @@
     "This connection is shared by every agent you’ve granted access to. Re-enter any required credentials." : {
 
     },
+    "This Device" : {
+
+    },
+    "This device loses access. Projects and conversations stay on the server." : {
+
+    },
+    "This device needs access to run conversations on %@." : {
+
+    },
     "This instruction is still queued." : {
 
+    },
+    "This Mac" : {
+
+    },
+    "This message is too long for a remote runtime. Shorten it and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 메시지는 원격 런타임에 보내기에 너무 깁니다. 줄인 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此消息对远程运行时来说过长。请缩短后重试。"
+          }
+        }
+      }
     },
     "This message will be removed from the conversation." : {
 
@@ -7498,19 +9768,139 @@
     "This model speaks your message, or transcribes an attached audio file" : {
 
     },
+    "This name appears only on this device." : {
+
+    },
+    "This page closes by itself after you sign in. Your password stays with the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하면 이 페이지가 자동으로 닫힙니다. 암호는 해당 웹사이트에만 전달됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录后此页面会自动关闭。你的密码只会提供给该网站。"
+          }
+        }
+      }
+    },
+    "This project isn’t set up on %@ yet. Select the model again to clone or link it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트가 아직 %@에 설정되지 않았습니다. 모델을 다시 선택하여 복제하거나 연결하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此项目尚未在 %@ 上设置。请重新选择模型以克隆或关联项目。"
+          }
+        }
+      }
+    },
     "This removes the prompt and its response from this thread. Generated files will remain on disk. This cannot be undone." : {
+
+    },
+    "This removes the skill from %@." : {
 
     },
     "This replaces credentials for all agents using this connection." : {
 
     },
+    "This runtime accepts text messages only." : {
+
+    },
+    "This runtime doesn’t support managing agents." : {
+
+    },
+    "This runtime is no longer paired. Choose another machine in the toolbar." : {
+
+    },
+    "This runtime is no longer paired. Choose another model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 런타임은 더 이상 페어링되어 있지 않습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此运行时已不再配对。请选择其他模型。"
+          }
+        }
+      }
+    },
+    "This runtime supports files up to 2 MB. Update it to download larger files." : {
+
+    },
+    "This selects a separate %@ profile on %@. Choose Sign In after adding it. Existing conversations keep their original account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This selects a separate %1$@ profile on %2$@. Choose Sign In after adding it. Existing conversations keep their original account."
+          }
+        }
+      }
+    },
+    "This sends the name, avatar, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
+
+    },
+    "This session can’t resume. Your next message will start a new conversation." : {
+
+    },
+    "This skill adds standing instructions to every turn with %@." : {
+
+    },
     "This stops the running sandbox and any work in progress." : {
 
+    },
+    "This terminal ended with code %lld." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널이 코드 %lld(으)로 종료되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此终端已结束，代码 %lld。"
+          }
+        }
+      }
+    },
+    "This terminal has finished." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 터미널이 완료되었습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此终端已完成。"
+          }
+        }
+      }
     },
     "This thread starts automatically when a slot opens. Use Stop to cancel." : {
 
     },
     "This tool was called without arguments." : {
+
+    },
+    "This version of the runtime on %@ can’t run jobs in Docker." : {
 
     },
     "This view could not be displayed." : {
@@ -7519,10 +9909,19 @@
     "Thread" : {
 
     },
+    "Thread Unavailable" : {
+
+    },
     "Threads" : {
 
     },
+    "Time zone" : {
+
+    },
     "To %@" : {
+
+    },
+    "To keep agents running after you sign out of Linux, run this on the server:" : {
 
     },
     "Today %@" : {
@@ -7669,6 +10068,9 @@
     "Tool Calls" : {
 
     },
+    "Tool outcome unavailable on this runtime." : {
+
+    },
     "Tools & MCP" : {
 
     },
@@ -7757,7 +10159,16 @@
     "Transcription" : {
 
     },
+    "Transport" : {
+
+    },
     "True or false — add two or more options for a choice" : {
+
+    },
+    "Trust and Continue" : {
+
+    },
+    "Trust this server?" : {
 
     },
     "Try a different keyword" : {
@@ -7781,6 +10192,12 @@
           }
         }
       }
+    },
+    "Try Again" : {
+
+    },
+    "Turn Off Isolation" : {
+
     },
     "Turn off plan mode" : {
       "localizations" : {
@@ -7857,6 +10274,38 @@
     "Type what to say, or attach audio to transcribe…" : {
 
     },
+    "Typed into the terminal for you." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에 대신 입력됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将替你输入到终端中。"
+          }
+        }
+      }
+    },
+    "Typed straight into the terminal. The agent can’t see it, and it isn’t saved in the chat." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에 바로 입력됩니다. 에이전트는 볼 수 없으며 채팅에 저장되지 않습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接输入到终端中。智能体看不到，也不会保存在聊天中。"
+          }
+        }
+      }
+    },
     "Typing…" : {
 
     },
@@ -7869,7 +10318,50 @@
     "Unable to Load Events" : {
 
     },
+    "Unable to load paired devices" : {
+
+    },
     "Unable to Save" : {
+
+    },
+    "Unavailable" : {
+
+    },
+    "Uninstall" : {
+
+    },
+    "Uninstall %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uninstall %1$@ from %2$@?"
+          }
+        }
+      }
+    },
+    "Uninstalling %@…" : {
+
+    },
+    "Unlock your private key" : {
+
+    },
+    "Unlocking saved password…" : {
+
+    },
+    "Unmute" : {
+
+    },
+    "Unpair" : {
+
+    },
+    "Unpair from %@?" : {
+
+    },
+    "Unpair…" : {
+
+    },
+    "Unpairing %@…" : {
 
     },
     "Unsupported" : {
@@ -7884,7 +10376,62 @@
     "Untitled take" : {
 
     },
+    "Update" : {
+
+    },
+    "Update %@" : {
+
+    },
+    "Update %@ on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update %1$@ on %2$@?"
+          }
+        }
+      }
+    },
+    "Update Now…" : {
+
+    },
+    "Update Runtime" : {
+
+    },
+    "Update the Linux runtime on %@ to use Google Antigravity browser sign-in." : {
+
+    },
+    "Update the Linux runtime to continue this chat with a different client." : {
+
+    },
+    "Update the runtime" : {
+
+    },
+    "Update the runtime and install Codex on it to talk with live audio." : {
+
+    },
+    "Update the runtime on %@ to enable paired sign-in, account switching and the ACP registry." : {
+
+    },
+    "Update the runtime on %@?" : {
+
+    },
+    "Update to %@" : {
+
+    },
+    "Update to %@…" : {
+
+    },
+    "Update…" : {
+
+    },
     "Updated %@" : {
+
+    },
+    "Updating %@…" : {
+
+    },
+    "Updating account…" : {
 
     },
     "Upgrade plan" : {
@@ -7968,10 +10515,28 @@
     "Use %@" : {
 
     },
+    "Use a .pem file or an OpenSSH key from this Mac." : {
+
+    },
+    "Use a token that can read this repository. To let agents push, it also needs write access. Most hosts don’t accept your account password here." : {
+
+    },
     "Use Add to create a project value." : {
 
     },
+    "Use Browser Sign-In" : {
+
+    },
     "Use default" : {
+
+    },
+    "Use Default Image" : {
+
+    },
+    "Use Default Name" : {
+
+    },
+    "Use Device Code Instead" : {
 
     },
     "Use planner as host" : {
@@ -7994,13 +10559,41 @@
         }
       }
     },
+    "Use the address and username from your server provider." : {
+
+    },
+    "Use your saved SSH configuration or agent in Terminal." : {
+
+    },
     "Used when an attached audio file is sent without a message. A message replaces it, for example “Summarize this recording.”" : {
 
+    },
+    "Username" : {
+
+    },
+    "Value" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "값"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "值"
+          }
+        }
+      }
     },
     "Variation: %@" : {
 
     },
     "Verdict score %@" : {
+
+    },
+    "Verifying file…" : {
 
     },
     "Version, model, and account status" : {
@@ -8160,6 +10753,15 @@
     "Voice (model default when empty)" : {
 
     },
+    "Voice Chat" : {
+
+    },
+    "Waiting for %@…" : {
+
+    },
+    "Waiting for a reply…" : {
+
+    },
     "Waiting for answer" : {
       "localizations" : {
         "ko" : {
@@ -8176,8 +10778,27 @@
         }
       }
     },
+    "Waiting for approval…" : {
+
+    },
     "Waiting for logs" : {
 
+    },
+    "Waiting for you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자를 기다리는 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待你操作"
+          }
+        }
+      }
     },
     "Waiting to start review" : {
       "localizations" : {
@@ -8211,6 +10832,18 @@
 
     },
     "Webhook URL" : {
+
+    },
+    "Website" : {
+
+    },
+    "Weekly" : {
+
+    },
+    "What should the agent do?" : {
+
+    },
+    "What should the subagent do?" : {
 
     },
     "What should we build in %@?" : {
@@ -8279,6 +10912,9 @@
         }
       }
     },
+    "Where’s your Linux server?" : {
+
+    },
     "Width (px)" : {
 
     },
@@ -8286,6 +10922,21 @@
 
     },
     "Width: %lld px" : {
+
+    },
+    "Working copy" : {
+
+    },
+    "Working copy dirty after run" : {
+
+    },
+    "Works even when this Mac is off" : {
+
+    },
+    "Works over SSH, even when the relay is down" : {
+
+    },
+    "Workspace" : {
 
     },
     "Workspace Default" : {
@@ -8317,6 +10968,15 @@
 
     },
     "You: %@" : {
+
+    },
+    "You’ll need to type the password the next time you connect to %@." : {
+
+    },
+    "You’ll need to type your password the next time you connect over SSH." : {
+
+    },
+    "Your answer" : {
 
     },
     "Your messages" : {

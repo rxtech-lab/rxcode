@@ -1,5 +1,5 @@
+import AgentManagementUI
 import Foundation
-import struct RxAgentSDK.ClaudeCodeClient
 import os
 import RxAuthSwift
 import RxCodeChatKit
@@ -190,6 +190,7 @@ extension AppState {
         // longer blocks the main thread while the window comes up.
         let (snapshot, savedStatus) = await (threadStoreReader.loadStartupSnapshot(), cachedBranchStatus)
         allSessionSummaries = snapshot.summaries
+        remoteConversationIDs = snapshot.remoteConversationIDs
         reviewPassedBySession = snapshot.reviewVerdicts
         threadFileEditPresence = snapshot.fileEditPresence
         todoProgressBySession = snapshot.todoProgress
@@ -376,94 +377,18 @@ extension AppState {
         purgeStaleBranchBriefingsIfNeeded()
     }
 
-    /// Share discovery with a composer opened before startup has finished.
-    func loadClaudeCatalog() async {
-        if let claudeCatalogTask {
-            await claudeCatalogTask.value
-            return
-        }
-        let task = Task { await self.discoverClaudeCatalog() }
-        claudeCatalogTask = task
-        await task.value
-        claudeCatalogTask = nil
-    }
-
-    private func discoverClaudeCatalog() async {
-        let claudeBinary = await claude.findClaudeBinary()
-        claudeBinaryPath = claudeBinary
-        claudeInstalled = claudeBinary != nil
-        if let claudeBinary {
-            let catalog = await claude.modelCatalog(binary: claudeBinary)
-            claudeEffortsByModel = catalog?.efforts ?? [:]
-            // The optional SDK backend owns its own settings and cannot apply this CLI override.
-            fastModeDefaults[.claudeCode] = nil
-            claudeModels = catalog?.models ?? ClaudeCodeClient(binaryPath: claudeBinary).fallbackModels.map {
-                AgentModel(provider: .claudeCode, id: $0.id, displayName: $0.displayName,
-                           description: $0.modelDescription ?? "")
-            }
-        } else {
-            claudeModels = []
-            claudeEffortsByModel = [:]
-            fastModeDefaults[.claudeCode] = nil
-        }
-    }
-
     func refreshAgentInstallations() async {
         await agentClientManager.refresh(checkUpdates: true, force: false)
         await syncFromAgentClientManager()
 
-        await loadClaudeCatalog()
-        reasoningLevelsByProvider.removeValue(forKey: .claudeCode)
+        // The manager already checked the executable, version and selected
+        // account. Re-probing the default CLI here could switch identities.
+        refreshLocalModelCatalogs()
         await loadReasoningLevels(for: .claudeCode)
-
-        claudeVersion = nil
-        if claudeInstalled {
-            do {
-                claudeVersion = try await claude.checkVersion()
-            } catch {
-                logger.warning("Failed to fetch Claude CLI version: \(error.localizedDescription)")
-            }
+        if codexInstalled {
+            Task { [weak self] in await self?.refreshCodexRateLimitUsage() }
         }
-
-        let codexBinary = await codex.findCodexBinary()
-        codexBinaryPath = codexBinary
-        codexInstalled = codexBinary != nil
-        codexVersion = nil
-
-        if codexBinary != nil {
-            do {
-                codexVersion = try await codex.checkVersion()
-                await loadCodexCatalog()
-                logger.info("Codex CLI detected; fetched \(self.codexModels.count) Codex models")
-                if codexModels.isEmpty {
-                    logger.warning("Codex model discovery returned empty; using built-in Codex fallback models")
-                }
-                Task { [weak self] in
-                    await self?.refreshCodexRateLimitUsage()
-                }
-            } catch {
-                logger.warning("Failed to fetch Codex CLI version or models: \(error.localizedDescription)")
-            }
-        } else {
-            applyCodexCatalog([])
-            logger.info("Codex CLI not detected; Codex model list cleared")
-        }
-
         await refreshAntigravityInstallation()
-        await refreshAgentSignInStatus()
-    }
-
-    /// Re-read each CLI's stored credentials so settings can offer
-    /// "Re-sign In" instead of "Sign In" when an account is already linked.
-    func refreshAgentSignInStatus() async {
-        let claude = claude, codex = codex
-        let checkClaude = claudeInstalled, checkCodex = codexInstalled
-        async let claudeSignedIn = checkClaude ? claude.isSignedIn() : false
-        async let codexSignedIn = checkCodex ? codex.isSignedIn() : false
-        self.claudeSignedIn = await claudeSignedIn
-        self.codexSignedIn = await codexSignedIn
-        if !self.codexSignedIn { codexDefaultIdentity = nil }
-        await refreshAntigravityAccountStatus()
     }
 
     func refreshOpenAISummarizationModels() async {

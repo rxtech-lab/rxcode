@@ -1,0 +1,120 @@
+name: Linux runtime
+on:
+  pull_request:
+    paths: ['Runtime/**', '.github/workflows/runtime.yaml']
+  push:
+    branches: [main]
+    paths: ['Runtime/**', '.github/workflows/runtime.yaml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Numeric version (for example 0.1.0)'
+        required: true
+        type: string
+  release:
+    types: [created]
+
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.2-jammy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache-dependency-path: Runtime/service/go.sum
+      - name: Test and build standalone runtime
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ inputs.version || '0.0.0' }}
+        run: |
+          if [ -n "$TAG" ]; then VERSION="${TAG#v}"; fi
+          bash Runtime/ci/package.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-${{ matrix.arch }}
+          path: Runtime/dist/*.tar.gz
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    strategy:
+      matrix:
+        os: ['ubuntu:22.04', 'debian:12']
+        arch: [x86_64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-22.04' }}
+    container: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: runtime-${{ matrix.arch }}
+      - run: |
+          tar -xzf rxcode-runtime-*.tar.gz
+          ./rxcode self-check
+          ./rxcode doctor
+
+  sign:
+    needs: smoke
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    environment: runtime-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || format('runtime-v{0}', inputs.version) }}
+      CHANNEL: ${{ (github.event_name == 'workflow_dispatch' || github.event.release.prerelease) && 'preview' || 'stable' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: dist
+      - name: Sign and verify both archives
+        working-directory: dist
+        env:
+          KEY_ID: ${{ vars.RUNTIME_KEY_ID }}
+          RUNTIME_SIGNING_KEY: ${{ secrets.RUNTIME_SIGNING_KEY }}
+        run: |
+          test -n "$KEY_ID"
+          python3 ../Runtime/ci/manifest.py
+          sha256sum -c SHA256SUMS
+      - name: Require both archives to match the embedded release keys
+        working-directory: dist
+        run: |
+          mkdir "$RUNNER_TEMP/runtime-verifier"
+          tar -xzf rxcode-runtime-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/runtime-verifier" rxcode
+          "$RUNNER_TEMP/runtime-verifier/rxcode" verify-package . "$CHANNEL"
+      - name: Attach to application release or publish a standalone prerelease
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$TAG" == runtime-v* ]]; then
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "RxCode Runtime $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" ./*
+          if [[ "$TAG" == runtime-v* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          fi
+          if [[ "$CHANNEL" == stable ]]; then
+            if ! gh release view runtime-stable >/dev/null 2>&1; then
+              gh release create runtime-stable --target "$GITHUB_SHA" --prerelease --title "Linux runtime catalog" --notes "Current signed stable manifest"
+            fi
+            gh release upload runtime-stable runtime-manifest.json runtime-manifest.json.sig --clobber
+          fi

@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import SwiftUI
 import RxCodeCore
 import RxCodeChatKit
@@ -12,6 +13,7 @@ struct MobileBriefingView: View {
     @EnvironmentObject private var state: MobileAppState
     var onCloseChat: () -> Void = {}
     var onOpenSession: (String) -> Void = { _ in }
+    var onNewThread: ((UUID) -> Void)?
 
     @State private var filters = MobileBriefingFilters()
 
@@ -70,19 +72,26 @@ struct MobileBriefingView: View {
         .background(MobileCard.pageBackground)
         .navigationTitle("Briefing")
         .navigationSubtitle(subtitle(sections))
-        .popoverTip(MobileTips.BriefingTip(), arrowEdge: .top)
-        .modifier(MobileBriefingToolbar(filters: $filters, hasAnyData: hasAnyData) {
+        .popoverTip(state.runtimeSession == nil ? MobileTips.BriefingTip() : nil, arrowEdge: .top)
+        .modifier(MobileBriefingToolbar(filters: $filters, hasAnyData: hasAnyData, isRuntime: state.runtimeSession != nil) {
             projectsWithData
         })
+        .toolbar {
+            if hasAnyData, state.runtimeSession?.canStartThread == true, !state.projects.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    runtimeThreadButton.labelStyle(.iconOnly)
+                }
+            }
+        }
         .animation(.smooth(duration: 0.3), value: filters)
         .refreshable {
-            await state.refreshSnapshot()
+            await state.refreshBriefings()
         }
         .onAppear {
             AnalyticsService.shared.log(.briefingListOpened)
         }
         .navigationDestination(for: BriefingGroupKey.self) { key in
-            MobileBriefingDetailView(groupKey: key, onOpenSession: onOpenSession)
+            MobileBriefingDetailView(groupKey: key, onOpenSession: onOpenSession, onNewThread: onNewThread)
         }
         .navigationDestination(for: UUID.self) { id in
             if let document = state.briefingDocuments.first(where: { $0.id == id }) {
@@ -110,14 +119,15 @@ struct MobileBriefingView: View {
                     group: group,
                     projectName: projectsById[group.projectId]?.name ?? "Unknown Project",
                     activeJobCount: activeJobCountByProject[group.projectId] ?? 0,
-                    ciStatus: ciStatus(for: group)
+                    ciStatus: ciStatus(for: group),
+                    isRuntime: state.runtimeSession != nil
                 )
                 .equatable()
             }
             .buttonStyle(.plain)
             .simultaneousGesture(TapGesture().onEnded { MobileHaptics.buttonTap() })
             .accessibilityIdentifier("briefing-card-\(group.id)")
-            .projectRemoteContextMenu(project: projectsById[group.projectId], branch: group.branch)
+            .projectRemoteContextMenu(project: state.runtimeSession == nil ? projectsById[group.projectId] : nil, branch: group.branch)
         case .document(let document):
             NavigationLink(value: document.id) {
                 MobileDocumentBriefingCard(
@@ -136,6 +146,7 @@ struct MobileBriefingView: View {
     }
 
     private func subtitle(_ sections: [MobileBriefingDaySection]) -> Text {
+        if let session = state.runtimeSession { return Text(verbatim: session.machine.name) }
         let count = sections.reduce(0) { $0 + $1.entries.count }
         guard count > 0 else { return Text(verbatim: "") }
         let briefings = count == 1 ? String(localized: "1 briefing") : String(localized: "\(count) briefings")
@@ -192,6 +203,33 @@ struct MobileBriefingView: View {
         return state.ciStatusByProject[group.projectId]
     }
 
+    @ViewBuilder
+    private var runtimeThreadButton: some View {
+        if state.runtimeSession?.canStartThread == true, let onNewThread, let first = state.projects.first {
+            Group {
+                if state.projects.count == 1 {
+                    Button("New Thread", systemImage: "square.and.pencil") {
+                        MobileHaptics.buttonTap()
+                        onNewThread(first.id)
+                    }
+                } else {
+                    MobileActionMenu {
+                        ForEach(state.projects) { project in
+                            Button(project.name, systemImage: "folder") {
+                                MobileHaptics.buttonTap()
+                                onNewThread(project.id)
+                            }
+                        }
+                    } label: {
+                        Label("New Thread", systemImage: "square.and.pencil")
+                    }
+                    .stableMenu(for: state.projects)
+                }
+            }
+            .accessibilityIdentifier("runtime-briefing-new-thread")
+        }
+    }
+
     // MARK: - Empty state
 
     @ViewBuilder
@@ -206,6 +244,24 @@ struct MobileBriefingView: View {
                     MobileHaptics.buttonTap()
                     filters = MobileBriefingFilters()
                 }
+            }
+        } else if let session = state.runtimeSession {
+            ContentUnavailableView {
+                Label("No Briefings Yet", systemImage: "doc.text.magnifyingglass")
+            } description: {
+                if state.projects.isEmpty {
+                    if session.status?.allows(.modifyProjects) == true {
+                        Text("Add a project on \(session.machine.name) in Projects to get started.")
+                    } else {
+                        Text("No projects are linked to \(session.machine.name).")
+                    }
+                } else if session.status?.installed.isEmpty == true {
+                    Text("Install a coding client on \(session.machine.name) before starting a thread.")
+                } else {
+                    Text("Project threads on \(session.machine.name) will appear here.")
+                }
+            } actions: {
+                runtimeThreadButton.buttonStyle(.borderedProminent)
             }
         } else {
             ContentUnavailableView(
@@ -373,15 +429,18 @@ private struct BriefingCard: View, Equatable {
     let projectName: String
     let activeJobCount: Int
     let ciStatus: ProjectCIStatus?
+    let isRuntime: Bool
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.projectName == rhs.projectName
+            && lhs.isRuntime == rhs.isRuntime
             && lhs.activeJobCount == rhs.activeJobCount
             && lhs.ciStatus == rhs.ciStatus
             && lhs.group.key == rhs.group.key
             && lhs.group.updatedAt == rhs.group.updatedAt
             && lhs.group.plans == rhs.group.plans
             && lhs.group.briefing?.briefing == rhs.group.briefing?.briefing
+            && lhs.group.threads.first?.summary == rhs.group.threads.first?.summary
             && lhs.threadCount == rhs.threadCount
     }
 
@@ -400,14 +459,19 @@ private struct BriefingCard: View, Equatable {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     
-                    HStack(spacing: 6) {
-                        Image(systemName: group.branch.lowercased() == "unknown" ? "plus.circle" : "arrow.triangle.branch")
-                            .font(.system(size: 10, weight: .medium))
-                        Text(group.branch.lowercased() == "unknown" ? "Initialize Git" : group.branch)
-                            .font(.caption)
-                            .lineLimit(1)
+                    if isRuntime, let thread = group.threads.first {
+                        Label(thread.summary, systemImage: "server.rack")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        HStack(spacing: 6) {
+                            Image(systemName: group.branch.lowercased() == "unknown" ? "plus.circle" : "arrow.triangle.branch")
+                                .font(.system(size: 10, weight: .medium))
+                            Text(group.branch.lowercased() == "unknown" ? "Initialize Git" : group.branch)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(.secondary)
                 }
                 
                 Spacer(minLength: 0)
@@ -422,7 +486,7 @@ private struct BriefingCard: View, Equatable {
 
             // Summary content
             VStack(alignment: .leading, spacing: 12) {
-                if let summary = group.briefing?.briefing, !summary.isEmpty {
+                if let summary = group.briefing?.briefing ?? (isRuntime ? group.threads.first?.title : nil), !summary.isEmpty {
                     // Bound preview parsing; the detail screen renders the
                     // complete document using the same Markdown view.
                     MarkdownContentView(text: String(summary.prefix(600)))

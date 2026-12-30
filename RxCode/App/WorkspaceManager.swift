@@ -1,4 +1,5 @@
 import Foundation
+import RxCodeChatKit
 import RxCodeCore
 
 /// Owns the process-global `AppCore` and vends one `AppState` per workspace.

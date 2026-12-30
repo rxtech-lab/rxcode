@@ -5,6 +5,117 @@ import XCTest
 
 extension MobileAgentConversationUITests {
     @MainActor
+    func testDeleteSentMessageInProjectThread() throws {
+        let session = try UITestRunner.launch(.any, on: self)
+        let app = session.app
+        let robot = session.robot
+        let question = ChatMessage(role: .user, content: "How did the build go?")
+        let answer = ChatMessage(role: .assistant, content: "The build passed. All 18 tests passed on iPhone.",
+                                 isResponseComplete: true)
+        let sent = ChatMessage(role: .user, content: "Run the iPad tests next.")
+        session.server.setMessages([question, answer, sent], for: "sess-alpha-1")
+        let prompt = app.staticTexts[sent.content].firstMatch
+        let reply = app.staticTexts[answer.content].firstMatch
+        let earlier = app.staticTexts[question.content].firstMatch
+
+        func openThread() {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                robot.tap(robot.projectsTab, "Projects tab")
+            }
+            robot.tap(app.buttons["project-row-A0000000-0000-0000-0000-000000000001"].firstMatch, "Project Alpha")
+            robot.tap(app.buttons["thread-row-sess-alpha-1"].firstMatch, "Alpha Thread One")
+            robot.assertExists(robot.chatScreen, "chat screen")
+            // The latest user message can initially be pinned at the top.
+            let list = app.descendants(matching: .any)["chat-message-list"].firstMatch
+            robot.assertExists(list, "transcript")
+            list.swipeDown()
+            robot.assertExists(earlier, "earlier question")
+            robot.assertExists(reply, "assistant reply")
+        }
+        openThread()
+        let alert = app.alerts["Delete Message?"]
+        for confirm in [false, true] {
+            XCTAssertTrue(robot.waitForHittable(prompt, timeout: 10), app.debugDescription)
+            prompt.press(forDuration: 0.8)
+            let delete = app.buttons["Delete"].firstMatch
+            robot.assertExists(delete, "Delete menu item")
+            if !confirm { keepScreenshot("Sent message menu", in: app) }
+            delete.tap()
+            robot.assertExists(alert, "Delete confirmation")
+            if confirm { keepScreenshot("Sent message confirmation", in: app) }
+            alert.buttons[confirm ? "Delete" : "Cancel"].tap()
+            robot.assertDisappears(alert, "confirmation")
+        }
+        robot.assertDisappears(prompt, "deleted prompt")
+        XCTAssertTrue(reply.exists && earlier.exists)
+        keepScreenshot("Conversation after deletion", in: app)
+
+        // The Mac still returns the original transcript on subscription.
+        app.terminate()
+        app.launch()
+        openThread()
+        XCTAssertFalse(prompt.exists)
+    }
+
+    @MainActor
+    func testAgentHistoryStaysVisibleWhileLoadingEarlierMessages() throws {
+        continueAfterFailure = false
+        let agent = AgentProfile(name: "Nova")
+        let thread = UUID().uuidString
+        let session = SessionSummary(id: thread, projectId: agent.id, title: agent.name, updatedAt: .now,
+                                     isPinned: false, isArchived: false)
+        let hub = AgentHubSnapshot(agents: [.init(profile: agent, modelLabel: "Codex", primarySessionId: thread)])
+        let prompt = ChatMessage(role: .user, content: "How did the build go?")
+        let reply = ChatMessage(role: .assistant, content: "The build passed.", isResponseComplete: true)
+        let hidden = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "lookup", name: "Read"))])
+        let server = MockRelayServer(fixtures: .init(projects: [], sessions: [session], branchBriefings: [],
+            briefingPlans: [], briefingDocuments: [], threadSummaries: [],
+            messagesBySession: [thread: [hidden]], agentHub: hub))
+        server.holdsOlderMessages = true
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-flowcy.assistant.selection", agent.id.uuidString]
+        defer { app.terminate() }
+        func openChat(waitingFor anchor: UUID) {
+            app.launch()
+            let tab = app.buttons["Agent"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 15))
+            tab.tap()
+            let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                server.requestedHistoryAnchor == anchor
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 10), .completed)
+            XCTAssertTrue(app.textViews["chat-input"].isHittable)
+        }
+        let progress = app.descendants(matching: .any)["agent-history-loading"].firstMatch
+        let saved = app.staticTexts[prompt.content].firstMatch
+        openChat(waitingFor: hidden.id)
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        keepScreenshot("Loading earlier agent messages", in: app)
+        server.sendOlderMessages([prompt, reply])
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertFalse(progress.exists)
+
+        // The new page doesn't overlap the saved transcript. Its older page
+        // must not be needed to show the previous conversation after launch.
+        app.terminate()
+        let followup = ChatMessage(role: .user, content: "Did the tests pass?")
+        let latest = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "tests", name: "Read"))])
+        server.setMessages([latest], for: thread)
+        openChat(waitingFor: latest.id)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.isHittable)
+        XCTAssertTrue(app.staticTexts[reply.content].firstMatch.isHittable)
+        XCTAssertFalse(progress.exists)
+        keepScreenshot("Saved agent messages during refresh", in: app)
+        server.sendOlderMessages([prompt, reply, hidden, followup])
+        XCTAssertTrue(app.staticTexts[followup.content].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: prompt.content).count, 1)
+    }
+
+    @MainActor
     func testLongPressShowsCompleteTapbackAndSeparateReactionPicker() throws {
         continueAfterFailure = false
         let agent = AgentProfile(name: "Tapback Agent")
@@ -158,6 +269,22 @@ extension MobileAgentConversationUITests {
         XCTAssertTrue(progress.waitForNonExistence(timeout: 5))
         XCTAssertTrue(bubble.exists)
         XCTAssertEqual(server.receivedUserMessages.map(\.text), ["Check Friday"])
+
+        // The pending row and the delivered row share an ID. The delivered
+        // cell must pick up the host deletion action without reopening chat.
+        let sent = try XCTUnwrap(server.receivedUserMessages.first)
+        server.setMessages([reply, .init(id: sent.clientMessageID, role: .user, content: sent.text)], for: thread)
+        bubble.press(forDuration: 0.8)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        keepScreenshot("Delivered agent message menu", in: app)
+        delete.tap()
+        let alert = app.alerts["Delete Message?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(bubble.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[reply.content].exists)
+        XCTAssertFalse(app.staticTexts["Delivered"].exists)
     }
 
     @MainActor
@@ -197,6 +324,7 @@ extension MobileAgentConversationUITests {
 
         XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 5))
         XCTAssertFalse(typing.exists)
+        keepScreenshot("Local agent working", in: app)
         let bubble = app.descendants(matching: .any)["agent-bubble-outgoing"].firstMatch
         let deliveredSize = bubble.frame.size
         let readAt = Date()

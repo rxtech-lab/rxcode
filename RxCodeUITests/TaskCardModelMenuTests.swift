@@ -5,7 +5,7 @@ final class TaskCardModelMenuTests: XCTestCase {
     private let taskTitle = "Model Menu Task"
     private let details = "Original task details"
 
-    private func openTaskBoard(readOnly: Bool = false) throws -> (XCUIApplication, String, URL) {
+    private func openTaskBoard(readOnly: Bool = false, pairedRuntime: Bool = false) throws -> (XCUIApplication, String, URL) {
         continueAfterFailure = false
         let app = XCUIApplication()
         try XCTSkipIf(app.state != .notRunning, "Run against a separate test build while RxCode is open.")
@@ -42,6 +42,12 @@ final class TaskCardModelMenuTests: XCTestCase {
             "-SUEnableAutomaticChecks", "NO",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
         ]
+        if pairedRuntime {
+            // Supply the paired machine only in the launch argument domain, without a live endpoint.
+            let machines = Data(#"[{"id":"task-card-fixture","name":"Build Server"}]"#.utf8)
+            let hex = machines.map { String(format: "%02x", $0) }.joined()
+            app.launchArguments += ["-rxcode.executionMachines.v1", "<\(hex)>"]
+        }
         app.launchEnvironment = ["RXCODE_APP_SUPPORT_DIR": support.path, "RXCODE_UNIT_TESTING": "1"]
         app.launch()
 
@@ -85,9 +91,10 @@ final class TaskCardModelMenuTests: XCTestCase {
     }
 
     func testClickingReadOnlyTaskOpensDetailsWithoutEditing() throws {
-        let (app, _, _) = try openTaskBoard(readOnly: true)
+        let (app, taskId, _) = try openTaskBoard(readOnly: true, pairedRuntime: true)
         let title = app.scrollViews["task-column-backlog"].staticTexts[taskTitle].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.menuButtons["task-card-runtime-\(taskId)"].exists)
         title.click()
 
         let sheet = app.sheets.firstMatch
@@ -98,6 +105,19 @@ final class TaskCardModelMenuTests: XCTestCase {
         XCTAssertFalse(sheet.buttons["Delete"].exists)
         sheet.buttons["Done"].click()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
+    func testRuntimeMenuOpensInTheHeaderWithoutOpeningTaskDetails() throws {
+        let (app, taskId, _) = try openTaskBoard(pairedRuntime: true)
+        let runtime = app.menuButtons["task-card-runtime-\(taskId)"]
+        XCTAssertTrue(runtime.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(runtime.frame.maxY, app.staticTexts[taskTitle].firstMatch.frame.minY)
+        runtime.click()
+        XCTAssertTrue(app.menuItems["Build Server"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["This Mac"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(app.sheets.firstMatch.exists)
+        XCTAssertTrue(app.buttons["task-card-model-\(taskId)"].isHittable)
     }
 
     func testModelFooterOpensMenuAndAppliesSelection() throws {

@@ -5,7 +5,7 @@ extension AppState {
     @MainActor
     func handleListAgentModels() -> JSONValue {
         let sections = availableAgentModelSections(includeFlowcy: true)
-        let providers: [JSONValue] = AgentProvider.allCases.map { provider in
+        let providers: [JSONValue] = AgentProvider.allCases.filter { $0 != .remote }.map { provider in
             let groups: [JSONValue] = sections.filter { $0.provider == provider }.map { section in
                 let client = provider == .acp ? acpClients.first { client in
                     section.models.first.flatMap { Self.splitACPModelKey($0.id) }?.clientId == client.id
@@ -19,6 +19,7 @@ extension AppState {
                         ? "client_default" : "configured"
                 case .localAgent: source = "downloaded"
                 case .flowcy: source = section.models.count > 1 ? "discovered" : "server_default"
+                case .remote: source = "client_default"
                 }
                 return .object([
                     "id": .string(section.id),

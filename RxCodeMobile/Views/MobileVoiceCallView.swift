@@ -1,4 +1,5 @@
 import RxAgentManagement
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import RxMobileVoice
@@ -56,20 +57,31 @@ struct MobileVoiceCallButton: View {
     private let calls = MobileCallCoordinator.shared
 
     var body: some View {
-        Button {
-            MobileHaptics.buttonTap()
-            let dial: AgentOperations.Handler = {
-                if calls.current != nil { calls.showing = true }
-                else { calls.dial(target, name: name, desktop: desktop) }
-            }
+        MobileCallButton(name: name) {
+            let dial: AgentOperations.Handler = { calls.dial(target, name: name, desktop: desktop) }
             if let agent {
                 var ops = AgentOperations()
                 ops.register(.voiceChat, perform: dial)
                 agent.managedAgent(state: state, operations: ops).startVoiceChat()
             } else { dial() }
+        }
+    }
+}
+
+struct MobileCallButton: View {
+    let name: String
+    var canCall = true
+    let dial: () -> Void
+    private let calls = MobileCallCoordinator.shared
+
+    var body: some View {
+        Button {
+            MobileHaptics.buttonTap()
+            if calls.current != nil { calls.showing = true } else { dial() }
         } label: {
             Label(calls.current == nil ? "Call" : "Current Call", systemImage: calls.current == nil ? "phone" : "phone.fill")
         }
+        .disabled(calls.current == nil && !canCall)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityIdentifier("mobile-voice-call")
     }
@@ -82,6 +94,7 @@ struct MobileVoiceCallButton: View {
 
 struct MobileVoiceCallView: View {
     let calls: MobileCallCoordinator
+    var runtimes = RuntimeCallHost.shared
     @EnvironmentObject private var state: MobileAppState
 
     var body: some View {
@@ -92,7 +105,12 @@ struct MobileVoiceCallView: View {
 
     @ViewBuilder
     private var avatar: some View {
-        if let call = calls.current, let invite = call.invitation {
+        if let contact = runtimes.call?.contact, runtimes.owns(calls.current?.host) {
+            // This screen is presented above the views that supply agent looks.
+            RemoteAgentAvatar(contact: contact, size: 104)
+                .remoteAgentAvatar { $0.mobileAvatar }
+                .clipShape(.circle)
+        } else if let call = calls.current, let invite = call.invitation {
             let agent = call.host == state.pairedDesktopPubkey ? state.agentHub.agent(for: invite) : nil
             if let avatar = invite.avatar, let id = invite.agentProfileID {
                 let picture = MobileAgentPictures.image(avatar.png ?? agent?.avatarPNG, agentID: id, host: call.host)

@@ -1,5 +1,7 @@
 import AppKit
-import RxCodeChatKit
+import RuntimeProtocol
+import RxAgentManagement
+@testable import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 import XCTest
@@ -7,6 +9,76 @@ import XCTest
 
 @MainActor
 final class DesktopCloudAgentVisualTests: XCTestCase {
+    var captureScreenshots = false
+
+    func testSubagentConfirmationInMainChat() async throws {
+        captureScreenshots = true
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        app.threadStore = .inMemory()
+        let agent = AgentProfile(name: "Nova", agent: .init(provider: .claudeCode, model: "sonnet"))
+        app.agentProfiles = [agent]
+        let chat = WindowState()
+        chat.generalRoute = .agents
+        chat.selectedProject = app.agentConversationProject(agent)
+
+        // A project assignment can need permission before the user has sent their first message.
+        let helper = UUID().uuidString
+        let turn = UUID()
+        var job = AgentJob(agentId: agent.id, kind: .subagent, title: "Release notes", prompt: "Update the changelog",
+                           status: .running, sessionKey: helper)
+        job.projectGroupID = UUID()
+        job.record(.init(id: turn, kind: .assignment, text: job.prompt))
+        app.agentJobs = [job]
+        app.updateState(helper) {
+            $0.isStreaming = true
+            $0.activeStreamId = turn
+        }
+
+        let bridge = ChatBridge()
+        app.setupChatBridge(bridge, for: chat)
+        let content = ChatView(showsStatusLine: false, inputAccessory: { EmptyView() },
+                               aboveInputAccessory: { AgentConfirmationBanner() })
+            .environment(\.isAgentConversation, true)
+            .agentPromptUI()
+            .environment(app)
+            .environment(chat)
+            .environment(bridge)
+            .frame(width: 860, height: 620)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        let decision = Task {
+            await app.requestAgentConfirmation(.init(
+                title: "Update the changelog?",
+                message: "Add the verified fixes to **CHANGELOG.md**. Existing entries will stay in place.",
+                confirmLabel: "Update Changelog"
+            ), sessionKey: helper)
+        }
+        defer { decision.cancel() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while window.attachedSheet == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        let main = try XCTUnwrap(app.agentConversationSummary(agent)?.id)
+        XCTAssertEqual(chat.currentSessionId, main)
+        let prompt = try XCTUnwrap(app.agentConfirmations(forSession: main).first)
+        XCTAssertEqual(prompt.sessionKey, helper)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await Task.sleep(for: .milliseconds(550))
+        XCTAssertNotNil(accessibilityElement(in: sheet) { $0.accessibilityIdentifier?() == "subagent-prompt-source" })
+        let frame = try XCTUnwrap(sheet.contentView?.superview)
+        try attachScreenshot(of: frame, named: "macOS Subagent confirmation in main chat")
+        app.resolveAgentConfirmation(id: prompt.id, confirmed: true)
+        let confirmed = await decision.value
+        XCTAssertTrue(confirmed)
+        XCTAssertTrue(app.agentConfirmations(forSession: main).isEmpty)
+        XCTAssertTrue(app.agentConfirmations(forSession: helper).isEmpty)
+    }
+
     func testSharedAgentComposerAndLocalMailbox() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DesktopCloudAgentFixtureProtocol.self]
@@ -273,18 +345,8 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(300))
         try attachScreenshot(of: host.view, named: "macOS Unified Agents Sidebar")
-        var role: CFTypeRef?
-        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
         func element(_ identifier: String) -> AnyObject? {
-            var nodes: [AnyObject] = [window, host.view]
-            var visited = Set<ObjectIdentifier>()
-            while let node = nodes.popLast() {
-                guard visited.insert(ObjectIdentifier(node)).inserted else { continue }
-                if node.accessibilityIdentifier?() == identifier { return node }
-                nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
-                if let view = node as? NSView { nodes.append(contentsOf: view.subviews) }
-            }
-            return nil
+            accessibilityElement(in: window) { $0.accessibilityIdentifier?() == identifier }
         }
 
         let cases: [(String, String, AgentHubPage)] = [
@@ -342,7 +404,43 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
             CloudAgentSetupView(agent: agent, api: api, onUpdated: {}).environment(state)
         }
         let reviewAPI = CloudAgentClient(baseURL: URL(string: "https://review-fixture.example")!, session: session) { _ in "fixture" }
+        let character = try XCTUnwrap(PetSpriteCache.shared.atlas(for: look.character)?.frames.first?.first)
+        let canvas = try XCTUnwrap(CGContext(data: nil, width: 768, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        canvas.setFillColor(CGColor(gray: 0.93, alpha: 1))
+        canvas.fill(CGRect(x: 0, y: 0, width: 768, height: 1024))
+        let height = 600 * CGFloat(character.height) / CGFloat(character.width)
+        canvas.draw(character, in: CGRect(x: 84, y: (1024 - height) / 2, width: 600, height: height))
+        let opaque = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(canvas.makeImage())).representation(using: .png, properties: [:]))
+        let design = AvatarDesign(id: "front", image: try AvatarDesign.preview(AvatarDesign.cutout(opaque)),
+                                  prompt: "A friendly companion with a round face", poses: AvatarDesign.presets, format: "live2d")
+        let kinds: [AvatarBuildActivity.Kind] = [.design, .approval, .inspection, .layers, .assembly, .motions]
+        var reviewing = AvatarBuildActivity(kinds)
+        reviewing.start(.design, at: .now.addingTimeInterval(-48))
+        reviewing.await(.approval)
+        var drawing = reviewing
+        drawing.start(.inspection, at: .now.addingTimeInterval(-9))
+        drawing.update(.init(stage: .drawing("irises"), saved: ["backHair", "body", "face", "eyeWhites"]))
+        var failed = drawing
+        failed.fail("The irises pixels are misplaced or oversized. Keep the approved scale and registration.")
+        let building = PetLookCreationSession(design: design, activity: drawing)
+        building.isRunning = true
+        building.status = "Drawing irises · 4/11 saved"
+        let stuck = PetLookCreationSession(design: design, activity: failed)
+        stuck.error = "The irises pixels are misplaced or oversized. Keep the approved scale and registration."
+        func local(_ session: PetLookCreationSession) -> AnyView {
+            AnyView(AgentAvatarStudio(local: profile, session: session, save: { _ in }))
+        }
+        // The approve button lives in the sheet's bottom bar, outside the hosted content view.
+        try await checkAgentSheet("Local Avatar Review Sheet", minimumSize: NSSize(width: 880, height: 600)) {
+            local(PetLookCreationSession(design: design, activity: reviewing)).environment(state)
+        }
         let views = [
+            ("Local Avatar Review", local(PetLookCreationSession(design: design, activity: reviewing))),
+            ("Local Avatar Building", local(building)),
+            ("Local Avatar Failed", local(stuck)),
+            ("Local Avatar Activity", AnyView(AvatarBuildTracker(session: stuck).frame(width: 380))),
             ("Review Avatar Design", AnyView(AgentAvatarStudio(cloud: agent, api: reviewAPI, onUpdated: {}))),
             ("Cloud Avatar Studio", AnyView(AgentAvatarStudio(cloud: agent, api: api, onUpdated: {}))),
             ("Local Avatar Studio", AnyView(AgentAvatarStudio(local: profile, session: PetLookCreationSession(base: look), save: { _ in })))
@@ -381,7 +479,7 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         }
     }
 
-    private func checkAgentSheet(_ name: String, minimumSize: NSSize = NSSize(width: 540, height: 560),
+    func checkAgentSheet(_ name: String, minimumSize: NSSize = NSSize(width: 540, height: 560),
                                  @ViewBuilder sheet: () -> some View) async throws {
         let presentation = DesktopCloudAgentSheetState()
         let view = sheet()
@@ -397,7 +495,7 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         try await checkSheet(in: window, presentation: presentation, named: name, minimumSize: minimumSize)
     }
 
-    private func checkSheet(in window: NSWindow, presentation: DesktopCloudAgentSheetState, named name: String,
+    func checkSheet(in window: NSWindow, presentation: DesktopCloudAgentSheetState, named name: String,
                             minimumSize: NSSize = NSSize(width: 540, height: 560)) async throws {
         presentation.isPresented = true
         let deadline = ContinuousClock.now + .seconds(4)
@@ -413,9 +511,25 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         try attachScreenshot(of: sheetContent.superview ?? sheetContent, named: name)
     }
 
-    private func attachScreenshot(of view: NSView, named name: String) throws {
+    func accessibilityElement(in window: NSWindow, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        var nodes: [AnyObject] = [window]
+        if let content = window.contentView { nodes.append(content) }
+        var visited = Set<ObjectIdentifier>()
+        while let node = nodes.popLast() {
+            guard visited.insert(ObjectIdentifier(node)).inserted else { continue }
+            if matches(node) { return node }
+            nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
+            if let view = node as? NSView { nodes.append(contentsOf: view.subviews) }
+        }
+        return nil
+    }
+
+    func attachScreenshot(of view: NSView, named name: String) throws {
         let exportDir = ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOT_DIR"]
-        guard ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOTS"] == "1" || exportDir != nil else { return }
+        guard captureScreenshots || ProcessInfo.processInfo.environment["RXCODE_EXPORT_CLOUD_AGENT_SCREENSHOTS"] == "1"
+                || exportDir != nil else { return }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -453,7 +567,7 @@ private struct DesktopAgentTestHeader: View {
 }
 
 @MainActor @Observable
-private final class DesktopCloudAgentSheetState {
+final class DesktopCloudAgentSheetState {
     var page: AgentHubPage = .team
     var local: AgentProfile?
     var cloud: CloudAgentContact?

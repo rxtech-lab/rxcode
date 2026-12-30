@@ -7,6 +7,7 @@ struct MobileBriefingDetailView: View {
     @EnvironmentObject private var state: MobileAppState
     let groupKey: BriefingGroupKey
     var onOpenSession: (String) -> Void = { _ in }
+    var onNewThread: ((UUID) -> Void)?
 
     @Environment(\.openURL) private var openURL
     @State private var selectedPlan: CodingPlanActivity?
@@ -64,11 +65,17 @@ struct MobileBriefingDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showingNewThread = true
+                    MobileHaptics.buttonTap()
+                    if let onNewThread {
+                        onNewThread(groupKey.projectId)
+                    } else {
+                        showingNewThread = true
+                    }
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 16, weight: .medium))
                 }
+                .disabled(state.runtimeSession.map { !$0.canStartThread || project == nil } ?? false)
                 .accessibilityLabel("New Thread")
                 .accessibilityIdentifier("briefing-detail-new-thread")
             }
@@ -169,7 +176,11 @@ struct MobileBriefingDetailView: View {
             .mobileSheetPresentation()
         }
         .refreshable {
-            await state.refreshSnapshot()
+            await state.refreshBriefings()
+            if let group { await state.loadRuntimeBriefing(for: group) }
+        }
+        .task(id: group?.threads.first) {
+            if let group { await state.loadRuntimeBriefing(for: group) }
         }
         .onAppear {
             AnalyticsService.shared.log(.briefingDetailOpened, parameters: [
@@ -183,6 +194,7 @@ struct MobileBriefingDetailView: View {
             message: "The Mac is performing the requested action."
         )
         .task(id: menuRefreshKey) {
+            guard state.runtimeSession == nil else { return }
             // Prefetch the branch-scoped serialized menu from the Mac, re-keyed on
             // the git-dirty + branch PR state it's gated by so it refreshes after
             // commits / PR creation / status polls land in the snapshot.
@@ -270,7 +282,7 @@ struct MobileBriefingDetailView: View {
     /// Show the ellipsis menu when there's an autopilot-capable repo or a GitHub
     /// link to surface.
     private var showsActionsMenu: Bool {
-        project != nil || gitHubURL != nil
+        state.runtimeSession == nil && (project != nil || gitHubURL != nil)
     }
 
     /// GitHub destination for the "Open on GitHub" action. Prefers the pull
@@ -338,7 +350,12 @@ struct MobileBriefingDetailView: View {
                 BriefingFlowLayout(spacing: 12) {
                     // Branch chip — falls back to an Init Git action when the
                     // desktop hasn't initialized a repo (branch is "unknown").
-                    if isUnknownBranch {
+                    if let runtime = state.runtimeSession {
+                        Label(runtime.machine.name, systemImage: "server.rack")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if isUnknownBranch {
                         Button {
                             initializeGit()
                         } label: {
@@ -418,7 +435,7 @@ struct MobileBriefingDetailView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(accentGradient)
                 
-                Text("Summary")
+                Text(state.runtimeSession == nil ? "Summary" : "Latest Response")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
@@ -440,7 +457,7 @@ struct MobileBriefingDetailView: View {
                         Text("No summary yet")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Text("A summary will appear after threads complete")
+                        Text(state.runtimeSession == nil ? "A summary will appear after threads complete" : "Open a thread to view its progress.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -487,11 +504,19 @@ struct MobileBriefingDetailView: View {
             } else {
                 VStack(spacing: 10) {
                     ForEach(threads) { thread in
-                        NavigationLink(value: thread.sessionId) {
-                            MobileBriefingThreadCard(
-                                thread: thread,
-                                isStreaming: isThreadStreaming(thread.sessionId)
-                            )
+                        let card = MobileBriefingThreadCard(
+                            thread: thread,
+                            isStreaming: isThreadStreaming(thread.sessionId)
+                        )
+                        Group {
+                            if state.runtimeSession != nil {
+                                Button {
+                                    MobileHaptics.buttonTap()
+                                    onOpenSession(thread.sessionId)
+                                } label: { card }
+                            } else {
+                                NavigationLink(value: thread.sessionId) { card }
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("briefing-thread-row-\(thread.sessionId)")
@@ -511,7 +536,7 @@ struct MobileBriefingDetailView: View {
                 Text("No threads yet")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                Text("Start a conversation from your Mac")
+                Text(state.runtimeSession == nil ? "Start a conversation from your Mac" : "Start a thread from Projects.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }

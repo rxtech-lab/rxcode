@@ -7,6 +7,7 @@ import SwiftUI
 private enum FlowcyTab: Hashable { case tasks, projects, settings, agent }
 
 struct RootView: View {
+    @Binding var pairingURL: URL?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(MobileCloudState.self) private var cloud
     @EnvironmentObject private var state: MobileAppState
@@ -17,7 +18,8 @@ struct RootView: View {
     @State private var agentChatPath = NavigationPath()
     @State private var showingRemote = false
     @State private var showingPairing = false
-    @State private var pairingCompleted = false
+    @State private var pairedRuntime: OnboardingView.PairedRuntime?
+    @State private var selectedRuntime: RemoteAgents.Machine?
 
     var body: some View {
         Group {
@@ -35,7 +37,6 @@ struct RootView: View {
         }
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .environment(tools)
-        .environment(agent)
         .task(id: cloud.accountID) {
             agent.restore(accountID: cloud.isSignedIn ? cloud.accountID : nil)
             if cloud.isSignedIn {
@@ -61,6 +62,7 @@ struct RootView: View {
                 agent.restore(accountID: nil)
                 agentChatPath = NavigationPath()
                 showingRemote = false
+                selectedRuntime = nil
                 showingPairing = false
                 state.clearCloudTasks()
                 Task { await tools.signOut() }
@@ -90,7 +92,7 @@ struct RootView: View {
             if let link, cloud.isSignedIn, state.isPaired || link.opensRemoteWorkspace { openLinkedThread() }
         }
         .sheet(item: Binding(get: {
-            cloud.isSignedIn && !showingRemote && !showingPairing ? cloud.pendingNotification : nil
+            cloud.isSignedIn && !showingRemote && !showingPairing && selectedRuntime == nil ? cloud.pendingNotification : nil
         }, set: { if $0 == nil { cloud.pendingNotification = nil } })) { destination in
             FlowcyPushDestinationView(destination: destination, onOpenChat: { sessionID in
                 cloud.pendingNotification = nil
@@ -102,24 +104,35 @@ struct RootView: View {
             if destination != nil {
                 selected = .settings
                 showingPairing = false
+                selectedRuntime = nil
                 if showingRemote { state.usesCloudTasks = true; showingRemote = false }
             }
         }
-        .sheet(isPresented: $showingPairing) {
+        .onChange(of: pairingURL, initial: true) { _, url in
+            guard url != nil else { return }
+            if showingRemote || selectedRuntime != nil {
+                showingRemote = false
+                selectedRuntime = nil
+            } else {
+                showingPairing = true
+            }
+        }
+        .sheet(isPresented: $showingPairing, onDismiss: finishPairing) {
             NavigationStack {
-                OnboardingView(showsCancelButton: true, onPairingCompleted: {
-                    pairingCompleted = true
+                OnboardingView(showsCancelButton: true, pairingURL: $pairingURL) { paired in
+                    pairedRuntime = paired
                     showingPairing = false
-                })
+                }
                 .navigationBarTitleDisplayMode(.inline)
             }
             .mobileSheetPresentation()
         }
-        .onChange(of: showingPairing) { wasShowing, showing in
-            if wasShowing && !showing && pairingCompleted { pairingCompleted = false; openRemote() }
-        }
+        .fullScreenCover(item: $selectedRuntime, onDismiss: {
+            if pairingURL != nil { showingPairing = true }
+        }) { MobileRuntimeWorkspace($0) }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: {
             state.usesCloudTasks = true
+            if pairingURL != nil { showingPairing = true }
         }) {
             RemoteWorkspaceView()
                 .environment(\.closeRemoteWorkspace, {
@@ -128,6 +141,8 @@ struct RootView: View {
                 })
         }
         .macScreenViewer(isPresented: $state.showingAgentScreen, state: state)
+        .mobileRuntimeAgentViews()
+        .environment(agent)
     }
 
     private var dashboard: some View {
@@ -150,25 +165,29 @@ struct RootView: View {
                 Tab("Agent", systemImage: "sparkles", value: FlowcyTab.agent) { agentContent }
             }
         }
-        .environment(\.flowcyRemoteActions, FlowcyRemoteActions(connect: { showingPairing = true }, open: openRemote, showInSidebar: sizeClass == .compact))
+        .environment(\.flowcyRemoteActions, FlowcyRemoteActions(
+            connect: { showingPairing = true }, open: openRemote,
+            openRuntime: { selectedRuntime = $0 }, showInSidebar: sizeClass == .compact))
         // The remote workspace switches the shared task store to the desktop.
         // The covered cloud views must not reload or alert against that data.
         .environment(\.isTaskSyncSuspended, showingRemote)
-        .mobileVoiceCallPresentation(isVisible: !showingRemote)
+        .mobileVoiceCallPresentation(isVisible: !showingRemote && selectedRuntime == nil)
         .onChange(of: selected) { _, _ in MobileHaptics.buttonTap() }
     }
 
-    /// Cloud conversations and paired Mac agents share this navigation stack.
+    /// Keep discovery running while a restored chat covers the agent directory.
     private var agentContent: some View {
         NavigationStack(path: $agentChatPath) {
             MobileAssistantView(onPair: { showingPairing = true }, onOpenRemote: openRemote)
                 .id(agent.activeAccountID)
                 .navigationDestination(for: String.self) { MobileChatView(sessionID: $0) }
         }
+        .runtimeAgentUpdates()
         .environment(\.showsTranscriptMessageSlider, false)
         .environment(\.isAgentConversation, true)
         .environment(\.mobileAgentTabActivity, MobileAgentTabActivity(
-            isVisible: selected == .agent && agentChatPath.isEmpty && !showingRemote && !showingPairing && !state.showingAgentScreen,
+            isVisible: selected == .agent && agentChatPath.isEmpty && !showingRemote && selectedRuntime == nil
+                && !showingPairing && !state.showingAgentScreen,
             account: cloud.isSigningOut ? nil : cloud.accountID
         ))
         .environment(\.openURL, OpenURLAction { url in
@@ -183,6 +202,7 @@ struct RootView: View {
         cloud.pendingNotification = nil
         showingPairing = false
         showingRemote = false
+        selectedRuntime = nil
         UserDefaults.standard.set(selection, forKey: MobileAssistantView.selectionKey)
         agentChatPath = NavigationPath()
         selected = .agent
@@ -207,11 +227,38 @@ struct RootView: View {
         state.usesCloudTasks = false
         showingRemote = true
     }
+
+    private func finishPairing() {
+        pairingURL = nil
+        defer { pairedRuntime = nil }
+        switch pairedRuntime {
+        case .mac: openRemote()
+        case .remote(let machine): selectedRuntime = machine
+        case nil: break
+        }
+    }
+}
+
+extension View {
+    /// The Agents tab and the runtime workspace both present these same app views.
+    func mobileRuntimeAgentViews() -> some View {
+        remoteAgentEditor { $0.mobileEditor }
+            .remoteAgentAvatar { $0.mobileAvatar }
+            .remoteAgentCaller { RuntimeCallHost.shared.dial($0, on: .shared) }
+            .runtimeProjectChat { session, workspaceID, runID, task in
+                MobileRuntimeHistoryChat(session: session, workspaceID: workspaceID, runID: runID, task: task)
+            }
+            .remoteAgentChat { contact, input in
+                MobileAgentConversationView(source: .runtime(.init(contact: contact, input: input)))
+                    .id(contact.id)
+            }
+    }
 }
 
 struct FlowcyRemoteActions {
     var connect: @MainActor () -> Void
     var open: @MainActor () -> Void
+    var openRuntime: @MainActor (RemoteAgents.Machine) -> Void
     var showInSidebar: Bool
 }
 
@@ -238,27 +285,41 @@ struct FlowcyRemoteToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if let actions, !compactOnly || actions.showInSidebar {
             ToolbarItem(placement: .topBarTrailing) {
-                MobileActionMenu {
-                    Button("Pair a Mac", systemImage: "plus") {
+                // Dispatch the selection directly so SwiftUI coordinates menu dismissal with the workspace cover.
+                Menu {
+                    Button("Pair Runtime", systemImage: "plus") {
                         MobileHaptics.buttonTap()
                         actions.connect()
                     }
-                    Button("Manage Paired Computers", systemImage: "desktopcomputer") {
+                    Button("Manage Paired Runtimes", systemImage: "desktopcomputer") {
                         MobileHaptics.buttonTap()
                         showingPairedComputers = true
                     }
-                    Divider()
+                    if !state.pairedDesktops.isEmpty || !RemoteAgents.machines.isEmpty { Divider() }
                     ForEach(state.pairedDesktops) { desktop in
                         Button(desktop.displayName, systemImage: "desktopcomputer") {
                             MobileHaptics.buttonTap()
+                            if state.activePairedDesktop?.id == desktop.id {
+                                actions.open()
+                                return
+                            }
                             Task {
                                 await state.switchPairedDesktop(desktop)
                                 actions.open()
                             }
                         }
                     }
+                    ForEach(RemoteAgents.machines) { machine in
+                        Button(machine.name, systemImage: "server.rack") {
+                            MobileHaptics.buttonTap()
+                            actions.openRuntime(machine)
+                        }
+                        .accessibilityIdentifier("select-paired-runtime-\(machine.id)")
+                    }
                 } label: { Label("Remote Workspace", systemImage: "desktopcomputer") }
-                .stableMenu(for: state.pairedDesktops.map(\.id), state.pairedDesktops.map(\.displayName))
+                .menuOrder(.fixed)
+                .stableMenu(for: state.pairedDesktops.map(\.id), state.pairedDesktops.map(\.displayName),
+                            RemoteAgents.machines.map(\.id), RemoteAgents.machines.map(\.name))
                 .accessibilityIdentifier("flowcy-remote-menu")
                 .sheet(isPresented: $showingPairedComputers) {
                     MobilePairedComputersView()

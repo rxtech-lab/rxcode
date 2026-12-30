@@ -1,45 +1,44 @@
 import Foundation
-import RxCodeCore
 
-nonisolated struct MCPMarketplaceClient: Sendable {
+public struct MCPMarketplaceClient: Sendable {
     let baseURL: URL
     let session: URLSession
 
-    init(baseURL: URL = URL(string: "https://www.flowcy.dev/api/v1/mcp-marketplace")!,
-         session: URLSession = .shared) {
+    public init(baseURL: URL = URL(string: "https://www.flowcy.dev/api/v1/mcp-marketplace")!,
+                session: URLSession = .shared) {
         self.baseURL = baseURL
         self.session = session
     }
 
-    struct Page: Decodable {
-        struct Pagination: Decodable { let nextCursor: String? }
-        let items: [Summary]
-        let pagination: Pagination
+    public struct Page: Decodable, Sendable {
+        public struct Pagination: Decodable, Sendable { public let nextCursor: String? }
+        public let items: [Summary]
+        public let pagination: Pagination
     }
 
-    struct Summary: Decodable, Identifiable {
-        let id: String
-        let slug: String
-        let title: String
-        let category: String
-        let publisher: String?
-        let iconUrl: String?
+    public struct Summary: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let slug: String
+        public let title: String
+        public let category: String
+        public let publisher: String?
+        public let iconUrl: String?
     }
 
-    struct Entry: Decodable {
-        struct Config: Decodable {
-            let serverName: String?
-            let url: String?
-            let headers: [String: String]?
-            let command: String?
-            let args: [String]?
-            let env: [String: String]?
-            let cwd: String?
-            let defaultScope: MCPScope?
+    public struct Entry: Decodable, Sendable {
+        public struct Config: Decodable, Sendable {
+            public let serverName: String?
+            public let url: String?
+            public let headers: [String: String]?
+            public let command: String?
+            public let args: [String]?
+            public let env: [String: String]?
+            public let cwd: String?
+            public let defaultScope: MCPScope?
         }
 
-        struct AuthConfig: Decodable {
-            struct APIKey: Decodable {
+        struct AuthConfig: Decodable, Sendable {
+            struct APIKey: Decodable, Sendable {
                 let placement: Field.Target?
                 let headerName: String?
                 let headerPrefix: String?
@@ -49,45 +48,45 @@ nonisolated struct MCPMarketplaceClient: Sendable {
                 let instructions: String?
             }
 
-            struct Bearer: Decodable {
+            struct Bearer: Decodable, Sendable {
                 let bearerTokenEnvVar: String?
                 let headerName: String?
                 let keyUrl: String?
                 let instructions: String?
             }
 
-            let oauth: MCPMarketplaceMetadata.OAuth?
-            let apiKey: APIKey?
-            let bearer: Bearer?
-            let fields: [Field]?
-            let instructions: String?
+            public let oauth: MCPMarketplaceMetadata.OAuth?
+            public let apiKey: APIKey?
+            public let bearer: Bearer?
+            public let fields: [Field]?
+            public let instructions: String?
         }
 
-        struct Screenshot: Decodable {
-            let url: String
-            let caption: String?
+        public struct Screenshot: Decodable, Sendable {
+            public let url: String
+            public let caption: String?
         }
 
-        typealias Field = MCPMarketplaceMetadata.Field
+        public typealias Field = MCPMarketplaceMetadata.Field
 
-        let slug: String
-        let title: String
-        let description: String
-        let category: String
-        let publisher: String?
-        let iconUrl: String?
-        let screenshots: [Screenshot]
-        let homepageUrl: String?
-        let documentationUrl: String?
-        let repositoryUrl: String?
-        let transport: MCPTransport
-        let config: Config
-        let authType: String
+        public let slug: String
+        public let title: String
+        public let description: String
+        public let category: String
+        public let publisher: String?
+        public let iconUrl: String?
+        public let screenshots: [Screenshot]
+        public let homepageUrl: String?
+        public let documentationUrl: String?
+        public let repositoryUrl: String?
+        public let transport: MCPTransport
+        public let config: Config
+        public let authType: String
         let authConfig: AuthConfig
 
-        var serverName: String { config.serverName ?? slug }
+        public var serverName: String { config.serverName ?? slug }
 
-        var fields: [Field] {
+        public var fields: [Field] {
             var fields = authConfig.fields ?? []
             let field: Field?
             switch authType {
@@ -117,7 +116,7 @@ nonisolated struct MCPMarketplaceClient: Sendable {
             return fields.filter { seen.insert($0.id).inserted }
         }
 
-        func record(client: MCPMarketplaceClient) throws -> MCPServerRecord {
+        public func record(client: MCPMarketplaceClient) throws -> MCPServerRecord {
             guard !serverName.isEmpty, serverName != "rxcode-ide" else {
                 throw Error.invalid("The marketplace entry has a reserved or missing server name.")
             }
@@ -129,7 +128,7 @@ nonisolated struct MCPMarketplaceClient: Sendable {
                 guard let endpoint = client.webURL(config.url), endpoint.fragment == nil else {
                     throw Error.invalid("The marketplace entry is missing a valid server URL.")
                 }
-                if authType != "none" || !fields.isEmpty { try MCPOAuthService.validate(endpoint) }
+                if authType != "none" || !fields.isEmpty { try MCPOAuthFlow.validate(endpoint) }
             }
             guard ["none", "oauth", "api_key", "bearer", "custom_headers", "env"].contains(authType),
                   authType != "oauth" || transport != .stdio,
@@ -158,7 +157,7 @@ nonisolated struct MCPMarketplaceClient: Sendable {
         }
     }
 
-    func page(search: String, cursor: String? = nil) async throws -> Page {
+    public func page(search: String, cursor: String? = nil) async throws -> Page {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "search", value: search)]
         if let cursor { components.queryItems?.append(URLQueryItem(name: "cursor", value: cursor)) }
@@ -166,13 +165,13 @@ nonisolated struct MCPMarketplaceClient: Sendable {
         return try await get(url)
     }
 
-    func detail(slug: String) async throws -> Entry {
-        struct Detail: Decodable { let item: Entry }
+    public func detail(slug: String) async throws -> Entry {
+        struct Detail: Decodable, Sendable { let item: Entry }
         let response: Detail = try await get(baseURL.appendingPathComponent(slug))
         return response.item
     }
 
-    func assetURL(_ value: String?) -> URL? {
+    public func assetURL(_ value: String?) -> URL? {
         guard let value else { return nil }
         if value.hasPrefix("/api/v1/mcp-marketplace/assets/"),
            var origin = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) {
@@ -184,7 +183,7 @@ nonisolated struct MCPMarketplaceClient: Sendable {
         return webURL(value)
     }
 
-    func webURL(_ value: String?) -> URL? {
+    public func webURL(_ value: String?) -> URL? {
         guard let value, let url = URL(string: value, encodingInvalidCharacters: false), let scheme = url.scheme,
               ["https", "http"].contains(scheme), url.host != nil, url.user == nil, url.password == nil else { return nil }
         return url

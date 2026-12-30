@@ -6,11 +6,32 @@ import RxCodeCore
 @MainActor
 struct Live2DRefinement {
     typealias Directions = [String: String]
+    enum Stage: Equatable {
+        case inspecting, saved, reviewing
+        case drawing(String), checking(String), repairing([String])
+    }
+    struct Progress {
+        let stage: Stage
+        let saved: Set<String>
+
+        var message: String {
+            let count = "\(saved.count)/\(Live2DAvatar.layers.count) saved"
+            switch stage {
+            case .inspecting: return "Inspecting the approved portrait…"
+            case .drawing(let layer): return "Drawing \(Live2DAvatar.title(layer).lowercased()) · \(count)"
+            case .checking(let layer): return "Checking \(Live2DAvatar.title(layer).lowercased()) · \(count)"
+            case .saved: return "Saved \(saved.count)/\(Live2DAvatar.layers.count) layers"
+            case .reviewing: return "Reviewing the portrait, blink and speech…"
+            case .repairing(let layers):
+                return "Repairing \(layers.map { Live2DAvatar.title($0).lowercased() }.joined(separator: ", "))…"
+            }
+        }
+    }
     let directory: URL
     let design: Data
     let generate: (String, String) async throws -> Data
     let inspect: (String, [Data]) async throws -> Directions
-    let progress: (Int, String) -> Void
+    let progress: (Int, Progress) -> Void
 
     var prepare: (String, Data) async throws -> Data = { layer, bytes in
         try await Task.detached { try Live2DArtwork.prepare(bytes, layer: layer) }.value
@@ -75,12 +96,13 @@ struct Live2DRefinement {
             return cached
         }.value
         let total = Live2DAvatar.layers.count
+        func report(_ stage: Stage) { progress(textures.count, Progress(stage: stage, saved: Set(textures.keys))) }
         try Task.checkCancellation()
         var notes: Directions
         if FileManager.default.fileExists(atPath: planURL.path) {
             notes = try JSONDecoder().decode(Directions.self, from: Data(contentsOf: planURL))
         } else {
-            progress(textures.count, "Inspecting the approved portrait…")
+            report(.inspecting)
             notes = try await inspect("Inspect the approved portrait. Give short, character-specific isolation tips for difficult layers only.", [])
             try JSONEncoder().encode(notes).write(to: planURL, options: .atomic)
         }
@@ -89,10 +111,9 @@ struct Live2DRefinement {
         while true {
             try Task.checkCancellation()
             for layer in Live2DAvatar.layers where textures[layer] == nil {
-                let count = textures.count
                 while textures[layer] == nil {
                     try Task.checkCancellation()
-                    progress(count, "Drawing \(layer) · \(count)/\(total) saved")
+                    report(.drawing(layer))
                     let raw = try await generate(layer, prompt(layer, direction: notes[layer]))
                     try Task.checkCancellation()
                     do {
@@ -100,10 +121,10 @@ struct Live2DRefinement {
                         let file = directory.appendingPathComponent(layer + ".png")
                         try await Task.detached { try prepared.write(to: file, options: .atomic) }.value
                         textures[layer] = prepared
-                        progress(textures.count, "Saved \(textures.count)/\(total) layers")
+                        report(.saved)
                     } catch let issue as Live2DArtwork.Issue {
                         guard repaired.insert(layer).inserted else { throw issue }
-                        progress(count, "Checking \(layer) · \(count)/\(total) saved")
+                        report(.checking(layer))
                         let sample = issue.preview ?? raw
                         let feedback = try await inspect("The second image is the rejected \(layer) layer. Diagnose this issue and give a correction only for \(layer). \(issue.message)", [sample])
                         notes[layer] = feedback[layer] ?? issue.message
@@ -113,7 +134,7 @@ struct Live2DRefinement {
             }
 
             try Task.checkCancellation()
-            progress(total, "Reviewing the portrait, blink and speech…")
+            report(.reviewing)
             let corrections: Directions
             do {
                 let images = try await previews(textures, design)
@@ -141,7 +162,7 @@ struct Live2DRefinement {
                 try FileManager.default.removeItem(at: directory.appendingPathComponent(layer + ".png"))
                 textures.removeValue(forKey: layer)
             }
-            progress(textures.count, "Repairing \(targets.joined(separator: ", "))…")
+            report(.repairing(targets))
             // Do not repeatedly charge for the same rejected layer without user review.
             if !repaired.isDisjoint(with: targets) {
                 throw IDEToolError.handlerFailed("Retry \(targets.joined(separator: ", ")). \(textures.count) of \(total) layers saved.")

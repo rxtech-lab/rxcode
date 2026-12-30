@@ -337,5 +337,5 @@ extension IDEToolRegistry {
         agentAppsTool.name, agentMemoryTool.name, agentRenameTool.name, agentSpawnSubagentTool.name, agentRunBackgroundTaskTool.name, agentJobsTool.name,
         agentScheduleTool.name, agentHooksTool.name, agentContactTool.name, agentNotifyUserTool.name, computerScreenshotTool.name, computerActionTool.name,
         computerDelegateTool.name, sendAttachmentTool.name, agentSendEmailTool.name,
-    ]).union(AgentMessagingTool.names)
+    ]).union(AgentMessagingTool.names).union(AgentTerminalTool.ideNames)
 }

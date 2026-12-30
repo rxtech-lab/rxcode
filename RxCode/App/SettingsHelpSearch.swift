@@ -19,7 +19,7 @@ nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
         case .skills: ("Skills", "brain.head.profile")
         case .extensions: ("Extensions", "puzzlepiece")
         case .mcp: ("MCP", "puzzlepiece.extension")
-        case .mobile: ("Mobile", "iphone.gen3")
+        case .mobile: ("Devices & Runtime", "laptopcomputer.and.iphone")
         case .flowcy: ("Flowcy", "paperplane.circle")
         case .tasks: ("Tasks", "checklist")
         case .developer: ("Developer", "hammer")

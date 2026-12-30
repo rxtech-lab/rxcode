@@ -38,6 +38,8 @@ extension AppState {
     /// `accountGenerationByClient` so delayed discovery results from the old account are discarded.
     func syncFromAgentClientManager() async {
         // 1. Native runtimes (Claude Code & Codex)
+        let previousClaude = (claudeBinaryPath, claudeVersion)
+        let previousCodex = (codexBinaryPath, codexVersion)
         if let claudeInstall = agentClientManager.nativeInstallation(for: .claude) {
             claudeInstalled = true
             claudeBinaryPath = claudeInstall.executablePath
@@ -60,6 +62,18 @@ extension AppState {
             codexBinaryPath = nil
             codexVersion = nil
             codexSignedIn = false
+        }
+
+        if previousClaude != (claudeBinaryPath, claudeVersion) {
+            localModelDiscovery.invalidate(.claude)
+            if !claudeInstalled {
+                claudeModels = []
+                claudeEffortsByModel = [:]
+            }
+        }
+        if previousCodex != (codexBinaryPath, codexVersion) {
+            localModelDiscovery.invalidate(.codex)
+            if !codexInstalled { applyCodexCatalog([]) }
         }
 
         let revision = agentClientManager.revision
@@ -123,14 +137,17 @@ extension AppState {
                     || previous.credentialID != current.credentialID
                     || previous.authMethodID != current.authMethodID
                     || previous.terminalMethodID != current.terminalMethodID
+                    || previous.installation.environment != current.installation.environment
+                    || previous.installation.extraEnvironment != current.installation.extraEnvironment
             } else {
                 profileChanged = false
             }
             if let oldKey = previousAccounts[entry.key], oldKey != currentKey || profileChanged {
-                accountGenerationByClient[entry.key, default: 0] += 1
                 changedProviders.insert(entry.provider)
                 if entry.provider == .acp {
                     changedACPClientIDs.insert(entry.key)
+                } else {
+                    accountGenerationByClient[entry.key, default: 0] += 1
                 }
             }
             lastObservedAccountKeyByClient[entry.key] = currentKey
@@ -140,24 +157,17 @@ extension AppState {
         lastSyncedAgentManagerRevision = agentClientManager.revision
 
         if changedProviders.contains(.codex) {
+            localModelDiscovery.invalidate(.codex)
             applyCodexCatalog([])
-            let gen = accountGenerationByClient["codex", default: 0]
-            Task { [weak self] in
-                guard let self else { return }
-                await self.loadCodexCatalog()
-                guard self.accountGenerationByClient["codex", default: 0] == gen else { return }
-                await self.refreshCodexRateLimitUsage()
-            }
+            if codexInstalled { Task { [weak self] in await self?.refreshCodexRateLimitUsage() } }
         }
         if changedProviders.contains(.claudeCode) {
+            localModelDiscovery.invalidate(.claude)
             claudeModels = []
-            let gen = accountGenerationByClient["claude-code", default: 0]
-            Task { [weak self] in
-                guard let self else { return }
-                await self.loadClaudeCatalog()
-                guard self.accountGenerationByClient["claude-code", default: 0] == gen else { return }
-            }
+            claudeEffortsByModel = [:]
         }
+        if claudeInstalled { startClaudeCatalog() }
+        if codexInstalled { startCodexCatalog() }
         for acpID in changedACPClientIDs {
             await acp.retireSessions(clientId: acpID)
         }
@@ -169,71 +179,29 @@ extension AppState {
         }
     }
 
-    /// Settings installs through the SDK, bypassing the legacy install-time probe.
-    /// Discover once per enabled profile and refresh on launch or account changes.
+    /// Account changes discard the old catalog. A binary update can retain
+    /// the last good result until a replacement is available.
     private func syncACPCatalogs(changedAccounts: Set<String>) {
         let profiles = Dictionary(uniqueKeysWithValues: agentClientManager.profiles.map { ($0.id, $0) })
         let removed = acpCatalogProfiles.keys.filter { profiles[$0] == nil }
         for id in removed {
-            acpCatalogTasks.removeValue(forKey: id)?.cancel()
-            acpThinkingLevelsByClient[id] = nil
+            invalidateACPCatalog(id)
             lastObservedAccountKeyByClient[id] = nil
         }
         if !removed.isEmpty { saveACPClients() }
+        for id in changedAccounts { invalidateACPCatalog(id, clearModels: true) }
         for profile in profiles.values {
             let id = profile.id
-            guard let index = acpClients.firstIndex(where: { $0.id == id }) else { continue }
-            let previous = acpCatalogProfiles[id]
-            let accountChanged = changedAccounts.contains(id)
-            let needsRetry = acpClients[index].models.isEmpty && acpCatalogTasks[id] == nil
-            guard previous != profile || accountChanged || needsRetry else { continue }
-            acpCatalogTasks.removeValue(forKey: id)?.cancel()
-            if accountChanged {
-                acpClients[index].models = []
-                acpClients[index].modelOptions = nil
-                acpClients[index].modelConfigId = nil
-                acpClients[index].thinkingLevelsByModel = nil
-                acpThinkingLevelsByClient[id] = nil
-                saveACPClients()
-            }
-            guard profile.enabled else { continue }
-            let store = agentClientManager.store
-            acpCatalogTasks[id] = Task { [weak self] in
-                let models = await Self.discoverACPModels(profile, store: store)
-                guard !Task.isCancelled, let self else { return }
-                self.acpCatalogTasks[id] = nil
-                guard self.agentClientManager.profiles.contains(profile),
-                      self.acpClients.contains(where: { $0.id == id && $0.enabled }),
-                      !models.isEmpty else { return }
-                let levels = models.reduce(into: [String: [ReasoningLevel]]()) { result, model in
-                    result[model.id] = model.reasoningLevels?.map(ReasoningLevel.init)
-                }
-                self.applyDiscoveredACPModels(
-                    clientId: id, config: AgentEventBridge.acpModelConfig(models), thinkingLevels: levels
-                )
-            }
+            if !changedAccounts.contains(id), acpCatalogProfiles[id] != profile { invalidateACPCatalog(id) }
+            if profile.enabled, let spec = acpClients.first(where: { $0.id == id }) { startACPCatalog(spec) }
         }
         acpCatalogProfiles = profiles
-    }
-
-    @concurrent
-    private static func discoverACPModels(_ profile: ACPClientProfile, store: ACPClientStore) async -> [AgentModelOption] {
-        guard !Task.isCancelled, let client = try? store.makeClient(for: profile) else { return [] }
-        return await client.availableModels(workingDirectory: URL(filePath: NSHomeDirectory()))
     }
 
     func handleAgentClientManagerRevisionChange() async {
         guard agentClientManager.revision != lastSyncedAgentManagerRevision else { return }
         await syncFromAgentClientManager()
         await refreshAntigravityInstallation()
-    }
-
-    func loadCodexCatalog() async {
-        let generation = accountGenerationByClient["codex", default: 0]
-        let directory = agentClientManager.activeAccountDirectory(for: .codex)
-        let options = await codex.fetchModelOptions(accountDirectory: directory)
-        guard generation == accountGenerationByClient["codex", default: 0] else { return }
-        applyCodexCatalog(options)
     }
 
     func applyCodexCatalog(_ options: [AgentModelOption]) {
@@ -273,6 +241,7 @@ extension AppState {
             }
         case .localAgent: AgentClientID("local")
         case .flowcy: AgentClientID("flowcy")
+        case .remote: AgentClientID("remote")
         }
     }
 
@@ -290,7 +259,7 @@ extension AppState {
                   let account = profile.activeAccount
             else { return nil }
             return agentClientManager.store.accountDirectory(for: account).standardizedFileURL.path
-        case .localAgent, .flowcy:
+        case .localAgent, .flowcy, .remote:
             return nil
         }
     }
@@ -374,6 +343,12 @@ extension AppState {
             }
         case .localAgent:
             canonicalClientID = "local"
+            requiresAuth = false
+            isSignedIn = true
+            isClientAvailable = true
+        case .remote:
+            // Accounts on the server are managed by the runtime.
+            canonicalClientID = "remote"
             requiresAuth = false
             isSignedIn = true
             isClientAvailable = true

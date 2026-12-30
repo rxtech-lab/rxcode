@@ -101,6 +101,13 @@ actor CodexAppServer {
         return nil
     }
 
+    /// Summaries and artwork reviews receive their inputs directly and have no IDE bridge.
+    func makeToolFreeClient() async throws -> CodexClient {
+        guard let binary = await findCodexBinary() else { throw CodexError.binaryNotFound }
+        return CodexClient(binaryPath: binary, sandbox: .readOnly,
+                           mcpVerification: CodexMCPVerificationPolicy(requiredBridgeName: nil))
+    }
+
     func checkVersion() async throws -> String {
         guard let binary = await findCodexBinary() else { throw CodexError.binaryNotFound }
         let output = try await runShellCommand(binary, arguments: ["--version"])
@@ -109,9 +116,13 @@ actor CodexAppServer {
         return version
     }
 
-    func fetchModelOptions(accountDirectory: URL?) async -> [AgentModelOption] {
-        guard let binary = await findCodexBinary() else { return [] }
-        return await CodexClient(binaryPath: binary, accountDirectory: accountDirectory).availableModels()
+    func fetchModelOptions(binary: String?, accountDirectory: URL?, generation: Int) async -> [AgentModelOption] {
+        // The SDK keys its own short-lived cache by executable, directory and
+        // environment. A new login may reuse both the directory and executable.
+        let client = CodexClient(binaryPath: binary, accountDirectory: accountDirectory,
+                                 environment: ["RXCODE_ACCOUNT_GENERATION": String(generation)])
+        let models = await client.availableModels()
+        return models == client.fallbackModels ? [] : models
     }
 
     func finalize(streamId: UUID) {

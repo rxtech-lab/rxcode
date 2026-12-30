@@ -7,6 +7,57 @@ import AppKit
 import UIKit
 #endif
 
+// MARK: - Bubbles
+
+nonisolated enum AgentBubbleMetrics {
+    #if os(macOS)
+    static let maxWidth: CGFloat = 560
+    static let oppositeInset: CGFloat = 80
+    static let fontSize: CGFloat = 14
+    #else
+    static let maxWidth: CGFloat = 520
+    static let oppositeInset: CGFloat = 48
+    static let fontSize: CGFloat = 16
+    #endif
+    static let cornerRadius: CGFloat = 20
+    /// Width the tail occupies beside the bubble body. Bubbles without a tail
+    /// reserve it too, so a run of bubbles lines up.
+    static let tailWidth: CGFloat = 5
+    static let horizontalPadding: CGFloat = 16
+    static let verticalPadding: CGFloat = 11
+    /// Gap between bubbles from the same sender.
+    static let runSpacing: CGFloat = 4
+    /// Gap before a bubble when the other sender spoke last.
+    static let senderSpacing: CGFloat = 16
+}
+
+enum AgentBubblePalette {
+    static let outgoing = Color(light: Color.hex(0x0A7CFF), dark: Color.hex(0x0A84FF))
+    static let incoming = Color(light: Color.hex(0xE9E9EB), dark: Color.hex(0x2C2C2E))
+    static let incomingText = Color(light: .black, dark: .white)
+    static let error = Color(light: Color.hex(0xFDE2E1), dark: Color.hex(0x4A1F1D))
+
+    static func markdown(outgoing: Bool) -> MarkdownStyle {
+        let text: Color = outgoing ? .white : incomingText
+        return MarkdownStyle(
+            bodyFontSize: ClaudeTheme.messageSize(AgentBubbleMetrics.fontSize),
+            bodyColor: text,
+            secondaryColor: text.opacity(0.75),
+            accentColor: outgoing ? .white : outgoingLinkColor,
+            codeTextColor: text,
+            codeBackground: text.opacity(outgoing ? 0.16 : 0.07),
+            codeHeaderBackground: text.opacity(0.08),
+            borderColor: text.opacity(0.2),
+            tableHeaderBackground: text.opacity(0.08),
+            lineSpacing: 2,
+            blockSpacing: 6,
+            cornerRadius: 8
+        )
+    }
+
+    private static let outgoingLinkColor = Color(light: Color.hex(0x0A7CFF), dark: Color.hex(0x4DA3FF))
+}
+
 // MARK: - Layout
 
 public nonisolated struct AgentBubbleReactions: Equatable, Sendable {

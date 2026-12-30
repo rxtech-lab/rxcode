@@ -22,11 +22,12 @@ struct AgentTeamOverview: View {
     let onSelectGroup: (CloudConversation) -> Void
     let localAgent: (AgentProfile) -> LocalAgent
     let groupActions: (CloudConversation) -> DesktopCloudGroupActions
+    var remoteAgents: [DesktopRemoteAgent] = []
 
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 14)]
 
     private var showsEmptyTeam: Bool {
-        guard state.agentProfiles.isEmpty else { return false }
+        guard state.agentProfiles.isEmpty && remoteAgents.isEmpty else { return false }
         guard let cloud else { return true }
         return cloud.hasLoaded && cloud.error == nil && cloud.contacts.isEmpty && cloud.groups.isEmpty
     }
@@ -43,8 +44,8 @@ struct AgentTeamOverview: View {
                         .buttonStyle(.borderless)
                         .disabled(cloud.contacts.allSatisfy { $0.status == "archived" })
                     Menu {
-                        Button("Cloud Agent", systemImage: "cloud", action: onNewCloud)
-                        Button("Workspace Agent", systemImage: "desktopcomputer", action: onNew)
+                        Button("New Agent", systemImage: "person.crop.circle.badge.plus", action: onNew)
+                        Button("New Cloud Agent", systemImage: "cloud", action: onNewCloud)
                     } label: {
                         Label("New Agent", systemImage: "plus")
                     }
@@ -62,13 +63,11 @@ struct AgentTeamOverview: View {
                 } description: {
                     Text("Create an agent with its own appearance, instructions, memory, and schedules.")
                 } actions: {
+                    Button("New Agent", action: onNew)
+                        .buttonStyle(.borderedProminent)
                     if cloud != nil {
                         Button("New Cloud Agent", action: onNewCloud)
-                            .buttonStyle(.borderedProminent)
-                        Button("New Workspace Agent", action: onNew)
                     } else {
-                        Button("New Agent", action: onNew)
-                            .buttonStyle(.borderedProminent)
                         Button("Sign In to Flowcy", action: onSignIn)
                     }
                 }
@@ -86,6 +85,13 @@ struct AgentTeamOverview: View {
                                           activity: activity, select: { onSelect(agent.id) }) {
                                     AgentActivityPill(activity: activity)
                                     if jobs > 0 { Label("\(jobs)", systemImage: "tray.full").font(.caption) }
+                                }
+                            }
+                            ForEach(remoteAgents, id: \.contact.id) { agent in
+                                let contact = agent.contact
+                                AgentCard(agent: agent, summary: contact.subtitle, identifier: "remote-agent-card-\(contact.id)",
+                                          tint: contact.tint, select: { agent.select() }) {
+                                    DesktopRemoteTag()
                                 }
                             }
                             if let cloud, let api = cloud.api {
@@ -176,10 +182,10 @@ struct AgentTeamOverview: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(state.agentProfiles.count > 1
                         ? "No requests between agents yet."
-                        : "Create a second agent so they can work together.")
+                        : "Create a second agent on this Mac to enable collaboration.")
                         .font(.system(size: ClaudeTheme.size(12), weight: .medium))
                         .foregroundStyle(ClaudeTheme.textSecondary)
-                    Text("Agents ask teammates for help on their own when the work fits a teammate better. You can also ask in chat, for example “Ask Researcher to compare these options.”")
+                    Text("Local agents can ask each other for help. You can also ask an agent to delegate work in chat.")
                         .font(.system(size: ClaudeTheme.size(12)))
                         .foregroundStyle(ClaudeTheme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)

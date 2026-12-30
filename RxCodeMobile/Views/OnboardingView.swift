@@ -1,3 +1,5 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import SwiftUI
 import PhotosUI
 import RxCodeSync
@@ -7,11 +9,22 @@ import os
 private let onboardingLogger = Logger(subsystem: "com.claudework", category: "Onboarding")
 
 struct OnboardingView: View {
+    enum PairedRuntime {
+        case mac
+        case remote(RemoteAgents.Machine)
+    }
+
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
     let onViewTasks: (() -> Void)?
     let showsCancelButton: Bool
-    let onPairingCompleted: (() -> Void)?
+    @Binding var pairingURL: URL?
+    let onPairingCompleted: ((PairedRuntime) -> Void)?
+    @State private var runtime: MobileRuntimePairing
+    @State private var scannedValue: String?
+    @State private var selectedRuntime: RemoteAgents.Machine?
+    @State private var enteringLink = false
+    @State private var pairingLink = ""
     @State private var showScanner = false
     @State private var showScanOptions = false
     @State private var photoPickerShown = false
@@ -23,11 +36,20 @@ struct OnboardingView: View {
     init(
         showsCancelButton: Bool = false,
         onViewTasks: (() -> Void)? = nil,
-        onPairingCompleted: (() -> Void)? = nil
+        pairingURL: Binding<URL?> = .constant(nil),
+        runtime: MobileRuntimePairing? = nil,
+        onPairingCompleted: ((PairedRuntime) -> Void)? = nil
     ) {
         self.onViewTasks = onViewTasks
         self.showsCancelButton = showsCancelButton
+        _pairingURL = pairingURL
+        _runtime = State(initialValue: runtime ?? MobileRuntimePairing())
         self.onPairingCompleted = onPairingCompleted
+    }
+
+    private var pairingStep: MobilePairingOverlay.Step? {
+        if runtime.active != nil { return .runtime(code: runtime.code) }
+        return state.pairingStatus == .inProgress ? .mac : nil
     }
 
     var body: some View {
@@ -40,7 +62,7 @@ struct OnboardingView: View {
                         Button("View Tasks", systemImage: "checklist", action: onViewTasks)
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("view-tasks-offline")
-                        Text("Manage your cloud projects without connecting to a Mac.")
+                        Text("Manage your cloud projects without connecting to a runtime.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -59,19 +81,53 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .disabled(state.pairingStatus == .inProgress)
-            .blur(radius: state.pairingStatus == .inProgress ? 6 : 0)
+            .disabled(pairingStep != nil)
+            .accessibilityHidden(pairingStep != nil)
+            .blur(radius: pairingStep == nil ? 0 : 6)
 
-            if state.pairingStatus == .inProgress {
-                pairingOverlay
+            if let pairingStep {
+                MobilePairingOverlay(step: pairingStep, cancel: cancelPairing)
                     .transition(.opacity)
             }
         }
-        .interactiveDismissDisabled(state.pairingStatus == .inProgress)
+        .interactiveDismissDisabled(pairingStep != nil)
         .animation(.smooth(duration: 0.25), value: pairingError)
-        .animation(.smooth(duration: 0.25), value: state.pairingStatus)
+        .animation(.smooth(duration: 0.25), value: pairingStep != nil)
+        .onChange(of: pairingURL, initial: true) { _, url in
+            guard let url else { return }
+            pairingURL = nil
+            handleScan(url.absoluteString)
+        }
+        .alert("Connect to this runtime?", isPresented: Binding(
+            get: { runtime.review != nil },
+            set: { if !$0 { runtime.review = nil } }
+        ), presenting: runtime.review) { link in
+            Button("Connect") {
+                MobileHaptics.buttonTap()
+                runtime.connect(link)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { link in
+            Text(runtime.summary(for: link))
+        }
+        .sensoryFeedback(.selection, trigger: runtime.code) { $1 != nil }
+        .task(id: runtime.active?.id) {
+            do {
+                guard let machine = try await runtime.pair() else { return }
+                MobileHaptics.connected()
+                if let onPairingCompleted {
+                    onPairingCompleted(.remote(machine))
+                } else {
+                    selectedRuntime = machine
+                }
+            } catch {
+                MobileHaptics.connectionError()
+                pairingError = error.localizedDescription
+            }
+        }
+        .fullScreenCover(item: $selectedRuntime) { MobileRuntimeWorkspace($0) }
         .confirmationDialog(
-            "Add a QR code",
+            "Pair Runtime",
             isPresented: $showScanOptions,
             titleVisibility: .visible
         ) {
@@ -91,13 +147,31 @@ struct OnboardingView: View {
                 Label("Choose from Photos", systemImage: "photo.on.rectangle")
             }
 
+            Button("Enter Pairing Link", systemImage: "link") {
+                MobileHaptics.buttonTap()
+                enteringLink = true
+            }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(isPresented: $showScanner) {
+        .alert("Enter Pairing Link", isPresented: $enteringLink) {
+            SecureField("Pairing link", text: $pairingLink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Continue") {
+                handleScan(pairingLink.trimmingCharacters(in: .whitespacesAndNewlines))
+                pairingLink = ""
+            }.disabled(pairingLink.isEmpty)
+            Button("Cancel", role: .cancel) { pairingLink = "" }
+        }
+        .sheet(isPresented: $showScanner, onDismiss: {
+            guard let scannedValue else { return }
+            self.scannedValue = nil
+            handleScan(scannedValue)
+        }) {
             NavigationStack {
                 QRScannerView { result in
+                    scannedValue = result
                     showScanner = false
-                    handleScan(result)
                 }
                 .ignoresSafeArea()
                 .navigationTitle("Scan QR")
@@ -128,7 +202,7 @@ struct OnboardingView: View {
             Task { await loadAndDecode(item: newItem) }
         }
         .toolbar {
-            if showsCancelButton {
+            if showsCancelButton && pairingStep == nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         MobileHaptics.buttonTap()
@@ -137,6 +211,14 @@ struct OnboardingView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func cancelPairing() {
+        if runtime.active != nil {
+            runtime.cancel()
+        } else {
+            state.cancelPairing()
         }
     }
 
@@ -164,7 +246,7 @@ struct OnboardingView: View {
             }
             .shadow(color: Color.accentColor.opacity(0.25), radius: 18, y: 10)
 
-            Text("Pair with your Mac")
+            Text("Pair Runtime")
                 .font(.title.weight(.semibold))
         }
         .padding(.top, 12)
@@ -172,9 +254,9 @@ struct OnboardingView: View {
 
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 14) {
-            stepRow(number: 1, text: "On your Mac, open RxCode → Settings → Mobile.")
-            stepRow(number: 2, text: "Click Pair new device and follow the steps.")
-            stepRow(number: 3, text: "Scan the code here, then confirm on your Mac.")
+            stepRow(number: 1, text: "In Mac settings, choose Pair New Device or Show QR Code for a runtime. On Linux, run rxcode pair.")
+            stepRow(number: 2, text: "Scan the QR code with Camera or use the button below.")
+            stepRow(number: 3, text: "Approve on your Mac or in the terminal. If a code appears, check that both codes match.")
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -266,49 +348,24 @@ struct OnboardingView: View {
         return pairingError
     }
 
-    private var pairingOverlay: some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.black.opacity(0.25))
-                .ignoresSafeArea()
-
-            VStack(spacing: 18) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(.accentColor)
-                VStack(spacing: 4) {
-                    Text("Pairing with your Mac…")
-                        .font(.headline)
-                    Text("Click Pair device on your Mac.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                Button {
-                    MobileHaptics.buttonTap()
-                    onboardingLogger.info("user cancelled pairing")
-                    state.cancelPairing()
-                } label: {
-                    Text("Cancel")
-                        .frame(maxWidth: 180)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .padding(.top, 4)
-            }
-            .padding(28)
-            .frame(maxWidth: 320)
-            .mobileCardSurface()
-            .shadow(color: .black.opacity(0.2), radius: 24, y: 12)
-        }
-    }
-
     // MARK: - Scan handling
 
     private func handleScan(_ value: String) {
+        guard pairingStep == nil else { return }
+        nameFocused = false
         MobileHaptics.qrScanned()
         onboardingLogger.info("handleScan received payload length=\(value.count, privacy: .public)")
+        if let url = URL(string: value), let link = RuntimePairingLink(url) {
+            pairingError = nil
+            state.dismissPairingError()
+            guard link.invitation != nil else {
+                pairingError = String(localized: "Invalid or expired invitation. Generate a new pairing code and try again.")
+                return
+            }
+            runtime.review = link
+            return
+        }
+        runtime.review = nil
         do {
             let token = try PairingToken.parse(value)
             onboardingLogger.info("parsed token expired=\(token.isExpired, privacy: .public)")
@@ -328,7 +385,7 @@ struct OnboardingView: View {
             }
         } catch {
             onboardingLogger.error("token parse failed: \(error.localizedDescription, privacy: .public)")
-            pairingError = String(localized: "Scan the code shown in RxCode on your Mac.")
+            pairingError = String(localized: "Scan the pairing code shown in RxCode or by rxcode pair.")
         }
     }
 
@@ -340,7 +397,7 @@ struct OnboardingView: View {
         }
         onboardingLogger.info("pair task finished isPaired=\(state.isPaired, privacy: .public) status=\(String(describing: state.pairingStatus), privacy: .public)")
         if state.isPaired, state.pairedDesktopPubkey == expectedPubkey {
-            onPairingCompleted?()
+            onPairingCompleted?(.mac)
         }
     }
 
@@ -369,6 +426,115 @@ struct OnboardingView: View {
         } catch {
             onboardingLogger.error("loadTransferable error: \(error.localizedDescription, privacy: .public)")
             pairingError = String(localized: "Couldn't load the selected image.")
+        }
+    }
+}
+
+/// Keep invitation review and approval in the same sheet as Mac pairing.
+@MainActor @Observable
+final class MobileRuntimePairing {
+    var review: RuntimePairingLink?
+    private(set) var active: RuntimePairingLink?
+    private(set) var code: String?
+    private let join: (RuntimePairingLink, (String) -> Void) async throws -> RemoteAgents.Machine
+
+    init(join: @escaping (RuntimePairingLink, (String) -> Void) async throws -> RemoteAgents.Machine = {
+        try await $0.pair(onCode: $1)
+    }) {
+        self.join = join
+    }
+
+    func summary(for link: RuntimePairingLink) -> String {
+        guard let invitation = link.invitation else { return String(localized: "The invitation expired.") }
+        var lines = [String(localized: "Only connect to a runtime you trust.")]
+        if let name = invitation.displayName { lines.append(name) }
+        lines.append(String(invitation.runtime.prefix(16)))
+        if let host = invitation.direct?.host { lines.append(String(localized: "Direct: \(host)")) }
+        if let host = invitation.relay?.host { lines.append(String(localized: "Relay: \(host)")) }
+        return lines.joined(separator: "\n")
+    }
+
+    func connect(_ link: RuntimePairingLink) {
+        review = nil
+        active = link
+    }
+
+    func cancel() {
+        active = nil
+        code = nil
+    }
+
+    func pair() async throws -> RemoteAgents.Machine? {
+        guard let attempt = active else { return nil }
+        defer { if active == attempt { cancel() } }
+        do {
+            let machine = try await join(attempt) { value in
+                if self.active == attempt, !Task.isCancelled { self.code = value }
+            }
+            guard active == attempt, !Task.isCancelled else { return nil }
+            return machine
+        } catch {
+            guard active == attempt, !Task.isCancelled else { return nil }
+            throw error
+        }
+    }
+}
+
+struct MobilePairingOverlay: View {
+    enum Step {
+        case mac
+        case runtime(code: String?)
+    }
+
+    let step: Step
+    let cancel: () -> Void
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.black.opacity(0.25))
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.accentColor)
+                VStack(spacing: 8) {
+                    switch step {
+                    case .mac:
+                        Text("Pairing with your Mac…").font(.headline)
+                        Text("Click Pair device on your Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .runtime(let code):
+                        Text("Pairing with your runtime…").font(.headline)
+                        if let code {
+                            Text(code)
+                                .font(.largeTitle.monospacedDigit())
+                                .textSelection(.enabled)
+                            Text("Approve on your Mac or in the terminal only if both codes match.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.center)
+                Button {
+                    MobileHaptics.buttonTap()
+                    cancel()
+                } label: {
+                    Text("Cancel")
+                        .frame(maxWidth: 180)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .padding(.top, 4)
+            }
+            .padding(28)
+            .frame(maxWidth: 320)
+            .mobileCardSurface()
+            .shadow(color: .black.opacity(0.2), radius: 24, y: 12)
         }
     }
 }

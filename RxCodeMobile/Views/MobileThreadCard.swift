@@ -147,6 +147,10 @@ struct MobileThreadCard: View {
                             .foregroundStyle(ClaudeTheme.accent)
                     }
 
+                    if (session.chatModel?.provider ?? session.voiceProvider) == .remote {
+                        RemoteRuntimeIcon()
+                    }
+
                     Text(displayTitle)
                         .font(.system(size: isChild ? 14 : 15, weight: .semibold))
                         .foregroundStyle(.primary)

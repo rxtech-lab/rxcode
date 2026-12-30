@@ -1,3 +1,5 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -22,14 +24,17 @@ struct SidebarRun: Identifiable {
     }
 
     let id: String
-    let project: Project
+    let projectName: String
+    let projectID: UUID
     let title: String
+    let isRemote: Bool
+    let runtime: RuntimeSidebarDestination?
     let status: Status
     let progress: ChatTodoProgress?
 }
 
 extension AppState {
-    func sidebarRuns(in window: WindowState) -> [SidebarRun] {
+    func sidebarRuns(in window: WindowState, runtimeProjects: [DesktopRuntimeProject]? = nil) -> [SidebarRun] {
         var statuses: [String: SidebarRun.Status] = [:]
         for (key, activity) in sessionActivity where activity.isStreaming || activity.hasUncheckedCompletion {
             let id = resolveCurrentSessionId(key)
@@ -46,12 +51,32 @@ extension AppState {
         for key in approvals {
             statuses[resolveCurrentSessionId(key)] = .needsApproval
         }
-        guard !statuses.isEmpty else { return [] }
+        let remote = (runtimeProjects ?? core.runtimeHistory.projects).filter { project in
+            project.session.isOnline && project.session.error == nil
+                && project.threads.contains { $0.conversation.latest.phase.active }
+        }
+        guard !statuses.isEmpty || !remote.isEmpty else { return [] }
 
         let projectsByID = Dictionary(uniqueKeysWithValues: (projects + [globalChatProject]).map { ($0.id, $0) })
         let index = taskLinkedSessionIndex()
+        var active = statuses.keys.flatMap { index.summaries(forSessionID: $0) }
+        var destinations: [String: RuntimeSidebarDestination] = [:]
+        for (workspace, sources) in Dictionary(grouping: remote, by: \.workspace.id) {
+            // Use the same host and conversation matching as the project rows.
+            // Locally streaming turns already have a live chat and queue state.
+            let history = DesktopProjectHistory(project: workspace, local: allSessionSummaries,
+                                               nativeIDs: remoteConversationIDs, threads: sources.flatMap(\.threads))
+            for summary in history.summaries {
+                guard let thread = history.remote[summary.id], thread.conversation.latest.phase.active,
+                      statuses[summary.id] == nil || statuses[summary.id] == .completedUnread else { continue }
+                if statuses[summary.id] == nil { active.append(summary) }
+                statuses[summary.id] = thread.status == .awaitingPermission ? .needsApproval : .running
+                destinations[summary.id] = .init(session: thread.session, workspace: workspace,
+                                                 conversation: thread.conversation.id)
+            }
+        }
+
         // Route the single activity row to the participant needing attention.
-        let active = statuses.keys.flatMap { index.summaries(forSessionID: $0) }
         var selected: [UUID: ChatSession.Summary] = [:]
         for chat in active {
             guard let group = chat.benchmarkID else { continue }
@@ -66,23 +91,29 @@ extension AppState {
         }
         return active.compactMap { summary -> SidebarRun? in
             if let group = summary.benchmarkID, selected[group]?.id != summary.id { return nil }
-            guard let status = statuses[summary.id], let project = projectsByID[summary.projectId] else { return nil }
+            let runtime = destinations[summary.id]
+            guard let status = statuses[summary.id],
+                  let projectName = projectsByID[summary.projectId]?.name
+                    ?? runtime?.session.folders.first(where: { $0.id == summary.projectId })?.path else { return nil }
             let isCheck = summary.threadLabel == TaskCompletionCheckLabel.inProgress
             let ownerID = resolveCurrentSessionId((isCheck ? summary.parentThreadId : nil) ?? summary.id)
-            let position = taskSessionIndex(for: project.id).runs[ownerID]
-            let task = position.flatMap { taskBoards[project.id]?.tasks[$0] }
+            let position = taskSessionIndex(for: summary.projectId).runs[ownerID]
+            let task = position.flatMap { taskBoards[summary.projectId]?.tasks[$0] }
             let title = ChatSession.stripAttachmentMarkers(from: task?.title ?? summary.title)
             return SidebarRun(
-                id: summary.id, project: project, title: title.isEmpty ? ChatSession.defaultTitle : title,
+                id: summary.id, projectName: projectName, projectID: summary.projectId,
+                title: title.isEmpty ? ChatSession.defaultTitle : title,
+                isRemote: runtime != nil || usesRemoteRuntime(summary), runtime: runtime,
                 status: isCheck && status == .running ? .verifying : status,
                 progress: todoProgress(forSessionId: summary.id)
             )
         }.sorted { lhs, rhs in
             if (lhs.status == .needsApproval) != (rhs.status == .needsApproval) { return lhs.status == .needsApproval }
+            if (lhs.status == .completedUnread) != (rhs.status == .completedUnread) { return rhs.status == .completedUnread }
             if lhs.status.queuePosition != rhs.status.queuePosition {
                 return (lhs.status.queuePosition ?? .max) < (rhs.status.queuePosition ?? .max)
             }
-            let projectOrder = lhs.project.name.localizedStandardCompare(rhs.project.name)
+            let projectOrder = lhs.projectName.localizedStandardCompare(rhs.projectName)
             if projectOrder != .orderedSame { return projectOrder == .orderedAscending }
             let titleOrder = lhs.title.localizedStandardCompare(rhs.title)
             return titleOrder == .orderedSame ? lhs.id < rhs.id : titleOrder == .orderedAscending
@@ -93,12 +124,15 @@ extension AppState {
 struct SidebarActivitySection: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
+    let runtimeProjects: [DesktopRuntimeProject]
+    let onOpenRuntime: (RuntimeSidebarDestination) -> Void
     @State private var showAll = false
+    @State private var pendingRuntime: RuntimeSidebarDestination?
     @State private var isExpanded = true
     private let previewLimit = 3
 
     var body: some View {
-        let runs = appState.sidebarRuns(in: windowState)
+        let runs = appState.sidebarRuns(in: windowState, runtimeProjects: runtimeProjects)
         VStack(spacing: 0) {
             if !runs.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
@@ -143,7 +177,12 @@ struct SidebarActivitySection: View {
                 ClaudeThemeDivider()
             }
         }
-        .sheet(isPresented: $showAll) {
+        .sheet(isPresented: $showAll, onDismiss: {
+            if let pendingRuntime {
+                self.pendingRuntime = nil
+                onOpenRuntime(pendingRuntime)
+            }
+        }) {
             NavigationStack {
                 Group {
                     if runs.isEmpty {
@@ -175,7 +214,13 @@ struct SidebarActivitySection: View {
             && windowState.currentSessionId == run.id
         return SidebarRunButton(run: run, isCurrent: isCurrent) {
             showAll = false
-            appState.selectSession(id: appState.resolveCurrentSessionId(run.id), inAgents: run.project.isGlobalChat, in: windowState)
+            if let runtime = run.runtime {
+                appState.markCompletionRead(for: run.id)
+                if showsSelection { pendingRuntime = runtime }
+                else { onOpenRuntime(runtime) }
+            } else {
+                appState.selectSession(id: run.id, inAgents: run.projectID == Project.globalChatID, in: windowState)
+            }
         }
     }
 }
@@ -215,7 +260,8 @@ private struct SidebarRunButton: View {
                         .font(.system(size: ClaudeTheme.size(12), weight: .semibold))
                         .foregroundStyle(ClaudeTheme.textPrimary)
                     HStack(spacing: 4) {
-                        Text(run.project.name)
+                        if run.isRemote { RemoteRuntimeIcon() }
+                        Text(run.projectName)
                         Text("·")
                         Text(run.status.title)
                             .foregroundStyle(run.status == .needsApproval ? tint : ClaudeTheme.textSecondary)
@@ -241,7 +287,7 @@ private struct SidebarRunButton: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onHover { isHovered = $0 }
-        .help("\(run.title) · \(run.project.name)")
+        .help("\(run.title) · \(run.projectName)")
         .accessibilityIdentifier("sidebar-run-\(run.id)")
     }
 }

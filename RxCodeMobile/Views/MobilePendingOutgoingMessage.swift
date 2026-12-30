@@ -25,7 +25,7 @@ struct MobilePendingOutgoingMessage: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             message
-            statusLine
+            if !files.isEmpty || phase != .sending { statusLine }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
@@ -81,16 +81,13 @@ struct MobilePendingOutgoingMessage: View {
                     .accessibilityLabel("Upload progress")
                     .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
                     .accessibilityIdentifier("agent-pending-attachment-progress")
-            } else if isInFlight {
-                MobileSendingProgressBar(sentAt: sentAt)
-                    .tint(Self.outgoing)
-                    .padding(.trailing, 5)
             }
         }
     }
 
     private var outgoingMessage: ChatMessage {
-        var message = ChatMessage(id: messageID, role: .user, content: caption)
+        var message = ChatMessage(id: messageID, role: .user, content: caption, timestamp: sentAt)
+        message.isSendingToAgent = files.isEmpty && phase == .sending
         message.attachmentPaths = files.map {
             AttachmentInfo(name: $0.name, path: $0.url.path, type: $0.thumbnail == nil ? "file" : "image",
                            width: $0.thumbnail?.width, height: $0.thumbnail?.height)
@@ -155,8 +152,6 @@ struct MobilePendingOutgoingMessage: View {
 struct MobileAgentPendingSendRow: View {
     let state: MobileAppState
     let draft: MobileAgentAttachmentDraft
-    /// Receives the thread a retried send started.
-    var onDelivered: ((String) -> Void)?
 
     var body: some View {
         if let pending = draft.pending {
@@ -167,36 +162,13 @@ struct MobileAgentPendingSendRow: View {
                 phase: pending.phase,
                 onRetry: {
                     Task {
-                        if let session = try? await draft.retryPending(in: state) { onDelivered?(session) }
+                        _ = try? await draft.retryPending(in: state)
                     }
                 },
                 onDelete: { draft.clearPending(id: pending.id) }
             )
             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
         }
-    }
-}
-
-/// A text has no byte count to report, so like Messages the bar advances
-/// quickly, then holds near the end until the Mac confirms the message.
-private struct MobileSendingProgressBar: View {
-    let sentAt: Date
-    private static let step: TimeInterval = 0.25
-    private static let duration: TimeInterval = 20
-
-    var body: some View {
-        // The schedule ends, so a message waiting for a connection costs nothing.
-        TimelineView(.explicit(stride(from: 0, through: Self.duration, by: Self.step).map(sentAt.addingTimeInterval))) { context in
-            let elapsed = max(0, context.date.timeIntervalSince(sentAt))
-            let progress = 0.08 + 0.82 * (1 - exp(-elapsed / 4))
-            ProgressView(value: progress)
-                .progressViewStyle(.linear)
-                .animation(.linear(duration: Self.step), value: progress)
-        }
-        .frame(width: 120)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sending…")
-        .accessibilityIdentifier("agent-pending-message-progress")
     }
 }
 

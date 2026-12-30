@@ -79,6 +79,7 @@ final class MobileAgentAttachmentDraft {
         let referencedCloudProjectIDs: [String]?
         var progress: Double = 0
         var phase: Phase = .uploading
+        var deliveredSessionID: String?
         var sentAt = Date()
 
         init(
@@ -228,6 +229,7 @@ final class MobileAgentAttachmentDraft {
             let result = try await state.performAgentRequest(request, timeout: .seconds(150))
             MobileHaptics.connected()
             if pending?.id == id {
+                pending?.deliveredSessionID = result.sessionID
                 pending?.phase = .delivered
                 // Older desktops assign their own transcript ID.
                 if result.messageID == nil {

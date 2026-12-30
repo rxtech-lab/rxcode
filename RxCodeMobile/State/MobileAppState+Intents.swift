@@ -7,6 +7,20 @@ import RxCodeSync
 import SwiftUI
 import UIKit
 import os.log
+
+/// A helper may reuse a tool ID already present in the main conversation.
+struct MobilePlanReview: Identifiable, Equatable, Sendable {
+    struct ID: Hashable, Sendable {
+        let sessionID: String
+        let toolUseID: String
+    }
+
+    let sessionID: String
+    let plan: PendingPlan
+    let subagentTitle: String?
+    var id: ID { ID(sessionID: sessionID, toolUseID: plan.toolCallId) }
+}
+
 extension MobileAppState {
     func resolveSessionID(_ sessionID: String) -> String {
         var current = sessionID
@@ -239,6 +253,22 @@ extension MobileAppState {
     }
 
     // MARK: - Plan mode
+
+    /// Keep the original plan owner even when reviewing from the main chat.
+    func planReviews(sessionID: String) -> [MobilePlanReview] {
+        let session = resolveSessionID(sessionID)
+        var reviews = pendingPlans(sessionID: session).map {
+            MobilePlanReview(sessionID: session, plan: $0, subagentTitle: nil)
+        }
+        for relay in relayedPlans where resolveSessionID(relay.sessionID) == session {
+            let source = resolveSessionID(relay.subagent.sessionID)
+            guard source != session else { continue }
+            let plan = PendingPlan(toolCallId: relay.toolUseID, markdown: relay.markdown, isStreaming: false,
+                                   isDecided: false, decisionSummary: nil)
+            reviews.append(MobilePlanReview(sessionID: source, plan: plan, subagentTitle: relay.subagent.title))
+        }
+        return reviews
+    }
 
     /// Plan cards for a session, derived live from the synced messages using the
     /// shared `PlanLogic` — the same `ExitPlanMode` detection the desktop chat

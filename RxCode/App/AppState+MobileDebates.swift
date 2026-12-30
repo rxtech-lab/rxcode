@@ -7,6 +7,10 @@ extension AppState {
         let encoder = JSONEncoder()
         switch request {
         case .models:
+            // The debate editor receives a single response, unlike a live settings snapshot.
+            refreshLocalModelCatalogs()
+            for probe in localModelDiscovery.running.values { await probe.value }
+            try Task.checkCancellation()
             return try encoder.encode(codingModelSections)
         case let .create(id, projectID, goal, planner, host, reviewers):
             let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)

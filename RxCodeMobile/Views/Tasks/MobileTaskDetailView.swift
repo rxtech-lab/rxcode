@@ -20,6 +20,7 @@ struct MobileTaskDetailView: View {
 
     @State private var editingTask: ProjectTask?
     @State private var followUpTask: ProjectTask?
+    @State private var runtimeTask: ProjectTask?
     @State private var isWorking = false
     @State private var isLoadingConnections = false
     @State private var errorMessage: String?
@@ -94,6 +95,7 @@ struct MobileTaskDetailView: View {
             }
             .mobileSheetPresentation([.large])
         }
+        .mobileRuntimeTaskChat($runtimeTask, session: state.runtimeSession)
         .sheet(item: $followUpTask) { task in
             NavigationStack {
                 MobileTaskFollowUpView(task: task)
@@ -118,7 +120,9 @@ struct MobileTaskDetailView: View {
         let links = state.taskLinkedSessions(task)
         if links.isEmpty, task.attentionReason == nil {
             ContentUnavailableView("No Connected Chats", systemImage: "bubble.left.and.bubble.right",
-                description: Text("Chats and review feedback appear here after this task runs on your Mac."))
+                description: Text(state.runtimeSession == nil
+                    ? "Chats and review feedback appear here after this task runs on your Mac."
+                    : "Run this task to see its connected chats."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
@@ -205,7 +209,7 @@ struct MobileTaskDetailView: View {
                 Section("Starts After") {
                     ForEach(task.parentTaskIds, id: \.self) { parentID in
                         if let parent = board.tasks.first(where: { $0.id == parentID }) {
-                            Button(parent.title) { editingTask = parent }
+                            Button(parent.title) { editingTask = parent }.disabled(!state.canModifyTaskBoard)
                         }
                     }
                 }
@@ -215,7 +219,7 @@ struct MobileTaskDetailView: View {
             if !linkedChildren.isEmpty {
                 Section("Linked Tasks") {
                     ForEach(linkedChildren) { child in
-                        Button(child.title) { editingTask = child }
+                        Button(child.title) { editingTask = child }.disabled(!state.canModifyTaskBoard)
                     }
                 }
             }
@@ -226,20 +230,41 @@ struct MobileTaskDetailView: View {
                         Text(cloud.devices.first { $0.id == id }?.name ?? "Previously assigned Mac")
                     }
                 }
+            } else if let runtime = state.runtimeSession {
+                Section {
+                    LabeledContent("Runtime", value: runtime.machine.name)
+                    if let sessionID {
+                        Button("Open Chat", systemImage: "bubble.left.and.text.bubble.right") {
+                            MobileHaptics.buttonTap()
+                            onOpenChat(sessionID)
+                        }
+                    }
+                    if runtime.canStartThread {
+                        Button("Run with Agent", systemImage: "play.fill") {
+                            MobileHaptics.buttonTap()
+                            runtimeTask = task
+                        }
+                        .disabled(state.isTaskAgentRunning(task))
+                        .accessibilityIdentifier("runtime-task-run")
+                    }
+                } footer: {
+                    if runtime.canStartThread {
+                        Text("Review the prompt before sending. Running a task leaves it in the same column.")
+                    }
+                }
             } else {
-            Section("Agent") {
-                LabeledContent("Model", value: state.taskAgentLabel(task.agent))
-                if task.agent.planMode {
-                    LabeledContent("Plan mode", value: String(localized: "On"))
+                Section("Agent") {
+                    LabeledContent("Model", value: state.taskAgentLabel(task.agent))
+                    if task.agent.planMode {
+                        LabeledContent("Plan mode", value: String(localized: "On"))
+                    }
+                    if let type = board.itemType(id: task.typeId) {
+                        LabeledContent("Type", value: type.name)
+                    }
                 }
-                if let type = board.itemType(id: task.typeId) {
-                    LabeledContent("Type", value: type.name)
-                }
-            }
-
             }
             Section {
-                if let sessionID {
+                if state.runtimeSession == nil, let sessionID {
                     Button {
                         onOpenChat(sessionID)
                     } label: {
@@ -253,14 +278,14 @@ struct MobileTaskDetailView: View {
                         Label("Run with Agent", systemImage: "play.fill")
                     }
                 }
-                if sessionID != nil, !isLocked {
+                if state.runtimeSession == nil, sessionID != nil, !isLocked {
                     Button {
                         followUpTask = task
                     } label: {
                         Label("Send Follow-up", systemImage: "arrowshape.turn.up.right")
                     }
                 }
-                if let prompt = task.checkErrorFixPrompt, !isLocked,
+                if state.runtimeSession == nil, let prompt = task.checkErrorFixPrompt, !isLocked,
                    sessionID != nil || (task.agent.isAssigned && board.firstChatColumn != nil) {
                     Button {
                         if sessionID != nil {
@@ -474,12 +499,12 @@ struct MobileStoryDetailView: View {
                     } label: {
                         Label("New Task", systemImage: "square.and.pencil")
                     }
-                    if !state.usesCloudTasks {
-                    Button {
-                        showingQuickAdd = true
-                    } label: {
-                        Label("Quick Add Task", systemImage: "sparkles")
-                    }
+                    if state.runtimeSession == nil, !state.usesCloudTasks {
+                        Button {
+                            showingQuickAdd = true
+                        } label: {
+                            Label("Quick Add Task", systemImage: "sparkles")
+                        }
                     }
                     Divider()
                     Button {
@@ -492,6 +517,7 @@ struct MobileStoryDetailView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .stableMenu(for: projectID, story, state.usesCloudTasks, state.canEditCard(story))
+                .disabled(!state.canModifyTaskBoard)
             }
         }
         .confirmationDialog("Delete Story?", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {

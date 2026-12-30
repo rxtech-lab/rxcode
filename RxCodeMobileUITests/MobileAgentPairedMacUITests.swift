@@ -4,6 +4,77 @@ import XCTest
 
 final class MobileAgentPairedMacUITests: XCTestCase {
     @MainActor
+    func testPairedRuntimesFromAgentsToolbar() throws {
+        continueAfterFailure = false
+        let local = AgentProfile(name: "Desk Agent")
+        var fixtures = MockFixtures.standard()
+        fixtures.agentHub = AgentHubSnapshot(agents: [.init(profile: local, modelLabel: "Codex")])
+        let desk = MockRelayServer(fixtures: fixtures)
+        try desk.start()
+        defer { desk.stop() }
+
+        // Seed a paired, offline Linux host in the launch argument domain for this run only.
+        let hostID = String(repeating: "42", count: 32)
+        let hosts = try JSONEncoder().encode([["id": hostID, "name": "ubuntu-01", "customName": "Build Server"]])
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", desk.relayURL,
+            "-uitest-desktop-pubkey", desk.desktopPublicKeyHex,
+            "-rxcode.executionMachines.v1", "<" + hosts.map { String(format: "%02x", $0) }.joined() + ">"]
+        app.launch()
+
+        let tab = app.buttons["Agent"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let directory = app.buttons[local.name].firstMatch
+        XCTAssertTrue(directory.waitForExistence(timeout: 15))
+        let menu = app.buttons["flowcy-remote-menu"].firstMatch
+        menu.tap()
+        let mac = app.buttons["Mock Desktop"].firstMatch
+        XCTAssertTrue(mac.waitForExistence(timeout: 5))
+        // A late relay update can rebuild the directory while the menu is open.
+        desk.updateAgentHub(.init(agents: [.init(profile: local, modelLabel: "Claude")]))
+        capture("Agents runtime menu", app: app)
+        mac.tap()
+        let workspace = app.buttons["workspace-mac-actions"].firstMatch
+        XCTAssertTrue(workspace.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Syncing with Mac"].firstMatch.waitForNonExistence(timeout: 5))
+        capture("Mac workspace from Agents", app: app)
+        workspace.tap()
+        app.buttons["Close Workspace"].firstMatch.tap()
+
+        XCTAssertTrue(directory.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Manage Paired Runtimes"].firstMatch.tap()
+        let rename = app.buttons["rename-paired-runtime-\(hostID)"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertEqual(rename.value as? String, "Build Server")
+        capture("Paired runtimes", app: app)
+        rename.tap()
+        let field = app.textFields["Runtime name"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Build Server")
+        XCTAssertFalse(app.buttons["Save"].firstMatch.isEnabled)
+        field.typeText(" West")
+        capture("Rename Linux runtime", app: app)
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(rename.value as? String, "Build Server West")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForNonExistence(timeout: 5))
+        menu.tap()
+        let linux = app.buttons["select-paired-runtime-\(hostID)"].firstMatch
+        XCTAssertTrue(linux.waitForExistence(timeout: 5))
+        XCTAssertTrue(linux.label.contains("Build Server West"))
+        desk.updateAgentHub(.init(agents: [.init(profile: local, modelLabel: "Codex")]))
+        linux.tap()
+        XCTAssertTrue(app.staticTexts["Runtime Unavailable"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sync-retry"].isHittable)
+        capture("Offline Linux workspace from Agents", app: app)
+        app.buttons["close-connection-screen"].firstMatch.tap()
+        XCTAssertTrue(directory.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testSelectingPairedMacFromAgentMoreOpensPairedWorkspace() throws {
         continueAfterFailure = false
         let first = AgentProfile(name: "Demo Desk Agent")
@@ -75,7 +146,7 @@ final class MobileAgentPairedMacUITests: XCTestCase {
         capture("rxcode-agent-more-paired-macs", app: app)
         computers.tap()
 
-        let chooseMac = app.navigationBars["Paired Computers"]
+        let chooseMac = app.navigationBars["Paired Runtimes"]
         XCTAssertTrue(chooseMac.waitForExistence(timeout: 5))
         let studioMac = app.buttons["select-paired-mac-Studio Mac"]
         XCTAssertTrue(studioMac.exists)

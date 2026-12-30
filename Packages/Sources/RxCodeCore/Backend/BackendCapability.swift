@@ -45,6 +45,8 @@ public extension AgentProvider {
             ]
         case .flowcy:
             return [.fileEdit]
+        case .remote:
+            return [.fileEdit]
         case .localAgent:
             // The harness ships its own todowrite, question and plan-mode
             // handling; usage comes from the local server, so there is no

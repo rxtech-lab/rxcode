@@ -101,11 +101,11 @@ final class MobileAgentScreenUITests: XCTestCase {
         let remote = app.buttons["flowcy-remote-menu"].firstMatch
         XCTAssertTrue(remote.waitForExistence(timeout: 15))
         remote.tap()
-        app.buttons["Manage Paired Computers"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Paired Computers"].waitForExistence(timeout: 5))
+        app.buttons["Manage Paired Runtimes"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["view-paired-mac-screen-Studio Mac"].exists)
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Paired Computers"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Paired Runtimes"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(studio.receivedScreenRequests.isEmpty)
 
         remote.tap()
@@ -179,7 +179,7 @@ final class MobileAgentScreenUITests: XCTestCase {
         let tab = app.buttons["Agent"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
         tab.tap()
-        app.buttons["agent-actions-menu"].tap()
+        app.openAgentMenu(named: profile.name)
         app.buttons["agent-live-browser"].tap()
         waitUntil { server.receivedBrowserRequests.contains { $0.action == .start } }
         let first = try XCTUnwrap(server.receivedBrowserRequests.first?.subscription)
@@ -205,7 +205,8 @@ final class MobileAgentScreenUITests: XCTestCase {
         send(first, 10, title: "Delayed page")
         send(second, 2, title: "Fresh page")
         XCTAssertTrue(app.images["Fresh page"].waitForExistence(timeout: 5))
-        app.buttons["Close"].firstMatch.tap()
+        app.navigationBars["Live Browser"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.collectionViews["agent-actions-list"].waitForExistence(timeout: 5))
         waitUntil { server.receivedBrowserRequests.contains { $0.subscription == second && $0.action == .stop } }
         XCTAssertFalse(server.receivedBrowserRequests.contains { $0.action == .acknowledge(10) })
         XCTAssertTrue(server.receivedScreenRequests.isEmpty)

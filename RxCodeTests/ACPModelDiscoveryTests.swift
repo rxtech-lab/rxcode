@@ -7,6 +7,80 @@ import XCTest
 
 @MainActor
 final class ACPModelDiscoveryTests: XCTestCase {
+    func testDiscoveryCoalescesIndependentProvidersAndExpiresAfterOneHour() async {
+        var time = Date(timeIntervalSince1970: 1_000)
+        let cache = LocalModelDiscovery(now: { time })
+        var requests: [LocalModelDiscovery.Client] = []
+        func load(_ client: LocalModelDiscovery.Client, force: Bool = false) -> Task<Void, Never>? {
+            cache.refresh(client, force: force) {
+                requests.append(client)
+            } publish: { _ in true }
+        }
+
+        for client in [LocalModelDiscovery.Client.claude, .codex, .acp("a"), .acp("b")] {
+            let pending = load(client)
+            XCTAssertNotNil(pending)
+            XCTAssertEqual(load(client), pending)
+            await pending?.value
+            XCTAssertNil(load(client))
+        }
+        XCTAssertEqual(requests, [.claude, .codex, .acp("a"), .acp("b")])
+        time.addTimeInterval(3_599)
+        XCTAssertNil(load(.claude))
+        await load(.acp("a"), force: true)?.value
+        time.addTimeInterval(1)
+        await load(.claude)?.value
+        XCTAssertNil(load(.acp("a")))
+        XCTAssertEqual(requests, [.claude, .codex, .acp("a"), .acp("b"), .acp("a"), .claude])
+    }
+
+    func testFailureBacksOffAndInvalidationRejectsStaleResults() async throws {
+        var time = Date(timeIntervalSince1970: 1_000)
+        let cache = LocalModelDiscovery(now: { time })
+        var results: [String] = []
+        func load(_ name: String) -> Task<Void, Never>? {
+            cache.refresh(.codex) { name } publish: { result in
+                results.append(result)
+                return result != "failed"
+            }
+        }
+        await load("failed")?.value
+        time.addTimeInterval(59)
+        XCTAssertNil(load("too soon"))
+        time.addTimeInterval(1)
+        let stale = try XCTUnwrap(load("old account"))
+        cache.invalidate(.codex)
+        await load("new account")?.value
+        await stale.value
+        XCTAssertTrue(stale.isCancelled)
+        XCTAssertEqual(results, ["failed", "new account"])
+        XCTAssertNil(load("duplicate"))
+    }
+
+    func testSessionUpdatesSupersedeProbesAndReachMobileWithoutDuplicatingDiscovery() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = makeState(in: directory, persistence: MockAppStatePersistence())
+        let client = AppState.makeACPClientSpec(from: fixture(), preserving: nil)
+        state.acpClients = [client]
+        let oldProbe = try XCTUnwrap(state.startACPCatalog(client))
+        state.applyDiscoveredACPModels(clientId: client.id, config: .init(configId: "model",
+            options: [.init(value: "vendor/live", name: "Live")]))
+        await oldProbe.value
+        XCTAssertTrue(oldProbe.isCancelled)
+        XCTAssertNil(state.startACPCatalog(client))
+        let sections = state.availableAgentModelSections(includeFlowcy: true)
+        let mobile = state.mobileSettingsSnapshot()
+        XCTAssertEqual(mobile.modelSections, sections)
+        XCTAssertEqual(mobile.availableModels, sections.flatMap(\.models))
+        XCTAssertEqual(sections.filter { $0.provider == .acp }.flatMap(\.models).map(\.id), ["fixture::vendor/live"])
+        state.invalidateACPCatalog(client.id, clearModels: true)
+        XCTAssertEqual(state.acpClients.first?.models, [])
+        XCTAssertNil(state.acpClients.first?.modelOptions)
+        XCTAssertEqual(state.mobileSettingsSnapshot().modelSections?.first { $0.provider == .acp }?.models.first?.id,
+                       "fixture::")
+    }
+
     private func makeState(in directory: URL, persistence: MockAppStatePersistence) -> AppState {
         let store = ACPClientStore(file: directory.appendingPathComponent("clients.json"),
                                    service: "test.acp.\(UUID().uuidString)")
@@ -85,7 +159,7 @@ final class ACPModelDiscoveryTests: XCTestCase {
         await state.syncFromAgentClientManager()
         try state.agentClientManager.saveProfile(fixture())
         await state.syncFromAgentClientManager()
-        await state.acpCatalogTasks["fixture"]?.value
+        await state.localModelDiscovery.running[.acp("fixture")]?.value
         await state.acpClientsSaveTask?.value
 
         let models = state.availableAgentModelSections().flatMap(\.models).filter { $0.provider == .acp }
@@ -97,7 +171,7 @@ final class ACPModelDiscoveryTests: XCTestCase {
         XCTAssertEqual(saved.first?.modelOptions?.first?.description, "Fast")
         XCTAssertEqual(saved.first?.thinkingLevelsByModel?["vendor/two"], [])
         await state.syncFromAgentClientManager()
-        XCTAssertNil(state.acpCatalogTasks["fixture"])
+        XCTAssertNil(state.localModelDiscovery.running[.acp("fixture")])
     }
 
     func testExistingEmptyProfileRecoversAndFailedRefreshPreservesCatalog() async throws {
@@ -109,20 +183,20 @@ final class ACPModelDiscoveryTests: XCTestCase {
         let state = makeState(in: directory, persistence: persistence)
         state.acpClients = [AppState.makeACPClientSpec(from: profile, preserving: nil)]
         await state.syncFromAgentClientManager()
-        await state.acpCatalogTasks[profile.id]?.value
+        await state.localModelDiscovery.running[.acp(profile.id)]?.value
         XCTAssertEqual(state.acpClients.first?.models.count, 2)
 
         profile.installation.launch = .binary(path: "/missing/acp", args: [])
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()
-        await state.acpCatalogTasks[profile.id]?.value
+        await state.localModelDiscovery.running[.acp(profile.id)]?.value
         XCTAssertEqual(state.acpClients.first?.models.count, 2)
 
         profile.recordSignIn(method: .init(id: "login", name: "Login"), supportsLogout: true,
                              account: ClientAccount(name: "Another account"))
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()
-        await state.acpCatalogTasks[profile.id]?.value
+        await state.localModelDiscovery.running[.acp(profile.id)]?.value
         XCTAssertEqual(state.acpClients.first?.models, [])
         XCTAssertNil(state.acpThinkingLevelsByClient[profile.id])
     }
@@ -140,7 +214,7 @@ final class ACPModelDiscoveryTests: XCTestCase {
         ))
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()
-        await state.acpCatalogTasks[profile.id]?.value
+        await state.localModelDiscovery.running[.acp(profile.id)]?.value
         let models = state.availableAgentModelSections().flatMap(\.models).filter { $0.id.hasPrefix("live::") }
         let clientID = state.sdkClientID(for: .acp, acpClientID: profile.id)
         XCTAssertEqual(state.agentClientManager.readiness(for: clientID).state, .ready)
@@ -160,12 +234,12 @@ final class ACPModelDiscoveryTests: XCTestCase {
                                           launch: .custom(command: "/bin/false", args: [], env: [:]), models: ["private"])]
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()
-        XCTAssertNil(state.acpCatalogTasks[profile.id])
+        XCTAssertNil(state.localModelDiscovery.running[.acp(profile.id)])
         XCTAssertEqual(state.acpClients.first?.models, [])
         profile.enabled = true
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()
-        let probe = try XCTUnwrap(state.acpCatalogTasks[profile.id])
+        let probe = try XCTUnwrap(state.localModelDiscovery.running[.acp(profile.id)])
         profile.enabled = false
         try state.agentClientManager.saveProfile(profile)
         await state.syncFromAgentClientManager()

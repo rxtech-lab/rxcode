@@ -1,14 +1,40 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
+enum MobileDraftSessionID {
+    private static let prefix = "draft-new"
+
+    static func make(projectID: UUID) -> String {
+        "\(prefix):\(projectID.uuidString):\(UUID().uuidString)"
+    }
+
+    static func projectID(from id: String) -> UUID? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == prefix else { return nil }
+        return UUID(uuidString: String(parts[1]))
+    }
+
+    static func isDraft(_ id: String) -> Bool {
+        projectID(from: id) != nil
+    }
+}
+
 extension MobileChatView {
+    var source: any MobileChatSource {
+        if let runtimeChat { return runtimeChat }
+        if let runtimeAgent { return runtimeAgent }
+        return MobileMacChatSource(state: state, sessionID: sessionID)
+    }
+
     var messages: [ChatMessage] {
-        state.messages(sessionID: sessionID)
+        source.messages
     }
 
     var currentProjectID: UUID? {
-        state.sessionSummary(sessionID: sessionID)?.projectId
+        runtimeChat?.workspaceID ?? state.sessionSummary(sessionID: sessionID)?.projectId
     }
 
     var browserLaunchURL: URL? {
@@ -22,7 +48,9 @@ extension MobileChatView {
     }
 
     var title: String {
-        state.sessionSummary(sessionID: sessionID)?.title ?? String(localized: "Thread")
+        state.sessionSummary(sessionID: resolvedSessionID)?.title ??
+            (runtimeChat?.conversationID == nil && (runtimeChat != nil || MobileDraftSessionID.isDraft(sessionID))
+                ? String(localized: "New Thread") : String(localized: "Thread"))
     }
 
     /// Live todos from synced messages when available, otherwise from the
@@ -37,15 +65,15 @@ extension MobileChatView {
     /// are produced once a thread finishes a turn, so live threads may not have
     /// one yet.
     var threadSummary: MobileThreadSummary? {
-        state.threadSummary(sessionID: sessionID)
+        state.threadSummary(sessionID: runtimeChat?.latest?.id.uuidString ?? sessionID)
     }
 
     var resolvedSessionID: String {
-        state.resolveSessionID(sessionID)
+        runtimeChat?.conversationID?.uuidString ?? state.resolveSessionID(sessionID)
     }
 
     var isStreaming: Bool {
-        state.isSessionStreaming(sessionID)
+        source.isStreaming
     }
 
     var isThinking: Bool {
@@ -53,47 +81,43 @@ extension MobileChatView {
     }
 
     var isLoadingMore: Bool {
-        state.isLoadingMoreMessages(sessionID: sessionID)
+        source.isLoadingMore
     }
 
     var isThreadLoadingMessages: Bool {
-        state.isLoadingThreadMessages(sessionID: sessionID)
+        source.isLoading
     }
 
     var shouldShowThreadLoading: Bool {
-        !MobileDraftSessionID.isDraft(sessionID)
+        if onAgentSessionStarted != nil || runtimeAgent != nil { return false }
+        if let runtimeChat { return runtimeChat.isLoading && messages.isEmpty }
+        return !MobileDraftSessionID.isDraft(sessionID)
             && messages.isEmpty
             && isThreadLoadingOverlayVisible
     }
 
     var queuedMessages: [QueuedUserMessage] {
-        state.queuedMessages(sessionID: sessionID)
+        source.queue
     }
 
     /// `AskUserQuestion` calls awaiting an answer for this thread.
     var sessionQuestions: [PendingQuestionPayload] {
-        state.pendingQuestions(sessionID: sessionID)
+        usesRuntime ? [] : state.pendingQuestions(sessionID: sessionID)
     }
 
     /// Desktop prompts for this thread that open as a native alert.
     var sessionConfirmations: [PendingConfirmationPayload] {
-        state.pendingConfirmations(sessionID: sessionID).filter { $0.permission == nil }
+        usesRuntime ? [] : state.pendingConfirmations(sessionID: sessionID).filter { $0.permission == nil }
     }
 
     /// Tool permission requests for this thread, shown as cards in the message list.
     var sessionPermissions: [PendingConfirmationPayload] {
-        state.pendingConfirmations(sessionID: sessionID).filter { $0.permission != nil }
+        source.permissions
     }
 
-    /// Every plan card for this thread (pending + decided), derived from the
-    /// synced messages via the shared `PlanLogic`.
-    var sessionPlans: [PendingPlan] {
-        state.pendingPlans(sessionID: sessionID)
-    }
-
-    /// Plans still awaiting a decision — what the plan banner surfaces.
-    var pendingPlans: [PendingPlan] {
-        sessionPlans.filter { !$0.isDecided && !$0.isStreaming }
+    /// Actionable plans from this chat and its helpers.
+    var pendingPlans: [MobilePlanReview] {
+        usesRuntime ? [] : state.planReviews(sessionID: sessionID).filter { !$0.plan.isDecided && !$0.plan.isStreaming }
     }
 
     /// Files edited across this thread, from the latest change overview the
@@ -112,7 +136,7 @@ extension MobileChatView {
     }
 
     func refreshDiffBanner() async {
-        guard !MobileDraftSessionID.isDraft(resolvedSessionID) else { return }
+        guard !usesRuntime, !MobileDraftSessionID.isDraft(resolvedSessionID) else { return }
         await state.requestThreadChanges(sessionID: resolvedSessionID)
     }
 }

@@ -467,6 +467,49 @@ final class iPhoneNavigationUITests: XCTestCase {
         r.assertMessagesShown()
     }
 
+    @MainActor
+    func testReconnectBannerTracksConnectionWhileThreadLoads() throws {
+        continueAfterFailure = false
+        let fixtures = MockFixtures.standard()
+        let server = MockRelayServer(fixtures: fixtures)
+        let projectID = try XCTUnwrap(fixtures.projects.first?.id)
+        // A new ID guarantees there is no transcript in the on-device cache.
+        let threadID = UUID().uuidString
+        server.dynamicSessions = [SessionSummary(id: threadID, projectId: projectID, title: "Project update",
+                                                 updatedAt: .now, isPinned: false, isArchived: false)]
+        server.holdsThreadSnapshots = true
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex]
+        app.launch()
+        let robot = MobileAppRobot(app: app)
+        robot.tap(app.buttons["flowcy-remote-menu"].firstMatch, "Remote Workspace")
+        robot.tap(app.buttons["Mock Desktop"], "paired Mac")
+        robot.tap(robot.projectsTab, "Projects tab")
+        robot.tap(app.buttons["project-row-\(projectID)"], "Project Alpha")
+        robot.tap(app.buttons["thread-row-\(threadID)"].firstMatch, "Project update")
+        let loading = app.descendants(matching: .any)["Loading messages"].firstMatch
+        let banner = app.descendants(matching: .any)["reconnect-overlay"].firstMatch
+        robot.assertExists(loading, "pending thread history")
+        XCTAssertFalse(banner.waitForExistence(timeout: 2))
+
+        let recovered = expectation(description: "Thread snapshot requested on the new connection")
+        server.interruptConnection { recovered.fulfill() }
+        wait(for: [recovered], timeout: 10)
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(banner.waitForExistence(timeout: 2))
+        XCTAssertTrue(loading.exists)
+        attachScreenshot(app, name: "Connected while loading thread")
+
+        server.stop()
+        XCTAssertTrue(banner.waitForExistence(timeout: 6))
+        XCTAssertTrue(loading.exists)
+        XCTAssertTrue(app.buttons["close-remote-workspace"].exists)
+        attachScreenshot(app, name: "Disconnected while loading thread")
+    }
+
     /// Case 3: Projects tab → project → thread list → thread → messages → back →
     /// thread list is shown again.
     @MainActor

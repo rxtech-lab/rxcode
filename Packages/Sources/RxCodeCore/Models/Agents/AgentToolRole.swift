@@ -67,7 +67,7 @@ public enum AgentToolRoles {
         IDEToolRegistry.agentSendEmailTool.name,
     ]
 
-    private static let conversationTools = mainAgentTools.union(IDEToolRegistry.browserTools.map(\.name)).union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union([
+    private static let conversationTools = mainAgentTools.union(IDEToolRegistry.browserTools.map(\.name)).union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union(AgentTerminalTool.ideNames).union([
         IDEToolRegistry.agentMemoryTool.name, IDEToolRegistry.agentNotifyUserTool.name,
         IDEToolRegistry.callUserTool.name, IDEToolRegistry.sendAttachmentTool.name,
         "ide__ask_user", "ide__show_ui", "ide__set_todos", "ide__get_projects", "ide__get_stories",
@@ -92,7 +92,7 @@ public enum AgentToolRoles {
             }
             return nil
         case .teammate:
-            if contactTools.contains(name) {
+            if contactTools.contains(name) || AgentTerminalTool.ideNames.contains(name) {
                 return "Your reply goes to the agent that asked, which decides whether to contact the user."
             }
             return helperTools.contains(name) ? "\(name) is only available to helpers." : nil

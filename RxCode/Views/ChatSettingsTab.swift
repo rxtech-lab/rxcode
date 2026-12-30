@@ -44,7 +44,7 @@ struct ChatSettingsTab: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-
+        .onAppear { appState.refreshLocalModelCatalogs() }
     }
 
     // MARK: - Archive Section

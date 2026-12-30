@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -9,6 +10,7 @@ struct MobileSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let showsDoneButton: Bool
     @State private var showRemoteTasks = false
+    @State private var showingPairedRuntimes = false
     @State private var modelDraft = ""
     @State private var acpClientDraft = ""
 
@@ -43,6 +45,9 @@ struct MobileSettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showingPairedRuntimes) {
+                MobilePairedComputersView().mobileSheetPresentation()
+            }
             .refreshable {
                 await state.refreshSnapshot()
             }
@@ -91,6 +96,10 @@ struct MobileSettingsView: View {
     /// action targets the active Mac.
     private var desktopConfigurationSection: some View {
         Section {
+            Button("Paired Runtimes", systemImage: "desktopcomputer") {
+                MobileHaptics.buttonTap()
+                showingPairedRuntimes = true
+            }
             NavigationLink {
                 MobileSkillMarketView()
             } label: {

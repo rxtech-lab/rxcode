@@ -17,6 +17,16 @@ extension MobileAppState {
         )
     }
 
+    /// A thread snapshot can still be in flight after the connection recovers.
+    var isDesktopReachable: Bool {
+        guard isPaired else { return false }
+        switch activeConnectionRoute {
+        case .lan, .directInternet: return true
+        case .relay: return !desktopTaskUnavailable
+        case .connecting, .offline: return false
+        }
+    }
+
     /// Forget every direct-path state.
     func resetConnectionPaths() {
         if !activePathByDesktop.isEmpty { activePathByDesktop = [:] }

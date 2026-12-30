@@ -216,7 +216,7 @@ extension AppState {
             }
             return .object(["project_id": .string(id.uuidString), "sync_status": .string(operation == "cloudLink" ? "scheduled" : "inspect_native_state")])
         case "cloudChatModels", "cloudChat":
-            let models = try await flowcyCloudBackend.fetchModels()
+            let models = try await flowcyChatModels()
             if operation == "cloudChatModels" {
                 return .array(models.map { .object(["id": .string($0.id), "alias": .string($0.displayName)]) })
             }
@@ -242,13 +242,14 @@ extension AppState {
     func safeFlowcyFailure(_ error: Error) -> JSONValue {
         let code: Int?
         switch error {
-        case AutopilotService.ServiceError.notAuthenticated, DocsService.ServiceError.notAuthenticated,
+        case CloudAgentClientError.signInRequired, AutopilotService.ServiceError.notAuthenticated, DocsService.ServiceError.notAuthenticated,
              CIUpdateService.ServiceError.notAuthenticated, ReleaseService.ServiceError.notAuthenticated,
              SecretsService.ServiceError.notAuthenticated, AutopilotNotificationService.ServiceError.notAuthenticated:
             return flowcyFailure("not_authenticated", "Flowcy sign-in expired. Sign in again in Settings.")
         default: break
         }
         switch error {
+        case CloudAgentClientError.requestFailed(let status, _): code = status
         case AutopilotService.ServiceError.apiError(let status, _): code = status
         case DocsService.ServiceError.apiError(let status, _): code = status
         case CIUpdateService.ServiceError.apiError(let status, _): code = status

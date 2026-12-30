@@ -115,6 +115,8 @@ final class AppState: IDEToolHandling {
     // MARK: - Session Summaries (shared — lightweight metadata for all projects)
 
     var sessionsRemovingWorktree: Set<String> = []
+    /// The remote provider ID can differ from the local thread ID after a provider switch.
+    var remoteConversationIDs: [String: UUID] = [:]
 
     var allSessionSummaries: [ChatSession.Summary] = [] {
         didSet {
@@ -223,6 +225,7 @@ final class AppState: IDEToolHandling {
 
     var claudeModels: [AgentModel] = []
     var codexModels: [AgentModel] = []
+    @ObservationIgnored var cloudAgentClient: CloudAgentClient?
     var flowcyModels: [AgentModel]?
     var flowcyModelAccountID: String?
     var flowcyModelRequestID: UUID?
@@ -262,11 +265,6 @@ final class AppState: IDEToolHandling {
 
     /// Personal agents of this workspace (Agents tab). Loaded from disk on init.
     var agentProfiles: [AgentProfile] = []
-    /// Keep the badge and its latest delivered bubble together until the conversation is read.
-    struct UnreadAgentReplies {
-        let count: Int
-        let preview: String
-    }
     var unreadAgentReplies: [UUID: UnreadAgentReplies] = [:]
     /// Memory notes of every agent, newest first.
     var agentMemoryNotes: [AgentMemoryNote] = []
@@ -811,6 +809,7 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var memoryDatabaseRouterInstance: MemoryDatabaseRouter?
     var rxAuth: RxAuthService
     let flowcyCloudBackend: FlowcyCloudBackend
+    let remoteRuntimeBackend: SDKAgentBackend
     var autopilot: AutopilotService
     var secrets: SecretsService
     var ciUpdates: CIUpdateService
@@ -848,7 +847,7 @@ final class AppState: IDEToolHandling {
 
     /// Explicit model capabilities take precedence over provider-wide levels.
     var claudeEffortsByModel: [String: [String]] = [:]
-    @ObservationIgnored var claudeCatalogTask: Task<Void, Never>?
+    @ObservationIgnored let localModelDiscovery = LocalModelDiscovery()
     /// Presence indicates support. The value is the model's advertised default.
     var fastModeDefaults: [AgentProvider: [String: Bool]] = [:]
     var codexLevelsByModel: [String: [ReasoningLevel]] = [:]
@@ -860,7 +859,6 @@ final class AppState: IDEToolHandling {
     /// the chat composer, and `SDKBackendFactory`.
     let agentClientManager: AgentClientManager
     @ObservationIgnored var acpCatalogProfiles: [String: ACPClientProfile] = [:]
-    @ObservationIgnored var acpCatalogTasks: [String: Task<Void, Never>] = [:]
     /// Non-secret legacy configuration notices identifying omitted fields that
     /// need user re-entry (never storing or displaying secret values).
     var incompleteMigratedClients: [LegacyAgentConfigImporter.IncompleteClientNotice] = []
@@ -930,10 +928,6 @@ final class AppState: IDEToolHandling {
     /// Worktrees freshly created by a mobile "create branch" request, keyed by
     /// project. Consumed by the next mobile new-session request for the same
     /// project so the thread spawns into the new worktree.
-    struct MobilePendingWorktree {
-        let path: String
-        let branch: String
-    }
     var mobilePendingWorktrees: [UUID: MobilePendingWorktree] = [:]
 
     // MARK: - Task Board
@@ -1093,6 +1087,7 @@ final class AppState: IDEToolHandling {
         let rxAuth = RxAuthService(keychainService: active.rxAuthKeychainService)
         self.rxAuth = rxAuth
         self.flowcyCloudBackend = FlowcyCloudBackend(auth: rxAuth, permission: permission)
+        self.remoteRuntimeBackend = RemoteRuntimeBackend.make(permission: permission)
         self.autopilot = AutopilotService(rxAuth: rxAuth)
         self.secrets = SecretsService(rxAuth: rxAuth)
         self.ciUpdates = CIUpdateService(rxAuth: rxAuth)
@@ -1114,7 +1109,6 @@ final class AppState: IDEToolHandling {
 
     deinit {
         permissionRequestTask?.cancel()
-        for task in acpCatalogTasks.values { task.cancel() }
     }
 
     // MARK: - Relocated Stored Properties

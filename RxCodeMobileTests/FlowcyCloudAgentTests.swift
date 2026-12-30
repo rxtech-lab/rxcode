@@ -8,6 +8,26 @@ import XCTest
 
 @MainActor
 final class FlowcyCloudAgentTests: XCTestCase {
+    func testChatAndAgentEditorShareAccountModels() async throws {
+        let root = try makeStorageDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CloudUITestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let state = FlowcyAgentState(storageDirectory: root, cloudTransport: { account in
+            CloudAgentClient(baseURL: URL(string: "https://cloud-ui.test")!, session: session, accountID: account) { _ in "test" }
+        })
+        state.restore(accountID: "one")
+        await state.loadModels()
+        let editor = try await state.cloudModels()
+        XCTAssertNil(state.modelError)
+        XCTAssertFalse(editor.isEmpty)
+        XCTAssertEqual(state.models, editor)
+        state.restore(accountID: "two")
+        XCTAssertTrue(state.models.isEmpty)
+    }
+
     func testAttachmentOnlyMessageUploadsBeforePostingAndRetriesWithSameID() async throws {
         let transport = TestCloudAgentTransport()
         await transport.rejectNextPost()
@@ -311,7 +331,7 @@ private actor TestCloudAgentTransport: FlowcyCloudTransport {
     }
 
     func contacts() async throws -> CloudContactsPayload { throw URLError(.unsupportedURL) }
-    func models() async throws -> [CloudAgentModelOption] { [] }
+    func models(forceRefresh: Bool) async throws -> [CloudAgentModelOption] { [] }
     func createAgent(name: String, bio: String?, instructions: String, modelId: String?,
                      avatarPrompt: String?, generateAvatar: Bool?) async throws -> CloudAgentContact {
         throw URLError(.unsupportedURL)

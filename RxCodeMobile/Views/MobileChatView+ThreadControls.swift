@@ -7,6 +7,7 @@ import SwiftUI
 
 extension MobileChatView {
     var visibleAssistantReply: VisibleAssistantReply? {
+        guard !usesRuntime else { return nil }
         let peer = state.pairedDesktopPubkey
         let path = state.activePathByDesktop[peer] ?? .relay
         guard scenePhase == .active, isNearBottom, !shouldShowThreadLoading,
@@ -31,7 +32,9 @@ extension MobileChatView {
 
     @ViewBuilder
     var modelControls: some View {
-        if let summary = state.sessionSummary(sessionID: sessionID) {
+        if let runtimeChat {
+            MobileRuntimeModelButton(chat: runtimeChat).padding(.horizontal, 16).padding(.bottom, 6)
+        } else if !usesRuntime, let summary = state.sessionSummary(sessionID: sessionID) {
             let streamID = summary.isStreaming ? summary.computerUseStreamID : nil
             if !isAgentConversation || streamID != nil {
                 HStack(spacing: 8) {

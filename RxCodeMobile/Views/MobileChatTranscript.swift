@@ -1,4 +1,3 @@
-import QuickLook
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
@@ -61,6 +60,7 @@ struct MobileChatTranscriptSnapshot: Equatable {
     var agentConversation = false
     let sessionID: String
     var messages: [ChatMessage]
+    var isLoadingHistory = false
     var isLoadingPrevious: Bool
     var showsEndLoading: Bool
     /// Messages that have not reached the Mac, in the order they were sent.
@@ -90,10 +90,11 @@ struct MobileChatTranscriptSnapshot: Equatable {
         let start = CACurrentMediaTime()
         #endif
         var rows: [ChatTranscriptListItem] = [.accessory(.init(id: "mobile-top-padding", kind: .topPadding))]
-        if isLoadingPrevious {
+        let content = ChatTranscriptListItem.items(for: messages, agentConversation: agentConversation)
+        if isLoadingPrevious && (!agentConversation || !content.isEmpty) {
             rows.append(.accessory(.init(id: "mobile-loading-previous", kind: .loadingPrevious)))
         }
-        rows += ChatTranscriptListItem.items(for: messages, agentConversation: agentConversation)
+        rows += content
         rows += pendingMessages.map { pending in
             .accessory(.init(id: pending.isAttachment ? MobileChatTranscript.pendingAttachmentAccessoryID : "mobile-outgoing-text",
                              kind: pending.isAttachment ? .custom : .outgoingText, pendingUserMessageID: pending.id))
@@ -117,11 +118,10 @@ struct MobileChatTranscript: View, Equatable {
     let loadMorePrevious: () async throws -> Void
     /// Read by the pending row itself so upload progress doesn't rebuild the list.
     var pendingAttachment: MobileAgentAttachmentDraft?
-    var agentActions: AgentConversationActions?
     /// Sends a decision on a permission card; returns whether it was sent.
     var respondToPermission: (PendingConfirmationPayload, MobilePermissionDecision) async -> Bool = { _, _ in false }
     @State private var photoWarmer = MobileChatPhotoWarmer()
-    @State private var previewedFile: URL?
+    @State private var previewedFile = MobileAgentFilePreview()
 
     static let pendingAttachmentAccessoryID = "mobile-pending-attachment"
     static let permissionAccessoryPrefix = "mobile-permission-"
@@ -157,18 +157,27 @@ struct MobileChatTranscript: View, Equatable {
                                         usesBubbleStyle: true, remotePhoto: reference)
                     .id(message.id))
             } : nil,
-            loadLinkedImage: { messageID, path in
+            loadLinkedImage: state.runtimeSession == nil && state.pairedDesktopPubkey == snapshot.peer ? { messageID, path in
                 guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
                 let request = AgentRequestPayload.ChatImage(sessionID: snapshot.sessionID, messageID: messageID,
                                                            path: path, isLinkPreview: true)
                 let data = try await MobileChatImage.fetch(request, state: state)
                 guard state.pairedDesktopPubkey == snapshot.peer else { throw URLError(.networkConnectionLost) }
                 return data
-            }
+            } : nil
         ) { accessory in
             accessoryContent(accessory)
         }
-        .environment(\.agentConversationActions, agentActions)
+        .overlay {
+            // A history page can consist entirely of private tool activity.
+            // Keep the composer and any already visible bubbles available.
+            if snapshot.agentConversation, snapshot.isLoadingHistory || snapshot.isLoadingPrevious,
+               snapshot.permissions.isEmpty, !items.contains(where: { !$0.isMessageListAccessory }) {
+                ProgressView("Loading chat…")
+                    .accessibilityIdentifier("agent-history-loading")
+                    .allowsHitTesting(false)
+            }
+        }
         // Photos without a recorded size take their card shape from the copy
         // saved on this phone, such as one the user uploaded.
         .environment(\.agentImagePixelSize, { message, attachment in
@@ -176,9 +185,10 @@ struct MobileChatTranscript: View, Equatable {
         })
         .environment(\.openAgentAttachment, { attachment in
             MobileHaptics.buttonTap()
-            previewedFile = try await Self.downloadSentFile(attachment)
+            let url = try await Self.downloadSentFile(attachment)
+            previewedFile = try await .open(url, filename: attachment.name)
         })
-        .quickLookPreview($previewedFile)
+        .mobileAgentFilePreview($previewedFile)
         .onChange(of: items.flatMap(\.imageSourceMessages).map { "\($0.id):\($0.attachmentPaths.count)" }, initial: true) {
             var seen = Set<UUID>()
             let messages = items.flatMap(\.imageSourceMessages).filter { seen.insert($0.id).inserted }

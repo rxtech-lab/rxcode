@@ -1,10 +1,13 @@
 import os.log
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
 private enum MobileRootTab: Hashable {
     case briefing
+    case tasks
     case projects
     case settings
     case search
@@ -21,7 +24,6 @@ private enum MobileProjectDestination: Hashable {
 struct RemoteWorkspaceView: View {
     static let logger = Logger(subsystem: "com.idealapp.RxCode", category: "RootView")
 
-    @Environment(\.closeRemoteWorkspace) var closeRemoteWorkspace
     @Environment(MobileCloudState.self) var cloud
     @State private var showOfflineTasksSheet = false
     @State private var showOfflineTasksFullScreen = false
@@ -31,6 +33,7 @@ struct RemoteWorkspaceView: View {
     @EnvironmentObject var state: MobileAppState
     @State private var selectedProject: UUID?
     @State private var selectedSession: String?
+    @State private var creatingThreadFor: Project?
     @State private var selectedBriefingGroup: BriefingGroupKey?
     @State private var briefingDetailPath = NavigationPath()
     @State private var showingBriefing = false
@@ -60,6 +63,21 @@ struct RemoteWorkspaceView: View {
     @Environment(\.scenePhase) var scenePhase
 
     var body: some View {
+        if state.runtimeSession != nil {
+            mainContent
+                .mobileDismissesKeyboardOnScroll()
+                .onChange(of: state.pendingDeepLink) { _, _ in consumePendingDeepLink() }
+                .sheet(item: $creatingThreadFor) { project in
+                    NewThreadSheet(projectID: project.id) { id in
+                        navigate(toSession: id, projectID: project.id)
+                    }
+                }
+        } else {
+            desktopWorkspace
+        }
+    }
+
+    private var desktopWorkspace: some View {
         Group {
             // Signing in is required before pairing. UI-test launches drive
             // pairing against a mock relay without an account.
@@ -186,12 +204,12 @@ struct RemoteWorkspaceView: View {
     private var phoneTabs: some View {
         TabView(selection: $selectedTab) {
             Tab("Briefing", systemImage: "doc.text", value: MobileRootTab.briefing) {
-                NavigationStack(path: $briefingDetailPath) {
-                    MobileBriefingView(
-                        onCloseChat: { closeBriefingChat() },
-                        onOpenSession: { briefingDetailPath.append($0) }
-                    )
-                    .toolbar { RemoteWorkspaceCloseToolbar() }
+                briefingStack
+            }
+
+            if state.runtimeSession != nil {
+                Tab("Tasks", systemImage: "checklist", value: MobileRootTab.tasks) {
+                    tasksStack
                 }
             }
 
@@ -204,18 +222,47 @@ struct RemoteWorkspaceView: View {
             }
 
             Tab("Settings", systemImage: "gear", value: MobileRootTab.settings) {
-                MobileSettingsView(showsDoneButton: false)
+                if let session = state.runtimeSession {
+                    RemoteRuntimeSettings(session.machine)
+                } else {
+                    MobileSettingsView(showsDoneButton: false)
+                }
             }
 
-            if #available(iOS 27.0, *) {
-                Tab("Search", systemImage: "magnifyingglass", value: MobileRootTab.search, role: .prominent) {
-                    searchContent
-                }
-            } else {
-                Tab(value: MobileRootTab.search, role: .search) {
-                    searchContent
+            if state.runtimeSession == nil {
+                if #available(iOS 27.0, *) {
+                    Tab("Search", systemImage: "magnifyingglass", value: MobileRootTab.search, role: .prominent) {
+                        searchContent
+                    }
+                } else {
+                    Tab(value: MobileRootTab.search, role: .search) {
+                        searchContent
+                    }
                 }
             }
+        }
+    }
+
+    private var briefingStack: some View {
+        NavigationStack(path: $briefingDetailPath) {
+            Group {
+                if let runtime = state.runtimeSession {
+                    MobileRuntimeBriefingView(session: runtime, onNewThread: { id in
+                        creatingThreadFor = state.projects.first { $0.id == id }
+                    }, onOpenRun: { id in
+                        briefingDetailPath.append(MobileProjectDestination.chat(id.uuidString))
+                    })
+                    .navigationDestination(for: MobileProjectDestination.self) { destination in
+                        if case .chat(let id) = destination { chatDestination(id) }
+                    }
+                } else {
+                    MobileBriefingView(
+                        onCloseChat: { closeBriefingChat() },
+                        onOpenSession: { briefingDetailPath.append($0) }
+                    )
+                }
+            }
+            .toolbar { RemoteWorkspaceCloseToolbar() }
         }
     }
 
@@ -365,6 +412,8 @@ struct RemoteWorkspaceView: View {
         Group {
             if showingTasks {
                 tasksSplitView
+            } else if showingBriefing, state.runtimeSession != nil {
+                NavigationSplitView { projectSidebar } detail: { briefingStack }
             } else if showingBriefing {
                 briefingSplitView
             } else {
@@ -373,9 +422,13 @@ struct RemoteWorkspaceView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .sheet(isPresented: $showSettings) {
-            MobileSettingsView()
-                .environmentObject(state)
-                .mobileSheetPresentation()
+            if let runtime = state.runtimeSession {
+                RemoteRuntimeSettings(runtime.machine).mobileSheetPresentation([.large])
+            } else {
+                MobileSettingsView()
+                    .environmentObject(state)
+                    .mobileSheetPresentation()
+            }
         }
     }
 
@@ -472,13 +525,15 @@ struct RemoteWorkspaceView: View {
             } else {
                 Text("Select a project")
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } detail: {
             if !showingBriefing, let sessionID = selectedSession {
-                chatDestination(sessionID)
+                NavigationStack { chatDestination(sessionID) }
             } else {
                 Text("Select a thread")
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .toolbar { RemoteWorkspaceCloseToolbar() }
             }
         }
@@ -508,7 +563,18 @@ struct RemoteWorkspaceView: View {
     }
 
     private func chatDestination(_ sessionID: String, onClose: (() -> Void)? = nil) -> some View {
-        MobileChatView(sessionID: sessionID, onClose: onClose ?? { closeChat() })
+        Group {
+            if let runtime = state.runtimeSession {
+                if let id = UUID(uuidString: sessionID) {
+                    MobileRuntimeChatDestination(session: runtime, runID: id)
+                } else {
+                    ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                MobileChatView(sessionID: sessionID, onClose: onClose ?? { closeChat() })
+            }
+        }
             .id(sessionID)
             // The detail column of an open Duo keeps the tabs reachable.
             .toolbar(usesDuoColumns ? .automatic : .hidden, for: .tabBar)
@@ -565,6 +631,13 @@ struct RemoteWorkspaceView: View {
     func consumePendingDeepLink() {
         guard let link = state.pendingDeepLink else { return }
         state.pendingDeepLink = nil
+        if let session = state.runtimeSession {
+            guard let id = UUID(uuidString: link.sessionID), let conversation = session.projectConversation(for: id),
+                  let project = conversation.latest.submission.workspace,
+                  link.projectID == nil || link.projectID == project else { return }
+            navigate(toSession: conversation.id.uuidString, projectID: project)
+            return
+        }
         navigate(toSession: state.resolveSessionID(link.sessionID), projectID: link.projectID)
     }
 
@@ -599,55 +672,6 @@ struct RemoteWorkspaceView: View {
             guard let resolvedProjectID else { return }
             selectedProject = resolvedProjectID
             selectedSession = sessionID
-        }
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var closeRemoteWorkspace: (@MainActor () -> Void)?
-    @Entry var viewMacScreen: (@MainActor () -> Void)?
-}
-
-struct RemoteWorkspaceCloseToolbar: ToolbarContent {
-    /// Pushed screens keep the button on open Duo and iPad, where the workspace
-    /// has room for it. Compact iPhones close from the root of each tab.
-    var regularWidthOnly = false
-    @Environment(\.closeRemoteWorkspace) private var closeRemoteWorkspace
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @EnvironmentObject private var state: MobileAppState
-    @Environment(\.viewMacScreen) private var viewMacScreen
-
-    var body: some ToolbarContent {
-        if let closeRemoteWorkspace, !regularWidthOnly || sizeClass != .compact {
-            ToolbarItem(placement: .topBarTrailing) {
-                if state.isPaired, let viewMacScreen {
-                    Menu {
-                        Section(state.activePairedDesktop?.displayName ?? "Mac") {
-                            Button("View Mac Screen", systemImage: "rectangle.on.rectangle") {
-                                MobileHaptics.buttonTap()
-                                viewMacScreen()
-                            }
-                            .accessibilityIdentifier("workspace-view-mac-screen")
-                            Button("Close Workspace", systemImage: "xmark") {
-                                MobileHaptics.buttonTap()
-                                closeRemoteWorkspace()
-                            }
-                            .accessibilityIdentifier("close-remote-workspace")
-                        }
-                    } label: {
-                        Label("Mac Actions", systemImage: "desktopcomputer")
-                    }
-                    .stableMenu(for: state.pairedDesktopPubkey, state.activePairedDesktop?.displayName)
-                    .accessibilityIdentifier("workspace-mac-actions")
-                } else {
-                    Button("Close", systemImage: "xmark") {
-                        MobileHaptics.buttonTap()
-                        closeRemoteWorkspace()
-                    }
-                    .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("close-remote-workspace")
-                }
-            }
         }
     }
 }

@@ -19,6 +19,7 @@ extension InputBarView {
             onPasteCommandV: handlePaste,
             onTextViewReady: { [inputEditor, serverNames] in inputEditor.attach(to: $0, serverNames: serverNames) },
             onAdd: { attachment, source in
+                guard !chatBridge.acceptsOnlyText else { return nil }
                 if source == .paste {
                     let enabled = attachment.type == .image ? chatBridge.autoPreviewSettings.image : chatBridge.autoPreviewSettings.filePath
                     if !enabled {
@@ -65,7 +66,7 @@ extension InputBarView {
         // the longTextThreshold, so false positives are not a concern.
         let isHistoryRecall = recalledHistoryText == newValue
         recalledHistoryText = nil
-        if !isHistoryRecall, newValue.count - oldValue.count > 1,
+        if !chatBridge.acceptsOnlyText, !isHistoryRecall, newValue.count - oldValue.count > 1,
            let inserted = insertedSubstring(oldValue: oldValue, newValue: newValue) {
             if let attachment = attachmentFromPastedText(inserted) {
                 windowState.addAttachment(attachment)
@@ -82,7 +83,7 @@ extension InputBarView {
 
         let trimmed = newValue.trimmingCharacters(in: .whitespaces)
         let hasSpaceAfterSlash = newValue.contains(" ")
-        let shouldShowSlash = trimmed.hasPrefix("/") && !hasSpaceAfterSlash
+        let shouldShowSlash = !chatBridge.acceptsOnlyText && trimmed.hasPrefix("/") && !hasSpaceAfterSlash
         if shouldShowSlash != showSlashPopup {
             withAnimation(.easeOut(duration: 0.15)) { showSlashPopup = shouldShowSlash }
         }
@@ -147,6 +148,7 @@ extension InputBarView {
 
         guard let text = pb.string(forType: .string), !text.isEmpty else { return true }
 
+        if chatBridge.acceptsOnlyText { return false }
         if let attachment = attachmentFromPastedText(text) {
             addComposerAttachment(attachment)
             return true

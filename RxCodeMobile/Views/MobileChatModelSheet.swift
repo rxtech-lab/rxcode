@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
@@ -13,7 +14,11 @@ private extension MobileChatModel {
     }
 
     func title(in settings: MobileSettingsSnapshot?) -> String {
-        section(in: settings)?.models.first { $0.id == model }?.displayName ?? model
+        if let label = section(in: settings)?.models.first(where: { $0.id == model })?.displayName { return label }
+        if provider == .remote, let selection = RemoteAgentSelection(model) {
+            return selection.model ?? String(localized: "\(selection.client.name) Default")
+        }
+        return model
     }
 }
 
@@ -130,13 +135,14 @@ private struct MobileChatModelSheet: View {
                 }
             }
             .sheet(item: $picker) { snapshot in
-                MobileModelPicker(snapshot: snapshot) { model in
+                MobileModelPicker(snapshot: snapshot, sections: settings?.pickerSections ?? []) { model in
                     var next = MobileChatModel(provider: model.provider, model: model.id)
                     guard next.key != selection?.key else { return }
                     next.effort = levels(for: next).first { $0.id == selection?.effort }?.id
                     selection = next
                 }
                 .mobileSheetPresentation([.large])
+                .task { await state.requestSnapshot(reason: "chat_model_picker") }
             }
             .task(id: selection?.key) { await discoverLevels() }
             .alert("Could Not Update Model", isPresented: Binding(
@@ -148,8 +154,7 @@ private struct MobileChatModelSheet: View {
     private func modelButton(_ choice: MobileChatModel) -> some View {
         Button {
             MobileHaptics.buttonTap()
-            picker = MobileModelPickerSnapshot(sections: settings?.pickerSections ?? [],
-                                               selectedProvider: choice.provider, selectedModelID: choice.model)
+            picker = MobileModelPickerSnapshot(selectedProvider: choice.provider, selectedModelID: choice.model)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "cpu").font(.title2)

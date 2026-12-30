@@ -15,12 +15,21 @@ public struct AgentAppsView: View {
     let selected: UUID?
     let code: (UUID) -> AgentAppCode?
     let perform: (AgentAppCommand) async throws -> Void
+    let runtime: RemoteAgentContact?
+    let add: ((RuntimeAgentApp) async throws -> Void)?
+    @State private var published: [RuntimeAgentApp] = []
+    @State private var preview: RuntimeAgentApp?
+    @State private var loading = false
+    @State private var loadError: String?
     @State private var opened: AgentApp?
 
     public init(apps: [AgentApp], online: Bool = true, selected: UUID? = nil,
+                runtime: RemoteAgentContact? = nil, add: ((RuntimeAgentApp) async throws -> Void)? = nil,
                 review: ((AgentAppCommand) async throws -> AgentAppCode)? = nil,
                 code: @escaping (UUID) -> AgentAppCode? = { _ in nil },
                 perform: @escaping (AgentAppCommand) async throws -> Void) {
+        self.runtime = runtime
+        self.add = add
         self.review = review
         self.apps = apps
         self.online = online
@@ -33,31 +42,82 @@ public struct AgentAppsView: View {
         Group {
             if let selected {
                 detail(selected) { if let closeCard { closeCard() } else { dismiss() } }
-            } else if apps.isEmpty {
-                ContentUnavailableView("No Apps", systemImage: "square.grid.2x2",
-                    description: Text(online ? "Ask this agent to build a live app, such as a Mac battery monitor." : "Connect to your Mac to load apps."))
-            } else {
-                List(apps) { app in
-                    Button { opened = app } label: {
-                        HStack {
-                            Image(systemName: "square.grid.2x2.fill").foregroundStyle(Color.accentColor)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(app.title).font(.headline)
-                                Text("\(app.host) · \(app.interval.map { "\($0)s" } ?? "Manual")")
-                                if let date = app.updated { Text(date, style: .relative) }
-                            }
-                            Spacer()
-                            Text(online ? app.status.rawValue.capitalized : "Offline").foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+            } else if apps.isEmpty && published.isEmpty {
+                if let runtime {
+                    ContentUnavailableView {
+                        Label("No Apps", systemImage: "square.grid.2x2")
+                    } description: {
+                        Text(loadError ?? String(localized: "Ask \(runtime.name) to create an app.", bundle: .module))
+                    } actions: {
+                        Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+                    }
+                } else {
+                    ContentUnavailableView("No Apps", systemImage: "square.grid.2x2",
+                        description: Text(online ? "Ask this agent to build a live app, such as a Mac battery monitor." : "Connect to your Mac to load apps."))
                 }
+            } else {
+                List {
+                    if let loadError { Text(loadError).foregroundStyle(.secondary) }
+                    if let runtime {
+                        let available = published.filter { item in !apps.contains { $0.id == item.id } }
+                        if !available.isEmpty {
+                            Section(runtime.machineName) {
+                                ForEach(available) { item in
+                                    Button { preview = item } label: {
+                                        Label(item.title, systemImage: "square.grid.2x2")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ForEach(apps) { app in
+                        Button { opened = app } label: {
+                            HStack {
+                                Image(systemName: "square.grid.2x2.fill").foregroundStyle(Color.accentColor)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(app.title).font(.headline)
+                                    Text("\(app.host) · \(app.interval.map { "\($0)s" } ?? "Manual")")
+                                    if let date = app.updated { Text(date, style: .relative) }
+                                }
+                                Spacer()
+                                Text(online ? app.status.rawValue.capitalized : "Offline").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .sheet(item: $preview) { item in RuntimeAppPreview(app: item, add: online ? add : nil) }
+                .sensoryFeedback(.selection, trigger: preview?.id)
                 .sheet(item: $opened) { item in detail(item.id) { opened = nil } }
                 .sensoryFeedback(.selection, trigger: opened?.id)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Apps")
+        .task(id: runtime?.id) { await load() }
+        .toolbar {
+            if runtime != nil && (!apps.isEmpty || !published.isEmpty) {
+                ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } } }
+            }
+        }
+        .overlay { if loading { ProgressView().padding().glassEffect() } }
+    }
+
+    private func load() async {
+        guard let runtime, selected == nil, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let entries = try await runtime.publishedApps()
+            try Task.checkCancellation()
+            published = entries
+            loadError = nil
+        } catch {
+            if !Task.isCancelled {
+                published = []
+                loadError = error.localizedDescription
+            }
+        }
     }
 
     private func detail(_ id: UUID, close: @escaping () -> Void) -> some View {

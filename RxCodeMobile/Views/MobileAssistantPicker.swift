@@ -1,65 +1,17 @@
-import RxAgentManagement
-import RxCodeCore
-import RxCodeSync
 import SwiftUI
 
-/// Keep the toolbar stable when unrelated messages stream into the conversation.
-struct MobileAssistantPicker: View, Equatable {
-    let item: Item
-    let onOpen: () -> Void
+/// Every personal chat uses the same leading controls, whether selected in
+/// place or pushed onto a navigation stack.
+struct MobileAgentToolbar<Title: View>: ToolbarContent {
+    let onBack: () -> Void
+    @ViewBuilder let title: () -> Title
 
-    struct Item: Identifiable, Equatable {
-        let id: UUID
-        let name: String
-        let symbol: String
-        let colorHex: String
-        let lookID: String?
-        let activity: AgentActivitySnapshot
-        let spritePNG: Data?
-        let avatarPNG: Data?
-        let desktopKey: String
-        let model: MobilePetModel?
-        let reaction: String?
-        let customPoses: [String]?
-
-        init(agent: AgentHubAgent, state: MobileAppState) {
-            id = agent.id
-            name = agent.profile.displayName
-            symbol = agent.profile.symbol
-            colorHex = agent.profile.colorHex
-            lookID = agent.profile.petLookId
-            activity = agent.profile.petLookId == nil ? .init() : state.petActivity(for: agent)
-            spritePNG = agent.petSpritePNG
-            avatarPNG = agent.avatarPNG
-            desktopKey = state.pairedDesktopPubkey
-            model = state.petModel(for: agent)
-            reaction = state.petReaction(for: agent)
-            customPoses = agent.petCustomPoses
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            MobileAgentBackButton(onBack: onBack)
         }
-
-        func avatar(size: CGFloat) -> some View {
-            MobileAgentAvatar(
-                symbol: symbol,
-                colorHex: colorHex,
-                picture: MobileAgentPictures.image(avatarPNG, agentID: id, host: desktopKey),
-                lookID: lookID,
-                sprite: MobileAgentPictures.image(spritePNG, agentID: id, host: desktopKey),
-                activity: activity,
-                size: size, key: .init(provider: "paired", account: desktopKey, id: id.uuidString),
-                model: model, reaction: reaction, customPoses: customPoses
-            )
-            .clipShape(Circle())
-        }
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.item == rhs.item
-    }
-
-    var body: some View {
-        MobileAgentTitleButton(name: item.name, onOpen: onOpen) {
-            item.avatar(size: 40)
-        }
+        ToolbarItem(placement: .topBarLeading) { title() }
+            .sharedBackgroundVisibility(.hidden)
     }
 }
 

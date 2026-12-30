@@ -270,6 +270,7 @@ struct HistoryListView: View {
                 projectName: subtitle,
                 updatedAt: session.updatedAt,
                 isPinned: session.isPinned,
+                isRemote: appState.usesRemoteRuntime(session.summary),
                 isBackgroundStreaming: session.isBackgroundStreaming
             )
             if appState.isThreadInterrupted(session.summary) {

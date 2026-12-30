@@ -7,6 +7,7 @@ struct MobileTaskViewPicker: View {
     let currentView: TaskSavedView
     let defaultViewID: UUID
     let canReorderColumns: Bool
+    var canModify = true
     let onSelect: (UUID) -> Void
     let onShowHidden: () -> Void
     let onHide: () -> Void
@@ -27,11 +28,12 @@ struct MobileTaskViewPicker: View {
             }
             Divider()
             Button("Hide View", systemImage: "eye.slash") { onHide() }
-                .disabled(views.isEmpty)
+                .disabled(!canModify || views.isEmpty)
             Button("Hidden Views", systemImage: "eye") {
                 MobileHaptics.buttonTap()
                 onShowHidden()
             }
+            .disabled(!canModify)
             Divider()
             Button("Reorder Columns", systemImage: "arrow.left.arrow.right") {
                 MobileHaptics.buttonTap()
@@ -43,24 +45,25 @@ struct MobileTaskViewPicker: View {
             } label: {
                 Label("New View", systemImage: "plus")
             }
+            .disabled(!canModify)
             Button {
                 onEdit()
             } label: {
                 Label("Edit View", systemImage: "pencil")
-            }.disabled(currentView.hasFilterScript || views.isEmpty)
+            }.disabled(!canModify || currentView.hasFilterScript || views.isEmpty)
             Button {
                 onSetDefault()
             } label: {
                 Label("Set as Default View", systemImage: "star")
             }
-            .disabled(views.isEmpty || currentView.hasFilterScript || currentView.id == defaultViewID)
+            .disabled(!canModify || views.isEmpty || currentView.hasFilterScript || currentView.id == defaultViewID)
         } label: {
             Label(views.isEmpty ? String(localized: "Views") : currentView.name, systemImage: currentView.layout.systemImage)
         }
-        .stableMenu(for: views, currentView, defaultViewID, canReorderColumns)
+        .stableMenu(for: views, currentView, defaultViewID, canReorderColumns, canModify)
         .contextMenu {
-            Button("Hide View", systemImage: "eye.slash", action: onHide).disabled(views.isEmpty)
-            Button("Hidden Views", systemImage: "eye") { MobileHaptics.buttonTap(); onShowHidden() }
+            Button("Hide View", systemImage: "eye.slash", action: onHide).disabled(!canModify || views.isEmpty)
+            Button("Hidden Views", systemImage: "eye") { MobileHaptics.buttonTap(); onShowHidden() }.disabled(!canModify)
         }
     }
 }

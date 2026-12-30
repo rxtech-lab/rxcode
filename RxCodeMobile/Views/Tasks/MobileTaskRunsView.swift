@@ -48,7 +48,9 @@ struct MobileTaskRunsView: View {
             ContentUnavailableView(
                 "No Runs Yet",
                 systemImage: "bubble.left.and.exclamationmark.bubble.right",
-                description: Text(state.usesCloudTasks
+                description: Text(state.runtimeSession != nil
+                    ? "Task prompts and responses appear here after a run."
+                    : state.usesCloudTasks
                     ? "Pair with the Mac that runs this task, then let it sync encrypted history to the cloud."
                     : task.agent.isAssigned
                     ? "Run the task with its agent to see what it was asked and what it answered."
@@ -163,28 +165,40 @@ struct MobileTaskRunsView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        let canFollowUp = hasThread && (sessionID != nil || state.cloudTaskActivity(for: task)?.sessionID != nil) && !board.isStatusLocked(task) && !isAgentRunning
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button(action: onFollowUp) {
-                    Label("Follow Up", systemImage: "arrowshape.turn.up.right")
-                }
-                .disabled(!canFollowUp)
-                .accessibilityIdentifier("task-runs-follow-up")
-                if let sessionID {
-                    Button {
+        if state.runtimeSession != nil {
+            if let sessionID {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Open Chat", systemImage: "bubble.left.and.text.bubble.right") {
+                        MobileHaptics.buttonTap()
                         onOpenChat(sessionID)
-                    } label: {
-                        Label("Open Chat", systemImage: "bubble.left.and.text.bubble.right")
                     }
                     .accessibilityIdentifier("task-runs-open-chat")
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
             }
-            .stableMenu(for: task.id, sessionID, canFollowUp)
-            .accessibilityLabel("Run actions")
-            .accessibilityIdentifier("task-runs-actions")
+        } else {
+            let canFollowUp = hasThread && (sessionID != nil || state.cloudTaskActivity(for: task)?.sessionID != nil) && !board.isStatusLocked(task) && !isAgentRunning
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button(action: onFollowUp) {
+                        Label("Follow Up", systemImage: "arrowshape.turn.up.right")
+                    }
+                    .disabled(!canFollowUp)
+                    .accessibilityIdentifier("task-runs-follow-up")
+                    if let sessionID {
+                        Button {
+                            onOpenChat(sessionID)
+                        } label: {
+                            Label("Open Chat", systemImage: "bubble.left.and.text.bubble.right")
+                        }
+                        .accessibilityIdentifier("task-runs-open-chat")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .stableMenu(for: task.id, sessionID, canFollowUp)
+                .accessibilityLabel("Run actions")
+                .accessibilityIdentifier("task-runs-actions")
+            }
         }
     }
 

@@ -123,7 +123,10 @@ struct ScheduledTaskFormSheet: View {
             }
             .environment(appState)
         }
-        .onAppear { suggestionAgent = appState.generalAIModel() }
+        .onAppear {
+            appState.refreshLocalModelCatalogs()
+            suggestionAgent = appState.generalAIModel()
+        }
         .interactiveDismissDisabled(isProposal)
         // Settles the proposal however the sheet closes; a no-op after Add.
         .onDisappear { onConfirm?(nil) }

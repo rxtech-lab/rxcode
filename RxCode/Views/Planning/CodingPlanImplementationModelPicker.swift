@@ -10,6 +10,7 @@ struct CodingPlanImplementationModelPicker: View {
         LabeledContent("Model") {
             ModelPopUp(model: $model, sections: appState.codingModelSections)
                 .fixedSize()
+                .onAppear { appState.refreshLocalModelCatalogs() }
         }
     }
 }

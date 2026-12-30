@@ -1,12 +1,12 @@
 import Combine
 import OSLog
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
-/// Read-write chat view. User messages are forwarded to the desktop and the
-/// desktop agent's stream is mirrored back as `session_update` payloads.
+/// Shared project and agent layout. The selected source owns all chat transport.
 struct MobileChatView: View {
     static let logger = Logger(
         subsystem: "com.idealapp.RxCodeMobile",
@@ -15,7 +15,7 @@ struct MobileChatView: View {
 
     @EnvironmentObject var state: MobileAppState
     @Environment(\.isAgentConversation) var isAgentConversation
-    @Environment(\.mobileAgentTabActivity) private var agentTabActivity
+    @Environment(\.mobileAgentTabActivity) var agentTabActivity
     @Environment(\.scenePhase) var scenePhase
     let sessionID: String
     /// Invoked after the thread is archived or deleted so the parent can pop
@@ -24,7 +24,13 @@ struct MobileChatView: View {
     /// Off when a host owns the navigation bar, such as an agent's ongoing
     /// conversation in the Agent tab, where the title is the agent picker.
     var showsThreadToolbar = true
+    var agentIdentity: MobileAgentIdentity?
+    /// Before the first Mac reply there is no thread to subscribe to.
+    var onAgentSessionStarted: ((String) -> Void)?
     var attachmentAgent: AgentHubAgent?
+    var runtimeChat: MobileRuntimeChatSource?
+    var runtimeAgent: MobileRuntimeAgentSource?
+    var usesRuntime: Bool { runtimeChat != nil || runtimeAgent != nil }
     /// Shared by the composer and the transcript, which shows an attachment
     /// as a pending bubble until the Mac's copy of the message arrives.
     @State private var attachmentDraft = MobileAgentAttachmentDraft()
@@ -43,10 +49,11 @@ struct MobileChatView: View {
     struct WatchedTurn: Identifiable { let id: UUID }
     @State var watchedTurn: WatchedTurn?
     @State var showingChanges = false
+    @State var pendingAssignmentStop: UUID?
     /// The question request whose sheet is currently presented, if any.
     @State var presentedQuestion: PendingQuestionPayload?
     /// The plan whose review sheet is currently presented, if any.
-    @State var presentedPlan: PendingPlan?
+    @State var presentedPlan: MobilePlanReview?
     /// The pending desktop confirmation shown in the native alert.
     @State var presentedConfirmation: PendingConfirmationPayload?
     @State var confirmationError: String?
@@ -118,7 +125,7 @@ struct MobileChatView: View {
     @State var lastAutoBottomScrollDate = Date.distantPast
     @State var packageShouldScrollToBottom = false
     @State var packageScrollRequestTask: Task<Void, Never>?
-    @State private var viewportScrollTask: Task<Void, Never>?
+    @State var viewportScrollTask: Task<Void, Never>?
     @State var packageScrollAnimated = false
     @State var minimumThreadLoadElapsed = false
     @State var isThreadLoadingOverlayVisible = true
@@ -150,268 +157,41 @@ struct MobileChatView: View {
     private static let pinToTopAnimationSeconds: Double = 0.32
 
     var body: some View {
-        if state.sessionSummary(sessionID: sessionID)?.threadLabel == ChatSession.codingPlanLabel {
+        if let onAgentSessionStarted {
+            activeThreadLayout
+                .onChange(of: attachmentDraft.pending?.deliveredSessionID) { _, session in
+                    if let session { onAgentSessionStarted(session) }
+                }
+        } else if let runtime = state.runtimeSession, !usesRuntime {
+            if let id = UUID(uuidString: sessionID) {
+                MobileRuntimeChatDestination(session: runtime, runID: id)
+            } else {
+                ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if !usesRuntime, state.sessionSummary(sessionID: sessionID)?.threadLabel == ChatSession.codingPlanLabel {
             MobileDebateView(sessionID: resolvedSessionID)
                 .id("\(state.pairedDesktopPubkey)/\(resolvedSessionID)")
         } else {
             regularChat
+                .modifier(MobileSentMessageDeletion(source: source, sessionID: resolvedSessionID))
                 .fullScreenCover(item: $watchedTurn, onDismiss: { state.agentScreen.stop(state: state) }) { turn in
                     MobileAgentScreenView(computerUseStreamID: turn.id).environmentObject(state)
                 }
         }
     }
 
-    private var activeAgentRelayTarget: MobileAgentRelayTarget? {
-        MobileAgentRelayTarget(
-            session: resolvedSessionID, peer: state.pairedDesktopPubkey, account: agentTabActivity?.account,
-            producerAccountTag: state.agentHub.agentRelayAccountTag, relayURL: state.relayURL,
-            isVisibleAgentChat: isAgentConversation && attachmentAgent != nil && agentTabActivity?.isVisible == true,
-            supportsRelay: state.isPaired && state.agentHub.supportsAgentRelay == true && state.client.supportsAgentMessageRelay
-        )
-    }
-
-    private var legacySubscriptionSession: String? {
-        guard !MobileDraftSessionID.isDraft(resolvedSessionID), activeAgentRelayTarget == nil else { return nil }
-        if isAgentConversation, attachmentAgent != nil, agentTabActivity?.isVisible == false { return nil }
-        return resolvedSessionID
-    }
-
-    private var regularChat: some View {
-        activeThreadLayout
-            .task(id: visibleAssistantReply) {
-                guard let reply = visibleAssistantReply else { return }
-                // Coalesce text deltas before reporting the version on screen.
-                try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
-                await state.reportAssistantRepliesRead(reply.receipts, to: reply.peer)
-            }
-            .onDisappear {
-                packageScrollRequestTask?.cancel()
-                packageScrollRequestTask = nil
-                viewportScrollTask?.cancel()
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle(showsThreadToolbar ? title : "")
-            .toolbar {
-                if showsThreadToolbar { threadActionsToolbar }
-            }
-            .task(id: sessionID) {
-                AnalyticsService.shared.log(.threadOpened, parameters: [
-                    "session_id": sessionID,
-                ])
-                await runThreadLoadingGate()
-            }
-            .task(id: legacySubscriptionSession) {
-                guard let session = legacySubscriptionSession else { return }
-                await state.subscribe(to: session, automaticallyLoadHistory: isAgentConversation)
-                if !isAgentConversation { await refreshDiffBanner() }
-            }
-            .task(id: activeAgentRelayTarget) {
-                guard let target = activeAgentRelayTarget else { return }
-                await state.followAgentRelay(target)
-            }
-            .onChange(of: isThreadLoadingMessages) { _, isLoading in
-                handleThreadLoadingChange(isLoading)
-            }
-            .onChange(of: isStreaming) { _, streaming in
-                // A finished turn may have edited files — refresh the diff
-                // banner so it reflects the latest thread changes.
-                guard !isAgentConversation, !streaming else { return }
-                Task { await refreshDiffBanner() }
-            }
-            .sheet(isPresented: $showingQueueSheet) {
-                QueuedMessagesSheet(
-                    messages: queuedMessages,
-                    sendMode: state.sessions.first { $0.id == resolvedSessionID }?.queuedSendMode
-                        ?? (isStreaming ? .steer : .wait),
-                    onRemove: removeQueued,
-                    onAction: { message, text, interrupt in
-                        try await state.queueMessageAction(sessionID: sessionID, queuedID: message.id, text: text, interrupt: interrupt)
-                    }
-                )
-            }
-            .sheet(isPresented: $showingRenameSheet) {
-                RenameThreadSheet(currentTitle: title) { newTitle in
-                    Task { await state.renameThread(sessionID: sessionID, title: newTitle) }
-                }
-            }
-            .sheet(isPresented: $showingTodoSheet) {
-                ThreadTodoSheet(
-                    threadTitle: title,
-                    todos: todos ?? [],
-                    summary: threadSummary
-                )
-            }
-            .sheet(isPresented: $showingRunProfiles) {
-                if let projectID = currentProjectID {
-                    NavigationStack {
-                        MobileRunProfilesView(projectID: projectID)
-                            .environmentObject(state)
-                            .task {
-                                await state.refreshFromDesktop(reason: "open_run_profiles")
-                            }
-                    }
-                    .mobileSheetPresentation()
-                }
-            }
-            .sheet(isPresented: $showingChanges) {
-                ThreadChangesSheet(sessionID: sessionID)
-                    .environmentObject(state)
-                    .mobileSheetPresentation([.large])
-            }
-            .sheet(item: $presentedFileLink) { link in
-                MobileRemoteFilePreviewSheet(link: link)
-                    .environmentObject(state)
-                    .mobileSheetPresentation([.large])
-            }
-            .jsonUIMiniAppPresentation()
-            .environment(\.onJSONUIAction) { action in
-                MobileHaptics.buttonTap()
-                presentedCardDetail = MobileCardDetailTarget(
-                    action: action,
-                    scope: .macWorkspace,
-                    scopeID: state.pairedDesktopPubkey
-                )
-            }
-            .sheet(item: $presentedCardDetail) { target in
-                MobileCardDetailSheet(target: target, currentAccountID: nil) {
-                    presentedCardDetail = nil
-                }
-                .environmentObject(state)
-            }
-            .fullScreenCover(isPresented: $showingBrowser) {
-                NavigationStack {
-                    MobileInAppBrowserView(
-                        initialURL: browserLaunchURL,
-                        proxyInfo: state.desktopWebProxy
-                    )
-                }
-            }
-            .sheet(item: $presentedQuestion) { question in
-                MobileQuestionSheet(
-                    request: question,
-                    remainingCount: max(0, sessionQuestions.count - 1),
-                    onSubmit: { answers in
-                        Task { await state.answerQuestion(toolUseID: question.toolUseID, answers: answers) }
-                    },
-                    onSkipAll: {
-                        Task { await state.skipQuestion(toolUseID: question.toolUseID) }
-                    }
-                )
-            }
-            .onChange(of: sessionQuestions) { _, questions in
-                // A question resolved elsewhere (desktop or another device)
-                // should close a now-stale sheet.
-                if let presented = presentedQuestion,
-                   !questions.contains(where: { $0.toolUseID == presented.toolUseID })
-                {
-                    presentedQuestion = nil
-                }
-            }
-            .alert(
-                presentedConfirmation?.title ?? "",
-                isPresented: Binding(
-                    get: { presentedConfirmation != nil },
-                    set: { if !$0 { presentedConfirmation = nil } }
-                ),
-                presenting: presentedConfirmation
-            ) { confirmation in
-                Button(confirmation.confirmLabel, role: confirmation.isDestructive ? .destructive : nil) {
-                    respondToConfirmation(confirmation, confirmed: true)
-                }
-                Button(confirmation.cancelLabel, role: .cancel) {
-                    respondToConfirmation(confirmation, confirmed: false)
-                }
-            } message: { confirmation in
-                if let message = confirmation.message {
-                    Text(message)
-                }
-            }
-            .mobileStatusToast($confirmationError)
-            .mobileStatusToast($tapbackError)
-            .onChange(of: sessionConfirmations) { old, confirmations in
-                // A prompt settled elsewhere (desktop or another device) closes
-                // the now-stale alert; a newly queued one opens right away.
-                if let presented = presentedConfirmation,
-                   !confirmations.contains(where: { $0.id == presented.id })
-                {
-                    presentedConfirmation = nil
-                }
-                let known = Set(old.map(\.id))
-                if presentedConfirmation == nil,
-                   let arrived = confirmations.first(where: { !known.contains($0.id) })
-                {
-                    presentedConfirmation = arrived
-                }
-            }
-            .onAppear {
-                if presentedConfirmation == nil {
-                    presentedConfirmation = sessionConfirmations.first
-                }
-            }
-            .sheet(item: $presentedPlan) { plan in
-                PlanSheetView(
-                    plan: plan,
-                    remainingCount: max(0, pendingPlans.count - 1),
-                    onSubmit: { toolCallID, action in
-                        Task {
-                            await state.respondToPlanDecision(
-                                toolUseID: toolCallID,
-                                sessionID: sessionID,
-                                action: action
-                            )
-                        }
-                        presentedPlan = nil
-                    },
-                    onClose: { presentedPlan = nil }
-                )
-                .mobileSheetPresentation([.large])
-            }
-            .onChange(of: sessionPlans) { _, plans in
-                // The plan resolved (decided here or on another device) or
-                // vanished — close the now-stale sheet.
-                guard let presented = presentedPlan else { return }
-                let stillPending = plans.contains {
-                    $0.toolCallId == presented.toolCallId && !$0.isDecided
-                }
-                if !stillPending { presentedPlan = nil }
-            }
-            .confirmationDialog(
-                "Archive this thread?",
-                isPresented: $showingArchiveConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Archive", role: .destructive) { performArchive() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Archived threads are hidden from the list. You can still find them on your Mac.")
-            }
-            .confirmationDialog(
-                "Delete this thread?",
-                isPresented: $showingDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Delete", role: .destructive) { performDelete() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This permanently deletes the thread and all of its messages. This cannot be undone.")
-            }
-    }
-
-    private var activeThreadLayout: some View {
-        // Give the Agent transcript its actual viewport. Measuring a floating
-        // photo composer would resize its bottom row throughout the send.
-        let layout = isAgentConversation
-            ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(ZStackLayout(alignment: .bottom))
-        return layout {
+    var activeThreadLayout: some View {
+        let displayed = source.displayedMessages(agentConversation: isAgentConversation)
+        return MobileThreadLayout {
             MobileChatTranscript(
                 state: state,
                 snapshot: MobileChatTranscriptSnapshot(
-                    peer: state.pairedDesktopPubkey,
+                    peer: source.peer,
                     agentConversation: isAgentConversation,
                     sessionID: resolvedSessionID,
-                    messages: messages,
+                    messages: displayed,
+                    isLoadingHistory: isAgentConversation && (shouldShowThreadLoading || isThreadLoadingMessages),
                     isLoadingPrevious: isLoadingMore,
                     showsEndLoading: shouldShowEndLoadingIndicator,
                     pendingMessages: pendingMessages,
@@ -421,17 +201,26 @@ struct MobileChatView: View {
                     shouldScrollToBottom: packageShouldScrollToBottom,
                     scrollToBottomAnimated: packageScrollAnimated,
                     hasMorePrevious: didSettleInitialScroll
-                        && state.hasMoreMessages(sessionID: sessionID)
-                        && !state.isLoadingMoreMessages(sessionID: sessionID),
+                        && source.hasMore && !source.isLoadingMore,
                     tailSpacer: isAgentConversation ? MobileTranscriptLayout.agentTail : minTailSpacer
                 ),
                 isAtBottom: $isNearBottom,
                 loadMorePrevious: loadMorePreviousMessages,
                 pendingAttachment: attachmentAgent == nil ? nil : attachmentDraft,
-                agentActions: isAgentConversation ? agentConversationActions : nil,
                 respondToPermission: respondToPermission
             )
             .equatable()
+            .overlay {
+                if let agentIdentity, displayed.isEmpty, pendingMessages.isEmpty, sessionPermissions.isEmpty,
+                   !isStreaming, !shouldShowThreadLoading, !isThreadLoadingMessages {
+                    MobileAgentIntroduction(identity: agentIdentity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
+            }
+            // Access can change while the cached bubbles remain identical.
+            .environment(\.agentConversationActions, isAgentConversation ? agentConversationActions : nil)
+            .environment(\.runtimeMarkdownBaseURL, runtimeChat?.markdownBaseURL)
             .background {
                 #if DEBUG
                 MobileChatFrameMonitor(messageCount: messages.count, isStreaming: isStreaming)
@@ -481,7 +270,7 @@ struct MobileChatView: View {
             }
             .onChange(of: messages.last?.id) { _, _ in
                 guard let last = messages.last else { return }
-                if last.role == .user, awaitingSentUserMessage, isAgentConversation {
+                if isAgentConversation, last.role == .user, awaitingSentUserMessage || last.isSendingToAgent {
                     // Agent conversations read like a messaging app: the sent
                     // message lands at the bottom instead of pinning to the top.
                     awaitingSentUserMessage = false
@@ -550,7 +339,7 @@ struct MobileChatView: View {
                 }
                 .animation(.spring(duration: 0.25), value: isNearBottom)
             }
-
+        } composer: {
             VStack(spacing: 0) {
                 let isPhone = UIDevice.current.userInterfaceIdiom == .phone
                 if isPhone { modelControls }
@@ -591,18 +380,7 @@ struct MobileChatView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 if !isPhone { modelControls }
-                MobileChatComposer(
-                    sessionID: sessionID,
-                    attachment: attachmentDraft,
-                    attachmentAgent: attachmentAgent,
-                    replyQuote: $agentReplyQuote,
-                    isStreaming: !isAgentConversation && isStreaming,
-                    onSend: handleSend,
-                    onStop: handleStop,
-                    onResume: !isAgentConversation && state.sessionSummary(sessionID: sessionID)?.isInterrupted == true ? {
-                        Task { await state.sendUserMessage("Resume", sessionID: sessionID, resumeInterruptedTurn: true) }
-                    } : nil
-                )
+                composer
             }
             .animation(.easeInOut(duration: 0.2), value: queuedMessages.count)
             .animation(.easeInOut(duration: 0.2), value: sessionQuestions.count)
@@ -633,7 +411,16 @@ struct MobileChatView: View {
                         .transition(.identity)
                         .zIndex(3)
                 }
-            } else if !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
+            } else if !isAgentConversation, displayed.isEmpty, !isStreaming, !source.hasMore,
+                      runtimeChat != nil || MobileDraftSessionID.isDraft(sessionID) || state.messagesBySession[resolvedSessionID] != nil {
+                let offline = runtimeChat?.offline == true
+                if !offline || RemoteAgents.showsReconnectStatus {
+                    ContentUnavailableView(offline ? "Reconnecting" : "New Conversation",
+                                           systemImage: offline ? "network.slash" : "bubble.left.and.bubble.right")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
+            } else if onAgentSessionStarted == nil, !usesRuntime, !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {
                     Label("Unable to Load Conversation", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -641,7 +428,7 @@ struct MobileChatView: View {
                 } actions: {
                     Button("Retry") {
                         MobileHaptics.buttonTap()
-                        Task { await state.subscribe(to: resolvedSessionID, automaticallyLoadHistory: isAgentConversation) }
+                        Task { await source.subscribe(agent: isAgentConversation) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -652,13 +439,59 @@ struct MobileChatView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-screen")
         .environment(\.openURL, OpenURLAction { url in
+            if runtimeAgent != nil {
+                return ["https", "http", "mailto"].contains(url.scheme?.lowercased()) ? .systemAction : .discarded
+            }
             if state.openLinkedThread(url) { return .handled }
+            if let runtimeChat {
+                if let link = runtimeChat.session.fileLink(url) {
+                    MobileHaptics.buttonTap()
+                    presentedFileLink = link
+                    return .handled
+                }
+                return ["https", "http", "mailto"].contains(url.scheme?.lowercased()) ? .systemAction : .discarded
+            }
             if let link = LocalFileLink.parse(url) {
                 presentedFileLink = link
                 return .handled
             }
             return .systemAction
         })
+    }
+
+    @ViewBuilder
+    private var composer: some View {
+        if let runtimeChat { MobileRuntimeChatStatus(chat: runtimeChat) }
+        MobileChatComposer(
+            sessionID: sessionID,
+            attachment: attachmentDraft,
+            attachmentAgent: attachmentAgent,
+            replyQuote: runtimeAgent?.input.replyQuote ?? $agentReplyQuote,
+            isStreaming: isStreaming,
+            onSend: handleSend,
+            onStop: handleStop,
+            onResume: canResume ? {
+                Task { _ = await source.send("Resume", projects: [], cloudProjects: [], resume: true) }
+            } : nil,
+            runtimeChat: runtimeChat,
+            runtimeAgent: runtimeAgent?.input,
+            isFirstMessage: agentIdentity != nil && messages.isEmpty && (onAgentSessionStarted != nil || runtimeAgent != nil)
+        )
+        .confirmationDialog("Cancel this assignment?", isPresented: Binding(
+            get: { pendingAssignmentStop != nil }, set: { if !$0 { pendingAssignmentStop = nil } }
+        ), titleVisibility: .visible, presenting: pendingAssignmentStop) { id in
+            Button("Cancel Assignment", role: .destructive) {
+                Task { await runtimeChat?.stop(id) }
+            }
+            Button("Keep Working", role: .cancel) {}
+        }
+    }
+
+    private var canResume: Bool {
+        if let runtimeChat {
+            return runtimeChat.canSend && runtimeChat.latest?.phase == .interrupted
+        }
+        return !isAgentConversation && state.sessionSummary(sessionID: sessionID)?.isInterrupted == true
     }
 
     /// What the user sent that the transcript doesn't have from the Mac yet.
@@ -684,5 +517,25 @@ struct MobileChatView: View {
         // A turn waiting for approval isn't working.
         !isAgentConversation && sessionPermissions.isEmpty
             && (isStreaming || (isThreadLoadingMessages && messages.isEmpty))
+    }
+}
+
+/// Build the transcript and composer in a separate body. Carrying both view
+/// values through every thread modifier can exhaust the iOS stack in Debug.
+private struct MobileThreadLayout<Transcript: View, Composer: View>: View {
+    @Environment(\.isAgentConversation) private var isAgentConversation
+    @ViewBuilder let transcript: () -> Transcript
+    @ViewBuilder let composer: () -> Composer
+
+    var body: some View {
+        // Give the Agent transcript its actual viewport. Measuring a floating
+        // photo composer would resize its bottom row throughout the send.
+        let layout = isAgentConversation
+            ? AnyLayout(VStackLayout(spacing: 0))
+            : AnyLayout(ZStackLayout(alignment: .bottom))
+        layout {
+            transcript()
+            composer()
+        }
     }
 }

@@ -214,7 +214,7 @@ extension InputBarView {
     }
 
     func currentAtMention(in text: String) -> ActiveAtMention? {
-        guard text.contains("@") else { return nil }
+        guard !chatBridge.acceptsOnlyText, text.contains("@") else { return nil }
         let editor = inputEditor.textView
         let offset: Int
         if let editor, editor.string == text {

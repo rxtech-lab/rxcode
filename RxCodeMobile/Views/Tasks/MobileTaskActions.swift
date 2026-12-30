@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -156,10 +157,12 @@ struct MobileTaskActions: ViewModifier {
     let onError: (String) -> Void
 
     @State private var runRequest: MobileTaskRunRequest?
+    @State private var runtimeTask: ProjectTask?
 
     private var isLocked: Bool { board.isStatusLocked(task) }
 
     private var canRun: Bool {
+        if let runtime = state.runtimeSession { return runtime.canStartThread && !state.isTaskAgentRunning(task) }
         guard let chatColumn = board.firstChatColumn else { return false }
         return state.moveStartsRun(task, to: chatColumn.id)
     }
@@ -177,6 +180,7 @@ struct MobileTaskActions: ViewModifier {
                     .stableMenu(for: task, board.effectiveColumns, board.resolvedStatus(of: task), isLocked, canRun, state.taskSessionID(task))
                 }
                 .mobileTaskRunDevicePicker($runRequest)
+                .mobileRuntimeTaskChat($runtimeTask, session: state.runtimeSession)
         }
     }
 
@@ -225,6 +229,11 @@ struct MobileTaskActions: ViewModifier {
     }
 
     private func requestRun() {
+        if state.runtimeSession != nil {
+            MobileHaptics.buttonTap()
+            runtimeTask = task
+            return
+        }
         guard let chatColumn = board.firstChatColumn else { return }
         move(to: chatColumn.id)
     }
@@ -281,6 +290,26 @@ struct MobileTaskRefreshStatus: View {
 }
 
 extension View {
+    /// Both the board menu and the card detail open the same prefilled runtime thread.
+    func mobileRuntimeTaskChat(_ runtimeTask: Binding<ProjectTask?>, session: PairedRuntimeSession?) -> some View {
+        sheet(item: runtimeTask) { task in
+            if let session {
+                NavigationStack {
+                    MobileRuntimeChatDestination(session: session, workspaceID: task.projectId, task: task)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") {
+                                    MobileHaptics.buttonTap()
+                                    runtimeTask.wrappedValue = nil
+                                }
+                            }
+                        }
+                }
+                .mobileSheetPresentation([.large])
+            }
+        }
+    }
+
     /// Keeps a card's content clear of its `MobileCardMenu`.
     func mobileCardMenuInset() -> some View {
         padding(.trailing, 32)

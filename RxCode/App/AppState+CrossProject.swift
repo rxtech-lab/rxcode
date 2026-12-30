@@ -35,6 +35,8 @@ extension AppState {
         // user's dropdown choice (e.g. `.auto`) should still drive the hook policy.
         let registerMode = sessionStates[internalSessionKey]?.permissionMode ?? hookSessionMode ?? permissionMode
         let streamStart = Date()
+        // Old sessions can still report models after a client switches accounts.
+        let clientGenerations = accountGenerationByClient
         let debugLogPrefix = streamDebugLogPrefixes[streamId]
         logger.info("[Stream:UI] starting processStream provider=\(agentProvider.rawValue, privacy: .public) stream=\(streamId) cli=\(cliSessionId ?? "new", privacy: .public) key=\(internalSessionKey, privacy: .public)")
         if let debugLogPrefix {
@@ -50,7 +52,8 @@ extension AppState {
             fallbackAttemptIDs.removeValue(forKey: streamId)
         }
         updateState(sessionKey) {
-            $0.lastStreamEventDate = streamStart
+            $0.lastStreamEventAt = .now
+            $0.planRelaySessionKey = nil
             $0.replyEndedAt = nil
             $0.stalledReplyStreamId = nil
             $0.pendingAssistantMessageID = assistantMessageID
@@ -161,6 +164,7 @@ extension AppState {
             )
             if preflight.resolvedModel == model { request.fastMode = fastMode }
             request.hasFallbackModel = canRetry
+            request.projectID = projectId
             let turnBackend = backend(for: agentProvider)
             activeTurnBackends[streamId] = turnBackend
             stream = await turnBackend.send(request)
@@ -218,8 +222,10 @@ extension AppState {
                     }
                 }
                 lastEventTime = Date()
+                let eventInstant = SuspendingClock.now
                 updateState(sessionKey) {
-                    $0.lastStreamEventDate = lastEventTime
+                    guard $0.activeStreamId == streamId else { return }
+                    $0.lastStreamEventAt = eventInstant
                     if !Self.keepsReplyEnded(event) { $0.replyEndedAt = nil }
                 }
 
@@ -444,6 +450,7 @@ extension AppState {
                         }
                     }
                     for (id, name, input) in assistantToolUses {
+                        preparePlanRelayIfNeeded(toolName: name, sessionKey: sessionKey)
                         shellTrackerUpsertToolSpan(id: id, name: name, input: input, sessionKey: sessionKey)
                     }
                     if !snapshotPaths.isEmpty {
@@ -453,7 +460,7 @@ extension AppState {
                     if Self.keepsReplyEnded(event) {
                         updateState(sessionKey) { state in
                             guard state.replyEndedAt == nil, !state.hasUnfinishedToolCall else { return }
-                            state.replyEndedAt = lastEventTime
+                            state.replyEndedAt = eventInstant
                         }
                     }
                     recordStreamPartialResponseIfNeeded(streamId: streamId, sessionId: sessionKey)
@@ -594,10 +601,12 @@ extension AppState {
                     broadcastMobileSessionStatus(sessionID: targetSession)
 
                 case .acpModelsDiscovered(let event):
+                    guard clientGenerations[event.clientId] == accountGenerationByClient[event.clientId] else { continue }
                     logger.info("[Stream:UI] event #\(eventCount) .acpModelsDiscovered clientId=\(event.clientId, privacy: .public) configId=\(event.config.configId, privacy: .public) models=\(event.config.options.count) [\(Self.acpModelListDescription(event.config.options), privacy: .public)]")
                     applyDiscoveredACPModels(clientId: event.clientId, config: event.config)
 
                 case .acpThinkingLevelsDiscovered(let clientId, let model, let levels):
+                    guard clientGenerations[clientId] == accountGenerationByClient[clientId] else { continue }
                     recordACPThinkingLevels(levels, clientId: clientId, model: model)
 
                 case .acpSteeringAvailable(let supported):
@@ -609,24 +618,7 @@ extension AppState {
                     await CodingAnalyticsRecorder.shared.update(turnID: streamId, prompt: message.content)
 
                 case .acpModeStateChanged(let modeEvent):
-                    updateState(sessionKey) { state in
-                        state.acpAvailablePermissionModes = modeEvent.availableModes.isEmpty ? nil : modeEvent.availableModes
-                        state.acpConfirmedPermissionMode = modeEvent.confirmedMode
-                        state.acpHasNativeAutoMode = modeEvent.hasNativeAuto
-                        state.acpNativeAutoName = modeEvent.nativeAutoName
-                        state.acpIsAntigravity = modeEvent.isAntigravity
-                        state.acpModeSwitchError = modeEvent.modeSwitchFailed ? modeEvent.failureMessage : nil
-                        state.acpHoldNextPromptForManualConfirmation = modeEvent.holdNextPromptForManualConfirmation
-                        if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
-                            state.permissionMode = confirmed
-                        }
-                    }
-                    if modeEvent.modeSwitchFailed, let confirmed = modeEvent.confirmedMode {
-                        for target in registeredWindows()
-                        where target.currentSessionId.map(resolveCurrentSessionId) == sessionKey {
-                            target.sessionPermissionMode = confirmed
-                        }
-                    }
+                    applyACPModeState(modeEvent, sessionKey: sessionKey)
 
                 case .acpRestoreFailed(let restoreEvent):
                     reportedError = restoreEvent.message

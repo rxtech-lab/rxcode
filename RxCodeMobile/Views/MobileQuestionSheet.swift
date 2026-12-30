@@ -123,9 +123,11 @@ private extension MobileQuestionSheet {
                     .foregroundStyle(ClaudeTheme.accent)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Assistant has a question")
+                Text(request.subagent.map { String(localized: "Question from “\($0.title)”") }
+                     ?? String(localized: "Assistant has a question"))
                     .font(.headline)
                     .foregroundStyle(ClaudeTheme.textPrimary)
+                    .lineLimit(2)
                 if remainingCount > 0 {
                     Text("+\(remainingCount) more pending")
                         .font(.caption)

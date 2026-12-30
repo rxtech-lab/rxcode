@@ -51,7 +51,7 @@ extension MockRelayServer {
             settings: settings,
             activeSessionID: activeSessionID,
             activeSessionMessages: messages,
-            activeSessionHasMore: false,
+            activeSessionHasMore: holdsOlderMessages && messages?.isEmpty == false,
             projectBranches: projectBranches,
             usage: usage,
             hostMetrics: nil,

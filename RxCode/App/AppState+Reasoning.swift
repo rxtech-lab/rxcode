@@ -63,11 +63,11 @@ extension AppState {
         }
         guard reasoningLevelsByProvider[provider] == nil else { return }
         if provider == .codex, !AppSupport.isTestProcess, agentBackendOverrides[.codex] == nil {
-            await loadCodexCatalog()
+            await startCodexCatalog()?.value
             if reasoningLevelsByProvider[.codex] != nil { return }
         }
         if provider == .claudeCode, model != nil, claudeModels.isEmpty, !AppSupport.isTestProcess {
-            await loadClaudeCatalog()
+            await startClaudeCatalog()?.value
         }
         let levels = await backend(for: provider).availableReasoningLevels()
         guard reasoningLevelsByProvider[provider] == nil else { return }
@@ -77,7 +77,11 @@ extension AppState {
     }
 
     func loadACPThinkingLevels(clientId: String, model: String, cwd: String) async {
-        guard acpThinkingLevelsByClient[clientId]?[model] == nil,
+        // A profile discovery may already be fetching per-model capabilities.
+        let generation = accountGenerationByClient[clientId]
+        await localModelDiscovery.running[.acp(clientId)]?.value
+        guard generation == accountGenerationByClient[clientId], !Task.isCancelled,
+              acpThinkingLevelsByClient[clientId]?[model] == nil,
               let spec = acpClients.first(where: { $0.id == clientId && $0.enabled }) else { return }
         if let persisted = spec.thinkingLevelsByModel?[model] {
             acpThinkingLevelsByClient[clientId, default: [:]][model] = persisted
@@ -85,7 +89,7 @@ extension AppState {
         }
         let key = "\(clientId)::\(model)"
         if let pending = acpThinkingProbes[key] {
-            if let levels = await pending.value,
+            if let levels = await pending.value, !pending.isCancelled,
                acpThinkingLevelsByClient[clientId]?[model] == nil,
                acpClients.contains(where: { $0.id == clientId && $0.enabled && $0.launch == spec.launch }) {
                 recordACPThinkingLevels(levels, clientId: clientId, model: model)
@@ -97,6 +101,7 @@ extension AppState {
         }
         acpThinkingProbes[key] = probe
         let levels = await probe.value
+        guard !probe.isCancelled else { return }
         acpThinkingProbes[key] = nil
         if let levels,
            acpThinkingLevelsByClient[clientId]?[model] == nil,

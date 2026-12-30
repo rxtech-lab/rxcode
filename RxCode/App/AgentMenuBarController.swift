@@ -115,32 +115,15 @@ enum AgentMenuBarIconRenderer {
     }
 }
 
-/// Compact red pill badge drawn on top of the menu bar button when unread > 0.
+/// Draw the count directly. Even a hidden NSTextField makes AppKit continuously
+/// refresh the status item's snapshots on macOS 27.
 @MainActor
-private final class AgentMenuBarBadgeView: NSView {
-    private let label = NSTextField(labelWithString: "")
-
-    var count: Int = 0 {
-        didSet { updateAppearance() }
-    }
+final class AgentMenuBarBadgeView: NSView {
+    private var label: NSAttributedString?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.systemRed.cgColor
-        layer?.borderColor = NSColor.black.withAlphaComponent(0.18).cgColor
-        layer?.borderWidth = 0.5
-
-        label.font = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold)
-        label.textColor = .white
-        label.alignment = .center
-        label.lineBreakMode = .byClipping
-        label.drawsBackground = false
-        label.isBezeled = false
-        label.isEditable = false
-        label.isSelectable = false
-        addSubview(label)
-        updateAppearance()
+        isHidden = true
     }
 
     @available(*, unavailable)
@@ -148,25 +131,40 @@ private final class AgentMenuBarBadgeView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    private func updateAppearance() {
-        guard let text = AgentMenuBarBadgeFormatter.text(for: count) else {
+    func setCount(_ count: Int) {
+        let text = AgentMenuBarBadgeFormatter.text(for: count)
+        guard text != label?.string else { return }
+        guard let text else {
+            label = nil
             isHidden = true
             return
         }
-        isHidden = false
-        label.stringValue = text
-        label.sizeToFit()
+
+        let label = NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold),
+            .foregroundColor: NSColor.white
+        ])
+        self.label = label
         let height: CGFloat = 12.5
         let horizontalPadding: CGFloat = text.count == 1 ? 3 : 4
-        let width = max(height, ceil(label.frame.width) + horizontalPadding * 2)
+        let width = max(height, ceil(label.size().width) + horizontalPadding * 2)
         frame.size = NSSize(width: width, height: height)
-        layer?.cornerRadius = height / 2
-        label.frame = NSRect(
-            x: (width - label.frame.width) / 2,
-            y: (height - label.frame.height) / 2 - 0.3,
-            width: label.frame.width,
-            height: label.frame.height
-        )
+        isHidden = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let label else { return }
+        let rect = bounds.insetBy(dx: 0.25, dy: 0.25)
+        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        NSColor.systemRed.setFill()
+        pill.fill()
+        NSColor.black.withAlphaComponent(0.18).setStroke()
+        pill.lineWidth = 0.5
+        pill.stroke()
+
+        let size = label.size()
+        label.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 - 0.3))
     }
 }
 
@@ -332,7 +330,7 @@ final class AgentMenuBarController: NSObject {
             button.setAccessibilityLabel(agentName)
         }
 
-        badgeView?.count = count
+        badgeView?.setCount(count)
         if let badge = badgeView, !badge.isHidden {
             let extra = max(8, badge.frame.width - 4)
             item.length = 26 + extra
@@ -619,26 +617,34 @@ final class AgentMenuBarController: NSObject {
 
     // MARK: - Event Monitors (Outside Click + Scroll-to-Expand)
 
+    func dismissIfOutside(_ event: NSEvent, statusWindow: NSWindow?) {
+        guard isPresented, !isPresentingModal, let panel else { return }
+        let eventWindow = event.window
+        if eventWindow === panel { return }
+        // macOS can deliver the status item's mouse-down without its window.
+        // Let the button toggle once on mouse-up, even for those clicks.
+        if let statusWindow {
+            let point = eventWindow?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+            if eventWindow === statusWindow || statusWindow.frame.contains(point) { return }
+        }
+        // Keep menus/popovers spawned inside our panel open.
+        if let eventWindow, eventWindow.parent === panel || eventWindow.level.rawValue > panel.level.rawValue {
+            return
+        }
+        close()
+    }
+
     private func installEventMonitors() {
         removeEventMonitors()
 
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isPresented, !self.isPresentingModal else { return }
-                self.close()
-            }
+        let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        let handleMouseDown: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            self.dismissIfOutside(event, statusWindow: self.statusItem?.button?.window)
         }
-
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, self.isPresented, !self.isPresentingModal, let panel = self.panel else { return event }
-            let eventWindow = event.window
-            if eventWindow === panel { return event }
-            if let statusWindow = self.statusItem?.button?.window, eventWindow === statusWindow { return event }
-            // Keep menus/popovers spawned inside our panel open.
-            if let eventWindow, eventWindow.parent === panel || eventWindow.level.rawValue > panel.level.rawValue {
-                return event
-            }
-            self.close()
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown, handler: handleMouseDown)
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseDown) { event in
+            handleMouseDown(event)
             return event
         }
 

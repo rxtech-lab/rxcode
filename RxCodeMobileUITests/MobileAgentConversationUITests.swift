@@ -5,7 +5,70 @@ import UIKit
 import Vision
 import XCTest
 
+extension XCUIApplication {
+    @MainActor
+    func openAgentMenu(named name: String) {
+        let actions = buttons["agent-actions-menu"]
+        let overflow = buttons["TopOverflowBarButtonItem"]
+        if !actions.waitForExistence(timeout: 2), overflow.exists {
+            // A portrait iPad mini puts the leading toolbar items in More.
+            overflow.tap()
+            let item = buttons.matching(NSPredicate(
+                format: "identifier == 'agent-actions-menu' OR label == 'Agent settings' OR label == %@", name
+            )).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), debugDescription)
+            item.tap()
+        } else {
+            XCTAssertTrue(actions.waitForExistence(timeout: 10))
+            actions.tap()
+        }
+    }
+}
+
 final class MobileAgentConversationUITests: XCTestCase {
+    @MainActor
+    func testMarkdownAttachmentOpensInAgentChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-notification",
+                               #"{"source":"flowcy","agentAvatar":{"id":"nova"}}"#]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
+        app.launchEnvironment["UITEST_AGENT_MARKDOWN"] = """
+        # Mobile release notes
+
+        The **December build** is ready for review.
+
+        ## What changed
+
+        - Read recent conversations while offline.
+        - Share the original file from a preview.
+        - Open a project directly from a message.
+
+        ## Verification
+
+        | Check | Result |
+        | --- | --- |
+        | iPhone | Passed |
+        | iPad | Passed |
+
+        ```sh
+        swift test --package-path Packages
+        ```
+        """
+        app.launch()
+        defer { app.terminate() }
+        let file = app.buttons["Release notes.md"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
+        file.tap()
+        let preview = app.scrollViews["agent-markdown-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(preview.staticTexts["Mobile release notes"].waitForExistence(timeout: 5))
+        keepScreenshot("Agent Markdown preview", in: app)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testCloudAgentNotificationOpensDirectChat() {
         continueAfterFailure = false
@@ -404,6 +467,48 @@ final class MobileAgentConversationUITests: XCTestCase {
     }
 
     /// The same switches open from the agent's menu and from Notifications.
+    @MainActor
+    func testAgentSubmenusReturnToTheSameMenu() throws {
+        continueAfterFailure = false
+        let profile = AgentProfile(name: "Planner")
+        var fixtures = MockFixtures.standard()
+        fixtures.agentHub = AgentHubSnapshot(agents: [.init(profile: profile, modelLabel: "Codex")])
+        let server = MockRelayServer(fixtures: fixtures)
+        try server.start()
+        defer { server.stop() }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
+                               "-uitest-desktop-pubkey", server.desktopPublicKeyHex,
+                               "-flowcy.assistant.selection", profile.id.uuidString]
+        app.launch()
+        defer { app.terminate() }
+        let tab = app.buttons["Agent"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        app.openAgentMenu(named: profile.name)
+
+        let menu = app.collectionViews["agent-actions-list"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        keepScreenshot("Agent menu", in: app)
+        for (row, title) in [("agent-editAgent", "Edit Agent"), ("agent-model-settings", "Agent Model"),
+                             ("agent-avatar-studio", "Avatar Studio"), ("agent-paired-macs", "Paired Runtimes"),
+                             ("agent-memory", "Memory")] {
+            let button = menu.buttons[row]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            if !button.isHittable { menu.swipeUp() }
+            button.tap()
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(bar.buttons["Cancel"].exists)
+            keepScreenshot("Agent submenu - \(title)", in: app)
+            bar.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), "Back from \(title) should return to Agent settings")
+        }
+        app.navigationBars[profile.name].buttons["Done"].tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["agent-first-message-composer"].isHittable)
+    }
+
     @MainActor
     func testAgentEventsSwitchFromTheAgentMenuAndNotifications() throws {
         continueAfterFailure = false

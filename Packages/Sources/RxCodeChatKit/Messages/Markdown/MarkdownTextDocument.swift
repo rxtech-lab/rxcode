@@ -283,8 +283,18 @@ final class MarkdownTextDocument {
     }
 
     private func appendImage(url: URL, alt: String, paragraph: NSParagraphStyle) {
-        let attachment = NSTextAttachment()
         let description = alt.isEmpty ? url.lastPathComponent : alt
+        // HTML and reference-style images can reach the native parser without
+        // passing through Markdown's inline link rewriting. Never load a Linux
+        // file URL on the Mac. A click goes through the workspace link handler.
+        if baseURL?.scheme == "rxcode-workspace" {
+            content.append(NSAttributedString(string: description, attributes: [
+                .link: resolve(url), .paragraphStyle: paragraph,
+                .font: NSFont.systemFont(ofSize: style.bodyFontSize), .foregroundColor: NSColor(style.accentColor)
+            ]))
+            return
+        }
+        let attachment = NSTextAttachment()
         if compactImagePlaceholder, let icon = NSImage(systemSymbolName: "photo", accessibilityDescription: description) {
             attachment.attachmentCell = NSTextAttachmentCell(imageCell: icon)
         } else {

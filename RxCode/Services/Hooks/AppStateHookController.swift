@@ -98,7 +98,7 @@ final class AppStateHookController: HookController {
         return app.hookProfiles(for: projectId).filter { $0.enabled && $0.trigger == trigger }
     }
 
-    func clearThreadTemporaryFiles(sessionKey: String, turnID: UUID) async -> (moved: Int, skipped: Int)? {
+    func clearThreadTemporaryFiles(sessionKey: String, turnID: UUID) async -> (deleted: Int, skipped: Int)? {
         guard let app else { return nil }
         // A review or another stop hook may have started a new turn since dispatch.
         let idle: @MainActor @Sendable () -> Bool = {
@@ -114,11 +114,9 @@ final class AppStateHookController: HookController {
         ).filter(\.isDirectory)
         guard !folders.isEmpty, !Task.isCancelled, idle(),
               let current = app.cleanupScope(for: sessionKey) else { return nil }
-        let moved = await files.moveToTrash(
-            folders, messages: current.messages, through: current.end, protectedPaths: current.protectedPaths,
-            activeThreads: current.activeThreads, canMove: idle
-        )
-        return (moved.count, folders.count - moved.count)
+        let deleted = await current.delete(folders, canDelete: idle)
+        if !deleted.isEmpty { app.notifyThreadCleanupChanged(for: sessionKey) }
+        return (deleted.count, folders.count - deleted.count)
     }
 
     // MARK: Queries
@@ -363,12 +361,16 @@ final class AppStateHookController: HookController {
     }
 
     func postQuestionNeeded(projectName: String?, projectId: UUID?, sessionId: String?) async {
-        await NotificationService.shared.postQuestionNeeded(projectName: projectName, projectId: projectId, sessionId: sessionId,
+        let relay = app?.helperPromptRelay(forSession: sessionId)
+        await NotificationService.shared.postQuestionNeeded(projectName: projectName, projectId: relay?.agentID ?? projectId,
+            sessionId: relay?.conversation ?? sessionId,
             workspaceID: app?.activeWorkspace.id)
     }
 
     func postPermissionNeeded(toolName: String, projectName: String?, projectId: UUID?, sessionId: String?) async {
-        await NotificationService.shared.postPermissionNeeded(toolName: toolName, projectName: projectName, projectId: projectId, sessionId: sessionId,
+        let relay = app?.helperPromptRelay(forSession: sessionId)
+        await NotificationService.shared.postPermissionNeeded(toolName: toolName, projectName: projectName, projectId: relay?.agentID ?? projectId,
+            sessionId: relay?.conversation ?? sessionId,
             workspaceID: app?.activeWorkspace.id)
     }
 

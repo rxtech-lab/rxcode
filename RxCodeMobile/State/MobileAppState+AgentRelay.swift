@@ -104,15 +104,7 @@ nonisolated struct MobileAgentRelayHistory: Codable, Equatable, Sendable {
             guard accepts(revision, for: message.id, replacing: index != nil) else { continue }
             messageRevisions[message.id] = revision
             if let index {
-                let previous = messages[index]
-                var merged = previous.isResponseComplete && !message.isResponseComplete ? previous : message
-                merged.mergeAgentBubbleDeletions(previous.deletedAgentBubbles)
-                merged.mergeAgentBubbleDeletions(message.deletedAgentBubbles)
-                if previous.agentHasRead == true {
-                    merged.agentHasRead = true
-                    merged.agentReadAt = previous.agentReadAt ?? message.agentReadAt
-                }
-                messages[index] = merged
+                messages[index] = MobileAgentHistory.merging(message, into: messages[index])
             } else {
                 Self.insert(message, in: &messages)
             }
@@ -169,9 +161,14 @@ extension MobileAppState {
                 continue
             }
             let checkpoint = agentRelayHistory[session]
-            if checkpoint?.snapshotRevision == nil || checkpoint?.needsSnapshot == true,
-               clock.now >= nextSnapshotAttempt, await requestAgentRelayBaseline(for: subscription) {
-                nextSnapshotAttempt = clock.now.advanced(by: .seconds(30))
+            if checkpoint?.snapshotRevision == nil || checkpoint?.needsSnapshot == true {
+                if clock.now >= nextSnapshotAttempt, await requestAgentRelayBaseline(for: subscription) {
+                    nextSnapshotAttempt = clock.now.advanced(by: .seconds(30))
+                }
+            } else if hasMoreMessages(sessionID: session), !isLoadingMoreMessages(sessionID: session) {
+                // Resuming replay skips the subscription snapshot that would
+                // otherwise restart an interrupted history download.
+                await loadMoreMessages(sessionID: session)
             }
             guard !Task.isCancelled, isCurrentAgentRelay(subscription) else { return }
             let after = agentRelayHistory[session]?.cursor

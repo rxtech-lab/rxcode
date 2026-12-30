@@ -4,6 +4,38 @@ import RxCodeSync
 import SwiftUI
 
 extension MobileTaskBoardView {
+    func columnTasks(_ column: TaskColumn) -> [ProjectTask] {
+        let filter = localFilter(column)
+        return currentView.sort(for: column.id).sorted(board.tasks(in: column.id).filter {
+            snapshotContains($0.id, story: false) && currentView.matches($0)
+                && $0.matches(keyword: searchText) && filter.matches($0)
+        })
+    }
+
+    private func snapshotContains(_ id: UUID, story: Bool) -> Bool {
+        guard currentView.hasFilterScript else { return true }
+        guard let snapshot = currentView.filterSnapshot, snapshot.source == currentView.filterScript else { return false }
+        return (story ? snapshot.stories : snapshot.tasks).contains { $0.caseInsensitiveCompare(id.uuidString) == .orderedSame }
+    }
+
+    var visibleTasks: [ProjectTask] {
+        board.tasks.filter { snapshotContains($0.id, story: false) && currentView.matches($0) && $0.matches(keyword: searchText) }
+    }
+
+    var visibleStories: [ProjectStory] {
+        board.stories.filter {
+            snapshotContains($0.id, story: true) && currentView.matches($0, rolledUpStatus: board.rolledUpStatus(for: $0))
+                && $0.matches(keyword: searchText)
+        }
+    }
+
+    /// Track placement only, so polling metadata does not animate every card.
+    var taskCardLayout: [[UUID]] {
+        visibleColumns.map { column in
+            columnTasks(column).map(\.id)
+        }
+    }
+
     // MARK: - Kanban
 
     /// Scrolls horizontally only; each column fits the visible height and

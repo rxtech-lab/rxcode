@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import AgentManagementUI
 import RxAgentClients
 import RxAgentCore
@@ -101,27 +102,10 @@ struct AgentSettingsTab: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Agent")
-                    .font(.system(size: ClaudeTheme.size(15), weight: .semibold))
-                Text("Manage your installed agent runtimes and accounts.")
-                    .font(.system(size: ClaudeTheme.size(11)))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                checkForUpdates()
-            } label: {
-                if manager.isRefreshing {
-                    ProgressView().controlSize(.small).frame(width: 16, height: 16)
-                } else {
-                    Image(systemName: "arrow.clockwise").frame(width: 16, height: 16)
-                }
-            }
-            .disabled(manager.isRefreshing)
-            .help("Refresh agents and check for updates")
-            .accessibilityLabel("Check for Updates")
+        AgentSettingsHeader(
+            subtitle: Text("Manage your installed agent runtimes and accounts."),
+            refreshing: manager.isRefreshing, refresh: { checkForUpdates() }
+        ) {
             Button("Install Client…") { sheet = .catalog }
                 .buttonStyle(.borderedProminent)
                 .popoverTip(RxCodeTips.ACPTip(), arrowEdge: .top)
@@ -182,7 +166,7 @@ struct AgentSettingsTab: View {
         return AgentSettingsCard {
             AgentClientIconTile(glyph: AgentClientIconTile.glyph(for: clientID))
         } content: {
-            titleLine(runtime.displayName, version: installation?.version, tags: installation?.isManaged == true ? ["Managed"] : [])
+            AgentClientTitle(runtime.displayName, version: installation?.version, tags: installation?.isManaged == true ? ["Managed"] : [])
             HStack(spacing: 6) {
                 status(for: readiness, clientID: clientID)
                 if let identity = readiness.activeAccountIdentity {
@@ -193,7 +177,7 @@ struct AgentSettingsTab: View {
                 }
             }
             if let path = installation?.executablePath {
-                pathText(path)
+                AgentClientPath(path)
             }
         } trailing: {
             accountChip(clientID, name: runtime.displayName)
@@ -232,7 +216,7 @@ struct AgentSettingsTab: View {
         return AgentSettingsCard {
             AgentClientIconTile(glyph: .remote(appState.antigravityIconURL))
         } content: {
-            titleLine("Google Antigravity", version: installation?.version, tags: ["agy"])
+            AgentClientTitle("Google Antigravity", version: installation?.version, tags: ["agy"])
             HStack(spacing: 6) {
                 if manager.isAntigravityEnvironmentOnly {
                     AgentClientStatusLabel(text: String(localized: "Environment credentials"), color: ClaudeTheme.statusWarning)
@@ -247,7 +231,7 @@ struct AgentSettingsTab: View {
                 }
             }
             if let path = installation?.executablePath {
-                pathText(path)
+                AgentClientPath(path)
             }
         } trailing: {
             if appState.antigravityUpdateInProgress || appState.antigravityUninstallInProgress {
@@ -293,7 +277,7 @@ struct AgentSettingsTab: View {
             AgentClientIconTile(glyph: .remote(item.icon ?? spec?.iconURL ?? entry?.icon))
                 .opacity(profile.enabled ? 1 : 0.5)
         } content: {
-            titleLine(item.name, version: item.version, tags: [launchKind(item.launch)])
+            AgentClientTitle(item.name, version: item.version, tags: [launchKind(item.launch)])
             HStack(spacing: 6) {
                 if profile.hasCredentials && profile.enabled {
                     AgentClientStatusLabel(text: String(localized: "Credentials saved"), color: ClaudeTheme.statusSuccess)
@@ -344,27 +328,6 @@ struct AgentSettingsTab: View {
     }
 
     // MARK: - Row Pieces
-
-    private func titleLine(_ name: String, version: String?, tags: [String]) -> some View {
-        HStack(spacing: 6) {
-            Text(verbatim: name)
-                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                .lineLimit(1)
-            if let version, !version.isEmpty {
-                AgentClientTag(text: version.hasPrefix("v") ? version : "v\(version)", monospaced: true)
-            }
-            ForEach(tags, id: \.self) { AgentClientTag(text: $0) }
-        }
-    }
-
-    private func pathText(_ path: String) -> some View {
-        Text(verbatim: path)
-            .font(.system(size: ClaudeTheme.size(10), design: .monospaced))
-            .foregroundStyle(ClaudeTheme.textTertiary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .textSelection(.enabled)
-    }
 
     @ViewBuilder
     private func status(for readiness: AgentClientReadiness, clientID: AgentClientID) -> some View {

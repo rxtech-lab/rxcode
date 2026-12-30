@@ -35,6 +35,7 @@ enum MenuBarAgentSelection: Hashable {
         case .other(.acp): return "ACP"
         case .other(.localAgent): return "LOCAL"
         case .other(.flowcy): return "FLOWCY"
+        case .other(.remote): return "REMOTE"
         }
     }
 

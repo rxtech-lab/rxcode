@@ -6,8 +6,13 @@ import SwiftUI
 struct MobileRemoteFilePreviewSheet: View {
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isAgentConversation) private var isAgentConversation
     let link: LocalFileLink
     @State private var lineDisplay: DiffView.LineDisplay = .wrap
+
+    private var showsMarkdown: Bool {
+        isAgentConversation && link.line == nil && FilePreviewFormat(fileName: fileName) == .markdown
+    }
 
     var body: some View {
         NavigationStack {
@@ -16,20 +21,14 @@ struct MobileRemoteFilePreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button {
-                            lineDisplay = (lineDisplay == .wrap) ? .scroll : .wrap
-                        } label: {
-                            Image(
-                                systemName: lineDisplay == .wrap
-                                    ? "arrow.left.and.right"
-                                    : "text.alignleft"
-                            )
+                        if !showsMarkdown {
+                            Button {
+                                lineDisplay = (lineDisplay == .wrap) ? .scroll : .wrap
+                            } label: {
+                                Image(systemName: lineDisplay == .wrap ? "arrow.left.and.right" : "text.alignleft")
+                            }
+                            .accessibilityLabel(lineDisplay == .wrap ? "Switch to horizontal scroll" : "Switch to wrap")
                         }
-                        .accessibilityLabel(
-                            lineDisplay == .wrap
-                                ? "Switch to horizontal scroll"
-                                : "Switch to wrap"
-                        )
 
                         Button("Done") { dismiss() }
                     }
@@ -47,7 +46,7 @@ struct MobileRemoteFilePreviewSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let result = state.remoteFileResult, result.path == link.path {
             if result.ok, let text = result.content {
-                codeView(text, truncated: result.truncated)
+                fileView(text, truncated: result.truncated)
             } else {
                 errorView(result.errorMessage ?? "Could not load this file.")
             }
@@ -57,7 +56,7 @@ struct MobileRemoteFilePreviewSheet: View {
         }
     }
 
-    private func codeView(_ text: String, truncated: Bool) -> some View {
+    private func fileView(_ text: String, truncated: Bool) -> some View {
         VStack(spacing: 0) {
             if truncated {
                 HStack(spacing: 6) {
@@ -72,12 +71,16 @@ struct MobileRemoteFilePreviewSheet: View {
                 Divider()
             }
 
-            DiffView(
-                lines: codeLines(in: text),
-                showsDiffMarkers: false,
-                display: lineDisplay,
-                language: SyntaxHighlighter.language(forFilename: link.path)
-            )
+            if showsMarkdown {
+                MobileMarkdownFileContent(text: text)
+            } else {
+                DiffView(
+                    lines: codeLines(in: text),
+                    showsDiffMarkers: false,
+                    display: lineDisplay,
+                    language: SyntaxHighlighter.language(forFilename: link.path)
+                )
+            }
         }
     }
 

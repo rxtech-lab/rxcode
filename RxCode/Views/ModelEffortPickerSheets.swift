@@ -30,6 +30,8 @@ struct ModelPickerSheet: View {
                 .font(.headline)
                 .foregroundStyle(ClaudeTheme.textPrimary)
 
+            RuntimeDestinationPicker(project: windowState.selectedProject).desktopRemoteAgentViews()
+
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(appState.availableAgentModelSections(in: windowState), id: \.id) { section in
@@ -41,6 +43,9 @@ struct ModelPickerSheet: View {
                                 Text(section.title)
                                     .font(.system(size: ClaudeTheme.size(11), weight: .semibold))
                                     .foregroundStyle(ClaudeTheme.textTertiary)
+                                if RemoteAgents.isLoadingModels(for: section.models.first) {
+                                    ProgressView().controlSize(.mini).accessibilityLabel("Loading models")
+                                }
                             }
                             .padding(.horizontal, 4)
 
@@ -86,8 +91,12 @@ struct ModelPickerSheet: View {
         .background(ClaudeTheme.background)
         .focusable()
         .focused($isFocused)
+        .task { appState.refreshLocalModelCatalogs() }
         .task(id: appState.rxUser?.id) {
             if appState.isSignedIn { await appState.refreshFlowcyModels() }
+        }
+        .task {
+            await RemoteAgents.loadModels()
         }
         .onKeyPress(.upArrow) {
             guard !flatModels.isEmpty else { return .ignored }

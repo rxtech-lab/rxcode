@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 import AppKit
 import CryptoKit
@@ -16,13 +17,18 @@ import CryptoKit
 /// we write the bytes to a disk cache file using the URL's extension
 /// (`.svg` / `.png` / etc.) and load via `NSImage(contentsOf:)`, which
 /// dispatches by extension reliably.
-struct ACPIconView: View {
+public struct ACPIconView: View {
+    public init(url: String?, size: CGFloat = 16) {
+        self.url = url
+        self.size = size
+    }
+
     let url: String?
     var size: CGFloat = 16
 
     @State private var image: NSImage?
 
-    var body: some View {
+    public var body: some View {
         Group {
             if let image {
                 Image(nsImage: image)
@@ -68,15 +74,15 @@ struct ACPIconView: View {
     }
 }
 
-actor ACPIconCache {
-    static let shared = ACPIconCache()
+public actor ACPIconCache {
+    public static let shared = ACPIconCache()
     private var cache: [URL: NSImage] = [:]
 
     func image(for url: URL) -> NSImage? { cache[url] }
 
     func store(_ image: NSImage, for url: URL) { cache[url] = image }
 
-    func clear() { cache.removeAll() }
+    public func clear() { cache.removeAll() }
 
     // MARK: - Disk Cache
 
@@ -125,3 +131,4 @@ actor ACPIconCache {
         return image
     }
 }
+#endif

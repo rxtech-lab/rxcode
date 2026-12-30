@@ -1,6 +1,26 @@
 import SwiftUI
 
-/// Non-blocking status capsule shown over the workspace while the paired Mac is
+extension EnvironmentValues {
+    @Entry var workspaceReconnecting = false
+}
+
+extension View {
+    /// Reserve space above navigation so the title and Close stay reachable.
+    func workspaceReconnect(_ visible: Bool, name: String?, unavailable: Bool, retrying: Bool,
+                            onRetry: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            if visible {
+                MobileReconnectOverlay(desktopName: name, isUnavailable: unavailable,
+                                       isRetrying: retrying, onRetry: onRetry)
+                    .padding(.vertical, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            self.environment(\.workspaceReconnecting, visible)
+        }
+    }
+}
+
+/// Non-blocking status capsule shown above the workspace while the host is
 /// unreachable after the initial sync. The workspace stays mounted and usable
 /// underneath, so typing and navigation are never interrupted by a reconnect.
 struct MobileReconnectOverlay: View {

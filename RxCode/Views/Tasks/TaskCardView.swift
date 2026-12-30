@@ -1,12 +1,13 @@
+import RxAuthSwift
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
 /// One task card on the board, laid out like a GitHub Projects item card:
 /// a context line, the title, then field pills.
 ///
-/// The body deliberately reads no `AppState` itself: agent activity, chat
-/// availability and the agent label live in small child views, so session and
-/// agent updates re-render those children instead of every card on the board.
+/// Agent activity, chat availability and the agent label live in small child
+/// views so session updates don't re-render every card on the board.
 struct TaskCardView: View {
     @Environment(AppState.self) private var appState
 
@@ -30,6 +31,7 @@ struct TaskCardView: View {
 
     var body: some View {
         let story = story
+        let canEdit = board.canEditCard(assigneeIds: task.assigneeIds, userID: appState.rxAuth.user?.id)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 TaskStatusIcon(status: task.status, board: board, size: 11)
@@ -81,6 +83,15 @@ struct TaskCardView: View {
                     }
                 }
                 TaskCardActivityControls(task: task)
+                if canEdit {
+                    RuntimeDestinationPicker(task: task)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.visible)
+                        .fixedSize()
+                        .desktopRemoteAgentViews()
+                        .help("Choose a runtime for this task")
+                        .accessibilityIdentifier("task-card-runtime-\(task.id.uuidString)")
+                }
             }
 
             CardAssigneesView(ids: task.assigneeIds, profiles: task.assigneeProfiles)
@@ -133,7 +144,7 @@ struct TaskCardView: View {
                 }
             }
 
-            TaskCardModelRow(task: task, board: board, isUpdating: isUpdatingModel,
+            TaskCardModelRow(task: task, canEdit: canEdit, isUpdating: isUpdatingModel,
                              onSelect: onSelectModel, onEditEffort: onEditEffort)
         }
         .padding(12)

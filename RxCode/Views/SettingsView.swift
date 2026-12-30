@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
@@ -41,6 +42,8 @@ struct SettingsView: View {
                 .navigationTitle("Settings")
         }
         .frame(minWidth: 820, idealWidth: 940, minHeight: 620, idealHeight: 680)
+        .desktopRemoteAgentViews()
+        .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
         .background(ClaudeTheme.background)
         .onAppear {
             selectedPane = showExtensionsSettings ? .extensions : .general
@@ -91,15 +94,21 @@ struct SettingsView: View {
             )
         case .notifications:
             NotificationsSettingsTab(onOpenMobileSettings: { selectedPane = .mobile })
-        case .agent: AgentSettingsTab()
+        case .agent: RuntimeSettings(.agents) { AgentSettingsTab() }
         case .memory: MemorySettingsTab()
         case .media: MediaGenerationSettingsTab()
         case .message: ChatSettingsTab(scrollRequest: scrollRequest)
         case .commands: CommandsSettingsTab()
         case .lint: LintSettingsTab()
-        case .skills: SkillMarketView(isEmbedded: true)
+        case .skills:
+            RuntimeSettings(.skills) {
+                SkillMarketView(isEmbedded: true).modifier(RuntimeShareControl(kind: .skill))
+            }
         case .extensions: ExtensionsSettingsTab()
-        case .mcp: MCPSettingsTab()
+        case .mcp:
+            RuntimeSettings(.mcp) {
+                MCPSettingsTab().modifier(RuntimeShareControl(kind: .mcp))
+            }
         case .mobile: MobileSettingsTab()
         case .flowcy: AutopilotSettingsTab()
         case .tasks: TasksSettingsTab()

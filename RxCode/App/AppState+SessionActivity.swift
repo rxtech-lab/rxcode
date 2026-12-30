@@ -14,6 +14,7 @@ import RxCodeCore
 /// threads, which is why the app got slower the longer it ran.
 struct SessionActivity: Equatable {
     var activeStreamId: UUID?
+    var agentProvider: AgentProvider?
     var isStreaming = false
     var hasUncheckedCompletion = false
     var isLoadingFromDisk = false
@@ -44,6 +45,10 @@ struct SessionActivity: Equatable {
 }
 
 extension AppState {
+    func usesRemoteRuntime(_ summary: ChatSession.Summary) -> Bool {
+        (sessionActivity[summary.id]?.agentProvider ?? summary.agentProvider) == .remote
+    }
+
     func setViewedChat(_ sessionID: String?, for viewID: UUID) {
         if let previous = viewedChatSessions[viewID], previous != sessionID {
             recordDesktopReadReceipts(for: previous)
@@ -99,6 +104,7 @@ extension AppState {
             let lastMessageId = state.messages.last?.id
             let hasMessages = !state.messages.isEmpty
             if previous?.activeStreamId != state.activeStreamId
+                || previous?.agentProvider != state.agentProvider
                 || previous?.isStreaming != state.isStreaming
                 || previous?.hasUncheckedCompletion != state.hasUncheckedCompletion
                 || previous?.isLoadingFromDisk != state.isLoadingFromDisk
@@ -107,6 +113,7 @@ extension AppState {
                 || previous?.hasMessages != hasMessages {
                 var activity = previous ?? SessionActivity()
                 activity.activeStreamId = state.activeStreamId
+                activity.agentProvider = state.agentProvider
                 activity.isStreaming = state.isStreaming
                 activity.hasUncheckedCompletion = state.hasUncheckedCompletion
                 activity.isLoadingFromDisk = state.isLoadingFromDisk

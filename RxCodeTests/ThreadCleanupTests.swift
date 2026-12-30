@@ -8,7 +8,22 @@ import XCTest
 
 @MainActor
 final class ThreadCleanupTests: XCTestCase {
-    func testCleanupHookOnlyTrashesIdleManagedFoldersAfterSuccessfulStop() async throws {
+    private func openScratchOutput(in folder: URL) throws -> FileHandle {
+        let nested = folder.appending(component: "build")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+        let output = nested.appending(component: "output.txt")
+        try Data("scratch output".utf8).write(to: output)
+        return try FileHandle(forReadingFrom: output)
+    }
+
+    private func assertUnlinked(_ handle: FileHandle, file: StaticString = #filePath, line: UInt = #line) {
+        // Moving the parent folder to Trash would leave the file's directory entry intact.
+        var info = stat()
+        XCTAssertEqual(fstat(handle.fileDescriptor, &info), 0, file: file, line: line)
+        XCTAssertEqual(info.st_nlink, 0, file: file, line: line)
+    }
+
+    func testCleanupHookPermanentlyDeletesOnlyIdleManagedFoldersAfterSuccessfulStop() async throws {
         let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         let project = Project(name: "Example", path: "/Users/example/repo")
         let key = UUID().uuidString
@@ -17,6 +32,8 @@ final class ThreadCleanupTests: XCTestCase {
         let folders = users.map { ThreadTemporaryFiles().workspace(for: $0.id) }
         defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
         for folder in folders { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
+        let output = try openScratchOutput(in: folders[0])
+        defer { try? output.close() }
         app.projects = [project, Project(name: "Protected", path: folders[2].path)]
         app.updateState(key) {
             $0.messages = Array(users.prefix(3))
@@ -59,13 +76,16 @@ final class ThreadCleanupTests: XCTestCase {
         XCTAssertEqual(app.sessionStates[key]?.messages.count, 3)
 
         app.updateState(key) { $0.lastTurnID = turn }
+        let revision = app.threadCleanupRevision(for: key)
         await stop()
+        assertUnlinked(output)
+        XCTAssertGreaterThan(app.threadCleanupRevision(for: key), revision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[0].path))
         XCTAssertTrue(folders.dropFirst().allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
         await stop()
         let cards = app.threadStore.loadHookCards(sessionId: key)
         XCTAssertEqual(cards.count, 1)
-        XCTAssertEqual(cards.first?.result, "Moved 1 scratch folder to Trash.")
+        XCTAssertEqual(cards.first?.result, "Permanently deleted 1 scratch folder.")
     }
 
     func testCleanupRequiresLiveThreadSelectionAndConfirmation() async throws {
@@ -157,18 +177,28 @@ extension ThreadCleanupTests {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             state.updateState("thread-\(index)") { $0.messages = [users[index]] }
         }
+        let firstOutput = try openScratchOutput(in: folders[0])
+        defer { try? firstOutput.close() }
+        let secondOutput = try openScratchOutput(in: folders[1])
+        defer { try? secondOutput.close() }
         let catalog = await SettingsThreadCleanup(states: [state])
         let rows = await catalog.scan { _, _ in }
         XCTAssertEqual(rows.count, 3)
         let first = try XCTUnwrap(rows.first { $0.id.session == "thread-0" })
+        let firstRevision = state.threadCleanupRevision(for: "thread-0")
         let one = await catalog.delete([first])
         XCTAssertEqual(one, Set(first.items.map(\.id)))
+        assertUnlinked(firstOutput)
+        XCTAssertGreaterThan(state.threadCleanupRevision(for: "thread-0"), firstRevision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[0].path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[1].path))
         try FileManager.default.removeItem(at: folders[2])
         try FileManager.default.createDirectory(at: folders[2], withIntermediateDirectories: false)
+        let secondRevision = state.threadCleanupRevision(for: "thread-1")
         let all = await catalog.delete(rows)
         XCTAssertEqual(all.count, 1)
+        assertUnlinked(secondOutput)
+        XCTAssertGreaterThan(state.threadCleanupRevision(for: "thread-1"), secondRevision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[1].path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[2].path))
     }
@@ -286,9 +316,7 @@ extension ThreadCleanupTests {
         for folder in folders {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         }
-        let output = folders[0].appending(component: "output.txt")
-        try Data("scratch output".utf8).write(to: output)
-        let handle = try FileHandle(forReadingFrom: output)
+        let handle = try openScratchOutput(in: folders[0])
         defer { try? handle.close() }
         state.updateState(threadID) { $0.messages = users }
 
@@ -304,10 +332,7 @@ extension ThreadCleanupTests {
 
         let partial = await state.confirmThreadCleanupDeletion(initial, for: threadID, currentSessionID: threadID)
         XCTAssertEqual(partial, .deleted([intactItem]))
-        // A file moved with its parent folder to Trash would still have a directory entry.
-        var info = stat()
-        XCTAssertEqual(fstat(handle.fileDescriptor, &info), 0)
-        XCTAssertEqual(info.st_nlink, 0)
+        assertUnlinked(handle)
         XCTAssertGreaterThan(state.threadCleanupRevision(for: threadID), firstRevision)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders[0].path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders[1].path))

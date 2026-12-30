@@ -1,5 +1,6 @@
 import AgentManagementUI
 import RxAgentManagement
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -141,7 +142,14 @@ struct MobileAgentAvatar: View {
     var model: MobilePetModel?
     var reaction: String?
     var customPoses: [String]?
-    let size: CGFloat
+    var remote: RemoteAgentContact?
+    private(set) var size: CGFloat
+
+    func resized(to size: CGFloat) -> Self {
+        var copy = self
+        copy.size = size
+        return copy
+    }
 
     init(symbol: String, colorHex: String, picture: UIImage?, lookID: String? = nil,
          sprite: UIImage? = nil, activity: AgentActivitySnapshot = .init(), size: CGFloat, key: AgentKey? = nil,
@@ -171,9 +179,20 @@ struct MobileAgentAvatar: View {
         key = AgentKey(provider: "paired", account: state.pairedDesktopPubkey, id: profile.id.uuidString)
     }
 
+    /// Never match a remote agent to its paired-Mac namesake by profile ID.
+    init(preset profile: AgentProfile, remote: RemoteAgentContact? = nil, draft: MobileAvatarDraft? = nil, size: CGFloat) {
+        let preview = draft?.id == profile.petLookId ? draft : nil
+        self.init(symbol: profile.symbol, colorHex: profile.colorHex,
+                  picture: preview?.isPortrait == true ? preview?.sprite : nil,
+                  lookID: profile.petLookId, sprite: preview?.isPortrait == false ? preview?.sprite : nil,
+                  size: size, key: remote?.avatar.cacheKey)
+        if preview == nil, profile.petLookId == remote?.profile.petLookId { self.remote = remote }
+    }
+
     var source: AgentAvatarSource { source(previewRow: nil) }
 
     func source(previewRow: Int?) -> AgentAvatarSource {
+        if let synced = remote?.artworkSource(previewRow: previewRow) { return synced }
         let sheet = lookID.flatMap(MobilePetPreset.init(rawValue:))?.sheet
         let revision = "\(lookID ?? "")-\(sprite?.hash ?? 0)-\(picture?.hash ?? 0)"
         let names = AvatarPoseDecision.available(extras: customPoses)
@@ -205,6 +224,12 @@ struct MobileAgentAvatar: View {
             let pose = AvatarPose(rawValue: activity.current(at: max(tick.date, Date())).rawValue) ?? .idle
             AgentManagementUI.AgentAvatarView(avatar: source, activity: pose, size: size, tint: Color(hex: colorHex))
         }
+    }
+}
+
+extension RemoteAgentContact {
+    @MainActor var mobileAvatar: AgentAvatarSource {
+        MobileAgentAvatar(preset: profile, remote: self, size: 44).source
     }
 }
 

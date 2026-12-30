@@ -1,6 +1,5 @@
 import AgentManagementUI
 import RxAgentManagement
-import QuickLook
 import RxCodeCore
 import RxCodeChatKit
 import SwiftUI
@@ -29,7 +28,6 @@ struct FlowcyCloudChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingActions = false
     @State private var pendingAction: AgentCapacity?
-    @State private var editing: CloudAgentContact?
     @State private var confirmingArchive = false
     @State private var confirmingDiscard = false
     @State private var confirmingClear = false
@@ -38,7 +36,7 @@ struct FlowcyCloudChatView: View {
     @State private var replyQuote: String?
     @State private var replyToMessageID: String?
     @State private var action = FlowcyCloudAction()
-    @State private var previewedFile: URL?
+    @State private var previewedFile = MobileAgentFilePreview()
     @State private var tapbackError: String?
 
     private var connection: FlowcyCloudConnection {
@@ -66,7 +64,7 @@ struct FlowcyCloudChatView: View {
     private func managed(_ contact: CloudAgentContact) -> CloudAgent {
         var ops = AgentOperations()
         let available = connection != .revoked
-        for feature in [AgentCapacity.editAgent, .archiveAgent, .clearMessages] {
+        for feature in [AgentCapacity.archiveAgent, .clearMessages] {
             let enabled = available && (feature != .clearMessages || !messages.isEmpty)
             ops.register(feature, enabled: enabled) {
                 pendingAction = feature
@@ -96,7 +94,6 @@ struct FlowcyCloudChatView: View {
         defer { pendingAction = nil }
         guard let pendingAction, let contact, managed(contact).enabled(pendingAction) else { return }
         switch pendingAction {
-        case .editAgent: editing = contact
         case .clearMessages: confirmingClear = true
         case .archiveAgent: confirmingArchive = true
         case .remoteDesktop: startSession(.remoteDesktop, for: contact)
@@ -156,20 +153,16 @@ struct FlowcyCloudChatView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
             if let contact {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileAgentBackButton {
-                        MobileHaptics.buttonTap()
-                        dismiss()
-                    }
-                }
-                ToolbarItem(placement: .topBarLeading) {
+                MobileAgentToolbar(onBack: {
+                    MobileHaptics.buttonTap()
+                    dismiss()
+                }) {
                     MobileAgentTitleButton(name: contact.name, onOpen: { showingActions = true }) {
                         AgentManagementUI.AgentAvatarView(avatar: managed(contact).avatar,
                                                           activity: isTyping ? .working : .idle, size: 40)
                             .clipShape(Circle())
                     }
                 }
-                .sharedBackgroundVisibility(.hidden)
                 if managed(contact).supports(.voiceChat) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Voice Chat", systemImage: "phone", action: managed(contact).startVoiceChat)
@@ -209,11 +202,9 @@ struct FlowcyCloudChatView: View {
         }
         .sheet(isPresented: $showingActions, onDismiss: finishAction) {
             if let contact {
-                CloudAgentActionsSheet(contact: contact, base: managed(contact), close: { showingActions = false })
+                CloudAgentActionsSheet(contact: contact, base: managed(contact), canEdit: connection != .revoked,
+                                       close: { showingActions = false })
             }
-        }
-        .sheet(item: $editing) { contact in
-            FlowcyNewCloudAgentSheet(editing: contact) { _ in }
         }
         .sheet(isPresented: $renamingGroup) {
             CloudGroupRenameSheet(name: conversation.title ?? "") { title in
@@ -259,7 +250,7 @@ struct FlowcyCloudChatView: View {
             draft = MobileAgentAttachmentDraft()
             replyQuote = nil
             replyToMessageID = nil
-            previewedFile = nil
+            previewedFile = .init()
             confirmingDiscard = false
             confirmingClear = false
             renamingGroup = false
@@ -279,7 +270,7 @@ struct FlowcyCloudChatView: View {
         } message: {
             Text(tapbackError ?? "")
         }
-        .quickLookPreview($previewedFile)
+        .mobileAgentFilePreview($previewedFile)
         .mobileAttachmentFeedback(draft)
         .flowcyCloudFeedback(action)
     }
@@ -289,15 +280,14 @@ struct FlowcyCloudChatView: View {
         if let pending {
             items.append(.accessory(.init(id: pending.clientMessageID, kind: .custom, pendingUserMessageID: pending.id)))
         }
-        return FlowcyCloudTranscript(
+        return MobileAgentTranscript(
             items: items,
+            accessibilityIdentifier: "flowcy-agent-transcript",
             messageImages: { _, path in
                 AnyView(cloudImageView(for: path, projection: projection))
             }
         ) { accessory in
-            if accessory.kind == .streamingIndicator && accessory.id == ChatTranscriptListItem.agentTypingAccessoryID {
-                AgentTypingBubble()
-            } else if let pending, pending.clientMessageID == accessory.id {
+            if let pending, pending.clientMessageID == accessory.id {
                 pendingRow(pending)
             }
         }
@@ -311,7 +301,12 @@ struct FlowcyCloudChatView: View {
         .environment(\.openAgentAttachment, { info in
             guard let attachment = projection.attachmentByPath[info.path] else { return }
             MobileHaptics.buttonTap()
-            previewedFile = try await agent.downloadCloudAttachment(attachment)
+            let session = agent.cloudSession
+            let url = try await agent.downloadCloudAttachment(attachment)
+            let preview = try await MobileAgentFilePreview.open(url, filename: attachment.filename,
+                                                                contentType: attachment.contentType)
+            guard agent.cloudSession == session, !Task.isCancelled else { return }
+            previewedFile = preview
             MobileHaptics.connected()
         })
         .agentMessageDeletion(conversationID: conversation.id, wholeMessages: true, enabled: connection != .revoked) { deletion in
@@ -334,7 +329,7 @@ struct FlowcyCloudChatView: View {
                 },
                 onOpenSingle: { url in
                     MobileHaptics.buttonTap()
-                    previewedFile = url
+                    previewedFile = .init(quickLook: url)
                 }
             )
         } else {
@@ -420,18 +415,10 @@ struct FlowcyCloudChatView: View {
     }
 
     private var composerBar: some View {
-        VStack(spacing: 6) {
-            if let replyQuote {
-                AgentReplyComposerPreview(quote: replyQuote) {
-                    MobileHaptics.buttonTap()
-                    withAnimation(.snappy(duration: 0.2)) {
-                        self.replyQuote = nil
-                        self.replyToMessageID = nil
-                    }
-                }
-                .padding(.horizontal, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        MobileAgentComposer(quote: replyQuote, clearQuote: {
+            replyQuote = nil
+            replyToMessageID = nil
+        }) {
             MobileInputBar(
                 text: $prompt, isStreaming: false, onSend: { _ in sendPrompt() }, onStop: {},
                 canSendWithoutText: !draft.files.isEmpty, clearsTextOnSend: false,
@@ -441,7 +428,6 @@ struct FlowcyCloudChatView: View {
                 sendEnabled: canSend, fieldIdentifier: "flowcy-agent-composer", sendIdentifier: "flowcy-agent-send"
             )
         }
-        .animation(.snappy(duration: 0.2), value: replyQuote)
     }
 
     private func sendPrompt() {
@@ -468,15 +454,17 @@ private struct CloudAgentActionsSheet: View {
     @Environment(FlowcyAgentState.self) private var state
     let contact: CloudAgentContact
     let base: CloudAgent
+    let canEdit: Bool
     let close: () -> Void
-    @State private var path: [AgentCapacity] = []
+    @State private var path: [AgentMenuPage] = []
     @State private var needsSetup = false
 
     private var managed: CloudAgent {
         var ops = base.operations
+        ops.register(.editAgent, enabled: canEdit) { path.append(.feature(.editAgent)) }
         for feature in [AgentCapacity.setup, .events, .memory, .schedules, .apps, .notebook, .email, .mcp] {
             if feature == .setup && !needsSetup { continue }
-            ops.register(feature) { path.append(feature) }
+            ops.register(feature) { path.append(.feature(feature)) }
         }
         return contact.managedAgent(api: state.cloudTransport as? CloudAgentClient, operations: ops)
     }
@@ -484,20 +472,26 @@ private struct CloudAgentActionsSheet: View {
     var body: some View {
         AgentActionsSheet(agent: managed, path: $path, close: close) {
             EmptyView()
-        } destination: { feature in
-            if feature == .apps {
-                MobileAgentApps(owner: "cloud:" + contact.id)
-            } else if feature == .events, let api = state.cloudTransport as? CloudAgentClient {
-                CloudAgentEventsView(agent: contact, api: api)
-            } else if feature == .mcp, let api = state.cloudTransport as? CloudAgentClient {
-                CloudToolsMarketplace(agent: state.cloudContacts.first { $0.id == contact.id } ?? contact,
-                                      api: api, onUpdated: state.loadCloudDirectory)
-            } else {
-                CloudAgentResourcePage(contact: contact, feature: feature)
-            }
+        } destination: { page in
+            if case .feature(let feature) = page { destination(feature) }
         }
         .task(id: contact) {
             needsSetup = await contact.needsSetup(using: state.cloudTransport as? CloudAgentClient)
+        }
+    }
+
+    @ViewBuilder private func destination(_ feature: AgentCapacity) -> some View {
+        if feature == .editAgent {
+            FlowcyNewCloudAgentSheet(editing: contact) { _ in }
+        } else if feature == .apps {
+            MobileAgentApps(owner: "cloud:" + contact.id)
+        } else if feature == .events, let api = state.cloudTransport as? CloudAgentClient {
+            CloudAgentEventsView(agent: contact, api: api)
+        } else if feature == .mcp, let api = state.cloudTransport as? CloudAgentClient {
+            CloudToolsMarketplace(agent: state.cloudContacts.first { $0.id == contact.id } ?? contact,
+                                  api: api, onUpdated: state.loadCloudDirectory)
+        } else {
+            CloudAgentResourcePage(contact: contact, feature: feature)
         }
     }
 }

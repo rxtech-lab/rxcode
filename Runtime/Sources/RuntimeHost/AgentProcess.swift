@@ -1,0 +1,209 @@
+import Foundation
+import RuntimeProtocol
+import RxAgentClients
+import RxAgentCore
+import RxAgentProcess
+import RuntimeTerminals
+import RxCodeRuntimeCore
+import Synchronization
+
+/// The runtime owns the job and its isolation. The SDK owns the provider protocol.
+final class AgentProcess {
+    typealias Object = [String: Any]
+    var arguments = [String]()
+    var environment = [String: String]()
+    var mcpServers: [Object] = []
+    var authenticationMethod: String?
+    /// Public messages missing from this client's session, kept out of system instructions and the journal.
+    var priorMessages = ""
+    var toolEvents = ToolEvents()
+    /// Set for a live voice call, which has no written prompt.
+    var call: CallRequest?
+    private(set) var container: Container?
+    /// The host asks for approval of these tools itself, with the command.
+    private(set) var approvedTools: Set<String> = []
+    private(set) var permissionMode = PermissionMode.default
+    let executable: URL
+    let directory: URL
+    private let submission: RuntimeSubmission
+    let instructions: String
+    let resume: String?
+    private let job = JobLauncher()
+    private var task: Task<Void, Never>?
+
+    init(
+        executable: URL, directory: URL, submission: RuntimeSubmission, instructions: String,
+        resume: String?
+    ) {
+        self.executable = executable
+        self.directory = directory
+        self.submission = submission
+        self.instructions = instructions
+        self.resume = resume
+    }
+
+    func enter(_ container: Container) {
+        self.container = container
+    }
+
+    func allowTerminals(_ provider: RuntimeProvider) {
+        approvedTools = Set(TerminalTool.allCases.map { "mcp__\(TerminalBridge.name)__\($0.rawValue)" })
+        // Codex otherwise stops waiting for the user after a minute.
+        guard provider == .codex else { return }
+        let server = "mcp_servers.\(TerminalBridge.name)"
+        arguments += ["\(server).tool_timeout_sec=660", "\(server).default_tools_approval_mode=\"approve\""]
+    }
+
+    private func makeClient() -> any AgentClient {
+        let launcher = job.launcher(container: container)
+        switch submission.provider {
+        case .codex:
+            // Container isolation replaces the Codex namespace sandbox. Keep
+            // untrusted command approvals even when that sandbox is unavailable.
+            var client = CodexClient(
+                binaryPath: executable.path,
+                approvalPolicy: container == nil ? .onRequest : .untrusted,
+                sandbox: container == nil ? .workspaceWrite : .dangerFullAccess,
+                configOverrides: arguments, environment: environment)
+            client.processLauncher = launcher
+            return client
+        case .claude:
+            var client = ClaudeCodeClient(
+                binaryPath: executable.path, extraArguments: arguments,
+                environment: environment, preapprovedTools: [])
+            client.usesStdioPermissions = true
+            client.processLauncher = launcher
+            return client
+        case .opencode, .acp:
+            let provider = submission.provider
+            var client = ACPClient(
+                binaryFile: executable, args: provider == .opencode ? ["acp"] : arguments,
+                env: environment, id: provider.isAntigravity ? .antigravity : AgentClientID(provider.rawValue),
+                displayName: provider.name, readTextFileCapability: false, writeTextFileCapability: false)
+            client.processLauncher = launcher
+            client.sessionPolicy = .singleJob(mcpServers: mcpServers.map { JSONValue(any: $0) })
+            client.authenticationMethodID = authenticationMethod
+            return client
+        }
+    }
+
+    func start(runtime: Runtime, run: RuntimeRun, permissionMode: PermissionMode) {
+        let id = run.id
+        self.permissionMode = permissionMode
+        if let call {
+            task = follow(call, launcher: job.launcher(container: container), runtime: runtime, id: id,
+                          permissionMode: permissionMode)
+            return
+        }
+        let client = makeClient()
+        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
+        let request = AgentSendRequest(
+            turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
+            resumeSessionID: resume, prompt: priorMessages + submission.prompt, workingDirectory: directory,
+            model: submission.model, permissionMode: permissionMode, contextText: instructions,
+            permissions: permissions)
+        task = Task {
+            guard !Task.isCancelled else { return }
+            for await event in client.send(request) {
+                guard !Task.isCancelled else { break }
+                if case .permissionRequested(let request) = event {
+                    await permissions.delivered(request.id)
+                } else {
+                    await runtime.receive(event, for: id)
+                }
+            }
+            await permissions.close()
+            if Task.isCancelled { await client.cancel(turn: id) }
+            await client.endSession(thread: request.threadID)
+            await runtime.exited(id)
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        job.stop()
+        container?.remove()
+    }
+}
+
+/// An interrupt may arrive while a client prepares its arguments. Serialize
+/// cancellation with spawn so no late process can outlive the accepted run.
+private final class JobLauncher: Sendable {
+    private enum State { case ready, running(ManagedProcess), stopped }
+    private let state = Mutex(State.ready)
+
+    func launcher(container: Container?) -> AgentProcessLauncher {
+        AgentProcessLauncher { [self] binary, arguments, environment, directory in
+            let command = Process()
+            command.executableURL = URL(fileURLWithPath: binary)
+            command.arguments = arguments
+            command.environment = environment
+            command.currentDirectoryURL = URL(fileURLWithPath: directory)
+            container?.wrap(command)
+            guard let executable = command.executableURL, let env = command.environment else {
+                throw RuntimeFailure("Missing job launch configuration")
+            }
+            return try state.withLock { state in
+                guard case .ready = state else { throw CancellationError() }
+                let process = try ManagedProcess.launch(
+                    executable: executable.path, arguments: command.arguments ?? [], environment: env,
+                    workingDirectory: directory, maximumLineBytes: 4_194_304)
+                state = .running(process)
+                return process
+            }
+        }
+    }
+
+    func stop() {
+        state.withLock { state in
+            if case .running(let child) = state {
+                // Each SDK process leads its own group. Stop the group before
+                // publishing the final workspace state, including on interrupt.
+                ProcessSpawner.signal(SIGKILL, pgid: child.pid, escapees: [])
+            }
+            state = .stopped
+        }
+    }
+}
+
+/// The SDK reads stdout while it awaits approval. Wait for its matching stream
+/// event so the journal includes all earlier text before exposing a decision.
+private actor JobPermissions: PermissionResolving {
+    let runtime: Runtime
+    let id: UUID
+
+    private var ready = Set<String>()
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+    private var closed = false
+
+    private let approved: Set<String>
+
+    init(runtime: Runtime, id: UUID, approved: Set<String>) {
+        self.approved = approved
+        self.runtime = runtime
+        self.id = id
+    }
+
+    func delivered(_ key: String) {
+        if let waiter = waiting.removeValue(forKey: key) { waiter.resume() }
+        else { ready.insert(key) }
+    }
+
+    func close() {
+        closed = true
+        for waiter in waiting.values { waiter.resume() }
+        waiting.removeAll()
+    }
+
+    func resolve(_ request: PermissionRequest) async -> PermissionDecision {
+        guard !closed, waiting[request.id] == nil else { return .deny }
+        if ready.remove(request.id) == nil {
+            await withCheckedContinuation { waiting[request.id] = $0 }
+        }
+        guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
+        if approved.contains(request.toolName) { return .allow }
+        let detail = request.command ?? request.toolInput["file_path"]?.stringValue
+            ?? request.toolInput["reason"]?.stringValue
+        return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
+    }
+}

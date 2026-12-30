@@ -19,6 +19,7 @@ struct AgentHubSidebar: View {
     let cloudAgent: (CloudAgentContact, CloudAgentClient) -> CloudAgent
     let onRetryAvatar: (CloudAgentContact) -> Void
     let groupActions: (CloudConversation) -> DesktopCloudGroupActions
+    var remoteAgents: [DesktopRemoteAgent] = []
 
     private var cloudContacts: [CloudAgentContact] {
         cloud?.api == nil ? [] : (cloud?.sidebarContacts ?? [])
@@ -53,10 +54,10 @@ struct AgentHubSidebar: View {
                     .foregroundStyle(ClaudeTheme.textPrimary)
                 Spacer()
                 Menu {
+                    Button("New Agent", systemImage: "person.crop.circle.badge.plus", action: onNew)
                     if cloud != nil {
-                        Button("Cloud Agent", systemImage: "cloud", action: onNewCloud)
+                        Button("New Cloud Agent", systemImage: "cloud", action: onNewCloud)
                     }
-                    Button("Local Agent", systemImage: "desktopcomputer", action: onNew)
                     Divider()
                     Button("New Group", systemImage: "person.2.badge.plus") {
                         if cloud != nil { onNewCloudGroup() } else { onGroup(nil) }
@@ -89,7 +90,7 @@ struct AgentHubSidebar: View {
                     navigationRow(.sandboxes, title: "Sandboxes", systemImage: "shippingbox", badge: 0)
 
                     sectionHeader("Agents")
-                    if state.agentProfiles.isEmpty && cloudContacts.isEmpty && unmatchedCloudDirect.isEmpty {
+                    if state.agentProfiles.isEmpty && remoteAgents.isEmpty && cloudContacts.isEmpty && unmatchedCloudDirect.isEmpty {
                         Button(action: onNew) {
                             Label("Create your first agent", systemImage: "plus.circle")
                                 .font(.system(size: ClaudeTheme.size(12)))
@@ -102,6 +103,14 @@ struct AgentHubSidebar: View {
                     }
                     ForEach(state.agentProfiles) { agent in
                         agentRow(agent)
+                    }
+                    ForEach(remoteAgents, id: \.contact.id) { agent in
+                        let contact = agent.contact
+                        profileRow(agent, subtitle: contact.subtitle, selected: page == .remoteAgent(contact.id),
+                                   identifier: "remote-agent-profile-\(contact.id)", tint: contact.tint,
+                                   select: { agent.select() }) {
+                            DesktopRemoteTag()
+                        } extraActions: { EmptyView() }
                     }
                     if let api = cloud?.api {
                         ForEach(cloudContacts) { contact in

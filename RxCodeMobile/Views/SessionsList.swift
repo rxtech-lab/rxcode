@@ -1,25 +1,9 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
 import os
-
-enum MobileDraftSessionID {
-    private static let prefix = "draft-new"
-
-    static func make(projectID: UUID) -> String {
-        "\(prefix):\(projectID.uuidString):\(UUID().uuidString)"
-    }
-
-    static func projectID(from id: String) -> UUID? {
-        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == prefix else { return nil }
-        return UUID(uuidString: String(parts[1]))
-    }
-
-    static func isDraft(_ id: String) -> Bool {
-        projectID(from: id) != nil
-    }
-}
 
 struct SessionsList: View {
     @EnvironmentObject private var state: MobileAppState
@@ -35,9 +19,12 @@ struct SessionsList: View {
     @State private var pendingProjectAction: (() -> Void)?
     @State private var showGroups = false
     @State private var createGroup = false
-    @State private var showingNewThread = false
-    @State private var createdSessionID: String?
+    @State var showingNewThread = false
     @State private var showingTasks = false
+
+    private var threadSheets: ThreadSheets {
+        ThreadSheets(projectID: projectID, showingNewThread: $showingNewThread, showingTasks: $showingTasks)
+    }
     @State private var showingDeleteProjectConfirm = false
     @State private var showingSearch = false
     @State private var isCreatingPR = false
@@ -84,6 +71,31 @@ struct SessionsList: View {
     @State private var expandedReviewParentIds: Set<String> = []
 
     var body: some View {
+        if let runtime = state.runtimeSession {
+            threadList
+                .navigationTitle("Threads")
+                .navigationSubtitle(project?.name ?? runtime.machine.name)
+                .toolbar { toolbarContent }
+                .toolbar(usesSelection ? .automatic : .hidden, for: .tabBar)
+                .refreshable { await runtime.refresh() }
+                .overlay {
+                    if filtered.isEmpty {
+                        if runtime.canStartThread {
+                            emptyStateView
+                        } else {
+                            ContentUnavailableView("No Threads", systemImage: "bubble.left.and.bubble.right",
+                                description: Text("Starting a thread requires a connected runtime, an installed coding client and permission to run projects."))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                }
+                .modifier(threadSheets)
+        } else {
+            macThreadList
+        }
+    }
+
+    private var macThreadList: some View {
         threadList
             .navigationTitle("Threads")
             .toolbar {
@@ -107,43 +119,22 @@ struct SessionsList: View {
                 FullScreenSearchView(isPresented: $showingSearch)
                     .environmentObject(state)
             }
-            .sheet(isPresented: $showingNewThread, onDismiss: {
-                guard let id = createdSessionID else { return }
-                createdSessionID = nil
-                let resolved = state.resolveSessionID(id)
-                state.pendingDeepLink = MobileDeepLink(sessionID: resolved, projectID: projectID)
-            }) {
-                NewThreadSheet(projectID: projectID) { newSessionID in
-                    createdSessionID = newSessionID
-                }
-                .environmentObject(state)
-                .mobileSheetPresentation()
-            }
+            .modifier(threadSheets)
             .sheet(isPresented: $showingProjectActions, onDismiss: {
                 // Let the sheet finish dismissing before presenting the selected action.
                 let action = pendingProjectAction
                 pendingProjectAction = nil
                 action?()
-            }) {
+            }) { [projectMenuItems] in
+                // Capture the prefetched menu here so SwiftUI refreshes the sheet when it arrives.
                 if let project {
-                    projectActionsSheet(for: project)
+                    projectActionsSheet(for: project, menuItems: projectMenuItems)
                         .environment(\.closeRemoteWorkspace, nil)
                         .mobileSheetPresentation([.medium, .large])
                 }
             }
             .sheet(isPresented: $showGroups) {
                 MobileProjectGroups(projectID: projectID, creating: createGroup)
-            }
-            .sheet(isPresented: $showingTasks) {
-                NavigationStack {
-                    MobileTaskBoardView(projectID: projectID) { sessionID in
-                        state.pendingDeepLink = MobileDeepLink(sessionID: sessionID, projectID: projectID)
-                    }
-                    .environmentObject(state)
-                }
-                // This sheet closes with its own Done button, not the workspace's.
-                .environment(\.closeRemoteWorkspace, nil)
-                .mobileSheetPresentation([.large])
             }
             .modifier(SessionsListSearchModifier(
                 isEnabled: usesSelection, // Only show search on iPad (usesSelection=true)
@@ -382,7 +373,7 @@ struct SessionsList: View {
         showingProjectActions = false
     }
 
-    private func projectActionsSheet(for project: Project) -> some View {
+    private func projectActionsSheet(for project: Project, menuItems: [MenuItem]?) -> some View {
         NavigationStack {
             List {
                 MobileGitHubActions(repository: project.gitHubRepo, status: ciStatus, branch: currentBranch)
@@ -399,8 +390,8 @@ struct SessionsList: View {
                         selectProjectAction { createGroup = false; showGroups = true }
                     }
                 }
-                if let projectMenuItems {
-                    Section { projectActionRows(projectMenuItems) }
+                if let menuItems {
+                    Section { projectActionRows(menuItems) }
                 } else {
                     ProgressView("Loading…")
                 }
@@ -455,7 +446,15 @@ struct SessionsList: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if project != nil {
+        if let runtime = state.runtimeSession {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    runtime.files(in: projectID)
+                } label: {
+                    Label("Files", systemImage: "folder")
+                }
+            }
+        } else if project != nil {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     MobileHaptics.buttonTap()
@@ -468,18 +467,22 @@ struct SessionsList: View {
                 .accessibilityIdentifier("project-actions-\(projectID.uuidString)")
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                showingTasks = true
-            } label: {
-                Image(systemName: "checklist")
-                    .font(.system(size: 16, weight: .medium))
+        if state.runtimeSession == nil || state.runtimeSession?.status?.allows(.taskBoards) == true {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    MobileHaptics.buttonTap()
+                    showingTasks = true
+                } label: {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 16, weight: .medium))
+                }
+                .accessibilityLabel("Tasks")
+                .accessibilityIdentifier("project-tasks-\(projectID.uuidString)")
             }
-            .accessibilityLabel("Tasks")
-            .accessibilityIdentifier("project-tasks-\(projectID.uuidString)")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
+                MobileHaptics.buttonTap()
                 showingNewThread = true
             } label: {
                 Image(systemName: "square.and.pencil")
@@ -487,6 +490,7 @@ struct SessionsList: View {
             }
             .accessibilityLabel("New Thread")
             .accessibilityIdentifier("project-new-thread")
+            .disabled(state.runtimeSession?.canStartThread == false)
         }
     }
 
@@ -569,47 +573,6 @@ struct SessionsList: View {
         }
     }
 
-    // MARK: - Loading Indicator
-
-    private var loadingIndicator: some View {
-        HStack {
-            Spacer()
-            ProgressView()
-                .padding(.vertical, 20)
-            Spacer()
-        }
-    }
-
-    // MARK: - Empty State
-
-    private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 48, weight: .light))
-                .foregroundStyle(.tertiary)
-
-            Text("No Threads")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            Text("Start a new conversation to get help with your project.")
-                .font(.subheadline)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-
-            Button {
-                showingNewThread = true
-            } label: {
-                Label("New Thread", systemImage: "plus")
-                    .font(.subheadline.weight(.medium))
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 8)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     /// The slice of top-level threads currently rendered.
     private var visible: [SessionSummary] {
         Array(topLevelFiltered.prefix(displayLimit))
@@ -672,6 +635,7 @@ struct SessionsList: View {
             if indentLevel == 0, session.id == visible.last?.id { loadMore() }
         }
         .task(id: threadMenuRefreshKey(session)) {
+            guard state.runtimeSession == nil else { return }
             // Prefetch this thread's serializable menu from the Mac so the
             // synchronous `.contextMenu` builder has it ready. Re-keyed on the
             // thread's gating state so it refreshes after new file edits, etc.
@@ -690,7 +654,7 @@ struct SessionsList: View {
             }
         }
         .contextMenu {
-            threadContextMenu(for: session)
+            if state.runtimeSession == nil { threadContextMenu(for: session) }
         }
     }
 
@@ -724,39 +688,5 @@ struct SessionsList: View {
 
     private var filtered: [SessionSummary] {
         state.sessionListIndex.projects[projectID]?.sessions ?? []
-    }
-}
-
-// MARK: - Search Modifier
-
-private struct SessionsListSearchModifier: ViewModifier {
-    let isEnabled: Bool
-    @Binding var searchText: String
-    @Binding var displayLimit: Int
-    let pageSize: Int
-    let state: MobileAppState
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content
-                .searchable(
-                    text: $searchText,
-                    placement: .navigationBarDrawer(displayMode: .automatic),
-                    prompt: "Global search"
-                )
-                .autocorrectionDisabled(true)
-                .textInputAutocapitalization(.never)
-                .onChange(of: searchText) { _, newValue in
-                    // Restart paging so search results always begin at the top.
-                    displayLimit = pageSize
-                    state.updateSearchQuery(newValue)
-                }
-                .onDisappear {
-                    state.updateSearchQuery("")
-                }
-        } else {
-            content
-        }
     }
 }

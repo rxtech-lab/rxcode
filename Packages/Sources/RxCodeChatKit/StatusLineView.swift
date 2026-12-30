@@ -190,7 +190,7 @@ struct StatusLineView: View {
         switch chatBridge.agentProvider {
         case .claudeCode: return chatBridge.claudeVersion
         case .codex: return chatBridge.codexVersion
-        case .acp, .localAgent, .flowcy: return nil
+        case .acp, .localAgent, .flowcy, .remote: return nil
         }
     }
 
@@ -209,6 +209,7 @@ struct StatusLineView: View {
         case .acp: return isGoogleAntigravity ? "Google" : "ACP"
         case .localAgent: return "Local"
         case .flowcy: return "Flowcy"
+        case .remote: return "Remote"
         }
     }
 
@@ -216,7 +217,8 @@ struct StatusLineView: View {
 
     private func providerMenuSegment() -> some View {
         Menu {
-            ForEach(AgentProvider.allCases, id: \.self) { provider in
+            // A runtime is chosen with its model, in the model picker.
+            ForEach(AgentProvider.allCases.filter { $0 != .remote }, id: \.self) { provider in
                 if provider == .acp && (chatBridge.hasGoogleAntigravity || isGoogleAntigravity) {
                     Button {
                         chatBridge.selectGoogleAntigravity()
@@ -328,7 +330,7 @@ struct StatusLineView: View {
             }
         case .acp:
             acpUsageSegments()
-        case .flowcy:
+        case .flowcy, .remote:
             EmptyView()
         }
     }

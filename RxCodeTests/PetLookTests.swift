@@ -3,11 +3,31 @@ import AVFoundation
 import Foundation
 import RxAgentVoice
 import RxAgentCore
+import RxAgentManagement
 import Testing
 @testable import RxCode
 import RxCodeCore
 
 struct PetLookTests {
+    @Test("Copied agents keep separate avatar drafts and animation keys on each runtime")
+    @MainActor
+    func runtimeAvatarDrafts() {
+        let profile = AgentProfile(name: "Scout", petLookId: "cat-buddy")
+        let local = PetLookCreationSession.studio(for: profile, base: nil)
+        local.retainStudio(for: profile.id)
+        defer { local.releaseStudio(for: profile.id) }
+        let remote = PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "build")
+        remote.retainStudio(for: profile.id)
+        defer { remote.releaseStudio(for: profile.id) }
+        #expect(remote !== local)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil) === local)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "build") === remote)
+        #expect(PetLookCreationSession.studio(for: profile, base: nil, runtimeID: "lab") !== remote)
+        let remoteKey = profile.desktopAvatar(runtimeID: "build").cacheKey
+        #expect(remoteKey != profile.desktopAvatar().cacheKey)
+        #expect(remoteKey != profile.desktopAvatar(runtimeID: "lab").cacheKey)
+    }
+
     @Test("Single-pose refinement preserves the other rows and both speech variants")
     @MainActor
     func studioCustomPose() throws {
@@ -353,89 +373,36 @@ struct PetPresetTests {
     }
 }
 
-struct PetSpeechFrameTests {
-    @Test("Every pet pose has aligned transparent open and closed artwork")
-    @MainActor
-    func everyPetSpeechPairs() throws {
-        for look in PetLook.builtins {
-            let character = look.character
-            #expect(character.closedMouthSheetURLs.count == 4)
-            #expect(character.openMouthSheetURLs.count == 4)
-            let atlas = try #require(PetSpriteCache.shared.atlas(for: character))
-            for row in 0..<8 {
-                #expect(atlas.closedFrames[row].count == 24)
-                #expect(atlas.openFrames[row].count == 24)
-                for col in 0..<24 {
-                    let closed = try pixels(atlas.closedFrames[row][col])
-                    let open = try pixels(atlas.openFrames[row][col])
-                    #expect(closed != open)
-                    #expect(closed[3] == 0 && open[3] == 0)
-                    let spec = atlas.manifest.frames[row * 24 + col]
-                    let mouth = try #require(spec.mouth)
-                    let changedRegion = CGRect(x: mouth.x - 3, y: mouth.y - 6,
-                        width: mouth.width + 6, height: max(17, mouth.height + 12))
-                    let frameWidth = atlas.closedFrames[row][col].width
-                    for offset in stride(from: 0, to: closed.count, by: 4) where closed[offset..<(offset + 4)] != open[offset..<(offset + 4)] {
-                        let pixel = offset / 4
-                        #expect(changedRegion.contains(CGPoint(x: pixel % frameWidth, y: pixel / frameWidth)))
-                    }
-                }
-            }
-        }
-    }
-
-    @Test("Speech pairs survive pack export, import and missing-pair rejection")
-    @MainActor
-    func speechPackRoundTrip() async throws {
-        let suite = "SpeechPairs-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
-        let store = PetLookStore(defaults: defaults, storageDirectory: root.appendingPathComponent("installed"))
-        let exported = try await store.exportPack(id: "rxcode-buddy", to: root)
-        let draft = try await store.preparePack(at: exported)
-        #expect(draft.hasSpeechFrames == true)
-        #expect(draft.character.closedMouthSheetURLs.count == 4)
-        #expect(draft.character.openMouthSheetURLs.count == 4)
-        let source = try #require(PetSpriteCache.shared.atlas(for: .rxcodeBuddy))
-        let imported = try #require(PetSpriteCache.shared.atlas(for: draft.character))
-        for row in 0..<8 {
-            for col in 0..<24 {
-                #expect(try pixels(source.closedFrames[row][col]) == pixels(imported.closedFrames[row][col]))
-                #expect(try pixels(source.openFrames[row][col]) == pixels(imported.openFrames[row][col]))
-            }
-        }
-        try FileManager.default.removeItem(at: exported.appendingPathComponent("atlas-3-open.png"))
-        do { _ = try await store.preparePack(at: exported); Issue.record("A missing speech sheet was accepted") } catch { }
-        #expect(store.selectedID == "rxcode-buddy")
-    }
-
-    @Test("Quiet gaps, future audio and muted speech select the closed frame")
-    func mouthFollowsPlayback() {
-        let envelope = PetSpeechEnvelope()
-        envelope.setEnabled(true)
-        envelope.append([.init(time: 10, level: 0.8), .init(time: 10.02, level: 0)])
-        #expect(!envelope.isMouthOpen(at: 9.99))
-        #expect(envelope.isMouthOpen(at: 10.01))
-        #expect(envelope.isMouthOpen(at: 10.04))
-        #expect(envelope.isMouthOpen(at: 10.07))
-        #expect(!envelope.isMouthOpen(at: 10.20))
-        envelope.setEnabled(false)
-        #expect(!envelope.isMouthOpen(at: 10.01))
-    }
-
-    private func pixels(_ image: CGImage) throws -> Data {
-        let context = try #require(CGContext(data: nil, width: image.width, height: image.height,
-            bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        let bytes = try #require(context.data)
-        return Data(bytes: bytes, count: context.bytesPerRow * image.height)
-    }
-}
-
 extension PetLookTests {
+    @MainActor
+    @Test("Live2D review keeps the selected designer and portrait without the design turn's tools")
+    func isolatedLayerReview() async throws {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let session = PetLookCreationSession()
+        session.chatAgent = TaskAgentConfig(provider: .claudeCode, model: "vision", effort: "high")
+        let portrait = Data("portrait".utf8)
+        let setup = try await session.prepareLayerReview(instruction: "Inspect", reference: portrait, images: [], state: app)
+        let request = setup.sendRequest
+        #expect(request.prompt == "Inspect")
+        #expect(request.model == "vision")
+        #expect(request.effort == "high")
+        #expect(request.attachments.map(\.kind) == [.image(portrait, mimeType: "image/jpeg")])
+        #expect(request.resumeSessionID == nil)
+        #expect(request.allowedTools == [])
+        #expect(request.mcpServers.isEmpty)
+        #expect(request.permissions is DenyAllPermissions)
+        #expect(request.permissionMode == .default)
+        #expect(app.managedMCPBindings[setup.sessionKey] == nil)
+    }
+
+    @Test("Avatar Studio reports the agent failure without dumping process logs")
+    func avatarFailureDetails() {
+        let exit = AgentError.processExited(code: -1, stderr: "Warning\nError: invalid transport\nDebug log")
+        #expect(PetLookCreationSession.failureMessage(exit) == "The agent stopped. Error: invalid transport")
+        #expect(PetLookCreationSession.failureMessage(AgentError.agentReported("Model unavailable")) == "Model unavailable")
+        #expect(PetLookCreationSession.failureMessage(IDEToolError.handlerFailed("Missing layer")) == "Missing layer")
+    }
+
     @MainActor
     @Test("A local Live2D retry preserves finished layers and asks the designer to repair only rejected artwork")
     func resumeLocalLive2D() async throws {
@@ -534,5 +501,58 @@ extension PetLookTests {
         for response in [#"{"visible":false,"layers":{}}"#, #"{"visible":true,"layers":{"../other":"replace"}}"#, "ok"] {
             #expect(throws: IDEToolError.self) { try Live2DRefinement.directions(from: response) }
         }
+    }
+}
+
+extension PetLookTests {
+    @Test("Studio activity follows drawing, repairs and failure as separate steps")
+    @MainActor
+    func avatarBuildActivity() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        var activity = AvatarBuildActivity([.design, .approval, .inspection, .layers, .assembly, .motions])
+        func state(_ kind: AvatarBuildActivity.Kind) -> AvatarBuildActivity.State? {
+            activity.steps.first { $0.kind == kind }?.state
+        }
+        activity.start(.design, at: start)
+        activity.await(.approval)
+        #expect(state(.design) == .done)
+        #expect(state(.approval) == .waiting)
+        #expect(!activity.isRunning)
+
+        // Switching the builder replaces only the steps that have not happened.
+        activity.plan([.design, .approval, .cloudRig, .motions])
+        #expect(activity.steps.map(\.kind) == [.design, .approval, .cloudRig, .motions])
+        #expect(state(.design) == .done)
+        activity.plan([.design, .approval, .inspection, .layers, .assembly, .motions])
+
+        // A resumed build skips inspection and reports the layers it already has.
+        activity.update(.init(stage: .drawing("mouth"), saved: ["body", "face"]))
+        #expect(state(.inspection) == .done)
+        #expect(activity.steps[2].duration == nil)
+        #expect(state(.layers) == .running)
+        #expect(activity.activeLayers == ["mouth"])
+        #expect(activity.savedLayers == ["body", "face"])
+
+        activity.update(.init(stage: .reviewing, saved: Set(Live2DAvatar.layers)))
+        #expect(state(.assembly) == .running)
+        activity.update(.init(stage: .repairing(["face"]), saved: Set(Live2DAvatar.layers).subtracting(["face"])))
+        #expect(state(.layers) == .running)
+        #expect(state(.assembly) == .pending)
+
+        activity.fail("Misplaced face")
+        #expect(state(.layers) == .failed("Misplaced face"))
+        #expect(activity.current?.kind == .layers)
+        activity.start(.layers)
+        activity.finish()
+        #expect(activity.completed == activity.steps.count)
+        #expect(activity.current == nil)
+    }
+
+    @Test("The agent log hides the machine-readable result path")
+    @MainActor
+    func readableAgentLog() {
+        #expect(AvatarAgentLog.readable("Here is the portrait.\n```json\n{\"path\":\"/tmp/design.png\"}\n```") == "Here is the portrait.")
+        #expect(AvatarAgentLog.readable("{\"path\":\"/tmp/design.png\"}").isEmpty)
+        #expect(AvatarAgentLog.readable("Use {curly} braces") == "Use {curly} braces")
     }
 }

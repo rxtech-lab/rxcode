@@ -114,6 +114,10 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             guard parts.count == 2 else { continue }
             env[String(parts[0])] = String(parts[1])
         }
+        // SwiftTerm's default environment omits the Mac's SSH agent socket.
+        if executable == "/usr/bin/ssh", environment == nil {
+            env["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+        }
         if env["LANG"] == nil || !(env["LANG"]?.hasSuffix("UTF-8") ?? false) {
             env["LANG"] = "en_US.UTF-8"
         }

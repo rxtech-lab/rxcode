@@ -78,7 +78,12 @@ final class FlowcyCloudBackendTests: XCTestCase {
     }
 
     func testCatalogUsesProductionAndRefreshesExpiredToken() async throws {
-        let models = try await backend(token: "catalog").fetchModels()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FlowcyChatFixture.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = CloudAgentClient(session: session, accountID: "test") { $0 ? "catalog" : "expired" }
+        let models = try await client.models().map { AgentModel(provider: .flowcy, id: $0.id, displayName: $0.name) }
         XCTAssertEqual(models, [AgentModel(provider: .flowcy, id: "model-a", displayName: "Model A")])
     }
 
@@ -419,6 +424,7 @@ nonisolated private final class FlowcyChatFixture: URLProtocol, @unchecked Senda
         } else if bearer == "Bearer catalog" {
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(url.path, "/api/v1/agent/models")
+            XCTAssertEqual(url.query, "label=chat")
             respond(url, contentType: "application/json", body: #"{"models":[{"modelId":"model-a","alias":"Model A"}]}"#)
         } else {
             XCTAssertEqual(url.path, "/api/v1/agent/chat")

@@ -83,7 +83,15 @@ private struct NativeRowHighlight: NSViewRepresentable {
         }
 
         func restore() {
-            if let row, row.selectionHighlightStyle == .none { row.selectionHighlightStyle = originalStyle }
+            if let row, row.selectionHighlightStyle == .none {
+                row.selectionHighlightStyle = originalStyle
+                // AppKit skips the cell's background style update while the highlight is suppressed.
+                // Replay the deselection so the row drops its emphasized icon ink and bold text.
+                if !row.isSelected {
+                    row.isSelected = true
+                    row.isSelected = false
+                }
+            }
             row = nil
         }
     }

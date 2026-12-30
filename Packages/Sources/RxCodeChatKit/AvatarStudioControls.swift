@@ -109,13 +109,11 @@ public struct AvatarDesignReview: View {
     let approve: () -> Void
     let edit: () -> Void
     let localBuild: Bool
-    let retryBuild: Bool
 
-    public init(_ design: AvatarDesign, localBuild: Bool = false, retryBuild: Bool = false,
+    public init(_ design: AvatarDesign, localBuild: Bool = false,
                 approve: @escaping () -> Void, edit: @escaping () -> Void) {
         self.design = design
         self.localBuild = localBuild
-        self.retryBuild = retryBuild
         self.approve = approve
         self.edit = edit
     }
@@ -137,8 +135,8 @@ public struct AvatarDesignReview: View {
             } else {
                 Text(design.poses.map(AvatarDesign.title).joined(separator: ", ")).foregroundStyle(.secondary)
             }
-            Button(retryBuild ? "Retry Live2D Build" : live ? "Approve & Build Live2D" : "Confirm & Generate Poses",
-                   systemImage: retryBuild ? "arrow.clockwise" : "checkmark", action: approve)
+            Button(live ? "Approve & Build Live2D" : "Confirm & Generate Poses",
+                   systemImage: "checkmark", action: approve)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityIdentifier("avatar-approve")
@@ -221,7 +219,7 @@ public struct AddAvatarPose: View {
         guard loadedKey != key || review?.id != run?.id else { return }
         review = nil
         let bytes = try await api.avatarPreview(agentId: snapshot.agent.id, key: key)
-        let image = try await Task.detached { try AvatarDesign.thumbnail(bytes) }.value
+        let image = try await Task.detached { try AvatarDesign.preview(AvatarDesign.cutout(bytes)) }.value
         try Task.checkCancellation()
         loadedKey = key
         anchor = run == nil ? image : nil

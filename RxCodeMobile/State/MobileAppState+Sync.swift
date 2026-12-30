@@ -176,7 +176,9 @@ extension MobileAppState {
     /// queued them.
     func pendingQuestions(sessionID: String) -> [PendingQuestionPayload] {
         let sessionID = resolveSessionID(sessionID)
-        return pendingQuestions.filter { $0.sessionID == sessionID }
+        return pendingQuestions.filter {
+            resolveSessionID($0.sessionID) == sessionID || $0.subagent.map { resolveSessionID($0.sessionID) } == sessionID
+        }
     }
 
     /// Submit the user's answers for one `AskUserQuestion` call to the desktop.
@@ -211,7 +213,9 @@ extension MobileAppState {
     /// IDE, tool permission and computer-use confirmations for the selected thread.
     func pendingConfirmations(sessionID: String) -> [PendingConfirmationPayload] {
         let sessionID = resolveSessionID(sessionID)
-        return pendingConfirmations.filter { resolveSessionID($0.sessionID) == sessionID }
+        return pendingConfirmations.filter {
+            resolveSessionID($0.sessionID) == sessionID || $0.subagent.map { resolveSessionID($0.sessionID) } == sessionID
+        }
     }
 
     /// Keep the prompt available for retry until the Mac publishes its resolution.
@@ -597,6 +601,7 @@ extension MobileAppState {
         pendingPermission = nil
         pendingQuestions = []
         pendingConfirmations = []
+        relayedPlans = []
         skillCatalog = []
         skillCatalogLoading = false
         skillCatalogError = nil

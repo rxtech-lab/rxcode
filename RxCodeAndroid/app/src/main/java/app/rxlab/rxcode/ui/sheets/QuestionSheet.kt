@@ -68,7 +68,7 @@ fun QuestionSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "Claude has a question",
+                pending.subagent?.let { "Question from “${it.title}”" } ?: "Claude has a question",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )

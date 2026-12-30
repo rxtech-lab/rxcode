@@ -15,6 +15,12 @@ extension AppState {
         sessionStates[sessionID]?.needsNewMessage = true
     }
 
+    /// Keep the badge and its latest delivered bubble together until the conversation is read.
+    struct UnreadAgentReplies {
+        let count: Int
+        let preview: String
+    }
+
     func recordUnreadAgentReplies(
         sessionID: String, startedAt: Date, completedStreamID: UUID? = nil
     ) {

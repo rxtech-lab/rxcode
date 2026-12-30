@@ -127,7 +127,9 @@ final class FlowcyProductionUITests: XCTestCase {
         let avatarPicker = app.descendants(matching: .any)["agent-avatar-picker"].firstMatch
         XCTAssertTrue(avatarPicker.waitForExistence(timeout: 5))
         XCTAssertEqual(avatarPicker.value as? String, "Studio Draft")
-        app.buttons["Cancel"].firstMatch.tap()
+        app.navigationBars["Edit Agent"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.collectionViews["agent-actions-list"].waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
         picker.tap()
         app.buttons["cloud-agent-nova"].tap()
         let cloud = app.textViews["flowcy-agent-composer"]
@@ -241,8 +243,14 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertTrue(app.buttons[saved.name].waitForExistence(timeout: 5))
         XCTAssertTrue(nova.exists)
         app.buttons["New Agent"].tap()
-        XCTAssertTrue(app.buttons["New Mac Agent"].waitForExistence(timeout: 5))
+        let createAgent = app.buttons["new-runtime-agent"]
+        XCTAssertTrue(createAgent.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["new-cloud-agent"].exists)
+        createAgent.tap()
+        XCTAssertTrue(app.textFields["agent-editor-name"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["agent-runtime-picker"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["agent-editor-save"].isEnabled)
+        app.buttons["Cancel"].tap()
     }
 
     @MainActor
@@ -312,10 +320,10 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Flowcy Tools"].exists)
         capture("Agents Without Pairing")
         app.buttons["flowcy-remote-menu"].firstMatch.tap()
-        let connect = app.buttons["Pair a Mac"]
+        let connect = app.buttons["Pair Runtime"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         connect.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Pair with your Mac"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Pair Runtime"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Scan QR Code"].exists)
         capture("Flowcy Pairing Sheet")
     }
@@ -388,6 +396,12 @@ final class FlowcyProductionUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit Agent"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["agent-editor-name"].value as? String, "Nova")
         capture("Cloud Agent Editor")
+        let editor = app.navigationBars["Edit Agent"]
+        XCTAssertFalse(editor.buttons["Cancel"].exists)
+        editor.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let address = app.descendants(matching: .any)["agent-editor-email"].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertEqual(address.value as? String, "nova@assistant.rxlab.app")

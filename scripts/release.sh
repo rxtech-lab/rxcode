@@ -7,6 +7,7 @@ set -e
 # Usage:   ./scripts/release.sh <version> [notes-file]
 # Example: ./scripts/release.sh 1.0.1
 #          ./scripts/release.sh 1.0.1 path/to/notes.md
+#          ./scripts/release.sh runtime-v1.0.1
 #
 # Release notes (optional):
 #   - If [notes-file] is omitted, the script auto-detects
@@ -26,6 +27,16 @@ if [ -z "$VERSION" ]; then
     echo "❌ Version argument required."
     echo "   Usage: ./scripts/release.sh 1.0.1 [notes-file]"
     exit 1
+fi
+
+# Standalone runtime signing happens only in the protected release environment.
+# Dispatch before touching any Apple version, tag, signing key or appcast.
+if [[ "$VERSION" == runtime-* ]]; then
+    if [[ ! "$VERSION" =~ ^runtime-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || $# -ne 1 ]]; then
+        echo "Usage: ./scripts/release.sh runtime-v1.0.1" >&2
+        exit 1
+    fi
+    exec gh workflow run runtime.yaml --ref main -f "version=${VERSION#runtime-v}"
 fi
 
 TAG="v${VERSION}"

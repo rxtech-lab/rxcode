@@ -8,6 +8,8 @@ import SwiftUI
 struct MobileAvatarDraft {
     let id: String
     let sprite: UIImage
+    let png: Data
+    var isPortrait: Bool { sprite.size.width == sprite.size.height }
 }
 
 enum MobileAvatarTarget {
@@ -34,7 +36,7 @@ struct MobileAvatarStudioButton: View {
     }
 }
 
-private struct MobileAvatarStudio: View {
+struct MobileAvatarStudio: View {
     let target: MobileAvatarTarget
     @EnvironmentObject private var state: MobileAppState
     @Environment(FlowcyAgentState.self) private var cloud
@@ -263,7 +265,7 @@ private struct MobileAvatarStudio: View {
         Form {
             Picker("Designer", selection: $designerKey) {
                 Text("Mac Default").tag("")
-                ForEach(state.desktopSettings?.modelSections ?? []) { section in
+                ForEach(state.desktopSettings?.pickerSections ?? []) { section in
                     if section.provider != .flowcy {
                         Section(section.title) {
                             ForEach(section.models, id: \.key) { model in
@@ -442,10 +444,10 @@ private struct MobileAvatarStudio: View {
                 if let plan = result.avatarDesign {
                     localDesign = plan
                     MobileHaptics.connected()
-                } else if let id = result.avatarLookID,
-                          let sprite = MobileAgentPictures.image(result.avatarSpritePNG, agentID: profile.id,
+                } else if let id = result.avatarLookID, let png = result.avatarSpritePNG,
+                          let sprite = MobileAgentPictures.image(png, agentID: profile.id,
                                                                 host: state.pairedDesktopPubkey) {
-                    draft = MobileAvatarDraft(id: id, sprite: sprite)
+                    draft = MobileAvatarDraft(id: id, sprite: sprite, png: png)
                     localDesign = nil
                     references = []
                     prompt = ""
@@ -480,7 +482,7 @@ private struct MobileAvatarStudio: View {
 
 }
 
-private struct StudioPose: Hashable {
+struct StudioPose: Hashable {
     let rawValue: String
     static let idle = StudioPose(rawValue: "idle")
 
@@ -510,7 +512,7 @@ private struct StudioPose: Hashable {
     }
 }
 
-private struct AvatarStage: View {
+struct AvatarStage: View {
     let avatar: AgentAvatarSource
     let tint: Color
     let frames: Int

@@ -1,6 +1,7 @@
 import OSLog
 import SwiftUI
 import UIKit
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import TipKit
@@ -51,11 +52,16 @@ struct NewThreadConfigStrip: View {
             }
 
             LazyVGrid(columns: columns, spacing: 12) {
-                branchMenu
-                modelMenu
-                permissionMenu
-                planToggleChip
-                    .disabled(!allowsPlanMode)
+                if let runtime = state.runtimeSession {
+                    chipLabel(icon: "server.rack", title: runtime.machine.name, showsChevron: false)
+                    modelMenu
+                } else {
+                    branchMenu
+                    modelMenu
+                    permissionMenu
+                    planToggleChip
+                        .disabled(!allowsPlanMode)
+                }
             }
             if !reasoningLevels.isEmpty { thinkingLevelButton }
         }
@@ -67,10 +73,17 @@ struct NewThreadConfigStrip: View {
             .environmentObject(state)
         }
         .sheet(item: $modelPicker) { snapshot in
-            MobileModelPicker(snapshot: snapshot) { model in
+            MobileModelPicker(snapshot: snapshot, sections: modelSections) { model in
                 applyModel(model)
             }
             .mobileSheetPresentation([.large])
+            .task {
+                if let runtime = state.runtimeSession {
+                    await runtime.loadModels()
+                } else {
+                    await state.requestSnapshot(reason: "new_thread_model_picker")
+                }
+            }
         }
         .sheet(isPresented: $showingThinkingLevels) {
             MobileThinkingLevelSheet(levels: reasoningLevels, selected: selectedEffort) { effort in
@@ -121,7 +134,7 @@ struct NewThreadConfigStrip: View {
     /// the new thread spawns on the right branch. Only fires once per sheet
     /// presentation, and only when the desktop is on a different branch.
     private func applyPreferredBranchIfNeeded() {
-        guard !didApplyPreferredBranch, let target = preferredBranch else { return }
+        guard state.runtimeSession == nil, !didApplyPreferredBranch, let target = preferredBranch else { return }
         let actual = state.projectBranches[projectID]
         guard actual != nil, actual != target else {
             if actual == target { didApplyPreferredBranch = true }
@@ -168,7 +181,7 @@ struct NewThreadConfigStrip: View {
     // MARK: Model
 
     private var modelSections: [AgentModelSection] {
-        state.desktopSettings?.pickerSections ?? []
+        state.runtimeSession?.modelSections ?? state.desktopSettings?.pickerSections ?? []
     }
 
     private var selectedModelLabel: String {
@@ -186,15 +199,15 @@ struct NewThreadConfigStrip: View {
             MobileHaptics.buttonTap()
             onPresentSettings()
             modelPicker = MobileModelPickerSnapshot(
-                sections: modelSections,
                 selectedProvider: selectedProvider,
-                selectedModelID: selectedModelID
+                selectedModelID: selectedModelID,
+                showsRuntimePicker: state.runtimeSession == nil
             )
         } label: {
             chipLabel(icon: "cpu", title: selectedModelLabel)
         }
         .accessibilityIdentifier("new-thread-model-picker")
-        .popoverTip(MobileTips.AgentSelectionTip(), arrowEdge: .top)
+        .popoverTip(state.runtimeSession == nil ? MobileTips.AgentSelectionTip() : nil, arrowEdge: .top)
     }
 
     private func applyModel(_ model: AgentModel) {
@@ -209,6 +222,7 @@ struct NewThreadConfigStrip: View {
 
     private func rememberSelection() {
         onPickModelSettings()
+        guard state.runtimeSession == nil else { return }
         MobileModelPreferences.remember(provider: selectedProvider, model: selectedModelID, effort: selectedEffort)
     }
 

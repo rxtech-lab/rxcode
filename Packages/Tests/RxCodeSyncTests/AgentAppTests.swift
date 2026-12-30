@@ -4,6 +4,23 @@ import RxCodeCore
 import RxCodeSync
 
 struct AgentAppTests {
+    @Test func runtimeProposalRoundTripsWithoutAnApprovalCommand() throws {
+        let owner = "runtime:build:\(UUID().uuidString)"
+        let definition: [String: JSONValue] = [
+            "title": "Clock", "presentation": "mini_app",
+            "app": ["id": .string(UUID().uuidString), "language": "javascript", "source": "return {};"],
+            "spec": ["root": "r", "elements": ["r": ["type": "Text", "props": ["text": "Clock"]]]]
+        ]
+        var request = AgentRequestPayload(operation: .manageApp)
+        request.runtimeApp = .init(owner: owner, definition: definition)
+        let data = try JSONEncoder().encode(request)
+        let decoded = try JSONDecoder().decode(AgentRequestPayload.self, from: data)
+        #expect(decoded.operation == .manageApp)
+        #expect(decoded.runtimeApp?.owner == owner)
+        #expect(decoded.runtimeApp?.definition == definition)
+        #expect(decoded.appCommand == nil)
+    }
+
     @Test func snapshotDoesNotIncludeSourceAndCommandPreservesRevision() throws {
         let code = try AgentAppCode(json: .object([
             "id": .string(UUID().uuidString), "language": .string("javascript"),
@@ -34,6 +51,7 @@ struct AgentAppTests {
         let decoded = try decoder.decode(AgentRequestPayload.self, from: encoder.encode(request))
         #expect(decoded.appCommand?.revision == app.revision)
         #expect(decoded.appCommand?.owner == app.owner)
+        #expect(decoded.runtimeApp == nil)
         var response = AgentResultPayload(clientRequestID: request.clientRequestID, ok: true)
         response.appReviewCode = code
         #expect(try decoder.decode(AgentResultPayload.self, from: encoder.encode(response)).appReviewCode == code)

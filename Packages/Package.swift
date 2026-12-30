@@ -18,9 +18,11 @@ let package = Package(
         .library(name: "DiffView", targets: ["DiffView"]),
     ],
     dependencies: [
+        .package(path: "../Runtime"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.13.0"),
         .package(url: "https://github.com/rxtech-lab/RxAttachmentField.git", from: "0.1.0"),
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
-        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.9.2"),
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.1"),
         .package(url: "https://github.com/SDWebImage/libwebp-Xcode", from: "1.5.0"),
         .package(url: "https://github.com/rxtech-lab/RxMobileBridge.git", from: "0.1.2"),
     ],
@@ -52,6 +54,13 @@ let package = Package(
         .target(
             name: "RxCodeChatKit",
             dependencies: [
+                .target(name: "CExtensionArchive", condition: .when(platforms: [.macOS])),
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
+                .product(name: "RxCodeRuntimeCore", package: "Runtime"),
+                .product(name: "RuntimeProtocol", package: "Runtime"),
+                .product(name: "RuntimeTerminals", package: "Runtime", condition: .when(platforms: [.macOS])),
+                .product(name: "RxMobilePairing", package: "RxMobileBridge"),
+                .product(name: "RxMobilePairingUI", package: "RxMobileBridge"),
                 .product(name: "RxAttachmentField", package: "RxAttachmentField"),
                 "DiffView",
                 "RxCodeCore",
@@ -73,6 +82,7 @@ let package = Package(
             name: "RxCodeSync",
             dependencies: [
                 "RxCodeCore",
+                .product(name: "RuntimeProtocol", package: "Runtime"),
                 .product(name: "RxMobilePairing", package: "RxMobileBridge"),
                 .product(name: "RxMobileAgentChat", package: "RxMobileBridge"),
                 .product(name: "RxMobileVoice", package: "RxMobileBridge"),
@@ -107,6 +117,9 @@ let package = Package(
             dependencies: [
                 "RxCodeChatKit",
                 "RxCodeCore",
+                "RxCodeSync",
+                .product(name: "RuntimeProtocol", package: "Runtime"),
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "ViewInspector", package: "ViewInspector"),
             ],
             path: "Tests/RxCodeChatKitTests"

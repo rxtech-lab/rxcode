@@ -1317,6 +1317,7 @@
       }
     },
     "%lld custom Git source%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1713,9 +1714,6 @@
       }
     },
     "%lld of 1 rule complete" : {
-
-    },
-    "%lld of 11 layers saved" : {
 
     },
     "%lld open comments" : {
@@ -2884,9 +2882,6 @@
     "Active Voice Engine" : {
 
     },
-    "Activity" : {
-
-    },
     "Add" : {
       "localizations" : {
         "en" : {
@@ -3104,9 +3099,6 @@
         }
       }
     },
-    "Add a relay server…" : {
-
-    },
     "Add a reviewer to this plan" : {
 
     },
@@ -3114,6 +3106,7 @@
 
     },
     "Add a skill catalog from a GitHub repository" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3349,6 +3342,7 @@
       }
     },
     "Add Git Source" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -3406,9 +3400,6 @@
 
     },
     "Add Local Tag…" : {
-
-    },
-    "Add Manually…" : {
 
     },
     "Add MCP Server" : {
@@ -4085,6 +4076,7 @@
 
     },
     "Agent Availability" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -4135,6 +4127,12 @@
 
     },
     "Agent histories width" : {
+
+    },
+    "Agent Log" : {
+
+    },
+    "Agent Log…" : {
 
     },
     "Agent Media Tools" : {
@@ -4222,9 +4220,6 @@
 
     },
     "Agents" : {
-
-    },
-    "Agents ask teammates for help on their own when the work fits a teammate better. You can also ask in chat, for example “Ask Researcher to compare these options.”" : {
 
     },
     "Agents check your calendar before calling." : {
@@ -4748,6 +4743,9 @@
     "An agent messages you directly, passes on a helper's approval, or can't place a call." : {
 
     },
+    "An agent on this Mac installs them as %@, using sudo if it doesn't need a password. It never sees your password or key, and its access ends when you close the chat window." : {
+
+    },
     "An agent proposed this scheduled task from chat. Review it, then add it or cancel." : {
       "localizations" : {
         "ko" : {
@@ -5058,6 +5056,9 @@
 
     },
     "Apply to All" : {
+
+    },
+    "Applying changes…" : {
 
     },
     "Applying stash…" : {
@@ -5584,9 +5585,6 @@
       }
     },
     "Authenticate…" : {
-
-    },
-    "Authentication" : {
 
     },
     "Authentication Code" : {
@@ -6393,6 +6391,9 @@
         }
       }
     },
+    "Both eyes open, mouth closed" : {
+
+    },
     "Branch" : {
       "localizations" : {
         "ko" : {
@@ -6613,9 +6614,6 @@
     "Browse Marketplace" : {
 
     },
-    "Browse Marketplace…" : {
-
-    },
     "Browse parent tasks" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6714,6 +6712,9 @@
     "Build and test native Swift service extensions from a project chat." : {
 
     },
+    "Build progress" : {
+
+    },
     "Build runs `xcodebuild build`. Run builds, then launches the produced .app (macOS) or installs + launches on the selected simulator. Pick the destination from the Run toolbar." : {
       "localizations" : {
         "ko" : {
@@ -6758,6 +6759,9 @@
           }
         }
       }
+    },
+    "Builds Go projects" : {
+
     },
     "Built-in" : {
 
@@ -6885,6 +6889,22 @@
     },
     "Call Voice" : {
 
+    },
+    "Can’t reach %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 연결할 수 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接 %@"
+          }
+        }
+      }
     },
     "Can’t read Chrome profiles" : {
 
@@ -7033,7 +7053,7 @@
         }
       }
     },
-    "Change task model" : {
+    "Change task model (%@)" : {
 
     },
     "Change this agent’s model in Edit Agent." : {
@@ -7201,6 +7221,25 @@
     "Check out after creating" : {
 
     },
+    "Check that the runtime is online, then open this list again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "런타임이 온라인인지 확인한 후 이 목록을 다시 여세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认运行时在线，然后重新打开此列表。"
+          }
+        }
+      }
+    },
+    "Check the portrait, then approve it or edit the design." : {
+
+    },
     "Check the scheme and container path." : {
       "localizations" : {
         "ko" : {
@@ -7245,6 +7284,9 @@
         }
       }
     },
+    "Checking files…" : {
+
+    },
     "Checking for updates…" : {
 
     },
@@ -7267,6 +7309,9 @@
 
     },
     "Checking tag…" : {
+
+    },
+    "Checking the tools on %@" : {
 
     },
     "Checking threads…" : {
@@ -7412,7 +7457,7 @@
     "Choose a remote and push options" : {
 
     },
-    "Choose a server to view its details and install it." : {
+    "Choose a runtime for this task" : {
 
     },
     "Choose a setup agent in the studio's Engine & Setup settings first. RxCode's local agent can't read model cards." : {
@@ -7564,6 +7609,9 @@
     "Choose Local Executable…" : {
 
     },
+    "Choose Matching Folder…" : {
+
+    },
     "Choose one" : {
       "localizations" : {
         "ko" : {
@@ -7655,6 +7703,22 @@
     },
     "Choose what each agent hears about, such as a task moving to Done." : {
 
+    },
+    "Choose where the agent runs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트를 실행할 위치 선택"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择代理的运行位置"
+          }
+        }
+      }
     },
     "Choose which branches to show briefings for." : {
       "extractionState" : "stale",
@@ -8388,6 +8452,9 @@
     "Closing “%@” will end the terminal sessions in this tab." : {
 
     },
+    "Closing ends the agent's access to %@." : {
+
+    },
     "Cloud" : {
       "localizations" : {
         "ko" : {
@@ -8403,9 +8470,6 @@
           }
         }
       }
-    },
-    "Cloud Agent" : {
-
     },
     "Cloud Agents" : {
 
@@ -8656,6 +8720,9 @@
 
     },
     "Coding Analytics Error" : {
+
+    },
+    "Coding client" : {
 
     },
     "Coding Plans" : {
@@ -9397,6 +9464,9 @@
         }
       }
     },
+    "Connect this Mac to the agent’s runtime to review its app." : {
+
+    },
     "Connect to" : {
 
     },
@@ -9543,6 +9613,9 @@
 
     },
     "Connection settings…" : {
+
+    },
+    "Connection works" : {
 
     },
     "Connections (%lld)" : {
@@ -9867,6 +9940,9 @@
     "Copy the selected text" : {
 
     },
+    "Copy to Runtime" : {
+
+    },
     "cores" : {
 
     },
@@ -9971,6 +10047,9 @@
         }
       }
     },
+    "Could Not Update Agent" : {
+
+    },
     "Could not update integration" : {
 
     },
@@ -10011,9 +10090,6 @@
     "Couldn’t initialize Git" : {
 
     },
-    "Couldn’t Install Server" : {
-
-    },
     "Couldn’t list ignored files" : {
 
     },
@@ -10021,9 +10097,6 @@
 
     },
     "Couldn’t Load Images" : {
-
-    },
-    "Couldn’t Load Marketplace" : {
 
     },
     "Couldn’t Load Output" : {
@@ -10258,7 +10331,7 @@
         }
       }
     },
-    "Create a second agent so they can work together." : {
+    "Create a second agent on this Mac to enable collaboration." : {
 
     },
     "Create a stopped container using the new image defaults. The original stays intact for rollback." : {
@@ -10815,9 +10888,6 @@
           }
         }
       }
-    },
-    "Credentials required" : {
-
     },
     "Credentials saved" : {
 
@@ -11645,7 +11715,13 @@
         }
       }
     },
+    "Delete Agent" : {
+
+    },
     "Delete agent and its schedules, memory, and jobs?" : {
+
+    },
+    "Delete Agent…" : {
 
     },
     "Delete All" : {
@@ -12228,6 +12304,9 @@
     "Deleting a remote branch removes it for everyone using that remote." : {
 
     },
+    "Deleting agent…" : {
+
+    },
     "Deleting branch…" : {
 
     },
@@ -12588,6 +12667,12 @@
           }
         }
       }
+    },
+    "Developer Tools" : {
+
+    },
+    "Developer Tools — %@" : {
+
     },
     "Device" : {
 
@@ -13393,6 +13478,9 @@
         }
       }
     },
+    "Drawing" : {
+
+    },
     "Drawing screen %lld of %lld" : {
       "localizations" : {
         "ko" : {
@@ -13589,6 +13677,9 @@
         }
       }
     },
+    "Each item is copied once. Edits on this Mac stay here until you choose Update." : {
+
+    },
     "Each render can only use files in the active project or worktree." : {
 
     },
@@ -13696,6 +13787,9 @@
       }
     },
     "Edit connection…" : {
+
+    },
+    "Edit Design" : {
 
     },
     "Edit File" : {
@@ -15119,6 +15213,9 @@
         }
       }
     },
+    "Facts and preferences" : {
+
+    },
     "failed" : {
 
     },
@@ -15357,6 +15454,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件"
+          }
+        }
+      }
+    },
+    "Files attached on this Mac can’t be sent to a remote runtime yet. Remove them and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 첨부한 파일은 아직 원격 런타임으로 보낼 수 없습니다. 제거한 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法将此 Mac 上附加的文件发送到远程运行时。请移除后重试。"
           }
         }
       }
@@ -15618,6 +15731,9 @@
         }
       }
     },
+    "Fix %@" : {
+
+    },
     "Fix Check Error" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15646,6 +15762,9 @@
       }
     },
     "Fix Git Error" : {
+
+    },
+    "Fix the RxCode runtime on %@" : {
 
     },
     "Fix with Agent" : {
@@ -15696,6 +15815,9 @@
       }
     },
     "Flowcy Cloud" : {
+
+    },
+    "Flowcy Cloud separates the face, hair and body, then builds the model with eight motions." : {
 
     },
     "Flowcy Default" : {
@@ -16103,6 +16225,12 @@
       }
     },
     "From subagent “%@”" : {
+
+    },
+    "Front View" : {
+
+    },
+    "Full silhouette with clear margins" : {
 
     },
     "func checkShowMenu(context: Context) async throws -> Bool" : {
@@ -17508,7 +17636,7 @@
         }
       }
     },
-    "In RxCode, tap Scan QR Code." : {
+    "In Progress" : {
 
     },
     "In the cloud. Open it in a folder on this Mac to see and run its tasks." : {
@@ -17862,6 +17990,22 @@
         }
       }
     },
+    "Install an agent on %@ in Settings → Mobile, and allow this Mac to run it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 → 모바일에서 %@에 에이전트를 설치하고 이 Mac의 실행을 허용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“设置 → 移动设备”中为 %@ 安装代理，并允许此 Mac 运行它。"
+          }
+        }
+      }
+    },
     "Install an extension from Marketplace or create one in a project chat." : {
 
     },
@@ -17891,6 +18035,9 @@
 
     },
     "Install Client…" : {
+
+    },
+    "Install developer tools on %@" : {
 
     },
     "Install DOCS_UPLOAD_TOKEN secret" : {
@@ -18046,6 +18193,9 @@
     "Installation Failed" : {
 
     },
+    "Installation progress" : {
+
+    },
     "installed" : {
       "localizations" : {
         "ko" : {
@@ -18126,10 +18276,17 @@
     "Installed in Application Support" : {
 
     },
+    "Installed MCP servers" : {
+
+    },
     "Installed Neural Voice Models" : {
 
     },
+    "Installed skills" : {
+
+    },
     "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -18175,7 +18332,11 @@
         }
       }
     },
+    "Installing tools on %@" : {
+
+    },
     "Installing..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18386,6 +18547,9 @@
           }
         }
       }
+    },
+    "Item unavailable" : {
+
     },
     "Items skipped: %lld. They may have changed, be in use, or be inaccessible." : {
 
@@ -18877,9 +19041,6 @@
         }
       }
     },
-    "Launch command" : {
-
-    },
     "Layout" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19276,13 +19437,13 @@
         }
       }
     },
-    "Live Generation" : {
-
-    },
     "Live preview" : {
 
     },
     "Live usage" : {
+
+    },
+    "Live2D Build" : {
 
     },
     "llama.cpp %@" : {
@@ -19373,6 +19534,7 @@
 
     },
     "Loading catalog..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19491,6 +19653,9 @@
     "Loading model…" : {
 
     },
+    "Loading models" : {
+
+    },
     "Loading more..." : {
       "localizations" : {
         "ko" : {
@@ -19580,10 +19745,7 @@
     "Loading rules…" : {
 
     },
-    "Loading server details…" : {
-
-    },
-    "Loading servers…" : {
+    "Loading settings…" : {
 
     },
     "Loading sign-in methods…" : {
@@ -19675,7 +19837,7 @@
     "Local agent" : {
 
     },
-    "Local Agent" : {
+    "Local agents can ask each other for help. You can also ask an agent to delegate work in chat." : {
 
     },
     "Local branch" : {
@@ -19812,6 +19974,9 @@
     "Looked up on the next run" : {
 
     },
+    "Looking at the server…" : {
+
+    },
     "Looking for a local HTTP service…" : {
 
     },
@@ -19827,6 +19992,9 @@
           }
         }
       }
+    },
+    "Machine" : {
+
     },
     "macOS" : {
 
@@ -20553,9 +20721,6 @@
           }
         }
       }
-    },
-    "MCP Marketplace" : {
-
     },
     "MCP Server" : {
       "localizations" : {
@@ -21359,6 +21524,9 @@
     "Namespaces use up to 63 lowercase letters, digits or hyphens." : {
 
     },
+    "Needed to install Codex, Claude Code and OpenCode" : {
+
+    },
     "Needs approval" : {
 
     },
@@ -21543,6 +21711,9 @@
       }
     },
     "New code in %@" : {
+
+    },
+    "New Conversation" : {
 
     },
     "New Document" : {
@@ -21971,9 +22142,6 @@
         }
       }
     },
-    "New Workspace Agent" : {
-
-    },
     "New worktree" : {
       "localizations" : {
         "zh-Hans" : {
@@ -22103,6 +22271,22 @@
     },
     "No Agents" : {
 
+    },
+    "No agents available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능한 에이전트 없음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的代理"
+          }
+        }
+      }
     },
     "No agents match “%@”." : {
       "extractionState" : "stale",
@@ -22291,6 +22475,7 @@
 
     },
     "No custom Git sources" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -22632,6 +22817,9 @@
     "No ignored files" : {
 
     },
+    "No installed items" : {
+
+    },
     "No items selected" : {
 
     },
@@ -22740,9 +22928,6 @@
           }
         }
       }
-    },
-    "No matching servers" : {
-
     },
     "No matching stories" : {
       "localizations" : {
@@ -23290,6 +23475,7 @@
       }
     },
     "No results found" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23404,9 +23590,6 @@
           }
         }
       }
-    },
-    "No servers available" : {
-
     },
     "No setup steps" : {
 
@@ -23977,10 +24160,16 @@
     "Not installed in /Applications" : {
 
     },
+    "Not installed on %@" : {
+
+    },
     "Not now" : {
 
     },
     "Not Now" : {
+
+    },
+    "Not ready yet: %@" : {
 
     },
     "Not sent" : {
@@ -24010,6 +24199,9 @@
       }
     },
     "Not specified" : {
+
+    },
+    "Not started" : {
 
     },
     "Not yet managed" : {
@@ -24202,9 +24394,6 @@
     "Nullable" : {
 
     },
-    "OAuth" : {
-
-    },
     "OAuth client ID (optional)" : {
 
     },
@@ -24283,9 +24472,6 @@
           }
         }
       }
-    },
-    "On iPhone or iPad, go to Agents → %@ → Pair a Mac first." : {
-
     },
     "On the same network, your devices can skip the relay server." : {
 
@@ -24645,6 +24831,9 @@
 
     },
     "Open Lint Settings…" : {
+
+    },
+    "Open Local History" : {
 
     },
     "Open Microphone Settings…" : {
@@ -25126,6 +25315,9 @@
         }
       }
     },
+    "Or open Agents → %@ → Pair Runtime in RxCode." : {
+
+    },
     "Organization" : {
 
     },
@@ -25175,6 +25367,9 @@
           }
         }
       }
+    },
+    "Other devices show the symbol unless they have this custom look installed." : {
+
     },
     "Other README Settings" : {
 
@@ -26332,6 +26527,9 @@
     "Preview %lld" : {
 
     },
+    "Preview a front view to follow each step here." : {
+
+    },
     "Preview a Window…" : {
 
     },
@@ -26421,6 +26619,9 @@
 
     },
     "Proactive Talk & Daily Report" : {
+
+    },
+    "Problem" : {
 
     },
     "Process" : {
@@ -27616,9 +27817,6 @@
         }
       }
     },
-    "Refresh agents and check for updates" : {
-
-    },
     "Refresh branches" : {
 
     },
@@ -27716,9 +27914,6 @@
           }
         }
       }
-    },
-    "Refreshing catalog..." : {
-
     },
     "Refreshing tools…" : {
 
@@ -28035,6 +28230,9 @@
     "Reload after editing and see the running extension’s test response in chat." : {
 
     },
+    "Reload before trying again. Check for independent edits, missing Linux commands or a change in permissions." : {
+
+    },
     "Reload Flowcy Models" : {
 
     },
@@ -28102,6 +28300,38 @@
     },
     "Remote port" : {
 
+    },
+    "Remote Runtime" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时"
+          }
+        }
+      }
+    },
+    "Remote runtimes don’t support Plan mode. Turn it off or choose a model on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 런타임은 계획 모드를 지원하지 않습니다. 계획 모드를 끄거나 이 Mac의 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程运行时不支持计划模式。请关闭计划模式，或选择此 Mac 上的模型。"
+          }
+        }
+      }
     },
     "Remote target" : {
 
@@ -28217,6 +28447,9 @@
       }
     },
     "Remove Column" : {
+
+    },
+    "Remove Copy" : {
 
     },
     "Remove Delay" : {
@@ -28409,6 +28642,9 @@
 
     },
     "Remove this comment" : {
+
+    },
+    "Remove this copy from %@?" : {
 
     },
     "Remove this delay?" : {
@@ -28720,6 +28956,9 @@
     "Render Updated Storyboard" : {
 
     },
+    "Repair" : {
+
+    },
     "Repair Download…" : {
 
     },
@@ -28761,6 +29000,9 @@
 
     },
     "Reply and Notification Voice" : {
+
+    },
+    "Reply to Agent" : {
 
     },
     "Repo Setup" : {
@@ -28867,6 +29109,9 @@
 
     },
     "Requires accepting the model's terms on Hugging Face" : {
+
+    },
+    "Requires the command on the Linux PATH. The runtime checks the executable when saving. Test its dependencies in a job before relying on it." : {
 
     },
     "Rerun" : {
@@ -29150,6 +29395,12 @@
     "Restore Avatar" : {
 
     },
+    "Restore Previous Version" : {
+
+    },
+    "Restore the previous copy on %@?" : {
+
+    },
     "Restore this avatar?" : {
 
     },
@@ -29376,6 +29627,9 @@
       }
     },
     "Review comments that will be sent with your message" : {
+
+    },
+    "Review copy" : {
 
     },
     "Review Files…" : {
@@ -29696,6 +29950,9 @@
         }
       }
     },
+    "Run failed" : {
+
+    },
     "Run git init in this project" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -29741,6 +29998,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即运行"
+          }
+        }
+      }
+    },
+    "Run on" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 위치"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行位置"
           }
         }
       }
@@ -29816,6 +30089,9 @@
           }
         }
       }
+    },
+    "Running each tool on the server…" : {
+
     },
     "Running on %@" : {
 
@@ -29920,6 +30196,12 @@
         }
       }
     },
+    "Runs and builds JavaScript projects" : {
+
+    },
+    "Runs containers. Needs administrator access" : {
+
+    },
     "Runs on this Mac with Apple Intelligence." : {
       "localizations" : {
         "ko" : {
@@ -30002,6 +30284,9 @@
       }
     },
     "Runs open-weight models from Hugging Face on this Mac, with opencode-style tools." : {
+
+    },
+    "Runs scripts and creates environments" : {
 
     },
     "Runs when streaming stops. Its output is shown and saved with the thread. If the command exits non-zero, its output is sent back to the agent to continue (up to 3 times)." : {
@@ -30411,6 +30696,9 @@
     "Saving .gitignore…" : {
 
     },
+    "Saving agent…" : {
+
+    },
     "Saving and probing…" : {
       "localizations" : {
         "ko" : {
@@ -30443,6 +30731,9 @@
 
     },
     "Saving rewrites the policy without YAML comments." : {
+
+    },
+    "Saving shares a compact animation with the runtime. The original artwork stays on this Mac." : {
 
     },
     "Saving Web design version…" : {
@@ -30489,6 +30780,9 @@
 
     },
     "Scan this code" : {
+
+    },
+    "Scan with Camera on your iPhone or iPad." : {
 
     },
     "Scan with the RxCode app on your iPhone or iPad." : {
@@ -30773,12 +31067,6 @@
         }
       }
     },
-    "Screenshot unavailable" : {
-
-    },
-    "Screenshots" : {
-
-    },
     "Script" : {
       "localizations" : {
         "ko" : {
@@ -30794,6 +31082,9 @@
           }
         }
       }
+    },
+    "Scripts marked with a terminal icon can run on the server. Review these files before copying." : {
+
     },
     "Scroll down or click to expand conversation" : {
 
@@ -30979,9 +31270,6 @@
     "Search keys" : {
 
     },
-    "Search MCP servers" : {
-
-    },
     "Search memory" : {
       "localizations" : {
         "ko" : {
@@ -31086,6 +31374,7 @@
 
     },
     "Search skills..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31315,6 +31604,9 @@
     "Select a file" : {
 
     },
+    "Select a matching SKILL.md and up to 63 portable text companions totaling 512 KiB or less. Remove hidden files, links, credentials and local dependencies." : {
+
+    },
     "Select a Model" : {
 
     },
@@ -31459,9 +31751,6 @@
       }
     },
     "Select an element, then right-click to comment or refine" : {
-
-    },
-    "Select an MCP server" : {
 
     },
     "Select at least two agents" : {
@@ -31622,6 +31911,9 @@
 
     },
     "Select the temporary files and folders you want to permanently delete." : {
+
+    },
+    "Select this look again and save to share its animation with your other devices." : {
 
     },
     "Selected" : {
@@ -31938,9 +32230,6 @@
     "Server address" : {
 
     },
-    "Server details" : {
-
-    },
     "Server disabled" : {
 
     },
@@ -31956,9 +32245,6 @@
           }
         }
       }
-    },
-    "Server URL" : {
-
     },
     "Server version" : {
 
@@ -32336,6 +32622,9 @@
     "Share tab with the agent in this thread" : {
 
     },
+    "Share to Runtime" : {
+
+    },
     "Share with Agent" : {
 
     },
@@ -32367,6 +32656,9 @@
           }
         }
       }
+    },
+    "Shared with this agent on every run. Keep credentials out of these notes." : {
+
     },
     "Shares the executable name and resource readings with your configured agent. Arguments, paths and chat content stay private." : {
 
@@ -32643,6 +32935,9 @@
         }
       }
     },
+    "Show Conversation" : {
+
+    },
     "Show current project only" : {
       "localizations" : {
         "en" : {
@@ -32853,6 +33148,9 @@
 
     },
     "Show Preview" : {
+
+    },
+    "Show Progress" : {
 
     },
     "Show QR code" : {
@@ -33704,7 +34002,14 @@
         }
       }
     },
+    "Skill files" : {
+
+    },
+    "Skill folder unavailable" : {
+
+    },
     "Skill Marketplace" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34271,6 +34576,9 @@
         }
       }
     },
+    "Stop and Close" : {
+
+    },
     "Stop and start this container with its current settings. Active connections will close." : {
 
     },
@@ -34298,6 +34606,9 @@
 
     },
     "Stop Forwarding" : {
+
+    },
+    "Stop installing?" : {
 
     },
     "Stop Listening" : {
@@ -34338,6 +34649,9 @@
 
     },
     "Stop Speaking" : {
+
+    },
+    "Stop the repair?" : {
 
     },
     "Stop the running process in this container." : {
@@ -35334,6 +35648,9 @@
         }
       }
     },
+    "Test Connection" : {
+
+    },
     "Test Microphone" : {
 
     },
@@ -35347,6 +35664,9 @@
 
     },
     "Test Speaker…" : {
+
+    },
+    "Testing the connection…" : {
 
     },
     "Testing…" : {
@@ -35369,6 +35689,9 @@
 
     },
     "That display is not connected." : {
+
+    },
+    "The agent couldn't start." : {
 
     },
     "The agent didn't return a valid branch name. Try again or enter a name manually." : {
@@ -35473,6 +35796,9 @@
           }
         }
       }
+    },
+    "The agent runs commands as your user on this server. It uses your signed-in connection and never sees your password or key. Access ends when you close the chat window." : {
+
     },
     "The agent runs in this project's folder." : {
       "localizations" : {
@@ -35627,6 +35953,9 @@
           }
         }
       }
+    },
+    "The client must support this endpoint without authentication." : {
+
     },
     "The coding model couldn't suggest a branch name. Try again or enter a name manually." : {
 
@@ -36063,6 +36392,9 @@
     "The remote branch “%@” is gone." : {
 
     },
+    "The repair agent couldn't start." : {
+
+    },
     "The request is missing %@." : {
       "localizations" : {
         "zh-Hans" : {
@@ -36182,6 +36514,9 @@
     "The site denied access (HTTP %lld). Sign in again." : {
 
     },
+    "The SSH connection may have closed. Close this window and reopen Repair to sign in again." : {
+
+    },
     "The story will be removed. Its tasks will remain on the board." : {
       "localizations" : {
         "zh-Hans" : {
@@ -36267,6 +36602,9 @@
 
     },
     "the thread to be free" : {
+
+    },
+    "The tools couldn't be checked" : {
 
     },
     "The type is cleared from every story and task that uses it." : {
@@ -36508,6 +36846,22 @@
     "This chart version doesn't include a README." : {
 
     },
+    "This chat uses a worktree on this Mac, which a remote runtime can’t reach. Start a new chat without a worktree." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 원격 런타임이 접근할 수 없는 이 Mac의 워크트리를 사용합니다. 워크트리 없이 새 채팅을 시작하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天使用此 Mac 上的工作树，远程运行时无法访问。请新建不使用工作树的聊天。"
+          }
+        }
+      }
+    },
     "This chat will be archived. Archived chats are hidden from the active list and can be restored from Archived." : {
       "localizations" : {
         "ko" : {
@@ -36651,6 +37005,9 @@
       }
     },
     "This Mac can only run cloud tasks." : {
+
+    },
+    "This Mac’s installation will stay in place." : {
 
     },
     "This MCP server requires authentication. Sign in to test the connection again." : {
@@ -36809,6 +37166,9 @@
     "This removes the key and its value from this plan’s cache." : {
 
     },
+    "This removes the profile, schedules and hooks. Files and conversation history remain on Linux." : {
+
+    },
     "This removes the saved login from Apple container for all apps on this Mac using your account." : {
 
     },
@@ -36841,6 +37201,25 @@
 
     },
     "This run has no chat thread, or it was deleted." : {
+
+    },
+    "This runtime is no longer paired. Choose another model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 런타임은 더 이상 페어링되어 있지 않습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此运行时已不再配对。请选择其他模型。"
+          }
+        }
+      }
+    },
+    "This runtime saves the avatar choice on this Mac only." : {
 
     },
     "This saved memory will be removed from future prompts. Existing conversations may still retain its text. Voice transcript history is managed separately." : {
@@ -36905,6 +37284,12 @@
           }
         }
       }
+    },
+    "This skill requires companion files. Select the complete folder containing the matching SKILL.md." : {
+
+    },
+    "This skill works with SKILL.md alone" : {
+
     },
     "This storyboard is empty. Ask the agent for a draft, or open it and describe your own scenes." : {
 
@@ -37317,6 +37702,9 @@
     "Tool details" : {
 
     },
+    "Tools that are already installed stay on %@." : {
+
+    },
     "Tools to Expose" : {
       "localizations" : {
         "zh-Hans" : {
@@ -37563,6 +37951,9 @@
           }
         }
       }
+    },
+    "Unable to apply changes" : {
+
     },
     "Unable to Change Look" : {
 
@@ -37871,6 +38262,9 @@
         }
       }
     },
+    "Update Copy" : {
+
+    },
     "Update couldn't be verified. This version of RxCode doesn't recognize its signing key." : {
 
     },
@@ -37887,9 +38281,6 @@
 
     },
     "Update Runtime…" : {
-
-    },
-    "Update to %@" : {
 
     },
     "Update to %@…" : {
@@ -38248,9 +38639,6 @@
 
     },
     "Use planner as host" : {
-
-    },
-    "Use RxCode on your phone" : {
 
     },
     "Use Shared With to add this story to other projects" : {
@@ -39259,9 +39647,6 @@
     "WebKit could not verify %lld cookies with their original attributes." : {
 
     },
-    "Website" : {
-
-    },
     "Week" : {
       "localizations" : {
         "zh-Hans" : {
@@ -39714,9 +40099,6 @@
     "Workspace & Project Scope" : {
 
     },
-    "Workspace Agent" : {
-
-    },
     "Workspace Default (%@)" : {
 
     },
@@ -39987,6 +40369,9 @@
         }
       }
     },
+    "Your agent reviews the artwork and directs the image model to repair layers. Your chosen providers may process images remotely." : {
+
+    },
     "Your chats are kept" : {
 
     },
@@ -40016,6 +40401,9 @@
 
     },
     "Your phone can only reach this Mac when it’s awake. Keep the lid open." : {
+
+    },
+    "Your tools are ready" : {
 
     },
     "Your YAML edits, form and entered values for %@ will be removed." : {

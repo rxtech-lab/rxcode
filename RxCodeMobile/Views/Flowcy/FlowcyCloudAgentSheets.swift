@@ -21,7 +21,7 @@ struct FlowcyNewCloudAgentSheet: View {
     @State private var portraitPrompt = ""
 
     var body: some View {
-        NavigationStack {
+        AgentPageNavigation(embedded: editing != nil) {
             Form {
                 if let editing {
                     let current = agent.cloudContacts.first { $0.id == editing.id } ?? editing
@@ -59,7 +59,7 @@ struct FlowcyNewCloudAgentSheet: View {
                         Text(modelError).font(.caption).foregroundStyle(.secondary)
                         Button("Retry Loading Models") {
                             MobileHaptics.buttonTap()
-                            Task { await loadModels() }
+                            Task { await loadModels(forceRefresh: true) }
                         }
                     }
                 }
@@ -77,8 +77,10 @@ struct FlowcyNewCloudAgentSheet: View {
             .navigationTitle(editing == nil ? "New Cloud Agent" : "Edit Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { MobileHaptics.buttonTap(); dismiss() }
+                if editing == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", role: .cancel) { MobileHaptics.buttonTap(); dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(editing == nil ? "Create" : "Save") {
@@ -114,15 +116,15 @@ struct FlowcyNewCloudAgentSheet: View {
             }
             await loadModels()
         }
-        .interactiveDismissDisabled(action.status != nil)
+        .interactiveDismissDisabled(editing != nil || action.status != nil)
         .flowcyCloudFeedback(action)
     }
 
-    private func loadModels() async {
+    private func loadModels(forceRefresh: Bool = false) async {
         loadingModels = true
         modelError = nil
         defer { loadingModels = false }
-        do { models = try await agent.cloudModels() }
+        do { models = try await agent.cloudModels(forceRefresh: forceRefresh) }
         catch is CancellationError {}
         catch { modelError = error.localizedDescription }
     }

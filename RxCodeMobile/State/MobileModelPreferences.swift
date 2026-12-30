@@ -54,8 +54,7 @@ enum MobileModelPreferences {
               var pick = try? JSONDecoder().decode(TaskAgentConfig.self, from: data),
               let provider = pick.provider, let model = pick.model
         else { return nil }
-        let catalog = settings.modelSections?.flatMap(\.models) ?? []
-        let models = catalog.isEmpty ? settings.availableModels ?? [] : catalog
+        let models = settings.pickerSections.flatMap(\.models)
         guard models.contains(where: { $0.provider == provider && $0.id == model }) else { return nil }
         if !settings.reasoningLevels(for: provider, model: model).contains(where: { $0.id == pick.effort }) {
             pick.effort = nil

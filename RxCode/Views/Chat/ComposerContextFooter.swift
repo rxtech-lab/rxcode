@@ -5,12 +5,21 @@ import RxCodeCore
 /// worktree) on the leading edge and how it runs (permission mode) on the
 /// trailing edge.
 struct ComposerContextFooter: View {
+    var serverAddress: String?
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
 
     var body: some View {
         HStack(spacing: 4) {
-            if let project = windowState.selectedProject, !project.isGlobalChat {
+            if let serverAddress {
+                Label(serverAddress, systemImage: "server.rack")
+                    .font(.system(size: ClaudeTheme.size(12), weight: .medium))
+                    .foregroundStyle(ClaudeTheme.textTertiary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.leading, 4)
+                    .help(serverAddress)
+                    .accessibilityIdentifier("composer-runtime-address")
+            } else if let project = windowState.selectedProject, !project.isGlobalChat {
                 Label {
                     Text(verbatim: project.name)
                         .lineLimit(1)

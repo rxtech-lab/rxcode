@@ -1,0 +1,50 @@
+/// Features implemented by a runtime. A feature never grants access on its own:
+/// the paired device must also have the permissions required by the corresponding commands.
+public enum RuntimeCapability: String, CaseIterable, Sendable {
+    case fileRanges, agentInvites, voiceCalls
+    case conversationHistory, agentFollowUps, agentModelSwitching, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
+    case resourceRevisions, skillBundles
+    case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, subagents
+    case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
+    case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
+
+    package var permissions: Set<RuntimePermission> {
+        switch self {
+        case .agents, .agentArtwork, .projects, .taskBoards, .fileRanges: [.projects]
+        case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
+        case .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
+        // Typing into a terminal can run anything, like approving a command.
+        case .agentTerminals: [.projects, .execute, .approve]
+        case .modelRefresh: [.status, .execute]
+        case .permissionModes: [.execute]
+        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
+        case .agentMemory: [.projects, .agents]
+        case .agentAutomation, .subagents: [.projects, .agents, .execute]
+        case .approvals: [.approve]
+        case .previews: [.previews]
+        case .isolation, .maintenance: [.maintenance]
+        case .devices, .invites, .agentInvites: [.devices]
+        }
+    }
+}
+
+extension RuntimeStatus {
+    public func supports(_ feature: RuntimeCapability) -> Bool {
+        if let capabilities { return capabilities.contains(feature.rawValue) }
+        // Before capability discovery, these were optional extensions to the base protocol.
+        switch feature {
+        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
+        case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
+        case .subagents: return subagents == true
+        case .isolation: return isolation != nil
+        case .invites: return invites == true
+        case .agentInvites: return false
+        case .toolDetails, .conversationHistory, .agentMemory, .agentAvatars, .agentArtwork, .modelRefresh, .marketplaceResources, .taskBoards, .modifyTaskBoards: return false
+        default: return true
+        }
+    }
+
+    public func allows(_ feature: RuntimeCapability) -> Bool {
+        supports(feature) && permissions.isSuperset(of: feature.permissions)
+    }
+}

@@ -81,6 +81,7 @@ extension MobileAppState {
     /// Whether moving `task` into `status` starts an agent run, so the Mac
     /// that runs it is picked first.
     func moveStartsRun(_ task: ProjectTask, to status: TaskStatus) -> Bool {
+        guard runtimeSession == nil else { return false }
         let board = taskBoard(for: task.projectId)
         guard board.column(for: status).triggersChat,
               !board.column(for: board.resolvedStatus(of: task)).triggersChat,

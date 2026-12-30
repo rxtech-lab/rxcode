@@ -1,18 +1,54 @@
 import SwiftUI
 import RxCodeCore
-import os.log
 
-private let logger = Logger(subsystem: "com.idealapp.RxCode", category: "SyncLoadingView")
-
-/// A beautiful full-screen liquid glass loading splash shown while syncing with the paired Mac.
-/// Features animated gradient orbs, a pulsing progress indicator, and smooth transitions.
-/// When timed out, shows a timeout screen with retry button.
+/// Shared by the desktop mirror and directly paired runtimes.
 struct SyncLoadingView: View {
-    var isTimedOut: Bool = false
-    var pairedDesktops: [PairedDesktop] = []
-    var activeDesktopID: String?
-    var onRetry: (() -> Void)?
-    var onSelectDesktop: ((PairedDesktop) -> Void)?
+    static let minimumDuration: Duration = .seconds(2)
+
+    enum Host {
+        case mac(desktops: [PairedDesktop], activeID: String?, timedOut: Bool, select: (PairedDesktop) -> Void)
+        case runtime(name: String, error: String?, settings: () -> Void)
+
+        var name: String {
+            switch self {
+            case let .mac(desktops, activeID, _, _):
+                guard let desktop = desktops.first(where: { $0.id == activeID }) else {
+                    return String(localized: "your Mac")
+                }
+                return desktop.displayName.isEmpty ? String(localized: "Unknown Mac") : desktop.displayName
+            case .runtime(let name, _, _):
+                return name.isEmpty ? String(localized: "Runtime") : name
+            }
+        }
+
+        var title: Text {
+            switch self {
+            case .mac: Text("Syncing with Mac")
+            case .runtime: Text("Syncing with Runtime")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .mac: "laptopcomputer"
+            case .runtime: "server.rack"
+            }
+        }
+
+        var failure: (title: LocalizedStringKey, detail: Text)? {
+            switch self {
+            case .mac(_, _, true, _):
+                ("Connection Timed Out", Text("Unable to connect to your Mac. Make sure RxCode is running on your desktop and both devices have an internet connection."))
+            case .runtime(_, let error?, _):
+                ("Runtime Unavailable", Text(error))
+            default: nil
+            }
+        }
+    }
+
+    let host: Host
+    let onRetry: () -> Void
+    @Environment(\.closeRemoteWorkspace) private var closeRemoteWorkspace
 
     @State private var pulseScale: CGFloat = 1.0
     @State private var orbRotation: Double = 0
@@ -22,10 +58,34 @@ struct SyncLoadingView: View {
     @State private var shimmerTask: Task<Void, Never>?
 
     var body: some View {
-        if isTimedOut {
-            timeoutView
-        } else {
-            loadingView
+        Group {
+            if let failure = host.failure {
+                failureView(title: failure.title, detail: failure.detail)
+            } else {
+                loadingView
+            }
+        }
+        .overlay(alignment: .topTrailing) { connectionScreenCloseButton }
+    }
+
+    @ViewBuilder
+    private var connectionScreenCloseButton: some View {
+        if let closeRemoteWorkspace {
+            Button {
+                MobileHaptics.buttonTap()
+                closeRemoteWorkspace()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("close-connection-screen")
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .buttonBorderShape(.circle)
+            .frame(minWidth: 44, minHeight: 44)
+            .padding()
         }
     }
 
@@ -50,18 +110,19 @@ struct SyncLoadingView: View {
 
                 // Text content
                 VStack(spacing: 16) {
-                    Text("Syncing with Mac")
+                    host.title
                         .font(.title.weight(.semibold))
                         .foregroundStyle(.primary)
 
                     HStack(spacing: 6) {
-                        Text("Connecting to \(activeDesktopDisplayName)")
+                        Text("Connecting to \(host.name)")
                             .font(.body)
                             .foregroundStyle(.secondary)
 
                         AnimatedDotsView()
                     }
                 }
+                .multilineTextAlignment(.center)
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 20)
 
@@ -87,51 +148,46 @@ struct SyncLoadingView: View {
         }
     }
 
-    // MARK: - Timeout View
+    // MARK: - Connection failure
 
-    private var timeoutView: some View {
-        ZStack {
-            // Background gradient (same as loading)
-            backgroundGradient
-                .ignoresSafeArea()
+    private func failureView(title: LocalizedStringKey, detail: Text) -> some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 32) {
+                    Spacer()
+                    failureIconView
 
-            // Main content
-            VStack(spacing: 32) {
-                Spacer()
+                    VStack(spacing: 16) {
+                        Text(title)
+                            .font(.title.weight(.semibold))
+                        detail
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 480)
 
-                // Error icon with glass effect
-                timeoutIconView
+                    if case let .mac(desktops, activeID, _, select) = host, desktops.count > 1 {
+                        desktopPicker(desktops, activeID: activeID, select: select)
+                    }
+                    failureActions
 
-                // Text content
-                VStack(spacing: 16) {
-                    Text("Connection Timed Out")
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Unable to connect to your Mac. Make sure RxCode is running on your desktop and both devices have an internet connection.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Spacer()
                 }
-
-                desktopPickerView
-
-                timeoutActions
-
-                Spacer()
-                Spacer()
+                .padding(.horizontal, 40)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .padding(.horizontal, 40)
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .background { backgroundGradient.ignoresSafeArea() }
     }
 
-    /// Reconnect after the initial connection attempt times out.
-    private var timeoutActions: some View {
+    private var failureActions: some View {
         VStack(spacing: 12) {
             Button {
                 MobileHaptics.buttonTap()
-                onRetry?()
+                onRetry()
             } label: {
                 Label("Try Again", systemImage: "arrow.clockwise")
                     .font(.body.weight(.semibold))
@@ -142,48 +198,46 @@ struct SyncLoadingView: View {
             .controlSize(.large)
             .accessibilityIdentifier("sync-retry")
 
-
+            if case .runtime(_, _, let settings) = host {
+                Button("Settings") {
+                    MobileHaptics.buttonTap()
+                    settings()
+                }
+            }
         }
         .frame(maxWidth: 360)
         .padding(.top, 8)
     }
 
-    @ViewBuilder
-    private var desktopPickerView: some View {
-        if pairedDesktops.count > 1 {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Connect to", systemImage: "desktopcomputer")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-
-                Picker("Mac", selection: desktopSelection) {
-                    ForEach(pairedDesktops) { desktop in
-                        Text(desktopPickerTitle(desktop))
-                            .tag(desktop.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .stableMenu(for: activeDesktopID, pairedDesktops.map(\.id), pairedDesktops.map(desktopPickerTitle))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .mobileCardSurface()
-            }
-            .frame(maxWidth: 360)
-            .padding(.top, 4)
-        }
-    }
-
-    private var desktopSelection: Binding<String> {
-        Binding(
-            get: {
-                activeDesktopID ?? pairedDesktops.first?.id ?? ""
-            },
+    private func desktopPicker(_ pairedDesktops: [PairedDesktop], activeID: String?,
+                               select: @escaping (PairedDesktop) -> Void) -> some View {
+        let desktopSelection = Binding(
+            get: { activeID ?? pairedDesktops.first?.id ?? "" },
             set: { selectedID in
                 guard let desktop = pairedDesktops.first(where: { $0.id == selectedID }) else { return }
-                onSelectDesktop?(desktop)
+                select(desktop)
             }
         )
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("Connect to", systemImage: "desktopcomputer")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Picker("Mac", selection: desktopSelection) {
+                ForEach(pairedDesktops) { desktop in
+                    Text(desktopPickerTitle(desktop))
+                        .tag(desktop.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .stableMenu(for: activeID, pairedDesktops.map(\.id), pairedDesktops.map(desktopPickerTitle))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .mobileCardSurface()
+        }
+        .frame(maxWidth: 360)
+        .padding(.top, 4)
     }
 
     private func desktopPickerTitle(_ desktop: PairedDesktop) -> String {
@@ -192,14 +246,7 @@ struct SyncLoadingView: View {
         return "\(name) (\(relay))"
     }
 
-    private var activeDesktopDisplayName: String {
-        guard let desktop = pairedDesktops.first(where: { $0.id == activeDesktopID }) else {
-            return "your Mac"
-        }
-        return desktop.displayName.isEmpty ? "Unknown Mac" : desktop.displayName
-    }
-
-    private var timeoutIconView: some View {
+    private var failureIconView: some View {
         ZStack {
             // Outer glow (dimmer than loading state)
             Circle()
@@ -386,8 +433,7 @@ struct SyncLoadingView: View {
                     .frame(width: 95, height: 95)
                     .rotationEffect(.degrees(-orbRotation * 0.5))
 
-                // Mac icon
-                Image(systemName: "laptopcomputer")
+                Image(systemName: host.symbol)
                     .font(.system(size: 36, weight: .medium))
                     .foregroundStyle(
                         LinearGradient(
@@ -459,7 +505,7 @@ struct SyncLoadingView: View {
         animationStartTask?.cancel()
         animationStartTask = Task { @MainActor in
             await Task.yield()
-            guard !Task.isCancelled, !isTimedOut else { return }
+            guard !Task.isCancelled, host.failure == nil else { return }
 
             withAnimation(
                 .easeInOut(duration: 2.0)
@@ -559,5 +605,5 @@ extension AnyTransition {
 // MARK: - Preview
 
 #Preview {
-    SyncLoadingView()
+    SyncLoadingView(host: .mac(desktops: [], activeID: nil, timedOut: false, select: { _ in })) {}
 }

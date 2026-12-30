@@ -9,7 +9,7 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
-/// The Agents directory is the root for both paired and cloud conversations.
+/// The Agents directory is the root for Mac, remote runtime, and cloud conversations.
 struct MobileAssistantView: View {
     static let selectionKey = "flowcy.assistant.selection"
 
@@ -18,6 +18,7 @@ struct MobileAssistantView: View {
             case cloud(String)
             case cloudAgent(String)
             case earlier(UUID)
+            case remote(String)
         }
 
         let accountID: String
@@ -41,19 +42,10 @@ struct MobileAssistantView: View {
     var onPair: () -> Void
     var onOpenRemote: () -> Void
     @State private var editing: MobileAgentEditorDraft?
+    @State private var createdAgent: MobileAgentEditorSheet.SavedAgent?
     @State private var deleting: AgentHubAgent?
     @State private var status: String?
     @State private var error: String?
-    @State private var showingAgentActions = false
-    @State private var showingPairedComputers = false
-    /// Runs after the paired-computers sheet finishes dismissing, so the next
-    /// presentation (paired workspace or pairing) isn't presented on top of it.
-    @State private var afterComputerPickerDismiss: (() -> Void)?
-    /// Picked in the actions sheet; delivered once the sheet finishes dismissing.
-    @State private var pendingAgentAction: MobileAgentAction?
-    /// Delivered to the conversation view, which performs it.
-    @State private var agentAction: MobileAgentAction?
-
     private var selectedAgent: AgentHubAgent? {
         guard state.isPaired, let id = UUID(uuidString: selection) else { return nil }
         return state.agentHub.agent(id: id)
@@ -76,6 +68,8 @@ struct MobileAssistantView: View {
                 .map(FlowcyAgentView.Destination.conversation)
         case .earlier(let id):
             return cloud.earlierChat(id: id).map { _ in .earlier(id) }
+        case .remote(let id):
+            return RemoteAgents.contacts.contains { $0.id == id } ? .remote(id) : nil
         }
     }
 
@@ -88,14 +82,12 @@ struct MobileAssistantView: View {
 
     private var directory: some View {
         FlowcyAgentView(
-            macAgents: state.isPaired ? state.agentHub.agents.map { .init(agent: $0, state: state) } : [],
+            macAgents: state.isPaired ? state.agentHub.agents : [],
+            remoteAgents: RemoteAgents.contacts,
             desktopName: state.isPaired ? state.pairedDesktopName : nil,
             onSelectMac: { selection = $0.uuidString },
-            onNewMac: newAgent,
-            onOpen: { chat in
-                remember(chat)
-                destination = chat
-            }
+            onNewAgent: newAgent,
+            onOpen: open
         )
     }
 
@@ -103,12 +95,12 @@ struct MobileAssistantView: View {
         let selectedAgent = selectedAgent
         Group {
             if let agent = selectedAgent {
-                MobileAgentConversationView(
+                MobileAgentConversationView(source: .paired(.init(
                     agent: agent,
-                    action: $agentAction,
-                    onEdit: { editing = MobileAgentEditorDraft(profile: agent.profile, isNew: false) },
-                    onDelete: { deleting = agent }
-                )
+                    onDelete: { deleting = agent },
+                    onBack: { selection = "" },
+                    onPair: onPair, onOpenRemote: onOpenRemote
+                )))
                 .id(agent.id)
                 .id(state.pairedDesktopPubkey)
             } else {
@@ -116,24 +108,14 @@ struct MobileAssistantView: View {
                     .toolbar { FlowcyRemoteToolbar() }
             }
         }
-        .toolbar {
-            if let selectedAgent {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileAgentBackButton { selection = "" }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileAssistantPicker(item: .init(agent: selectedAgent, state: state)) {
-                        showingAgentActions = true
-                    }
-                    .equatable()
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-        }
         .navigationDestination(item: chatPresentation) { chat in
             switch chat {
             case .conversation(let conversation):
                 FlowcyCloudChatView(conversation: conversation).id(conversation.id)
+            case .remote(let id):
+                if let contact = RemoteAgents.contacts.first(where: { $0.id == id }) {
+                    RemoteAgentConversation(contact: contact).id(id)
+                }
             case .earlier(let id):
                 if let conversation = cloud.earlierChat(id: id) {
                     FlowcyEarlierChatView(conversation: conversation) { next in
@@ -146,6 +128,9 @@ struct MobileAssistantView: View {
         }
         .onChange(of: restorableChat, initial: true) { _, chat in
             if destination == nil { destination = chat }
+        }
+        .onChange(of: RemoteAgents.contacts.map(\.id)) { _, ids in
+            if case .remote(let id) = destination, !ids.contains(id) { chatPresentation.wrappedValue = nil }
         }
         .task(id: cloud.activeAccountID) {
             await cloud.loadCloudDirectory()
@@ -161,53 +146,16 @@ struct MobileAssistantView: View {
         .task(id: state.pairedDesktopPubkey) {
             if state.isPaired { try? await state.sendAgentPayload(.agentRequest(.init(operation: .refresh))) }
         }
-        // Presented from here, not from the conversation's toolbar: every
-        // streamed message re-renders the conversation and its toolbar, which
-        // kept rebuilding a toolbar menu so it couldn't be scrolled.
-        .sheet(isPresented: $showingAgentActions, onDismiss: {
-            if pendingAgentAction == .pairedComputers {
-                showingPairedComputers = true
-            } else {
-                agentAction = pendingAgentAction
+        .sheet(item: $editing, onDismiss: {
+            guard let createdAgent else { return }
+            self.createdAgent = nil
+            switch createdAgent {
+            case .mac(let id): selection = id.uuidString
+            case .remote(let id): open(.remote(id))
             }
-            pendingAgentAction = nil
-        }) {
-            if let agent = selectedAgent {
-                MobileAgentActionsSheet(
-                    agent: agent,
-                    allowsViewingScreen: state.agentHub.remoteAccess.allowsViewing,
-                    supportsLiveBrowser: state.agentHub.supportsLiveBrowser == true
-                        && state.agentHub.workspaceID != nil && agent.primarySessionId != nil,
-                    hasEvents: state.agentHub.hooks != nil,
-                    hasPhoneMessages: !agent.profile.phoneMessages.isEmpty,
-                    onAction: { action in
-                        pendingAgentAction = action
-                        showingAgentActions = false
-                    },
-                    onClose: { showingAgentActions = false }
-                )
-                .equatable()
-                .environmentObject(state)
-            }
-        }
-        .sheet(isPresented: $showingPairedComputers, onDismiss: {
-            let action = afterComputerPickerDismiss
-            afterComputerPickerDismiss = nil
-            action?()
-        }) {
-            MobilePairedComputersView(onSelect: { desktop in
-                await state.switchPairedDesktop(desktop)
-                afterComputerPickerDismiss = onOpenRemote
-                showingPairedComputers = false
-            }, onPair: {
-                afterComputerPickerDismiss = onPair
-                showingPairedComputers = false
-            })
-            .mobileSheetPresentation()
-        }
-        .sheet(item: $editing) { draft in
+        }) { draft in
             MobileAgentEditorSheet(draft: draft) { saved in
-                if draft.isNew { selection = saved.uuidString }
+                if draft.isNew { createdAgent = saved }
             }
             .environmentObject(state)
             .mobileSheetPresentation([.large])
@@ -234,12 +182,19 @@ struct MobileAssistantView: View {
         }
     }
 
+    private func open(_ chat: FlowcyAgentView.Destination) {
+        if case .remote(let id) = chat, !RemoteAgents.contacts.contains(where: { $0.id == id }) { return }
+        remember(chat)
+        destination = chat
+    }
+
     private func remember(_ chat: FlowcyAgentView.Destination) {
         guard let accountID = cloud.activeAccountID else { return }
         let route: SavedChat.Route
         switch chat {
         case .conversation(let conversation): route = .cloud(conversation.id)
         case .earlier(let id): route = .earlier(id)
+        case .remote(let id): route = .remote(id)
         }
         if let encoded = SavedChat(accountID: accountID, route: route).encoded { selection = encoded }
     }

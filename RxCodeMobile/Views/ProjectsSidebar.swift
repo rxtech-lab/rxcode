@@ -1,3 +1,5 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -21,19 +23,34 @@ struct ProjectsSidebar: View {
     var body: some View {
         content
             .navigationTitle("Projects")
+            .navigationSubtitle(state.runtimeSession?.machine.name ?? "")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileConnectionPathBadge()
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    addProjectMenu(iconOnly: true)
-                    .popoverTip(MobileTips.RemoteProjectTip(), arrowEdge: .top)
+                if let runtime = state.runtimeSession {
+                    if runtime.status?.allows(.modifyProjects) == true {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            addRuntimeProject
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        MobileConnectionPathBadge()
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        addProjectMenu(iconOnly: true)
+                            .popoverTip(MobileTips.RemoteProjectTip(), arrowEdge: .top)
+                    }
                 }
             }
-            .sheet(isPresented: $showingRemoteFolderPicker) {
-                RemoteFolderPickerView()
-                    .environmentObject(state)
-                    .mobileSheetPresentation()
+            .sheet(isPresented: $showingRemoteFolderPicker, onDismiss: {
+                if let runtime = state.runtimeSession { Task { await runtime.refresh() } }
+            }) {
+                if let runtime = state.runtimeSession {
+                    runtime.addProject()
+                } else {
+                    RemoteFolderPickerView()
+                        .environmentObject(state)
+                        .mobileSheetPresentation()
+                }
             }
             .sheet(isPresented: $showingGitHubRepoPicker) {
                 MobileAutopilotRepoPicker(
@@ -46,7 +63,8 @@ struct ProjectsSidebar: View {
                 .mobileSheetPresentation()
             }
             .refreshable {
-                await state.refreshSnapshot()
+                if let runtime = state.runtimeSession { await runtime.refresh() }
+                else { await state.refreshSnapshot() }
             }
             .task {
                 await loadAutopilotAccountIfNeeded()
@@ -133,7 +151,7 @@ struct ProjectsSidebar: View {
                         showingTasks?.wrappedValue = false
                         showingBriefing = true
                     }
-                    .popoverTip(MobileTips.BriefingTip(), arrowEdge: .trailing)
+                    .popoverTip(state.runtimeSession == nil ? MobileTips.BriefingTip() : nil, arrowEdge: .trailing)
                     .accessibilityIdentifier("sidebar-briefing")
 
                     if showingTasks != nil {
@@ -163,7 +181,7 @@ struct ProjectsSidebar: View {
         }
         .background(MobileCard.pageBackground)
         .overlay {
-            if state.projects.isEmpty { emptyProjectsView }
+            if state.projects.isEmpty && (showingTasks == nil || state.runtimeSession == nil) { emptyProjectsView }
         }
         .scrollDismissesKeyboard(.interactively)
         .animation(.spring(duration: 0.3), value: state.projects.map(\.id))
@@ -247,7 +265,36 @@ struct ProjectsSidebar: View {
 
     // MARK: - Empty State
 
-    private var emptyProjectsView: some View {
+    private var addRuntimeProject: some View {
+        Button("Add Project", systemImage: "plus") {
+            MobileHaptics.buttonTap()
+            showingRemoteFolderPicker = true
+        }
+        .disabled(state.runtimeSession?.isOnline != true)
+    }
+
+    @ViewBuilder private var emptyProjectsView: some View {
+        if let runtime = state.runtimeSession {
+            ContentUnavailableView {
+                Label("No Projects", systemImage: "folder")
+            } description: {
+                if runtime.status?.allows(.modifyProjects) == true {
+                    Text("Clone a repository or link an existing folder on \(runtime.machine.name).")
+                } else {
+                    Text("No projects are available to this device on \(runtime.machine.name).")
+                }
+            } actions: {
+                if runtime.status?.allows(.modifyProjects) == true {
+                    addRuntimeProject.buttonStyle(.borderedProminent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            macEmptyProjectsView
+        }
+    }
+
+    private var macEmptyProjectsView: some View {
         VStack(spacing: 16) {
             Image(systemName: "folder.badge.questionmark")
                 .font(.system(size: 48, weight: .light))
@@ -429,6 +476,7 @@ private struct SidebarNavigationCard: View {
 // MARK: - Project Card
 
 private struct ProjectCard: View {
+    @EnvironmentObject private var state: MobileAppState
     let project: Project
     let threadCount: Int
     let activeJobCount: Int
@@ -451,7 +499,7 @@ private struct ProjectCard: View {
             rail: activeJobCount > 0 ? ClaudeTheme.statusSuccess : nil
         ))
         .accessibilityIdentifier("project-row-\(project.id.uuidString)")
-        .projectRemoteContextMenu(project: project)
+        .projectRemoteContextMenu(project: state.runtimeSession == nil ? project : nil)
     }
 
     private var cardContent: some View {

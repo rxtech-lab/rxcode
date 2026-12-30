@@ -86,6 +86,9 @@ public enum Payload: Sendable {
     // Live screen sharing and remote control (see Payload+Agents.swift).
     case browserFeedRequest(BrowserFeedRequest)
     case browserFeedUpdate(BrowserFeedUpdate)
+    // Terminals of agent conversations (see Payload+AgentTerminals.swift).
+    case agentTerminalRequest(AgentTerminalRequest)
+    case agentTerminalResult(AgentTerminalResult)
     case screenShareRequest(ScreenShareRequestPayload)
     case screenShareState(ScreenShareStatePayload)
     case screenFrame(ScreenFramePayload)
@@ -180,6 +183,8 @@ public extension Payload {
         case .agentResult: return "agent_result"
         case .browserFeedRequest: return "browser_feed_request"
         case .browserFeedUpdate: return "browser_feed_update"
+        case .agentTerminalRequest: return "agent_terminal_request"
+        case .agentTerminalResult: return "agent_terminal_result"
         case .screenShareRequest: return "screen_share_request"
         case .screenShareState: return "screen_share_state"
         case .screenFrame: return "screen_frame"

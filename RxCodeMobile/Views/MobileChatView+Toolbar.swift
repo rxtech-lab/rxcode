@@ -7,7 +7,10 @@ extension MobileChatView {
 
     @ToolbarContentBuilder
     var threadActionsToolbar: some ToolbarContent {
-        if threadExists {
+        if let runtimeChat {
+            ToolbarItem(placement: .principal) { navigationTitleView }
+            ToolbarItem(placement: .topBarTrailing) { MobileRuntimeThreadMenu(chat: runtimeChat) }
+        } else if threadExists {
             ToolbarItem(placement: .principal) {
                 navigationTitleView
             }
@@ -360,6 +363,7 @@ extension MobileChatView {
     /// the same review/accept/modify component the desktop uses.
     var planBanner: some View {
         Button {
+            MobileHaptics.buttonTap()
             presentedPlan = pendingPlans.first
         } label: {
             HStack(spacing: 10) {

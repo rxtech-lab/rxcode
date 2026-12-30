@@ -35,7 +35,7 @@ struct LocalStudioSettingsSheet: View {
 
     /// Every agent that can answer one-shot setup prompts: Claude, Codex and
     /// the ACP clients. RxCode's local agent can't, so it is left out.
-    private var agentSections: [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
+    private var agentSections: [AgentModelSection] {
         appState.availableAgentModelSections().filter { $0.provider != .localAgent && !$0.models.isEmpty }
     }
 

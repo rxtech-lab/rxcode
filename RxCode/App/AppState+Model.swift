@@ -9,8 +9,8 @@ import SwiftUI
 extension AppState {
     // MARK: - Model
 
-    static let availableModels = ["default", "best", "fable", "fable[1m]", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku"]
-    static let fallbackCodexModels = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"]
+    static let availableModels = BuiltInModelIDs.availableModels
+    static let fallbackCodexModels = BuiltInModelIDs.fallbackCodexModels
     nonisolated static let defaultOpenAISummarizationEndpoint = "https://api.openai.com/v1"
     nonisolated static let openAISummarizationKeychainService = "com.idealapp.RxCode.openai-summarization"
     nonisolated static let openAISummarizationKeychainAccount = "apiKey"
@@ -49,19 +49,27 @@ extension AppState {
         }
     }
 
-    func clearFlowcyModels() {
+    func clearFlowcyModels(keepingClientFor account: String? = nil) {
+        if cloudAgentClient?.accountID != account { cloudAgentClient = nil }
         flowcyModelRequestID = nil
         flowcyModelAccountID = nil
         flowcyModels = nil
         flowcyModelError = nil
     }
 
-    func refreshFlowcyModels() async {
+    func flowcyChatModels(forceRefresh: Bool = false) async throws -> [AgentModel] {
+        guard isSignedIn, let account = rxUser?.id else { throw CloudAgentClientError.signInRequired }
+        let options = try await makeCloudAPI(accountID: account).models(forceRefresh: forceRefresh)
+        guard isSignedIn, rxUser?.id == account else { throw CancellationError() }
+        return options.map { AgentModel(provider: .flowcy, id: $0.id, displayName: $0.name) }
+    }
+
+    func refreshFlowcyModels(forceRefresh: Bool = false) async {
         guard isSignedIn, let account = rxUser?.id else {
             clearFlowcyModels()
             return
         }
-        if flowcyModelAccountID != account { clearFlowcyModels() }
+        if flowcyModelAccountID != account { clearFlowcyModels(keepingClientFor: account) }
         guard flowcyModelRequestID == nil else { return }
         let requestID = UUID()
         flowcyModelRequestID = requestID
@@ -69,7 +77,7 @@ extension AppState {
         flowcyModelError = nil
         defer { if flowcyModelRequestID == requestID { flowcyModelRequestID = nil } }
         do {
-            let models = try await flowcyCloudBackend.fetchModels()
+            let models = try await flowcyChatModels(forceRefresh: forceRefresh)
             try Task.checkCancellation()
             guard flowcyModelRequestID == requestID, isSignedIn, rxUser?.id == account else { return }
             if models != flowcyModels {
@@ -92,16 +100,18 @@ extension AppState {
         return catalog.first?.id ?? AgentModel.flowcyDefaultID
     }
 
-    func availableAgentModelSections(includeFlowcy: Bool = false, includeAntigravitySetup: Bool = false) -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
-        var sections: [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] = [
-            ("claudeCode", AgentProvider.claudeCode.displayNameText, .claudeCode, nil, claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels),
-            ("codex", AgentProvider.codex.displayNameText, .codex, nil, Self.availableCodexModels(codexModels)),
+    func availableAgentModelSections(includeFlowcy: Bool = false, includeAntigravitySetup: Bool = false) -> [AgentModelSection] {
+        var sections: [AgentModelSection] = [
+            .init(id: "claudeCode", title: AgentProvider.claudeCode.displayNameText, provider: .claudeCode,
+                  models: claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels),
+            .init(id: "codex", title: AgentProvider.codex.displayNameText, provider: .codex,
+                  models: Self.availableCodexModels(codexModels)),
         ]
 
         // Surface Google Antigravity (official `agy` CLI) right alongside Claude Code and Codex.
         if let antigravity = primaryAntigravityClient, antigravity.enabled {
             if includeAntigravitySetup && !antigravitySignedIn {
-                sections.append(("antigravity:setup", "Google Antigravity", .acp, antigravity.iconURL, [
+                sections.append(.init(id: "antigravity:setup", title: "Google Antigravity", provider: .acp, iconURL: antigravity.iconURL, models: [
                     AgentModel(
                         provider: .acp,
                         id: Self.antigravitySetupSentinelID,
@@ -114,7 +124,7 @@ extension AppState {
             }
         } else if includeAntigravitySetup {
             let registryIcon = acpRegistry?.agents.first(where: { $0.id == "antigravity-acp" })?.icon
-            sections.append(("antigravity:setup", "Google Antigravity", .acp, registryIcon, [
+            sections.append(.init(id: "antigravity:setup", title: "Google Antigravity", provider: .acp, iconURL: registryIcon, models: [
                 AgentModel(
                     provider: .acp,
                     id: Self.antigravitySetupSentinelID,
@@ -128,12 +138,12 @@ extension AppState {
             let serverDefault = AgentModel(provider: .flowcy, id: AgentModel.flowcyDefaultID,
                                            displayName: "Server Default", description: "Use the default model for your Flowcy account.")
             let catalog = currentFlowcyModels ?? []
-            sections.append(("flowcy", AgentProvider.flowcy.displayNameText, .flowcy, nil, catalog + [serverDefault]))
+            sections.append(.init(id: "flowcy", title: AgentProvider.flowcy.displayNameText, provider: .flowcy, models: catalog + [serverDefault]))
         }
 
         // RxCode's own agent appears once a local model is downloaded.
         if !localModels.installed.isEmpty {
-            sections.append(("localAgent", AgentProvider.localAgent.displayNameText, .localAgent, nil,
+            sections.append(.init(id: "localAgent", title: AgentProvider.localAgent.displayNameText, provider: .localAgent, models:
                              localModels.installed.map {
                                  AgentModel(provider: .localAgent, id: $0.id, displayName: $0.displayName,
                                             description: Self.localModelDescription($0))
@@ -142,7 +152,7 @@ extension AppState {
 
         #if DEBUG
         if reminderRecordingTake != nil, localModels.installed.isEmpty {
-            sections.append(("localAgent", AgentProvider.localAgent.displayNameText, .localAgent, nil,
+            sections.append(.init(id: "localAgent", title: AgentProvider.localAgent.displayNameText, provider: .localAgent, models:
                              [AgentModel(provider: .localAgent, id: "recording-local", displayName: "Recording model")]))
         }
         #endif
@@ -159,13 +169,13 @@ extension AppState {
     private func appendACPClientSections(
         _ client: ACPClientSpec,
         displayTitleOverride: String?,
-        into sections: inout [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])]
+        into sections: inout [AgentModelSection]
     ) {
         let clientTitle = displayTitleOverride ?? client.displayName
         let options = client.modelOptions.flatMap { $0.isEmpty ? nil : $0 }
             ?? client.models.map { ACPModelOption(value: $0, name: $0) }
         guard !options.isEmpty else {
-            sections.append(("acp:\(client.id)", clientTitle, .acp, client.iconURL, [
+            sections.append(.init(id: "acp:\(client.id)", title: clientTitle, provider: .acp, iconURL: client.iconURL, models: [
                 AgentModel(provider: .acp, id: "\(client.id)::", displayName: "Default", description: "ACP client \(clientTitle)"),
             ]))
             return
@@ -173,12 +183,12 @@ extension AppState {
 
         var groups: [(id: String?, title: String, models: [AgentModel])] = []
         for option in options {
-            let group = Self.acpModelGroup(option)
+            let group = option.providerGroup
             let title = group.map { "\(clientTitle) · \($0.title)" } ?? clientTitle
             let model = AgentModel(
                 provider: .acp,
                 id: "\(client.id)::\(option.value)",
-                displayName: option.name.isEmpty ? option.value : Self.stripACPProviderPrefix(option.name),
+                displayName: option.name.isEmpty ? option.value : option.shortName,
                 description: option.description ?? title
             )
             if let index = groups.firstIndex(where: { $0.id == group?.id }) {
@@ -189,7 +199,7 @@ extension AppState {
         }
         for group in groups {
             let id = group.id.map { "acp:\(client.id):group:\($0)" } ?? "acp:\(client.id)"
-            sections.append((id, group.title, .acp, client.iconURL, group.models))
+            sections.append(.init(id: id, title: group.title, provider: .acp, iconURL: client.iconURL, models: group.models))
         }
     }
 
@@ -222,12 +232,17 @@ extension AppState {
 
     /// The sections a window's model pickers offer: only models of the same
     /// studio once a studio thread has started, otherwise everything.
-    func availableAgentModelSections(in window: WindowState) -> [(id: String, title: String, provider: AgentProvider, iconURL: String?, models: [AgentModel])] {
+    func availableAgentModelSections(in window: WindowState) -> [AgentModelSection] {
         let sections = availableAgentModelSections(includeFlowcy: true, includeAntigravitySetup: true)
+            + RemoteAgents.sections(
+                codex: Self.availableCodexModels(codexModels),
+                claude: claudeModels.isEmpty ? Self.availableClaudeModels : claudeModels
+            )
         guard let kind = lockedStudioKind(in: window) else { return sections }
         return sections.compactMap { section in
             let models = section.models.filter { localStudioKind($0.id, provider: $0.provider) == kind }
-            return models.isEmpty ? nil : (section.id, section.title, section.provider, section.iconURL, models)
+            return models.isEmpty ? nil : AgentModelSection(id: section.id, title: section.title, provider: section.provider,
+                                                             iconURL: section.iconURL, models: models)
         }
     }
 
@@ -253,7 +268,8 @@ extension AppState {
     }
 
     func isModelAvailable(_ model: String, provider: AgentProvider) -> Bool {
-        availableAgentModelSections(includeFlowcy: true)
+        if provider == .remote { return RemoteAgents.isPaired(model) }
+        return availableAgentModelSections(includeFlowcy: true)
             .flatMap(\.models)
             .contains { $0.provider == provider && $0.id == model }
     }
@@ -348,8 +364,20 @@ extension AppState {
             state.selectModel(model, provider: resolvedProvider, clientID: acpParts?.clientId)
             if modelChanged { state.setEffort(window.sessionEffort) }
         }
+        if resolvedProvider == .remote { offerRemoteSetup(for: model, in: window) }
         if modelChanged, window.currentSessionId != nil, !mobileSyncObservers.isEmpty {
             broadcastMobileSessionStatus(sessionID: key)
+        }
+    }
+
+    /// Opens project setup when the chosen runtime has no working copy yet. If the
+    /// runtime can't be reached, sending reports the problem instead.
+    private func offerRemoteSetup(for model: String, in window: WindowState) {
+        guard let project = window.selectedProject else { return }
+        Task {
+            guard (try? await RemoteAgents.needsProject(project.id, for: model)) == true,
+                  window.selectedProject?.id == project.id, window.sessionModel == model else { return }
+            window.remoteSetupModel = model
         }
     }
 
@@ -390,7 +418,7 @@ extension AppState {
 
     func modelDisplayName(for model: String, provider: AgentProvider, in window: WindowState) -> String {
         // The local agent reports its raw model id; keep the friendly label instead.
-        if provider != .localAgent && provider != .flowcy, let active = activeModelName(in: window) {
+        if provider != .localAgent && provider != .flowcy && provider != .remote, let active = activeModelName(in: window) {
             return active
         }
         return modelDisplayLabel(model, provider: provider)
@@ -460,46 +488,13 @@ extension AppState {
         if let option = client.modelOptions?.first(where: { $0.value == model }),
            !option.name.isEmpty
         {
-            let name = Self.stripACPProviderPrefix(option.name)
-            if let group = Self.acpModelGroup(option) {
+            let name = option.shortName
+            if let group = option.providerGroup {
                 return "\(group.title) · \(name)"
             }
             return name
         }
         return model
-    }
-
-    /// Older saved options lack group metadata but often retain provider-prefixed names.
-    static func acpModelGroup(_ option: ACPModelOption) -> (id: String, title: String)? {
-        if let id = option.groupId, !id.isEmpty {
-            let name = option.groupName.flatMap { $0.isEmpty ? nil : $0 } ?? id
-            return (id, name)
-        }
-        if let name = option.groupName, !name.isEmpty { return (name, name) }
-        // OpenCode IDs identify the billing provider even in older cached lists.
-        let components = option.value.split(separator: "/", maxSplits: 1)
-        if components.count == 2 {
-            switch components[0] {
-            case "opencode-go": return ("opencode-go", "OpenCode Go")
-            case "opencode": return ("opencode", "OpenCode Zen")
-            default: break
-            }
-        }
-        if option.name != option.value, let slash = option.name.firstIndex(of: "/") {
-            let prefix = option.name[..<slash].trimmingCharacters(in: .whitespaces)
-            if !prefix.isEmpty { return (prefix, prefix) }
-        }
-        return nil
-    }
-
-    /// Drops the leading `<provider>/` segment from an ACP model option name
-    /// when the picker already shows the provider group. Example:
-    /// `"OpenCode Zen/MiniMax M2.5 Free"` → `"MiniMax M2.5 Free"`. Names
-    /// without a `/` are returned unchanged.
-    static func stripACPProviderPrefix(_ name: String) -> String {
-        guard let slash = name.lastIndex(of: "/") else { return name }
-        let tail = name[name.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        return tail.isEmpty ? name : String(tail)
     }
 
     func linkedThreadLabel(for summary: ChatSession.Summary) -> String? {
@@ -511,6 +506,9 @@ extension AppState {
     /// Human-readable label for a model id, resolving ACP keys (`<clientId>::<model>`)
     /// to the client's display name plus the underlying model id ("Default" when empty).
     func modelDisplayLabel(_ model: String, provider: AgentProvider) -> String {
+        if provider == .remote {
+            return RemoteAgents.label(for: model) { Self.modelDisplayName($1, provider: $0) }
+        }
         if provider == .flowcy {
             if model == AgentModel.flowcyDefaultID { return "Flowcy · Server Default" }
             if let info = currentFlowcyModels?.first(where: { $0.id == model }) { return info.displayName }

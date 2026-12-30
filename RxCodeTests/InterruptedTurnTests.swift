@@ -426,15 +426,35 @@ final class InterruptedTurnTests: XCTestCase {
         XCTAssertEqual(app.messages(in: window).last?.content, "Stopping here")
     }
 
+    func testWatchdogCountsOnlyAwakeTimeSinceTheLatestEvent() {
+        var state = SessionStreamState()
+        let start = SuspendingClock.now
+        XCTAssertNil(AppState.timedOutSilence(state, now: start))
+
+        // A maintenance wake can be 1,040 wall seconds into a turn with
+        // only 27 seconds of execution time since the last event.
+        state.streamingStartDate = Date().addingTimeInterval(-1040)
+        state.lastStreamEventAt = start
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(27)))
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(599)))
+        XCTAssertEqual(AppState.timedOutSilence(state, now: start + .seconds(600)), .seconds(600))
+
+        state.lastStreamEventAt = start + .seconds(590)
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(600)))
+        XCTAssertEqual(AppState.timedOutSilence(state, now: start + .seconds(1200)), .seconds(610))
+        state.liveBackgroundTaskIds = ["task"]
+        XCTAssertNil(AppState.timedOutSilence(state, now: start + .seconds(1200)))
+    }
+
     func testReplyWithoutResultIsStalledOnlyWhenNothingIsStillRunning() {
-        let now = Date()
+        let now = SuspendingClock.now
         var state = SessionStreamState()
         state.messages = [ChatMessage(role: .user, content: "Fix it"),
                           ChatMessage(role: .assistant, content: "Fixed.")]
-        state.replyEndedAt = now.addingTimeInterval(-(AppState.stalledReplyTimeout + 1))
+        state.replyEndedAt = now - .seconds(120)
         XCTAssertTrue(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now))
         XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .codex, now: now))
-        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now.addingTimeInterval(-60)))
+        XCTAssertFalse(AppState.isStalledAfterReply(state, provider: .claudeCode, now: now - .seconds(1)))
 
         var stopped = state
         stopped.stalledReplyStreamId = UUID()
@@ -473,6 +493,13 @@ final class InterruptedTurnTests: XCTestCase {
             .init(delay: 0, event: .assistant(AssistantMessage(role: "assistant", content: [], usage: usage))),
             // The watchdog's stop surfaces as a failed result.
             .result(sessionId: id, isError: true, sideEffect: {
+                // The mock can enqueue the entire script before the main actor
+                // processes the reply. Wait for the same state the watchdog sees.
+                let deadline = ContinuousClock.now + .seconds(5)
+                while await MainActor.run(body: { app.sessionStates[id]?.replyEndedAt == nil }),
+                      ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
                 await MainActor.run {
                     XCTAssertNotNil(app.sessionStates[id]?.replyEndedAt)
                     let stream = app.sessionStates[id]?.activeStreamId
@@ -559,123 +586,5 @@ nonisolated final class AgentProcessLifetimeTests: XCTestCase {
         for pid in [-1, 0, 1, getpid(), getppid()] {
             XCTAssertThrowsError(try AgentProcessLifetime.watch(child: pid))
         }
-    }
-}
-
-@MainActor
-final class ThreadSchedulerTests: XCTestCase {
-    func testPersistenceAndLiveLimitChanges() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let scheduler = ThreadScheduler(defaults: defaults)
-        XCTAssertEqual(scheduler.limit, 0)
-        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
-        XCTAssertNil(scheduler.reserve(a))
-        XCTAssertNil(scheduler.reserve(b))
-        scheduler.setLimit(1)
-        XCTAssertEqual(ThreadScheduler(defaults: defaults).limit, 1)
-        XCTAssertNotNil(scheduler.reserve(c))
-        XCTAssertNotNil(scheduler.reserve(d))
-        scheduler.finish(a)
-        XCTAssertEqual(scheduler.running, [b])
-        XCTAssertEqual(scheduler.position(of: c), 1)
-        scheduler.setLimit(2)
-        XCTAssertEqual(scheduler.running, [b, c])
-        XCTAssertEqual(scheduler.position(of: d), 1)
-        scheduler.finish(a)
-        XCTAssertEqual(scheduler.queuedCount, 1)
-        scheduler.setLimit(0)
-        XCTAssertEqual(scheduler.running, [b, c, d])
-        XCTAssertEqual(scheduler.queuedCount, 0)
-    }
-
-    func testDebateWaitsBehindChatAndCanBeStoppedBeforeDispatch() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let scheduler = ThreadScheduler(defaults: defaults)
-        scheduler.setLimit(1)
-        let chat = UUID()
-        XCTAssertNil(scheduler.reserve(chat))
-        let workspace = AppWorkspace(id: UUID().uuidString, name: "Plan queue", createdAt: .now, updatedAt: .now)
-        let app = AppState(core: AppCore(threadScheduler: scheduler), workspace: workspace, startBackgroundServices: false)
-        let project = Project(name: "Queue", path: NSTemporaryDirectory())
-        app.projects = [project]
-        let backend = MockAgentBackend(provider: .codex)
-        app.agentBackendOverrides[.codex] = backend
-        let model = AgentModel(provider: .codex, id: "planner", displayName: "Planner")
-        let key = try await app.startCodingPlan(goal: "Add tests", source: "", configuration: .init(planner: model, reviewers: []),
-                                                project: project, worktreePath: nil, worktreeBranch: nil, in: nil)
-        let room = try XCTUnwrap(app.codingPlanRoom(for: key))
-        let task = try XCTUnwrap(room.task)
-        XCTAssertEqual(app.queuePosition(for: key), 1)
-        room.stop()
-        await task.value
-        XCTAssertEqual(scheduler.queuedCount, 0)
-        XCTAssertEqual(scheduler.running, [chat])
-        let requests = await backend.receivedRequests
-        XCTAssertTrue(requests.isEmpty)
-        scheduler.finish(chat)
-    }
-
-    func testWaitingTurnsCancelAndAdvanceAcrossWorkspacesAfterFailure() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let scheduler = ThreadScheduler(defaults: defaults)
-        scheduler.setLimit(1)
-        let core = AppCore(threadScheduler: scheduler)
-        let backend = MockAgentBackend(provider: .codex)
-        let project = Project(name: "Queue", path: NSTemporaryDirectory())
-        func workspace() -> AppState {
-            let workspace = AppWorkspace(id: UUID().uuidString, name: "Queue", createdAt: .now, updatedAt: .now)
-            let app = AppState(core: core, workspace: workspace, startBackgroundServices: false)
-            app.projects = [project]
-            app.agentBackendOverrides[.codex] = backend
-            return app
-        }
-        func start(_ title: String, in app: AppState) async throws -> (WindowState, UUID, Task<Void, Never>) {
-            let session = ChatSession(id: UUID().uuidString, projectId: project.id, title: title,
-                                      messages: [ChatMessage(role: .user, content: "Prior question")],
-                                      agentProvider: .codex, model: "test")
-            app.threadStore.upsert(session.summary)
-            app.allSessionSummaries.append(session.summary)
-            let window = WindowState()
-            window.selectedProject = project
-            app.switchToSession(session, messages: session.messages, in: window)
-            let sent = await app.sendPrompt(title, includeIDEMCP: false, in: window)
-            let id = try XCTUnwrap(sent)
-            return (window, id, try XCTUnwrap(app.sessionStates[session.id]?.streamTask))
-        }
-
-        let first = workspace(), second = workspace()
-        let (gate, release) = AsyncStream<Void>.makeStream()
-        defer { release.finish() }
-        await backend.enqueueScript([.result(sessionId: "failed", isError: true, sideEffect: {
-            for await _ in gate {}
-        })], forCwd: project.path)
-        let (_, running, firstTask) = try await start("First", in: first)
-        let (cancelWindow, cancelled, cancelTask) = try await start("Cancel", in: second)
-        let (nextWindow, next, nextTask) = try await start("Next", in: second)
-        let key = try XCTUnwrap(nextWindow.currentSessionId)
-        XCTAssertEqual(scheduler.running, [running])
-        XCTAssertEqual(scheduler.position(of: cancelled), 1)
-        XCTAssertEqual(second.queuePosition(for: key), 2)
-        XCTAssertEqual(second.inProgressSessionCount, 0)
-        XCTAssertFalse(second.canSteer(in: nextWindow))
-        XCTAssertNil(second.sessionStates[key]?.streamingStartDate)
-        XCTAssertEqual(second.sidebarRuns(in: nextWindow).first?.status, .queued(1))
-        await second.cancelStreaming(in: cancelWindow)
-        await cancelTask.value
-        XCTAssertEqual(second.queuePosition(for: key), 1)
-        XCTAssertEqual(scheduler.running, [running])
-        release.finish()
-        await firstTask.value
-        await nextTask.value
-        let requests = await backend.receivedRequests
-        XCTAssertEqual(requests.map(\.streamId), [running, next])
-        XCTAssertTrue(scheduler.running.isEmpty)
-        XCTAssertEqual(scheduler.queuedCount, 0)
     }
 }

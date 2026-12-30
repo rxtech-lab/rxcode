@@ -17,26 +17,20 @@ extension RemoteWorkspaceView {
         state.isDesktopTaskSyncReady && minimumLoadingTimeElapsed && !connectionTimedOut
     }
 
+    private var needsReconnect: Bool {
+        hasShownWorkspace && !state.isResumingFromBackground && !state.isDesktopReachable
+    }
+
     var paired: some View {
         ZStack {
             // Mount the desktop workspace only when it is reachable. Hidden
             // task views must not issue requests or present alerts behind the cloud sheet.
             if shouldShowContent {
                 mainContent
-                    .overlay(alignment: .top) {
-                        if showReconnectOverlay {
-                            MobileReconnectOverlay(
-                                desktopName: state.activePairedDesktop?.displayName,
-                                isUnavailable: state.desktopTaskUnavailable,
-                                isRetrying: isRetryingConnection,
-                                onRetry: {
-                                    MobileHaptics.buttonTap()
-                                    Task { await retryConnection() }
-                                }
-                            )
-                            .padding(.top, 6)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                        }
+                    .workspaceReconnect(needsReconnect && showReconnectOverlay, name: state.activePairedDesktop?.displayName,
+                                        unavailable: state.desktopTaskUnavailable, retrying: isRetryingConnection) {
+                        MobileHaptics.buttonTap()
+                        Task { await retryConnection() }
                     }
                     .animation(.spring(duration: 0.3), value: showReconnectOverlay)
             }
@@ -45,59 +39,18 @@ extension RemoteWorkspaceView {
             // the socket reports connected, so block the workspace (kept
             // mounted underneath) until a fresh snapshot lands.
             if isResumingWorkspace {
-                SyncLoadingView(
-                    isTimedOut: resumeTimedOut && !isRetryingConnection,
-                    pairedDesktops: state.pairedDesktops,
-                    activeDesktopID: state.activePairedDesktop?.id,
-                    onRetry: {
-                        MobileHaptics.buttonTap()
-                        resumeTimedOut = false
-                        Task { await retryConnection() }
-                    },
-                    onSelectDesktop: { desktop in
-                        MobileHaptics.buttonTap()
-                        resumeTimedOut = false
-                        Task {
-                            await state.switchPairedDesktop(desktop)
-                            await retryConnection()
-                        }
-                    }
-                )
-                .background(Color(UIColor.systemBackground).ignoresSafeArea())
-                .overlay(alignment: .topTrailing) {
-                    connectionScreenCloseButton
-                }
-                .accessibilityIdentifier("resume-reconnect-page")
-                .transition(.opacity)
-                .zIndex(2)
+                connectionScreen(resuming: true, timedOut: resumeTimedOut)
+                    .background(Color(UIColor.systemBackground).ignoresSafeArea())
+                    .accessibilityIdentifier("resume-reconnect-page")
+                    .transition(.opacity)
+                    .zIndex(2)
             }
 
             // Loading splash - shown until first snapshot AND minimum 2 seconds
             if !shouldShowContent {
-                SyncLoadingView(
-                    isTimedOut: !isRetryingConnection && (connectionTimedOut || state.desktopTaskUnavailable),
-                    pairedDesktops: state.pairedDesktops,
-                    activeDesktopID: state.activePairedDesktop?.id,
-                    onRetry: {
-                        connectionTimedOut = false
-                        Task {
-                            await retryConnection()
-                        }
-                    },
-                    onSelectDesktop: { desktop in
-                        connectionTimedOut = false
-                        minimumLoadingTimeElapsed = false
-                        Task {
-                            await state.switchPairedDesktop(desktop)
-                            await retryConnection()
-                        }
-                    }
-                )
-                .overlay(alignment: .topTrailing) {
-                    connectionScreenCloseButton
-                }
-                .transition(.splashTransition)
-                .zIndex(1)
+                connectionScreen(resuming: false, timedOut: connectionTimedOut || state.desktopTaskUnavailable)
+                    .transition(.splashTransition)
+                    .zIndex(1)
             }
         }
         .animation(.easeInOut(duration: 0.5), value: shouldShowContent)
@@ -136,9 +89,9 @@ extension RemoteWorkspaceView {
                 hasShownWorkspace = true
             }
         }
-        .task(id: hasShownWorkspace && !state.isDesktopTaskSyncReady && !state.isResumingFromBackground) {
+        .task(id: needsReconnect) {
             // The full reconnecting page covers foreground resumes.
-            guard hasShownWorkspace, !state.isDesktopTaskSyncReady, !state.isResumingFromBackground else {
+            guard needsReconnect else {
                 if showReconnectOverlay {
                     Self.logger.info("Reconnect overlay hidden")
                 }
@@ -150,6 +103,7 @@ extension RemoteWorkspaceView {
             } catch {
                 return
             }
+            guard !Task.isCancelled, needsReconnect else { return }
             Self.logger.info("Reconnect overlay shown connection=\(String(describing: state.connectionState), privacy: .public) unavailable=\(state.desktopTaskUnavailable, privacy: .public)")
             showReconnectOverlay = true
         }
@@ -179,26 +133,25 @@ extension RemoteWorkspaceView {
         }
     }
 
-    /// Leaves the remote workspace from the connecting / reconnecting pages
-    /// so the user can return to Tasks instead of waiting on the Mac.
-    @ViewBuilder
-    private var connectionScreenCloseButton: some View {
-        if let closeRemoteWorkspace {
-            Button {
-                MobileHaptics.buttonTap()
-                closeRemoteWorkspace()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 28, height: 28)
+    private func connectionScreen(resuming: Bool, timedOut: Bool) -> some View {
+        SyncLoadingView(host: .mac(
+            desktops: state.pairedDesktops, activeID: state.activePairedDesktop?.id,
+            timedOut: timedOut && !isRetryingConnection
+        ) { desktop in
+            MobileHaptics.buttonTap()
+            if resuming {
+                resumeTimedOut = false
+            } else {
+                connectionTimedOut = false
+                minimumLoadingTimeElapsed = false
             }
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("close-connection-screen")
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .buttonBorderShape(.circle)
-            .frame(minWidth: 44, minHeight: 44)
-            .padding()
+            Task {
+                await state.switchPairedDesktop(desktop)
+                await retryConnection()
+            }
+        }) {
+            if resuming { resumeTimedOut = false }
+            Task { await retryConnection() }
         }
     }
 
@@ -207,7 +160,7 @@ extension RemoteWorkspaceView {
         Self.logger.info("initialLoad started, current hasReceivedInitialSnapshot: \(state.hasReceivedInitialSnapshot)")
 
         let clock = ContinuousClock()
-        let minimumLoadingDeadline = clock.now.advanced(by: .seconds(2))
+        let minimumLoadingDeadline = clock.now.advanced(by: SyncLoadingView.minimumDuration)
 
         // Send the snapshot request (returns immediately, snapshot arrives async)
         consumePendingDeepLink()

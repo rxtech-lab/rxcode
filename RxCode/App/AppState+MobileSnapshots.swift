@@ -39,90 +39,10 @@ extension AppState {
         }
     }
 
-    func handleMobileSearchRequest(_ request: SearchRequestPayload, fromHex hex: String) async {
-        let result = await combinedThreadAndDocsSearch(query: request.query, limit: request.limit)
-        let payload = SearchResultsPayload(
-            clientRequestID: request.clientRequestID,
-            query: request.query,
-            projectIDs: result.projectIDs,
-            threadHits: result.threadHits,
-            docHits: result.docHits
-        )
-        await MobileSyncService.shared.send(.searchResults(payload), toHex: hex)
-    }
-
-    /// Runs one query across both corpora the desktop owns: its on-device thread
-    /// index (semantic + title match) and the rxlab docs service. Shared by the
-    /// legacy `searchResults` relay and the `searchThreadsAndDocs` autopilot RPC
-    /// so both stay in lockstep. Docs are best-effort — a signed-out desktop or a
-    /// docs-service error collapses to an empty docs list and never fails the
-    /// thread search. Mirrors the desktop overlay's global docs search
-    /// (GlobalSearchOverlay).
-    func combinedThreadAndDocsSearch(
-        query: String,
-        limit: Int
-    ) async -> (projectIDs: [UUID], threadHits: [SearchHit], docHits: [DocsSearchHit]) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return ([], [], []) }
-
-        let cappedLimit = max(limit, 1)
-        let knownProjectIDs = Set(projects.map(\.id)).union([Project.globalChatID])
-        let summaries = allSessionSummaries.filter { knownProjectIDs.contains($0.projectId) }
-        let summaryByID = Dictionary(uniqueKeysWithValues: summaries.map { ($0.id, $0) })
-
-        let semantic = await searchService.search(trimmed, limit: cappedLimit)
-
-        var threadHitByID: [String: SearchHit] = [:]
-        for group in semantic {
-            for hit in group.hits {
-                guard let summary = summaryByID[hit.threadId] else { continue }
-                let title = ChatSession.stripAttachmentMarkers(from: summary.title)
-                threadHitByID[hit.threadId] = SearchHit(
-                    sessionID: hit.threadId,
-                    projectID: hit.projectId,
-                    title: title.isEmpty ? ChatSession.defaultTitle : title,
-                    snippet: hit.snippet,
-                    updatedAt: summary.updatedAt,
-                    score: hit.score
-                )
-            }
-        }
-
-        let lowered = trimmed.lowercased()
-        for summary in summaries where threadHitByID[summary.id] == nil {
-            let cleaned = ChatSession.stripAttachmentMarkers(from: summary.title)
-            guard cleaned.lowercased().contains(lowered) else { continue }
-            let title = cleaned.isEmpty ? ChatSession.defaultTitle : cleaned
-            threadHitByID[summary.id] = SearchHit(
-                sessionID: summary.id,
-                projectID: summary.projectId,
-                title: title,
-                snippet: title,
-                updatedAt: summary.updatedAt,
-                score: 0
-            )
-        }
-
-        let threadHits = threadHitByID.values
-            .sorted { lhs, rhs in
-                if lhs.score != rhs.score { return lhs.score > rhs.score }
-                return lhs.updatedAt > rhs.updatedAt
-            }
-            .prefix(cappedLimit)
-
-        let projectIDs = projects
-            .filter { project in
-                project.name.lowercased().contains(lowered)
-                    || project.path.lowercased().contains(lowered)
-            }
-            .map(\.id)
-
-        let docHits = (try? await docs.search(query: trimmed, repo: nil, limit: cappedLimit)) ?? []
-
-        return (projectIDs, Array(threadHits), docHits)
-    }
-
     func sendMobileSnapshot(toHex hex: String, activeSessionID: String?) async {
+        // A mobile picker uses this same Mac catalog. Keep the snapshot responsive
+        // while expired providers load. The observer pushes any changed results.
+        refreshLocalModelCatalogs()
         await sendAgentHub(to: hex)
         // Populate the OpenAI summarization model list so mobile's model
         // picker has options. Fetched at most once — a prior failure (no API
@@ -204,7 +124,7 @@ extension AppState {
         )
         guard !mobileSyncObservers.isEmpty else { return }
         await MobileSyncService.shared.send(
-            .confirmationQueue(ConfirmationQueuePayload(confirmations: mobilePendingConfirmationPayloads())),
+            .confirmationQueue(mobileConfirmationQueuePayload()),
             toHex: hex
         )
         logger.info(
@@ -320,11 +240,13 @@ extension AppState {
     }
 
     func mobileAttentionKind(forSessionId id: String) -> SessionAttentionKind? {
-        let requests = mobilePendingRequests.values.filter { $0.sessionId.map(resolveCurrentSessionId) == id }
+        let requests = mobilePendingRequests.values.filter {
+            $0.sessionId.map(resolveCurrentSessionId) == id || $0.relaySessionId.map(resolveCurrentSessionId) == id
+        }
         if requests.contains(where: { $0.toolName == "AskUserQuestion" }) {
             return .question
         }
-        if !requests.isEmpty {
+        if !requests.isEmpty || !agentConfirmations(forSession: id).isEmpty {
             return .permission
         }
         return nil
@@ -401,6 +323,15 @@ extension AppState {
         )
     }
 
+    /// Keep one prompt on the wire. Only its presentation moves to the main
+    /// conversation. The original ID still resolves the waiting helper's call.
+    private func mobilePromptRoute(sessionID: String, relay: String?) -> (sessionID: String, subagent: SubagentPromptSource?) {
+        let source = resolveCurrentSessionId(sessionID)
+        guard let destination = relay.map(resolveCurrentSessionId), destination != source else { return (source, nil) }
+        let title = helperPromptSourceTitle(forSession: source) ?? String(localized: "Subagent")
+        return (destination, SubagentPromptSource(sessionID: source, title: title))
+    }
+
     /// Wire representation of every `AskUserQuestion` call currently awaiting an
     /// answer, used to mirror the desktop's question queue to mobile.
     func mobilePendingQuestionPayloads() -> [PendingQuestionPayload] {
@@ -411,10 +342,12 @@ extension AppState {
                       let data = try? JSONEncoder().encode(request.toolInput),
                       let json = String(data: data, encoding: .utf8)
                 else { return nil }
+                let route = mobilePromptRoute(sessionID: sessionId, relay: request.relaySessionId)
                 return PendingQuestionPayload(
                     toolUseID: request.id,
-                    sessionID: sessionId,
-                    toolInputJSON: json
+                    sessionID: route.sessionID,
+                    toolInputJSON: json,
+                    subagent: route.subagent
                 )
             }
     }
@@ -432,25 +365,28 @@ extension AppState {
     /// confirmations.
     func mobilePendingConfirmationPayloads() -> [PendingConfirmationPayload] {
         let idePrompts = agentPrompts.confirmations.map { confirmation in
-            PendingConfirmationPayload(
+            let route = mobilePromptRoute(sessionID: confirmation.sessionKey, relay: confirmation.relaySessionKey)
+            return PendingConfirmationPayload(
                 id: confirmation.id.uuidString,
-                sessionID: resolveCurrentSessionId(confirmation.sessionKey),
-                projectID: confirmation.projectId,
+                sessionID: route.sessionID,
+                projectID: route.subagent == nil ? confirmation.projectId : projectID(forPromptSession: route.sessionID),
                 title: confirmation.request.title,
                 message: confirmation.request.message,
                 confirmLabel: confirmation.request.confirmLabel,
                 cancelLabel: confirmation.request.cancelLabel,
-                isDestructive: confirmation.request.isDestructive
+                isDestructive: confirmation.request.isDestructive,
+                subagent: route.subagent
             )
         }
         let permissionPrompts = mobilePendingRequests.values.sorted { $0.id < $1.id }.compactMap { request -> PendingConfirmationPayload? in
             guard request.needsMobileConfirmation, let sessionID = request.sessionId else { return nil }
+            let route = mobilePromptRoute(sessionID: sessionID, relay: request.relaySessionId)
             let isComputerUse = ComputerUsePresentation.recognizes(request.toolName)
             let detail = request.mobilePermissionDetail
             return PendingConfirmationPayload(
                 id: request.promptID.uuidString,
-                sessionID: resolveCurrentSessionId(sessionID),
-                projectID: projectID(forPromptSession: sessionID),
+                sessionID: route.sessionID,
+                projectID: projectID(forPromptSession: route.sessionID),
                 title: isComputerUse
                     ? String(localized: "Confirm computer use")
                     : String(localized: "Allow \(request.toolName)?"),
@@ -460,16 +396,31 @@ extension AppState {
                 confirmLabel: isComputerUse ? String(localized: "Confirm for This Session") : String(localized: "Allow"),
                 cancelLabel: isComputerUse ? String(localized: "Reject") : String(localized: "Deny"),
                 isDestructive: false,
-                permission: detail
+                permission: detail,
+                subagent: route.subagent
             )
         }
         return idePrompts + permissionPrompts
     }
 
+    func mobileConfirmationQueuePayload() -> ConfirmationQueuePayload {
+        var plans: [RelayedPlanPayload] = []
+        for (id, state) in sessionStates where state.isStreaming && state.planRelaySessionKey != nil {
+            let route = mobilePromptRoute(sessionID: id, relay: state.planRelaySessionKey)
+            guard let source = route.subagent else { continue }
+            for plan in Self.actionablePlans(in: state) {
+                plans.append(RelayedPlanPayload(sessionID: route.sessionID, subagent: source,
+                                                toolUseID: plan.toolCallId, markdown: plan.markdown))
+            }
+        }
+        plans.sort { $0.subagent.sessionID < $1.subagent.sessionID }
+        return ConfirmationQueuePayload(confirmations: mobilePendingConfirmationPayloads(), relayedPlans: plans)
+    }
+
     /// Broadcast the current confirmation queue to paired mobile devices.
     func broadcastMobileConfirmationQueue() {
         guard !mobileSyncObservers.isEmpty, !MobileSyncService.shared.pairedDevices.isEmpty else { return }
-        MobileSyncService.shared.broadcastConfirmationQueue(mobilePendingConfirmationPayloads())
+        MobileSyncService.shared.broadcastConfirmationQueue(mobileConfirmationQueuePayload())
     }
 
     func broadcastMobileSessionRedirect(from previousSessionID: String, to sessionID: String) {
@@ -539,15 +490,7 @@ extension AppState {
 
     func mobileSettingsSnapshot() -> MobileSettingsSnapshot {
         // Tasks launched from mobile run on this Mac, including local agents.
-        let sections = availableAgentModelSections(includeFlowcy: true).map {
-            AgentModelSection(
-                id: $0.id,
-                title: $0.title,
-                provider: $0.provider,
-                iconURL: $0.iconURL,
-                models: $0.models
-            )
-        }
+        let sections = availableAgentModelSections(includeFlowcy: true)
         let models = sections.flatMap(\.models)
         var levelsByModel: [String: [ReasoningLevel]] = [:]
         for model in models {
@@ -653,27 +596,4 @@ extension AppState {
             autoPreviewSettings = previews
         }
     }
-
-    /// User-triggered full reindex of every thread. Wipes cached embeddings,
-    /// then re-embeds every thread. Updates `reindexProgress` so the UI can
-    /// render a counter.
-    func reindexAllThreads() async {
-        guard reindexProgress == nil else { return }
-        reindexProgress = (0, 0)
-        let searchService = self.searchService
-        let threadStore = self.threadStore
-        let persistence = self.persistence
-        await searchService.reindexAll(
-            loadAll: { @MainActor in threadStore.loadAllSummaries() },
-            loadFull: { @MainActor [weak self] summary -> ChatSession? in
-                let cwd = self?.projects.first(where: { $0.id == summary.projectId })?.path ?? ""
-                return await persistence.loadFullSession(summary: summary, cwd: cwd)
-            },
-            progress: { [weak self] done, total in
-                Task { @MainActor [weak self] in self?.reindexProgress = (done, total) }
-            }
-        )
-        reindexProgress = nil
-    }
-
 }

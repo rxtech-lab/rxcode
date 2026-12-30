@@ -1,4 +1,6 @@
 import AgentManagementUI
+import RuntimeProtocol
+import RxAgentClients
 import RxAgentManagement
 import RxCodeChatKit
 import RxCodeCore
@@ -84,6 +86,16 @@ struct AgentDetailView: View {
         return agent.managedAgent(operations: ops)
     }
 
+    /// Remote runtimes identify ACP clients by registry ID, never the Mac's profile UUID.
+    private var runtimeConfig: TaskAgentConfig {
+        var config = state.resolvedAgentConfig(agent)
+        if config.provider == .acp, let parts = state.acpSelectionParts(for: config.model),
+           let id = state.agentClientManager.profiles.first(where: { $0.id == parts.clientId })?.installation.registryID {
+            config.model = id + "::" + parts.model
+        }
+        return config
+    }
+
     private var header: some View {
         let activity = state.agentActivity(agent.id)
         return DesktopAgentHeader(agent: managed, sidebarVisible: $sidebarVisible,
@@ -95,6 +107,9 @@ struct AgentDetailView: View {
                                       if feature == .events { return state.followedEventCount(agent.id) }
                                       return AgentDetailTab(rawValue: feature.rawValue).flatMap(badge) ?? 0
                                   }) {
+            RuntimeDestinationPicker(agent: agent, config: runtimeConfig) {
+                try await PetController.shared.looks.runtimeArtwork(for: agent.petLookId)
+            }
             AgentActivityPill(activity: activity)
         }
         .sheet(isPresented: $showsEmail) {
@@ -166,6 +181,7 @@ struct AgentDetailView: View {
                 try await state.deleteAgentConversationMessage(deletion, in: sessionID)
             }
             .modifier(ChatDetailModifiers())
+            .modifier(LocalAgentTerminals(sessionID: sessionID))
             .onChange(of: window.currentSessionId) { _, _ in window.agentReplyQuote = nil }
         }
     }
@@ -576,6 +592,20 @@ struct AgentDefaultMemoryView: View {
             Button("Delete Note", role: .destructive) { state.deleteAgentMemory(id: note.id) }
         } message: { _ in
             Text("\(agent.displayName) will no longer remember it.")
+        }
+    }
+}
+
+/// The terminals that a conversation's agent has open on this Mac.
+struct LocalAgentTerminals: ViewModifier {
+    @Environment(AppState.self) private var state
+    let sessionID: String?
+
+    func body(content: Content) -> some View {
+        content.agentTerminals(conversation: sessionID, isActive: state.canChangeAgentTerminals(sessionID: sessionID),
+                               isLocal: true) { [state] command in
+            guard let sessionID else { return .init() }
+            return try await state.performAgentTerminal(command, sessionID: sessionID)
         }
     }
 }

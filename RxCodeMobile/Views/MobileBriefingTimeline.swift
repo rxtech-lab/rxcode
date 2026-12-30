@@ -476,6 +476,7 @@ struct MobileBriefingTimelineScrubber: View {
 struct MobileBriefingToolbar: ViewModifier {
     @Binding var filters: MobileBriefingFilters
     let hasAnyData: Bool
+    var isRuntime = false
     let projectsWithData: () -> [Project]
 
     // The toolbar refreshes on every sync event. Keep the presented list and
@@ -490,8 +491,10 @@ struct MobileBriefingToolbar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileConnectionPathBadge()
+                if !isRuntime {
+                    ToolbarItem(placement: .topBarLeading) {
+                        MobileConnectionPathBadge()
+                    }
                 }
                 if hasAnyData || filters.isActive {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -509,7 +512,7 @@ struct MobileBriefingToolbar: ViewModifier {
                 }
             }
             .sheet(item: $options) { options in
-                MobileBriefingFilterSheet(filters: $filters, projects: options.projects)
+                MobileBriefingFilterSheet(filters: $filters, projects: options.projects, isRuntime: isRuntime)
             }
     }
 }
@@ -518,14 +521,17 @@ private struct MobileBriefingFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var filters: MobileBriefingFilters
     let projects: [Project]
+    let isRuntime: Bool
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Show", selection: $filters.kind) {
-                        ForEach(MobileBriefingFilters.Kind.allCases, id: \.self) { kind in
-                            Text(kind.title).tag(kind)
+                    if !isRuntime {
+                        Picker("Show", selection: $filters.kind) {
+                            ForEach(MobileBriefingFilters.Kind.allCases, id: \.self) { kind in
+                                Text(kind.title).tag(kind)
+                            }
                         }
                     }
                     Picker("Time", selection: $filters.timeRange) {
@@ -533,9 +539,11 @@ private struct MobileBriefingFilterSheet: View {
                             Text(range.title).tag(range)
                         }
                     }
-                    Picker("Branches", selection: $filters.currentBranchOnly) {
-                        Text("All branches").tag(false)
-                        Text("Current branch").tag(true)
+                    if !isRuntime {
+                        Picker("Branches", selection: $filters.currentBranchOnly) {
+                            Text("All branches").tag(false)
+                            Text("Current branch").tag(true)
+                        }
                     }
                 }
                 if projects.count > 1 {

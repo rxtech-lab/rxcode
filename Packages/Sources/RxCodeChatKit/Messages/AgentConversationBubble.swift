@@ -136,7 +136,11 @@ public struct AgentConversationBubble: View {
                 ForEach(Array(pieces.enumerated()), id: \.element.id) { index, piece in
                     row(piece, hasTail: index == tailIndex)
                 }
-                if isOutgoing, layout.showsReceipt, let read = message.agentHasRead {
+                if isOutgoing, message.isSendingToAgent {
+                    AgentSendingProgress(sentAt: message.timestamp)
+                        .padding(.trailing, AgentBubbleMetrics.tailWidth)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                } else if isOutgoing, layout.showsReceipt, let read = message.agentHasRead {
                     Group {
                         if read, let time = message.agentReadAt {
                             Text("Read \(time, format: .dateTime.hour().minute())", bundle: .module)
@@ -198,7 +202,13 @@ public struct AgentConversationBubble: View {
                     ActivityCompletionRow(directive: directive)
                         .modifier(AgentMessageDeleteMenu(deletion: deletion(for: piece.id)))
                 case .card(let tool):
-                    JSONUIToolCard(toolCall: tool, isStreaming: message.isStreaming)
+                    Group {
+                        if AgentTerminalTool.card(for: tool) != nil {
+                            AgentTerminalCard(call: tool)
+                        } else {
+                            JSONUIToolCard(toolCall: tool, isStreaming: message.isStreaming)
+                        }
+                    }
                         .frame(maxWidth: AgentBubbleMetrics.maxWidth, alignment: .leading)
                         .modifier(AgentMessageDeleteMenu(deletion: deletion(for: piece.id)))
                 }
@@ -277,7 +287,7 @@ public struct AgentConversationBubble: View {
         }
         for (blockIndex, block) in message.blocks.enumerated() {
             if let tool = block.toolCall {
-                if JSONUITool.matches(tool), !message.hidesAgentBubble(tool.id) { result.append(.card(tool)) }
+                if JSONUITool.matches(tool) || AgentTerminalTool.card(for: tool) != nil, !message.hidesAgentBubble(tool.id) { result.append(.card(tool)) }
                 continue
             }
             guard let text = block.text else { continue }
@@ -344,57 +354,6 @@ nonisolated func agentMessageParagraphs(_ text: String, includingUnfinishedTail:
     }
     if includingUnfinishedTail { flush() }
     return paragraphs
-}
-
-// MARK: - Bubbles
-
-nonisolated enum AgentBubbleMetrics {
-    #if os(macOS)
-    static let maxWidth: CGFloat = 560
-    static let oppositeInset: CGFloat = 80
-    static let fontSize: CGFloat = 14
-    #else
-    static let maxWidth: CGFloat = 520
-    static let oppositeInset: CGFloat = 48
-    static let fontSize: CGFloat = 16
-    #endif
-    static let cornerRadius: CGFloat = 20
-    /// Width the tail occupies beside the bubble body. Bubbles without a tail
-    /// reserve it too, so a run of bubbles lines up.
-    static let tailWidth: CGFloat = 5
-    static let horizontalPadding: CGFloat = 16
-    static let verticalPadding: CGFloat = 11
-    /// Gap between bubbles from the same sender.
-    static let runSpacing: CGFloat = 4
-    /// Gap before a bubble when the other sender spoke last.
-    static let senderSpacing: CGFloat = 16
-}
-
-enum AgentBubblePalette {
-    static let outgoing = Color(light: Color.hex(0x0A7CFF), dark: Color.hex(0x0A84FF))
-    static let incoming = Color(light: Color.hex(0xE9E9EB), dark: Color.hex(0x2C2C2E))
-    static let incomingText = Color(light: .black, dark: .white)
-    static let error = Color(light: Color.hex(0xFDE2E1), dark: Color.hex(0x4A1F1D))
-
-    static func markdown(outgoing: Bool) -> MarkdownStyle {
-        let text: Color = outgoing ? .white : incomingText
-        return MarkdownStyle(
-            bodyFontSize: ClaudeTheme.messageSize(AgentBubbleMetrics.fontSize),
-            bodyColor: text,
-            secondaryColor: text.opacity(0.75),
-            accentColor: outgoing ? .white : outgoingLinkColor,
-            codeTextColor: text,
-            codeBackground: text.opacity(outgoing ? 0.16 : 0.07),
-            codeHeaderBackground: text.opacity(0.08),
-            borderColor: text.opacity(0.2),
-            tableHeaderBackground: text.opacity(0.08),
-            lineSpacing: 2,
-            blockSpacing: 6,
-            cornerRadius: 8
-        )
-    }
-
-    private static let outgoingLinkColor = Color(light: Color.hex(0x0A7CFF), dark: Color.hex(0x4DA3FF))
 }
 
 /// The message a user's reply quotes, shown above their bubble.
@@ -585,6 +544,35 @@ private struct AgentAttachmentBubble: View {
         #else
         UIImage(contentsOfFile: attachment.path).map(Image.init(uiImage:))
         #endif
+    }
+}
+
+/// Text has no byte count. Advance quickly, then hold below completion until
+/// the host confirms receipt. The finite schedule stops ticking while offline.
+private struct AgentSendingProgress: View {
+    let sentAt: Date
+    private static let step: TimeInterval = 0.25
+    private static let duration: TimeInterval = 20
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            TimelineView(.explicit(stride(from: 0, through: Self.duration, by: Self.step).map(sentAt.addingTimeInterval))) { context in
+                let elapsed = max(0, context.date.timeIntervalSince(sentAt))
+                let progress = 0.08 + 0.82 * (1 - exp(-elapsed / 4))
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .tint(AgentBubblePalette.outgoing)
+                    .animation(.linear(duration: Self.step), value: progress)
+            }
+            .frame(width: 120)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Sending…")
+            .accessibilityIdentifier("agent-pending-message-progress")
+
+            Text("Sending…")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

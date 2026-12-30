@@ -328,6 +328,7 @@ struct MenuBarContentView: View {
         case .other(.acp): return "Usage tracking not supported by ACP"
         case .other(.localAgent): return "Local models have no usage limits"
         case .other(.flowcy): return "Flowcy usage is unavailable here"
+        case .other(.remote): return "Remote runtimes don’t report usage here"
         case .other(.claudeCode), .other(.codex): return ""
         }
     }

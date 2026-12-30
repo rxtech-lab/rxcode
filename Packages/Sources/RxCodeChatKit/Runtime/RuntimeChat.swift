@@ -2,6 +2,17 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
+extension RemoteAgents {
+    /// On iPhone, keep the conversation in place while the runtime reconnects silently.
+    public static var showsReconnectStatus: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom != .phone
+        #else
+        true
+        #endif
+    }
+}
+
 struct RuntimeChat: View {
     #if os(iOS)
     @Environment(\.runtimeProjectDestination) private var projectDestination
@@ -51,6 +62,23 @@ struct RuntimeChat: View {
         requestScope == .agentChat ? agent : nil
     }
 
+    /// A saved model belongs to the next message. Earlier turns retain the model
+    /// they actually used, including when the new choice is the client's default.
+    private var nextModel: RemoteAgentSelection {
+        if let personalAgent, current == nil || current?.isPersonalAgentMessage == true {
+            let profile = directory.agents[machine.id]?.first { $0.id == personalAgent.id } ?? personalAgent
+            return .init(machineID: machine.id, client: profile.provider, model: profile.model)
+        }
+        return .init(machineID: machine.id, client: provider, model: model.isEmpty ? nil : model)
+    }
+
+    private var requiresClientUpdate: Bool {
+        guard let current, current.isPersonalAgentMessage, current.submission.provider != nextModel.client else {
+            return false
+        }
+        return status?.allows(.agentModelSwitching) != true
+    }
+
     var requestScope: RuntimeRequestScope {
         guard workspace == nil, initial?.submission.workspace == nil,
               agent != nil || initial?.submission.agent != nil else { return .standard }
@@ -74,20 +102,43 @@ struct RuntimeChat: View {
         initialized && directoryContact?.canChat != false && !busy && !offline && activeTurn == nil && submitting == nil
             && initial?.submission.delegatedBy == nil
     }
+
+    /// Older hosts can lose the session when a job fails before launch.
+    /// They reject any submission that names the failed turn as its parent.
+    private var needsFreshChat: Bool {
+        guard let personalAgent, let current, current.isPersonalAgentMessage, !current.isVoiceCall,
+              current.submission.agent == personalAgent.id, current.submission.provider == nextModel.client,
+              activeTurn == nil else { return false }
+        return current.phase == .failed && current.session == nil
+    }
+
+    private var agentNotice: String? {
+        if let connectionNotice { return connectionNotice }
+        if requiresClientUpdate {
+            return String(localized: "Update the Linux runtime to continue this chat with a different client.", bundle: .module)
+        }
+        guard needsFreshChat, canSubmit, submitting == nil else { return nil }
+        return String(localized: "This session can’t resume. Your next message will start a new conversation.", bundle: .module)
+    }
+
     private var canSubmit: Bool {
         if initial?.submission.delegatedBy != nil {
             guard status?.allows(.subagents) == true, let current, current.session != nil,
                   let agent, agent.id == current.submission.agent,
                   workspace?.id == current.submission.workspace else { return false }
         }
-        guard initialized, directoryContact?.canChat != false, !busy, !offline,
-              status?.allows(.conversations) == true, status?.installed.contains(provider) == true else { return false }
+        let choice = nextModel
+        guard initialized, directoryContact?.canChat != false, !busy, !offline, !requiresClientUpdate,
+              status?.allows(.conversations) == true, status?.installed.contains(choice.client) == true else { return false }
         guard let current else { return true }
         if activeTurn != nil {
             return current.isPersonalAgentMessage && current.phase.active && current.conversationID != nil
+                && choice.client == current.submission.provider
+                && (choice.model == current.submission.model || status?.allows(.agentModelSwitching) == true)
                 && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
         }
-        return current.session != nil || current.isVoiceCall
+        return current.session != nil || current.isVoiceCall || needsFreshChat
+            || (current.isPersonalAgentMessage && choice.client != current.submission.provider)
     }
 
     private func actions(for agent: RuntimeAgent) -> RemoteAgentChatActions {
@@ -99,7 +150,7 @@ struct RuntimeChat: View {
             activity: (activeTurn ?? current)?.agentActivity ?? .idle,
             liveBrowserRunID: activeTurn?.isPersonalAgentMessage == true ? activeTurn?.id : nil,
             canStart: canStart,
-            canCall: canStart && canSubmit && (!usesMobileAgentUI || (caller != nil && status?.canCallAgents == true)),
+            canCall: canStart && canSubmit && !needsFreshChat && (!usesMobileAgentUI || (caller != nil && status?.canCallAgents == true)),
             call: { placeCall(to: agent) },
             newConversation: {
                 personalChatID = UUID()
@@ -336,15 +387,15 @@ struct RuntimeChat: View {
 
     private func savePersonalHistory() {
         guard let contact = directoryContact, status?.allows(.conversations) == true,
-              directory.agents[machine.id]?.contains(where: {
-                  $0.id == contact.agent.id && $0.provider == contact.agent.provider && $0.model == contact.agent.model
-              }) == true else { return }
+              directory.agents[machine.id]?.contains(where: { $0.id == contact.agent.id }) == true else { return }
         directory.agentHistory.save(timeline, machine: machine.id, agent: contact.agent)
     }
 
     private var connectionNotice: String? {
         guard let contact = directoryContact else { return connectionFailure }
-        if !contact.isConnected { return String(localized: "Reconnecting…", bundle: .module) }
+        if !contact.isConnected {
+            return RemoteAgents.showsReconnectStatus ? String(localized: "Reconnecting…", bundle: .module) : nil
+        }
         if !contact.canChat {
             return String(localized: "This device needs access to run conversations on \(contact.machineName).", bundle: .module)
         }
@@ -430,7 +481,9 @@ struct RuntimeChat: View {
                     }
                     Label(machine.name, systemImage: "server.rack").font(.headline)
                     Spacer()
-                    if offline && (agent == nil || workspace != nil) { Text("Offline · Reconnecting").foregroundStyle(.orange) }
+                    if offline && RemoteAgents.showsReconnectStatus && (agent == nil || workspace != nil) {
+                        Text("Offline · Reconnecting").foregroundStyle(.orange)
+                    }
                     if let workspace {
                         NavigationLink {
                             RuntimeFiles(machine: machine, workspace: workspace)
@@ -453,11 +506,11 @@ struct RuntimeChat: View {
                 RuntimePersonalChat(contact: contact, directory: directory, actions: actions(for: agent),
                     messages: RuntimeRun.agentTranscript(initialized ? timeline : cachedTimeline,
                                                          pending: submitting, sendingAt: sendingAt),
-                    isStreaming: activeTurn != nil, canSend: canSubmit,
+                    isStreaming: activeTurn != nil, canSend: canSubmit, needsFreshChat: needsFreshChat,
                     pendingSubmission: submitting, approval: pendingApproval?.prompt,
                     approvalSource: pendingApproval?.source, decide: approvalAction,
                     offline: offline, busy: busy,
-                    connectionNotice: connectionNotice, reconnect: reconnect,
+                    connectionNotice: agentNotice, reconnect: reconnect,
                     missingProvider: status?.installed.contains(agent.provider) == false ? agent.provider.name : nil,
                     send: send, stop: interrupt) {
                     approvalControls
@@ -472,7 +525,7 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private func agentStatus(_ agent: RuntimeAgent) -> some View {
-        if let connectionNotice {
+        if let connectionNotice = agentNotice {
             HStack {
                 Text(connectionNotice)
                 if let reconnect { Button("Retry", action: reconnect) }
@@ -601,11 +654,14 @@ struct RuntimeChat: View {
         guard canSubmit, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // A retry must keep the original submission ID and prompt together.
         if let submitting, submitting.prompt != text { return false }
+        let previousID = current?.id
+        let parent = needsFreshChat ? nil : current
+        let choice = nextModel
         let message = submitting ?? RuntimeSubmission(
-            workspace: workspace?.id, agent: actingAgent?.id, parent: current?.id,
-            provider: provider, model: model.isEmpty ? nil : model, prompt: text,
-            taskID: task?.id ?? current?.submission.taskID, delegatedBy: current?.submission.delegatedBy,
-            conversationID: status?.allows(.conversationHistory) == true ? current?.conversationID : nil,
+            workspace: workspace?.id, agent: actingAgent?.id, parent: parent?.id,
+            provider: choice.client, model: choice.model, prompt: text,
+            taskID: task?.id ?? parent?.submission.taskID, delegatedBy: parent?.submission.delegatedBy,
+            conversationID: status?.allows(.conversationHistory) == true ? parent?.conversationID : nil,
             permissionMode: status?.allows(.permissionModes) == true
                 ? current?.submission.permissionMode ?? task?.agent.permissionMode?.runtimeOverride : nil)
         submitting = message
@@ -624,6 +680,10 @@ struct RuntimeChat: View {
             guard status?.allows(.conversations) == true, initialized else { return false }
             startingNewConversation = false
             if !timeline.contains(where: { $0.id == turn.id }) {
+                // Leave the old transcript and draft recoverable until the host accepts the new chat.
+                if message.parent == nil, current?.id == previousID, needsFreshChat {
+                    timeline = []
+                }
                 guard current?.id == message.parent else { throw URLError(.badServerResponse) }
                 timeline.append(turn)
                 savePersonalHistory()

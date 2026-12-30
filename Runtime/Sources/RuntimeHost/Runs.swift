@@ -40,15 +40,17 @@ extension Runtime {
                 // enqueue a successor. Projects and assignments remain single-turn.
                 guard last.isPersonalAgentMessage, automation == nil,
                       submission.conversationID == id, submission.canFollow(last.submission),
-                      submission.model == last.submission.model, submission.taskID == last.submission.taskID
+                      submission.taskID == last.submission.taskID
                 else { throw RuntimeFailure("This conversation changed. Refresh before sending again.") }
                 waitingFor = parent
             } else {
                 try ConversationState.validate(submission, after: last)
             }
             conversationID = id
-            account = last.account
-            resume = last.session
+            if submission.provider == last.submission.provider {
+                account = last.account
+                resume = last.session
+            }
         } else {
             conversationID = submission.conversationID ?? UUID()
             guard conversations.turns[conversationID] == nil, runs[conversationID] == nil else {
@@ -130,6 +132,27 @@ extension Runtime {
         }
     }
 
+    /// A client can only resume its own session on the same account. When the user
+    /// switches back, supply the messages it missed while the other client replied.
+    private func clientChangeContext(for run: RuntimeRun) -> (session: String?, messages: String)? {
+        guard run.isPersonalAgentMessage, !run.isVoiceCall, let id = run.conversationID,
+              let turns = conversations.turns[id], let parent = run.submission.parent,
+              let end = turns.lastIndex(of: parent) else { return nil }
+        let previous = turns[...end].reversed().lazy.compactMap { self.runs[$0] }
+            .prefix { $0.isPersonalAgentMessage && $0.submission.agent == run.submission.agent }
+        guard let last = previous.first(where: { !$0.isVoiceCall }),
+              last.submission.provider != run.submission.provider else { return nil }
+        let own = previous.first {
+            $0.submission.provider == run.submission.provider && $0.account == run.account
+                && !$0.isVoiceCall && $0.session?.isEmpty == false
+        }
+        let lines = recentMessages(before: run, since: own?.id)
+        let transcript = lines.map { "\($0.role): \($0.text.debugDescription)" }.joined(separator: "\n")
+        let prefix = transcript.isEmpty ? "" :
+            "Recent chat history for context only. Act on the current message below.\n\(transcript)\n\nCurrent message:\n"
+        return (own?.session, prefix)
+    }
+
     func startJob(
         _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil
     ) throws {
@@ -163,13 +186,15 @@ extension Runtime {
             try finish(run.id, phase: .failed, failure: "Could not prepare the installed skills.")
             return
         }
+        let context = clientChangeContext(for: run)
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: instructions + skills + run.browserInstructions + run.appInstructions
                 + (bridge == nil ? "" : TerminalBridge.instructions)
-                + recentCall(before: run),
-            resume: resume)
-        process.call = offer.map { .init(offer: $0, history: callHistory(before: run)) }
+                + (context == nil ? recentCall(before: run) : ""),
+            resume: resume ?? context?.session)
+        process.priorMessages = context?.messages ?? ""
+        process.call = offer.map { .init(offer: $0, history: recentMessages(before: run)) }
         processes[run.id] = process
         do {
             process.environment = try environment(provider, account)
@@ -346,6 +371,9 @@ extension Runtime {
         run.phase = phase
         run.pending = nil
         run.failure = failure
+        if let parent = run.submission.parent {
+            run.recoverPersonalSession(after: runs[parent])
+        }
         if let workspace = run.submission.workspace, let dir = try? folder(workspace),
             let changes = try? Workspace.inspect(dir, [["status", "--short"]]).first, !changes.isEmpty
         {
@@ -365,6 +393,17 @@ extension Runtime {
 }
 
 extension RuntimeRun {
+    /// A job can fail before the provider starts, for example during Docker setup.
+    /// Keep the last session without treating the failed prompt as read or replaying it.
+    mutating func recoverPersonalSession(after previous: RuntimeRun?) {
+        guard phase == .failed, session == nil, agentReadAt == nil, isPersonalAgentMessage, !isVoiceCall,
+              let previous, !previous.phase.active, previous.isPersonalAgentMessage,
+              submission.parent == previous.id, conversationID != nil, conversationID == previous.conversationID,
+              account == previous.account, submission.canFollow(previous.submission),
+              previous.session?.isEmpty == false else { return }
+        session = previous.session
+    }
+
     var appInstructions: String {
         guard isPersonalAgentMessage else { return "" }
         return """

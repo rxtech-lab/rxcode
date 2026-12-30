@@ -74,9 +74,13 @@ extension Runtime {
             }
             try ConversationState.validate(submission, after: last)
             run.conversationID = id
-            run.account = last.account
-            // A call that never connects must not cost the chat its session.
-            run.session = last.session
+            if submission.provider == last.submission.provider {
+                run.account = last.account
+                // A call that never connects must not cost the chat its session.
+                run.session = last.session
+            } else {
+                run.account = settings(profile.provider).active
+            }
         } else {
             let id = offer.conversationID ?? UUID()
             guard conversations.turns[id] == nil, runs[id] == nil else {
@@ -107,12 +111,16 @@ extension Runtime {
         }
     }
 
-    /// What the speaking model should already know. Codex limits the size of these items.
-    func callHistory(before run: RuntimeRun) -> [CallRequest.Line] {
+    /// Bounded public messages for a voice call or a change of client.
+    func recentMessages(before run: RuntimeRun, since session: UUID? = nil) -> [CallRequest.Line] {
         var lines: [CallRequest.Line] = []
         var room = 6000
-        var parent = run.submission.parent
-        while let turn = parent.flatMap({ runs[$0] }), room > 0, lines.count < 24 {
+        guard let id = run.conversationID, let turns = conversations.turns[id],
+              let parent = run.submission.parent, let end = turns.lastIndex(of: parent) else { return [] }
+        for key in turns[...end].reversed() {
+            guard key != session, room > 0, lines.count < 24, let turn = runs[key],
+                  turn.isPersonalAgentMessage, turn.submission.agent == run.submission.agent else { break }
+            if turn.phase == .failed && turn.agentReadAt == nil && !turn.isVoiceCall { continue }
             var said: [CallRequest.Line]
             if turn.isVoiceCall {
                 said = turn.spoken.map { .init(role: $0.fromUser == true ? "user" : "assistant", text: $0.text) }
@@ -126,7 +134,6 @@ extension Runtime {
                 room -= text.count
                 lines.append(.init(role: line.role, text: text))
             }
-            parent = turn.submission.parent
         }
         return lines.reversed()
     }

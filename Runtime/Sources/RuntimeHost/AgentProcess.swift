@@ -14,6 +14,8 @@ final class AgentProcess {
     var environment = [String: String]()
     var mcpServers: [Object] = []
     var authenticationMethod: String?
+    /// Public messages missing from this client's session, kept out of system instructions and the journal.
+    var priorMessages = ""
     var toolEvents = ToolEvents()
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
@@ -97,7 +99,7 @@ final class AgentProcess {
         let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
         let request = AgentSendRequest(
             turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
-            resumeSessionID: resume, prompt: submission.prompt, workingDirectory: directory,
+            resumeSessionID: resume, prompt: priorMessages + submission.prompt, workingDirectory: directory,
             model: submission.model, permissionMode: permissionMode, contextText: instructions,
             permissions: permissions)
         task = Task {

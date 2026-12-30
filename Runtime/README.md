@@ -175,9 +175,13 @@ On iPhone, iPad and Mac, personal Agent Chat uses the runtime's encrypted relay 
 
 When you reopen a personal chat from **Agents**, the app shows the last saved conversation while it checks for updates. You can read cached messages offline.
 
+Changing **Agent Model** keeps the open conversation and draft. Models in the same client share its session. On hosts with `agentModelSwitching`, choosing a different client keeps the same conversation and supplies recent messages to that client on the next turn. Switching back resumes that client's own session when available on the same account. Older hosts need an update to continue across clients.
+
 On iPhone and iPad, **Live Browser** shows the latest screenshot the active personal agent shares. A host with `agentLiveBrowser` asks browser-capable agents to replace `.rxcode-browser-<run UUID>.jpg` in their working directory after page changes (up to 512 KiB and 2048 pixels per side). The viewer needs Projects and Execute access. It stays in the waiting state until the agent publishes a frame. The runtime removes the file at the end of the turn and on recovery after an interruption.
 
 **Delivered** means the runtime has saved the message. **Read** shows when the provider first acknowledged it. Older hosts can show Read without a time once the provider responds. On hosts with `agentFollowUps`, you can send another message while the agent works. It waits for the preceding turn to finish and provide a session to resume.
+
+If Docker fails before the agent starts, open **Job Isolation** on the machine and choose **Check Again** after restoring Docker access. Once Docker shows **Ready**, resend the failed message. The runtime keeps the preceding session when available, including after a restart. If the host has no session to resume, the composer tells you that sending will start a new conversation. The earlier conversation remains in **Activity**.
 
 On iPhone and iPad, the phone button starts a live Codex voice call. It uses the same call screen as a call to an agent on a Mac. Codex must be installed on the runtime and signed in with an account that can use Codex voice. Codex speaks for every agent, whichever client answers the agent's messages. Audio travels between the phone and OpenAI. The runtime starts the session, runs the tools, and saves the transcript in the same conversation. A pending approval returns you to the chat. The call ends if the runtime loses contact with the phone for 45 seconds.
 

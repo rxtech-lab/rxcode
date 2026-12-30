@@ -92,9 +92,26 @@ struct RuntimePersonalChatTests {
     }
 
     #if os(macOS)
-    // The four AppKit windows exercise the same application input system.
-    @Test(.serialized, arguments: [false, true], [false, true])
-    func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, active: Bool) async throws {
+    @MainActor private final class ComposerCapture {
+        weak var view: NSView?
+        func save(to path: String) throws {
+            let host = try #require(view)
+            host.layoutSubtreeIfNeeded()
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let data = try #require(image.representation(using: .png, properties: [:]))
+            try data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    // The AppKit windows exercise the same application input system.
+    enum LastTurn: Sendable { case completed, active, failedWithSession, failedWithoutSession, changedModel, changedClient }
+
+    @Test(.serialized, arguments: [false, true], [LastTurn.completed, .active, .failedWithSession, .failedWithoutSession,
+                                                  .changedModel, .changedClient])
+    func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, lastTurn: LastTurn) async throws {
+        let active = lastTurn == .active
+        let startsNew = lastTurn == .failedWithoutSession
         let suite = "RuntimePersonalChat.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -104,7 +121,7 @@ struct RuntimePersonalChatTests {
         let host = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
         let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .acp("gemini"), model: "pro")
         let status = RuntimeStatus(name: host.name, system: "Linux", architecture: "arm64", version: "test",
-            cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [agent.provider],
+            cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [agent.provider, .claude],
             permissions: Set(RuntimePermission.allCases), lingers: nil, capabilities: Set(RuntimeCapability.allCases))
         try directory.recordContact(with: host, hostName: host.name)
         directory.updateStatus(status, on: host, route: "Direct")
@@ -113,11 +130,16 @@ struct RuntimePersonalChatTests {
         let cached = try #require(RuntimeDirectory(defaults: defaults).contacts.first)
         var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model, prompt: "Hi"))
         first.conversationID = first.id
-        first.phase = active ? .running : .completed
-        first.session = active ? nil : "chat"
-        if !active { first.events = [.init(id: 1, kind: .text, text: "What should I review?")] }
+        first.phase = active ? .running : startsNew || lastTurn == .failedWithSession ? .failed : .completed
+        first.session = active || startsNew ? nil : "chat"
+        if first.phase == .failed {
+            first.failure = "Docker isn't running, or this Linux user can't use it."
+        } else if !active {
+            first.events = [.init(id: 1, kind: .text, text: "What should I review?")]
+        }
         var sent: [RuntimeSubmission] = []
-        var capture: (() throws -> Void)?
+        let capture = ComposerCapture()
+        let environment = ProcessInfo.processInfo.environment
         // Polls can run between the acknowledgement and the cache assertion.
         // Return the same accepted turns as the runtime's journal.
         var history = [first]
@@ -139,12 +161,14 @@ struct RuntimePersonalChatTests {
                 reply.runs = Array(history[start...])
             case .submit(let submission):
                 sent.append(submission)
-                if let capture {
+                if lastTurn == .completed, !startOffline, let path = environment["RXCODE_AGENT_SEND_CAPTURE"] {
                     try await Task.sleep(for: .milliseconds(750))
-                    try capture()
+                    let host = try #require(capture.view)
+                    #expect(editor(in: host)?.string.isEmpty == true)
+                    try capture.save(to: path)
                 }
                 var accepted = RuntimeRun(submission: submission)
-                accepted.conversationID = first.conversationID
+                accepted.conversationID = submission.parent == nil ? accepted.id : first.conversationID
                 reply.runs = [accepted]
                 history.append(accepted)
             default: throw RuntimeFailure("Unexpected request")
@@ -182,20 +206,28 @@ struct RuntimePersonalChatTests {
             try await Task.sleep(for: .milliseconds(30))
         }
         try #require(conversationReady)
-        #expect(editor(in: controller.view)?.string == "Review @main")
-        let ready = try #require(editor(in: controller.view))
-        if !active, !startOffline, let path = ProcessInfo.processInfo.environment["RXCODE_AGENT_SEND_CAPTURE"] {
-            capture = {
-                let host = controller.view
-                #expect(editor(in: host)?.string.isEmpty == true)
-                host.layoutSubtreeIfNeeded()
-                let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: image)
-                let data = try #require(image.representation(using: .png, properties: [:]))
-                try data.write(to: URL(fileURLWithPath: path))
+        var selected = agent
+        if lastTurn == .changedModel || lastTurn == .changedClient {
+            selected.provider = lastTurn == .changedClient ? .claude : agent.provider
+            selected.model = lastTurn == .changedClient ? "sonnet" : nil
+            directory.updateAgents([selected], on: host, changedID: agent.id)
+            let updated = try #require(directory.contacts.first)
+            let edited = RuntimeChat(machine: host, agent: selected, workspace: nil, initial: view.initial,
+                                     agentHeader: view.agentHeader, directoryContact: startOffline ? updated : nil,
+                                     request: view.request, directory: directory)
+            controller.rootView = edited.frame(width: 850, height: 600)
+            try await Task.sleep(for: .milliseconds(180))
+            if lastTurn == .changedClient, startOffline, let path = environment["RXCODE_AGENT_MODEL_CAPTURE"] {
+                capture.view = controller.view
+                try capture.save(to: path)
             }
         }
-        defer { capture = nil }
+        #expect(editor(in: controller.view)?.string == "Review @main")
+        let ready = try #require(editor(in: controller.view))
+        capture.view = controller.view
+        if startsNew, !startOffline, let path = environment["RXCODE_AGENT_RECOVERY_CAPTURE"] {
+            try capture.save(to: path)
+        }
         ready.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         let deadline = ContinuousClock.now + .seconds(2)
         // Return resets the input method and replaces the underlying NSTextView.
@@ -208,13 +240,14 @@ struct RuntimePersonalChatTests {
         let message = try #require(sent.first)
         #expect(message.prompt == "Review @main")
         #expect(message.agent == agent.id)
-        #expect(message.provider == agent.provider)
-        #expect(message.model == agent.model)
-        #expect(message.parent == first.id)
-        #expect(message.conversationID == first.conversationID)
+        #expect(message.provider == selected.provider)
+        #expect(message.model == selected.model)
+        #expect(message.parent == (startsNew ? nil : first.id))
+        #expect(message.conversationID == (startsNew ? nil : first.conversationID))
         #expect(message.permissionMode == nil)
         if startOffline {
-            let saved = await directory.agentHistory.load(machine: host.id, agent: agent)
+            let saved = await directory.agentHistory.load(machine: host.id, agent: selected)
+            #expect(saved.count == (startsNew ? 1 : 2))
             #expect(saved.last?.submission.id == message.id)
             #expect(saved.last?.agentMessages.first?.agentHasRead == false)
         }

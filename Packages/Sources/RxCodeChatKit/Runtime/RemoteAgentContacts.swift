@@ -171,15 +171,10 @@ public struct RemoteAgentConversation: View {
         self.header = { AnyView(header($0)) }
     }
 
-    private var conversationID: String {
-        RemoteAgentSelection(machineID: contact.machineID, client: contact.agent.provider,
-                             model: contact.agent.model).id + ":" + contact.id
-    }
-
     public var body: some View {
         RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: nil,
                     agentHeader: header, directoryContact: contact)
-        .id(conversationID)
+        .id(contact.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(macOS)
         .navigationTitle(contact.name)

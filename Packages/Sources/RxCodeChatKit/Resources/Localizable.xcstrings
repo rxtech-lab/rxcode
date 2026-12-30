@@ -9853,6 +9853,9 @@
     "This sends the name, avatar, personality, instructions and model, and replaces the remote profile. Local history stays on this device." : {
 
     },
+    "This session can’t resume. Your next message will start a new conversation." : {
+
+    },
     "This skill adds standing instructions to every turn with %@." : {
 
     },
@@ -10396,6 +10399,9 @@
 
     },
     "Update the Linux runtime on %@ to use Google Antigravity browser sign-in." : {
+
+    },
+    "Update the Linux runtime to continue this chat with a different client." : {
 
     },
     "Update the runtime" : {

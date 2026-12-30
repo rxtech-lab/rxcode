@@ -70,7 +70,6 @@ nonisolated final class RuntimeAgentHistoryCache: Sendable {
         for turn in turns {
             let submission = turn.submission
             guard turn.isPersonalAgentMessage, submission.agent == agent.id,
-                  submission.provider == agent.provider, submission.model == agent.model,
                   turn.conversationID == first.conversationID, seen.insert(turn.id).inserted,
                   previous == nil || submission.parent == previous else { return false }
             previous = turn.id

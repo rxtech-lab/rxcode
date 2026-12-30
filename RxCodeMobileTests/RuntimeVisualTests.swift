@@ -530,6 +530,101 @@ final class RuntimeVisualTests: XCTestCase {
         XCTAssertEqual(cachedWidth, idleWidth, accuracy: 1)
     }
 
+    func testRemoteAgentModelChangeKeepsPreviousMessages() async throws {
+        let original = reviewer(on: agentHost)
+        let suite = "RuntimeAgentModel.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let directory = RuntimeDirectory(defaults: defaults, agentHistory: .init(root: root))
+        let machine = original.machine
+        try directory.recordContact(with: machine, hostName: machine.name)
+        directory.updateStatus(agentHost, on: machine, route: "Encrypted relay")
+        var agent = original.agent
+        var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider,
+                                                model: agent.model, prompt: "Which tests should I run?"))
+        first.conversationID = UUID()
+        first.session = "codex-thread"
+        first.phase = .completed
+        first.events = [.init(id: 1, kind: .text, text: "Start with the chat history tests, then check the composer on iPhone.")]
+        agent.provider = .claude
+        agent.model = "sonnet"
+        directory.updateAgents([agent], on: machine)
+        let updated = try XCTUnwrap(directory.contacts.first)
+        var sent: RuntimeSubmission?
+        let chat = RuntimeChat(machine: machine, agent: agent, workspace: nil, initial: nil,
+                               directoryContact: updated, request: { command, _ in
+            var reply = RuntimeReply()
+            switch command {
+            case .conversations:
+                reply.conversations = RuntimeConversation.group([first])
+                reply.cursor = .init(epoch: UUID(), revision: 1)
+            case .history: reply.runs = [first]
+            case .submit(let message):
+                sent = message
+                var next = RuntimeRun(submission: message)
+                next.conversationID = message.conversationID
+                next.session = "claude-session"
+                next.phase = .completed
+                next.events = [.init(id: 1, kind: .text, text: "I’ll check that the messages and draft stay visible.")]
+                reply.runs = [next]
+            default: throw RuntimeFailure("Unexpected command")
+            }
+            return reply
+        }, directory: directory)
+        let preview = chat.remoteAgentChat { contact, input in
+            MobileAgentConversationView(source: .runtime(.init(contact: contact, input: input)))
+                .onChange(of: input.canSend, initial: true) { _, ready in
+                    if ready, sent == nil {
+                        XCTAssertEqual(input.messages, first.agentMessages)
+                        input.send("Check the composer first.")
+                    }
+                }
+        }
+        _ = try await captureAgent("Remote agent after model change", chat: preview, messageCount: 4)
+        let follow = try XCTUnwrap(sent)
+        XCTAssertEqual(follow.parent, first.id)
+        XCTAssertEqual(follow.conversationID, first.conversationID)
+        XCTAssertEqual(follow.provider, .claude)
+        XCTAssertEqual(follow.model, "sonnet")
+    }
+
+    func testAgentCanSendAfterFailedLaunch() async throws {
+        let contact = reviewer(on: agentHost)
+        let suite = "RuntimeAgentRecovery.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = RuntimeDirectory(defaults: defaults)
+        directory.updateStatus(agentHost, on: contact.machine, route: "Encrypted relay")
+        var failed = RuntimeRun(submission: .init(agent: contact.agent.id, provider: contact.agent.provider,
+                                                 model: contact.agent.model, prompt: "Check the build"))
+        failed.conversationID = failed.id
+        failed.phase = .failed
+        failed.failure = "Docker isn't running, or this Linux user can't use it."
+        let chat = RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: failed,
+                               request: { [failed] _, _ in
+            var reply = RuntimeReply()
+            reply.runs = [failed]
+            return reply
+        }, directory: directory)
+        var ready = false
+        let preview = chat.remoteAgentChat { contact, input in
+            MobileAgentConversationView(source: .runtime(.init(contact: contact, input: input)))
+                .onChange(of: input.canSend, initial: true) { _, canSend in
+                    ready = canSend
+                    if canSend {
+                        XCTAssertNotNil(input.composerNotice)
+                        input.text.wrappedValue = "Check the build again"
+                    }
+                }
+        }
+        _ = try await captureAgent("Remote agent recovery", chat: preview, messageCount: 2)
+        XCTAssertTrue(ready)
+    }
+
     private func captureAgent(_ name: String, chat: some View, messageCount: Int = 0,
                               state: MobileAppState? = nil) async throws -> CGFloat {
         var fieldWidth: CGFloat = 0

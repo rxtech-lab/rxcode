@@ -112,7 +112,15 @@ public actor Runtime {
             runs[run.id] = run
         }
         for thread in RuntimeConversation.group(Array(runs.values)).reversed() {
-            for id in thread.runIDs { runs[id]?.conversationID = thread.id }
+            // Repair older journals in memory, in order, including consecutive failed launches.
+            var previous: RuntimeRun?
+            for id in thread.runIDs {
+                guard var run = runs[id] else { continue }
+                run.conversationID = thread.id
+                run.recoverPersonalSession(after: previous)
+                runs[id] = run
+                previous = run
+            }
             conversations.record(thread.id, turns: thread.runIDs)
         }
     }
@@ -325,7 +333,7 @@ public actor Runtime {
                 .projects, .modifyProjects, .taskBoards, .modifyTaskBoards, .conversations, .approvals, .previews,
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
-            features.formUnion([.conversationHistory, .agentFollowUps, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
+            features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
             if canUpdate { features.insert(.maintenance) }
             if terminalAdapter != nil { features.insert(.agentTerminals) }
             reply.status = .init(

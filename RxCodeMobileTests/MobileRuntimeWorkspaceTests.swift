@@ -368,6 +368,36 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
         XCTAssertNil(session.error)
     }
 
+    func testRuntimeReconnectKeepsDraftAndRecoversWithoutPhonePrompts() async throws {
+        var online = true
+        let session = try makeSession(connected: { online })
+        await session.refresh()
+        let thread = try XCTUnwrap(session.conversationSummaries.first)
+        let chat = MobileRuntimeChatSource(session: session, workspaceID: folder.id, conversation: thread)
+        await chat.refresh()
+        let messages = chat.messages
+        chat.draft = "Check the search filters"
+
+        online = false
+        await session.refresh()
+        await chat.refresh()
+        XCTAssertNotNil(session.error)
+        XCTAssertTrue(chat.offline)
+        XCTAssertFalse(chat.canSend)
+        let showsStatus = UIDevice.current.userInterfaceIdiom != .phone
+        XCTAssertEqual(session.showsReconnectOverlay, showsStatus)
+        let status = try MobileRuntimeChatStatus(chat: chat).inspect()
+        XCTAssertEqual(status.findAll(ViewType.Label.self).count, showsStatus ? 1 : 0)
+        XCTAssertEqual(chat.messages, messages)
+
+        online = true
+        await session.refresh()
+        await chat.refresh()
+        XCTAssertFalse(session.showsReconnectOverlay)
+        XCTAssertTrue(chat.canSend)
+        XCTAssertEqual(chat.draft, "Check the search filters")
+    }
+
     func testWorkspacePresentation() async throws {
         let session = try makeSession()
         await session.refresh()
@@ -487,7 +517,7 @@ final class MobileRuntimeWorkspaceTests: XCTestCase {
                         .toolbar { RemoteWorkspaceCloseToolbar(regularWidthOnly: true) }
                 }
                 .environmentObject(workspace)
-                .workspaceReconnect(!connected, name: reconnect.machine.name, unavailable: true, retrying: false) {}
+                .workspaceReconnect(reconnect.showsReconnectOverlay, name: reconnect.machine.name, unavailable: true, retrying: false) {}
             }
             XCTAssertEqual(source.offline, !connected)
             XCTAssertEqual(source.draft, "Check the search filters")

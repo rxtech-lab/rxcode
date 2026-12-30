@@ -28,7 +28,7 @@ struct MobileRuntimeWorkspace: View {
             ZStack {
                 if ready {
                     RemoteWorkspaceView()
-                        .workspaceReconnect(session.error != nil, name: session.machine.name,
+                        .workspaceReconnect(session.showsReconnectOverlay, name: session.machine.name,
                                             unavailable: !session.isOnline, retrying: retrying) {
                             MobileHaptics.buttonTap()
                             retry(session)
@@ -153,6 +153,8 @@ extension MobileAppState {
 }
 
 extension PairedRuntimeSession {
+    var showsReconnectOverlay: Bool { RemoteAgents.showsReconnectStatus && error != nil }
+
     func projectConversation(for id: UUID) -> RuntimeConversation? {
         guard isPaired, status?.allows(.conversations) == true else { return nil }
         return conversationSummaries.first {

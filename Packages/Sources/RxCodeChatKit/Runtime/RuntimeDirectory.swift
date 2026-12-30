@@ -439,12 +439,9 @@ final class RuntimeDirectory {
             restoredAgents[machine.id] = nil
         }
         let summaries = updated.map(\.contactSummary) + (restoredAgents[machine.id] ?? [])
-        let profiles = Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for old in previous {
-            let current = profiles[old.id]
-            if current?.provider != old.provider || current?.model != old.model {
-                agentHistory.remove(machine: machine.id, agent: old.id)
-            }
+        let remaining = Set(summaries.map(\.id))
+        for old in previous where !remaining.contains(old.id) {
+            agentHistory.remove(machine: machine.id, agent: old.id)
         }
         let key = contactsKey(machine.id)
         if summaries.isEmpty {

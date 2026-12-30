@@ -58,8 +58,7 @@ public struct RuntimeConversation: Codable, Identifiable, Sendable {
         let byID = Dictionary(runs.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         var children = [UUID: [UUID]]()
         for run in byID.values {
-            guard let parent = run.submission.parent, let previous = byID[parent],
-                  run.account == previous.account, run.submission.canFollow(previous.submission)
+            guard let parent = run.submission.parent, let previous = byID[parent], run.follows(previous)
             else { continue }
             if let declared = run.conversationID ?? run.submission.conversationID,
                let previousID = previous.conversationID ?? previous.submission.conversationID,
@@ -100,5 +99,23 @@ extension RuntimeSubmission {
     public func canFollow(_ previous: Self) -> Bool {
         workspace == previous.workspace && agent == previous.agent && provider == previous.provider
             && delegatedBy == previous.delegatedBy && (delegatedBy == nil || model == previous.model)
+    }
+
+    /// Only an explicit link to the same personal chat can span native client sessions.
+    public func switchesAgentClient(after previous: RuntimeRun) -> Bool {
+        provider != previous.submission.provider && previous.isPersonalAgentMessage
+            && agent == previous.submission.agent && workspace == nil && delegatedBy == nil
+            && parent == previous.id && conversationID != nil && conversationID == previous.conversationID
+    }
+}
+
+extension RuntimeRun {
+    /// Journal recovery and incremental history must agree on which turns belong together.
+    public func follows(_ previous: Self) -> Bool {
+        guard submission.parent == previous.id else { return false }
+        if submission.switchesAgentClient(after: previous) {
+            return isPersonalAgentMessage && conversationID == previous.conversationID
+        }
+        return account == previous.account && submission.canFollow(previous.submission)
     }
 }

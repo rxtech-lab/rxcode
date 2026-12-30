@@ -46,7 +46,7 @@ struct MobileRuntimeAgentSource: MobileChatSource {
 extension RemoteAgentInput {
     var composerNotice: MobileAgentNotice? {
         if let connectionNotice { return .connection(connectionNotice, reconnect) }
-        if offline { return .reconnecting }
+        if offline { return RemoteAgents.showsReconnectStatus ? .reconnecting : nil }
         if let missingProvider { return .missingProvider(missingProvider) }
         if let retry { return .retry(retry) }
         if approval != nil && decide == nil { return .awaitingApproval }

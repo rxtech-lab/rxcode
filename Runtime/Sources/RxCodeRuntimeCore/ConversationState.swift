@@ -6,7 +6,8 @@ public enum ConversationState {
     public static func validate(_ submission: RuntimeSubmission, after latest: RuntimeRun) throws {
         guard !latest.phase.active, latest.id == submission.parent,
               submission.conversationID == nil || submission.conversationID == latest.conversationID,
-              submission.canFollow(latest.submission), latest.session != nil || latest.isVoiceCall else {
+              submission.switchesAgentClient(after: latest)
+                || (submission.canFollow(latest.submission) && (latest.session != nil || latest.isVoiceCall)) else {
             throw RuntimeFailure("This conversation changed. Refresh before sending again.")
         }
     }
@@ -22,8 +23,7 @@ public enum ConversationState {
                     turn.events = last.events + turn.events.filter { $0.id > seen }
                     timeline.removeLast()
                 } else {
-                    guard turn.submission.parent == last.id, turn.submission.canFollow(last.submission),
-                          turn.account == last.account else { throw RuntimeFailure("Unexpected conversation change") }
+                    guard turn.follows(last) else { throw RuntimeFailure("Unexpected conversation change") }
                 }
             }
             timeline.append(turn)

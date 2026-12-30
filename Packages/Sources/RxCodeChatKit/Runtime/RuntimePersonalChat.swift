@@ -242,6 +242,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
     let messages: [ChatMessage]
     let isStreaming: Bool
     let canSend: Bool
+    let needsFreshChat: Bool
     let pendingSubmission: RuntimeSubmission?
     private var retryPrompt: String? { pendingSubmission?.prompt }
     let approval: RuntimeApproval?
@@ -273,7 +274,7 @@ struct RuntimePersonalChat<Accessory: View>: View {
     }
 
     private var reaction: ((AgentTapback?, String, UUID?) -> Void)? {
-        guard canSend, retryPrompt == nil else { return nil }
+        guard canSend, !needsFreshChat, retryPrompt == nil else { return nil }
         return { tapback, text, ownMessageID in
             let message = AgentMessageMarkup.tapback(tapback, on: text, ownMessageID: ownMessageID)
             Task { _ = await send(message) }
@@ -314,8 +315,9 @@ struct RuntimePersonalChat<Accessory: View>: View {
                 bridge.agentProvider = .remote
                 bridge.acceptsOnlyText = true
             }
-            .onChange(of: canSend && retryPrompt == nil, initial: true) { _, enabled in
-                bridge.canSubmit = enabled
+            .onChange(of: canSend && retryPrompt == nil ? contact.agent : nil, initial: true) { _, profile in
+                // A profile edit can replace the send closure while the composer stays enabled.
+                bridge.canSubmit = profile != nil
                 bridge.sendHandler = { [weak input = window, send] in
                     guard let window = input else { return }
                     let text = window.inputText

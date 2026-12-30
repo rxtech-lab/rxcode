@@ -2,7 +2,7 @@
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
     case fileRanges, agentInvites, voiceCalls
-    case conversationHistory, agentFollowUps, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
+    case conversationHistory, agentFollowUps, agentModelSwitching, agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
     case resourceRevisions, skillBundles
     case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
@@ -12,7 +12,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         switch self {
         case .agents, .agentArtwork, .projects, .taskBoards, .fileRanges: [.projects]
         case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
-        case .toolDetails, .conversationHistory, .agentFollowUps, .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
+        case .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
         // Typing into a terminal can run anything, like approving a command.
         case .agentTerminals: [.projects, .execute, .approve]
         case .modelRefresh: [.status, .execute]
@@ -33,7 +33,7 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
+        case .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps, .agentModelSwitching, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .subagents: return subagents == true
         case .isolation: return isolation != nil

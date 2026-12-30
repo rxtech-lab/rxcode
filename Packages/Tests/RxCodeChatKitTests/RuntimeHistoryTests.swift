@@ -5,6 +5,36 @@ import Testing
 
 @MainActor
 struct RuntimeHistoryTests {
+    @Test(arguments: [true, false])
+    func modelEditReopensLatestPersonalConversationInsteadOfAnOlderMatchingModel(paged: Bool) async throws {
+        let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: "new")
+        var old = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, model: "new", prompt: "Earlier"))
+        old.conversationID = UUID()
+        var latest = RuntimeRun(submission: .init(agent: agent.id, provider: .codex, model: "old", prompt: "Current"))
+        let conversationID = UUID()
+        latest.conversationID = conversationID
+        latest.session = "resume-this"
+        latest.phase = .completed
+        latest.events = [.init(id: 1, kind: .text, text: "Public answer")]
+        let request: RuntimeHistory.Request = { command in
+            var reply = RuntimeReply()
+            switch command {
+            case .runs: reply.runs = [old, latest]
+            case .conversations:
+                reply.cursor = .init(epoch: UUID(), revision: 1)
+                reply.conversations = RuntimeConversation.group([old, latest])
+            case .history(conversationID, nil, 0, _), .fetch(latest.id, 0): reply.runs = [latest]
+            default: throw RuntimeFailure("Wrong conversation")
+            }
+            return reply
+        }
+        let snapshot = try await RuntimeHistory().refreshed(paged: paged, request: request)
+        let history = try await snapshot.personalHistory(for: agent, cached: [old], paged: paged, request: request)
+        #expect(history.map(\.id) == [latest.id])
+        #expect(history.first?.agentMessages == latest.agentMessages)
+        #expect(history.first?.session == latest.session)
+    }
+
     @Test func cachedConversationResumesFromTheFirstActiveRunAndRefreshesApprovals() async throws {
         let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .codex, model: nil)
         let id = UUID()

@@ -414,10 +414,12 @@ struct MobileChatView: View {
             } else if !isAgentConversation, displayed.isEmpty, !isStreaming, !source.hasMore,
                       runtimeChat != nil || MobileDraftSessionID.isDraft(sessionID) || state.messagesBySession[resolvedSessionID] != nil {
                 let offline = runtimeChat?.offline == true
-                ContentUnavailableView(offline ? "Reconnecting" : "New Conversation",
-                                       systemImage: offline ? "network.slash" : "bubble.left.and.bubble.right")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
+                if !offline || RemoteAgents.showsReconnectStatus {
+                    ContentUnavailableView(offline ? "Reconnecting" : "New Conversation",
+                                           systemImage: offline ? "network.slash" : "bubble.left.and.bubble.right")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
             } else if onAgentSessionStarted == nil, !usesRuntime, !MobileDraftSessionID.isDraft(sessionID), state.messagesBySession[resolvedSessionID] == nil {
                 ContentUnavailableView {
                     Label("Unable to Load Conversation", systemImage: "exclamationmark.triangle")

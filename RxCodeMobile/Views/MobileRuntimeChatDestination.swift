@@ -222,7 +222,9 @@ struct MobileRuntimeChatStatus: View {
                 }
                 .buttonStyle(.glass)
             } else if chat.offline || !chat.session.isOnline {
-                if !reconnecting { Label("Reconnecting…", systemImage: "network.slash") }
+                if RemoteAgents.showsReconnectStatus && !reconnecting {
+                    Label("Reconnecting…", systemImage: "network.slash")
+                }
             } else if chat.latest?.pending != nil, chat.permissions.isEmpty {
                 Label("Waiting for an authorized device to respond.", systemImage: "hand.raised")
             } else if let latest = chat.latest, latest.session == nil, !latest.phase.active {

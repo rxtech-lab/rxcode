@@ -105,6 +105,80 @@ private let session = """
     #expect(!FileManager.default.fileExists(atPath: f.root.appendingPathComponent("opencode.started").path))
 }
 
+@Test func personalChatResumesAfterDockerRecovers() async throws {
+    let f = try Fixture(isolated: true)
+    defer { f.cleanup() }
+    try f.docker(info: "exit 1")
+    _ = try f.client("claude", """
+        case "$*" in *"--resume saved"*) ;; *) exit 1 ;; esac
+        read -r prompt
+        echo '{"type":"system","subtype":"init","session_id":"saved"}'
+        echo '{"type":"result","is_error":false,"session_id":"saved"}'
+        """)
+    let agent = try await f.agent(.claude)
+    var first = RuntimeRun(submission: .init(agent: agent.id, provider: .claude, prompt: "First"))
+    first.conversationID = first.id
+    first.phase = .completed
+    first.session = "saved"
+    try await f.runtime.persist(first)
+    let next = RuntimeSubmission(agent: agent.id, parent: first.id, provider: .claude,
+                                 prompt: "Second", conversationID: first.id)
+    let accepted = try #require(try await f.runtime.execute(.submit(next)).runs?.first)
+    var failed = try await f.wait(accepted.id, for: .failed)
+    #expect(failed.failure?.contains("Docker") == true)
+    #expect(failed.session == first.session)
+    #expect(failed.agentReadAt == nil)
+    #expect(!f.dockerLog().contains { $0.hasPrefix("run ") })
+
+    // A host upgrading with an existing failure has no session on its last turn.
+    failed.session = nil
+    try await f.runtime.persist(failed)
+    let restarted = try Runtime(root: f.root, providerDirectory: f.root)
+    let history = try await restarted.execute(.history(first.id, after: failed.id, event: 0, limit: 16))
+    #expect(history.runs?.last?.session == first.session)
+    #expect(history.runs?.last?.phase == .failed)
+    try f.docker()
+    let retry = RuntimeSubmission(agent: agent.id, parent: failed.id, provider: .claude,
+                                  prompt: "Third", conversationID: first.id)
+    let resumed = try #require(try await restarted.execute(.submit(retry)).runs?.first)
+    let result = try await f.wait(resumed.id, for: .completed, on: restarted)
+    #expect(result.conversationID == first.id)
+    #expect(result.session == "saved")
+    #expect(f.dockerLog().filter { $0.hasPrefix("run ") }.count == 1)
+}
+
+@Test func failedJobsOnlyInheritTheSamePersonalSession() {
+    let agent = UUID()
+    var parent = RuntimeRun(submission: .init(agent: agent, provider: .codex, prompt: "Voice call"))
+    parent.voiceCall = true
+    parent.conversationID = parent.id
+    parent.phase = .completed
+    parent.session = "saved"
+    parent.account = UUID()
+    var failed = RuntimeRun(submission: .init(agent: agent, parent: parent.id, provider: .codex, prompt: "Next"))
+    failed.phase = .failed
+    failed.account = parent.account
+    failed.conversationID = parent.id
+    var otherAccount = failed
+    otherAccount.account = UUID()
+    var otherChat = failed
+    otherChat.conversationID = UUID()
+    var read = failed
+    read.agentReadAt = .now
+    var automation = failed
+    automation.automationID = UUID()
+    for var turn in [otherAccount, otherChat, read, automation] {
+        turn.recoverPersonalSession(after: parent)
+        #expect(turn.session == nil)
+    }
+    var afterCall = failed
+    afterCall.recoverPersonalSession(after: parent)
+    #expect(afterCall.session == parent.session)
+    failed.session = "new"
+    failed.recoverPersonalSession(after: parent)
+    #expect(failed.session == "new")
+}
+
 @Test func interruptRemovesTheContainer() async throws {
     let f = try Fixture(isolated: true)
     defer { f.cleanup() }

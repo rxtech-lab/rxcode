@@ -3,6 +3,90 @@ import RuntimeProtocol
 import Testing
 
 @testable import RuntimeHost
+import RxCodeRuntimeCore
+
+@Test(arguments: ["sameClient", "newClient", "switchBack", "otherAccount"])
+func personalModelSwitchPreservesHistoryAndResumesOnlyTheChosenClient(_ change: String) async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .claude, model: "sonnet")
+    let id = UUID()
+    _ = try f.client("claude", """
+        read -r prompt
+        printf '%s' "$*" > arguments
+        printf '%s' "$prompt" > message
+        echo '{"type":"system","subtype":"init","session_id":"claude-session"}'
+        echo '{"type":"result","is_error":false,"session_id":"claude-session"}'
+        """)
+    _ = try await f.runtime.execute(.saveAgent(agent))
+    var turns: [RuntimeRun] = []
+    if change == "switchBack" || change == "otherAccount" {
+        var earlier = RuntimeRun(submission: .init(agent: agent.id, provider: .claude, prompt: "Earlier message"))
+        earlier.conversationID = id
+        earlier.phase = .completed
+        earlier.session = "earlier-session"
+        if change == "otherAccount" { earlier.account = UUID() }
+        try await f.runtime.persist(earlier)
+        turns.append(earlier)
+    }
+    let same = change == "sameClient"
+    var previous = RuntimeRun(submission: .init(agent: agent.id, parent: turns.last?.id,
+        provider: same ? .claude : .codex, model: "old", prompt: "Original question", conversationID: id))
+    previous.conversationID = id
+    previous.phase = .completed
+    previous.session = "previous-session"
+    if !same { previous.account = UUID() }
+    previous.add(.text, "Original answer")
+    previous.add(.tool, "Private tool details")
+    try await f.runtime.persist(previous)
+    turns.append(previous)
+
+    let follow = RuntimeSubmission(agent: agent.id, parent: previous.id, provider: .claude, model: agent.model,
+                                   prompt: "Follow up", conversationID: id)
+    let accepted = try #require(try await f.runtime.execute(.submit(follow)).runs?.first)
+    let completed = try await f.wait(accepted.id, for: .completed)
+    #expect(completed.account == nil)
+    #expect(completed.submission == follow)
+    #expect(completed.conversationID == id)
+    #expect(completed.session == "claude-session")
+    let folder = f.root.appendingPathComponent("agents/\(agent.id)")
+    let arguments = try String(contentsOf: folder.appendingPathComponent("arguments"), encoding: .utf8)
+    let prompt = try String(contentsOf: folder.appendingPathComponent("message"), encoding: .utf8)
+    #expect(arguments.contains("--model sonnet"))
+    #expect(arguments.contains("--resume previous-session") == same)
+    #expect(arguments.contains("--resume earlier-session") == (change == "switchBack"))
+    #expect(arguments.contains("--resume ") == (same || change == "switchBack"))
+    #expect(prompt.contains("Original question") == !same)
+    #expect(prompt.contains("Original answer") == !same)
+    #expect(!prompt.contains("Private tool details"))
+    #expect(!prompt.contains("previous-session"))
+    #expect(prompt.contains("Follow up"))
+    if change == "switchBack" { #expect(!prompt.contains("Earlier message")) }
+
+    try ConversationState.append([completed], to: &turns)
+    let restarted = try Runtime(root: f.root, providerDirectory: f.root)
+    let history = try await restarted.execute(.history(id, after: nil, event: 0, limit: 16))
+    #expect(history.runs?.map(\.id) == turns.map(\.id))
+    #expect(history.runs?.last?.submission.prompt == "Follow up")
+}
+
+@Test func changingClientsRequiresAnExplicitPersonalConversation() throws {
+    let id = UUID(), agent = UUID()
+    var previous = RuntimeRun(submission: .init(agent: agent, provider: .codex, prompt: "First"))
+    previous.conversationID = id
+    previous.session = "private"
+    previous.phase = .completed
+    func change(_ conversation: UUID?, owner: UUID? = nil, workspace: UUID? = nil, delegate: UUID? = nil) -> RuntimeSubmission {
+        .init(workspace: workspace, agent: owner ?? agent, parent: previous.id, provider: .claude,
+              prompt: "Second", delegatedBy: delegate, conversationID: conversation)
+    }
+    for invalid in [change(nil), change(UUID()), change(id, owner: UUID()), change(id, workspace: UUID()),
+                    change(id, delegate: UUID())] {
+        #expect(throws: RuntimeFailure.self) { try ConversationState.validate(invalid, after: previous) }
+    }
+    previous.automationID = UUID()
+    #expect(throws: RuntimeFailure.self) { try ConversationState.validate(change(id), after: previous) }
+}
 
 @Test(arguments: ["completed", "failed", "interrupted", "revoked", "profile", "cancelQueued"])
 func personalFollowUpsWaitForTheSessionAndKeepDeliveryOrder(_ outcome: String) async throws {

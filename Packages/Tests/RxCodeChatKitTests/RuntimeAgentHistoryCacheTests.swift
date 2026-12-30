@@ -89,12 +89,12 @@ struct RuntimeAgentHistoryCacheTests {
         let history = await cache.load(machine: machine.id, agent: agent)
         #expect(history.map(\.id) == [run.id])
         #expect(await cache.load(machine: "other", agent: agent).isEmpty)
-        let changed = RuntimeAgent(id: agent.id, name: agent.name, instructions: "", provider: .codex, model: "other")
-        #expect(await cache.load(machine: machine.id, agent: changed).isEmpty)
+        let unrelatedAgent = RuntimeAgent(id: UUID(), name: agent.name, instructions: "", provider: .codex, model: nil)
+        #expect(await cache.load(machine: machine.id, agent: unrelatedAgent).isEmpty)
     }
 
     @Test(arguments: ["revoked", "restricted", "deleted", "provider", "model"])
-    func offlineContactsKeepHistoryUntilAccessOrProfileChanges(_ change: String) async throws {
+    func offlineHistorySurvivesModelEditsButNotLossOfAccessOrDeletion(_ change: String) async throws {
         let suite = "RuntimeAgentHistoryCacheTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         let cache = RuntimeAgentHistoryCache(root: root)
@@ -134,6 +134,15 @@ struct RuntimeAgentHistoryCacheTests {
                                        provider: change == "provider" ? .claude : .codex,
                                        model: change == "model" ? "other" : nil)
             reopened.updateAgents([updated], on: machine)
+            #expect(await cache.load(machine: machine.id, agent: updated).first?.id == run.id)
+            var next = RuntimeRun(submission: .init(agent: updated.id, parent: run.id, provider: updated.provider,
+                model: updated.model, prompt: "Continue", conversationID: run.conversationID))
+            next.conversationID = run.conversationID
+            cache.save([run, next], machine: machine.id, agent: updated)
+            let restored = await cache.load(machine: machine.id, agent: updated)
+            #expect(restored.map(\.id) == [run.id, next.id])
+            #expect(restored.allSatisfy { $0.session == nil && $0.account == nil })
+            return
         }
         #expect(await cache.load(machine: machine.id, agent: agent).isEmpty)
         #expect(await cache.load(machine: "other", agent: agent).first?.id == run.id)

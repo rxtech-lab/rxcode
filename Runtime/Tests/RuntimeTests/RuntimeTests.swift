@@ -38,7 +38,8 @@ struct Fixture {
         #expect(packet.id == id)
         return packet.body
     }
-    func wait(_ id: UUID, for phase: RuntimeRun.Phase) async throws -> RuntimeRun {
+    func wait(_ id: UUID, for phase: RuntimeRun.Phase, on host: Runtime? = nil) async throws -> RuntimeRun {
+        let runtime = host ?? self.runtime
         for _ in 0..<200 {
             if let run = try await runtime.execute(.fetch(id, after: 0)).runs?.first, run.phase == phase {
                 return run

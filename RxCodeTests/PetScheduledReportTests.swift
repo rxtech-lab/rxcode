@@ -4,7 +4,7 @@ import Testing
 @testable import RxCode
 
 struct PetScheduledReportTests {
-    @Test("A progress check never executes before its claim is durable")
+    @Test("A progress check never executes before its claim is durable", .timeLimit(.minutes(1)))
     @MainActor
     func failedClaimDoesNotExecute() async throws {
         let persistence = MockAppStatePersistence()
@@ -17,14 +17,16 @@ struct PetScheduledReportTests {
         task.dueAt = .now.addingTimeInterval(-1)
         app.scheduledTasks = [task]
         app.runDueScheduledTasks(since: .now, now: .now)
-        try await waitFor { app.scheduledTaskRuns.first?.status == .failed }
+        try await waitForReportCompletion(task.id, in: app)
+        #expect(app.scheduledTaskRuns.first?.status == .failed)
+        #expect(await persistence.loadScheduledTaskRuns().first?.status == .failed)
         #expect(app.scheduledTasks[0].lastRunAt == nil)
         #expect(app.scheduledTasks[0].pendingPetReport == nil)
         #expect(pet.alertErrorMessage?.contains("Could not persist") == true)
         #expect(pet.voiceSession == nil)
     }
 
-    @Test("Cancelling a claimed check before its execution prevents the query")
+    @Test("Cancelling a claimed check before its execution prevents the query", .timeLimit(.minutes(1)))
     @MainActor
     func cancelQueuedClaim() async throws {
         let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
@@ -34,7 +36,7 @@ struct PetScheduledReportTests {
         app.scheduledTasks = [task]
         app.runDueScheduledTasks(since: .now, now: .now)
         _ = try await app.handlePetSchedule(arguments: .object(["action": .string("cancel"), "id": .string(task.id.uuidString)]), sessionKey: "pet-test")
-        try await waitFor { app.scheduledPetChecksInFlight.isEmpty }
+        try await waitForReportCompletion(task.id, in: app)
         #expect(app.scheduledTasks[0].lastRunAt == nil)
         #expect(app.scheduledTasks[0].pendingPetReport == nil)
         #expect(app.scheduledTaskRuns.isEmpty)

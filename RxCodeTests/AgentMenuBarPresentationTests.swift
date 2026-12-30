@@ -203,7 +203,11 @@ struct AgentMenuBarPresentationTests {
         #expect(controller.isExpanded)
 
         controller.setExpanded(false)
-        try await Task.sleep(for: .milliseconds(450))
+        // The window resizes in SwiftUI's animation completion handler.
+        let collapseDeadline = ContinuousClock.now + .seconds(2)
+        while panel.frame != initial, ContinuousClock.now < collapseDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(panel.frame == initial)
         #expect(app.unreadAgentMessageCount(for: agent.id) == 0)
         try capture(panel, name: "collapsed")

@@ -89,6 +89,8 @@ jobs:
           # Pass the installed runtime through to the macOS test host.
           bun_path=$(command -v bun)
           export TEST_RUNNER_RXCODE_WEB_DESIGN_BUN_OVERRIDE="${bun_path%/*}"
+          # Sprite decoding and window layout share the main actor with timed
+          # voice and scheduler tests. Run the app tests one at a time.
           set -o pipefail && xcodebuild \
             -project RxCode.xcodeproj \
             -scheme RxCode \
@@ -97,6 +99,7 @@ jobs:
             -showBuildTimingSummary \
             COMPILER_INDEX_STORE_ENABLE=NO \
             -testPlan UnitTestPlan \
+            -parallel-testing-enabled NO \
             -resultBundlePath TestResults-macOS.xcresult \
             -enableCodeCoverage NO \
             CODE_SIGNING_ALLOWED=NO \

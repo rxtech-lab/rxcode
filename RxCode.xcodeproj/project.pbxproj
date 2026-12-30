@@ -66,6 +66,7 @@
 		729BC86B8AF319CBA1D27404 /* CodingPlanTests+Mobile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFDD306D39F028ED1355E6D3 /* CodingPlanTests+Mobile.swift */; };
 		75B71C21A05945FCBD7D3002 /* AgentPhotoToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B71C21A05945FCBD7D3001 /* AgentPhotoToolTests.swift */; };
 		7954664F56AE4899A7EF6CE0 /* DesktopCloudAgentFixtureProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED46BDA941DE491BBA07BBCE /* DesktopCloudAgentFixtureProtocol.swift */; };
+		95F623EA72C641C68CF6C902 /* GitCommitHookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95F623EA72C641C68CF6C901 /* GitCommitHookTests.swift */; };
 		7A43B3191DD04E2FA037DC72 /* GitPullConflictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */; };
 		7A5C0001000000000000A002 /* MockAgentBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000A001 /* MockAgentBackend.swift */; };
 		7A5C0002000000000000A002 /* CrossProjectSendConcurrencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000000A001 /* CrossProjectSendConcurrencyTests.swift */; };
@@ -432,6 +433,7 @@
 		74060BF6EE92421880E90199 /* CodingPlanTests+WebDesignPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanTests+WebDesignPreview.swift"; sourceTree = "<group>"; };
 		75B71C21A05945FCBD7D3001 /* AgentPhotoToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentPhotoToolTests.swift; sourceTree = "<group>"; };
 		78181651EB484101B6914F5F /* Live2DArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Live2DArtworkTests.swift; sourceTree = "<group>"; };
+		95F623EA72C641C68CF6C901 /* GitCommitHookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitCommitHookTests.swift; sourceTree = "<group>"; };
 		7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitPullConflictTests.swift; sourceTree = "<group>"; };
 		7A5C0001000000000000A001 /* MockAgentBackend.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MockAgentBackend.swift; sourceTree = "<group>"; };
 		7A5C0002000000000000A001 /* CrossProjectSendConcurrencyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CrossProjectSendConcurrencyTests.swift; sourceTree = "<group>"; };
@@ -922,6 +924,7 @@
 				7E5A1C0D9B3F4E2186D0BB01 /* RemoteRuntimeChatTests.swift */,
 				0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */,
 				0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */,
+				95F623EA72C641C68CF6C901 /* GitCommitHookTests.swift */,
 				7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */,
 				D7C0808BEA1A459281BDE201 /* KubeResourceTests.swift */,
 				D7C0808BEA1A459281BDE211 /* KubectlTests.swift */,
@@ -1796,6 +1799,7 @@
 				7E5A1C0D9B3F4E2186D0BB02 /* RemoteRuntimeChatTests.swift in Sources */,
 				0EF862940C435B752F3D90C2 /* RuntimeSidebarTests.swift in Sources */,
 				0EF862940C435B752F3D90D2 /* RuntimeShareTests.swift in Sources */,
+				95F623EA72C641C68CF6C902 /* GitCommitHookTests.swift in Sources */,
 				7A43B3191DD04E2FA037DC72 /* GitPullConflictTests.swift in Sources */,
 				D7C0808BEA1A459281BDE202 /* KubeResourceTests.swift in Sources */,
 				D7C0808BEA1A459281BDE212 /* KubectlTests.swift in Sources */,

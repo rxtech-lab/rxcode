@@ -11,12 +11,15 @@ public enum HookTrigger: String, Codable, Sendable, CaseIterable, Hashable {
     /// Fires after the thread is finalized/saved when streaming stops. The
     /// hook's output is shown only — nothing is passed back to the session.
     case afterSessionStop
+    /// Only the Git commit dialog dispatches this trigger, including for amends.
+    case beforeCommit
 
     public var displayName: String {
         switch self {
         case .beforeSessionStart: return "Before Session Start"
         case .beforeSessionStop: return "Before Session Stop"
         case .afterSessionStop: return "After Session Stop"
+        case .beforeCommit: return "Before Commit"
         }
     }
 }
@@ -24,7 +27,7 @@ public enum HookTrigger: String, Codable, Sendable, CaseIterable, Hashable {
 /// What a hook *does* when it fires. `command` is the original behavior — run a
 /// shell/build command (`type` + the per-type configs below). The other cases
 /// are built-in automations that don't run a command at all and are restricted
-/// to the session-stop lifecycle.
+/// to a particular trigger.
 public enum HookAction: String, Codable, Sendable, CaseIterable, Hashable {
     /// Run a `RunProfileType` command (bash / xcode / make / package).
     case command
@@ -41,6 +44,8 @@ public enum HookAction: String, Codable, Sendable, CaseIterable, Hashable {
     case sendMessage
     /// Permanently delete the finished thread's managed scratch folders.
     case clearThreadTemporaryFiles
+    case lint
+    case agentChat
 
     public var displayName: String {
         switch self {
@@ -49,6 +54,8 @@ public enum HookAction: String, Codable, Sendable, CaseIterable, Hashable {
         case .commitPush: return "Commit & Push"
         case .sendMessage: return "Send Message"
         case .clearThreadTemporaryFiles: return "Clear Thread Temporary Files"
+        case .lint: return "Flowcy Lint"
+        case .agentChat: return "Agent Chat"
         }
     }
 
@@ -57,8 +64,20 @@ public enum HookAction: String, Codable, Sendable, CaseIterable, Hashable {
     public var fixedTrigger: HookTrigger? {
         switch self {
         case .command: return nil
+        case .lint, .agentChat: return .beforeCommit
         case .codeReview, .commitPush, .sendMessage, .clearThreadTemporaryFiles: return .afterSessionStop
         }
+    }
+}
+
+public struct AgentChatHookConfig: Codable, Sendable, Hashable {
+    public var prompt: String
+    /// A provider-qualified model key, or the project default when empty.
+    public var model: String
+
+    public init(prompt: String = "Check the proposed commit for bugs and regressions.", model: String = "") {
+        self.prompt = prompt
+        self.model = model
     }
 }
 
@@ -123,8 +142,7 @@ public struct CodeReviewConfig: Codable, Sendable, Hashable {
     }
 }
 
-/// A single project-scoped automation that runs a command at a session
-/// lifecycle point. Mirrors `RunProfile` one-to-one: it carries the same
+/// A project-scoped automation. Command hooks carry the same
 /// `RunProfileType` and per-type config structs so a hook can run a bash
 /// command, an `xcodebuild` invocation, a `make` target, or a package script.
 /// The only hook-specific fields are `enabled` and the lifecycle `trigger`.
@@ -150,6 +168,7 @@ public struct HookProfile: Identifiable, Codable, Sendable, Hashable {
     public var codeReview: CodeReviewConfig?
     /// Populated when `action == .sendMessage`. Optional for backward-compatible decode.
     public var sendMessage: SendMessageConfig?
+    public var agentChat: AgentChatHookConfig?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -167,6 +186,7 @@ public struct HookProfile: Identifiable, Codable, Sendable, Hashable {
         package: PackageRunConfig? = nil,
         codeReview: CodeReviewConfig? = nil,
         sendMessage: SendMessageConfig? = nil,
+        agentChat: AgentChatHookConfig? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -183,12 +203,13 @@ public struct HookProfile: Identifiable, Codable, Sendable, Hashable {
         self.package = package
         self.codeReview = codeReview
         self.sendMessage = sendMessage
+        self.agentChat = agentChat
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectId, name, enabled, trigger, action, type, bash, xcode, make, package, codeReview, sendMessage, createdAt, updatedAt
+        case id, projectId, name, enabled, trigger, action, type, bash, xcode, make, package, codeReview, sendMessage, agentChat, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -206,6 +227,7 @@ public struct HookProfile: Identifiable, Codable, Sendable, Hashable {
         package = try container.decodeIfPresent(PackageRunConfig.self, forKey: .package)
         codeReview = try container.decodeIfPresent(CodeReviewConfig.self, forKey: .codeReview)
         sendMessage = try container.decodeIfPresent(SendMessageConfig.self, forKey: .sendMessage)
+        agentChat = try container.decodeIfPresent(AgentChatHookConfig.self, forKey: .agentChat)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }

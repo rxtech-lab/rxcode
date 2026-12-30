@@ -51,7 +51,7 @@ extension AppState {
     }
 }
 
-private extension LintReport {
+extension LintReport {
     var turnSummary: String {
         let unresolved = coverage.filter { $0.status == "unresolved" }
         let verified = coverage.filter { $0.status == "verified" }.count

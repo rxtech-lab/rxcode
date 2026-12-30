@@ -104,8 +104,17 @@ struct InputBarMCPMentionTests {
         #expect(state.inputText == "Check @CategoryFixture Workspace tomorrow")
         #expect(state.selectedProjectMentions.map(\.id) == ["fixture-project"])
         #expect(editor.selectedRange().location == "Check @CategoryFixture Workspace ".utf16.count)
+        let chips = try #require(inputEditor.mentionChips)
+        func highlightsProject() -> Bool {
+            let range = (editor.string as NSString).range(of: "@CategoryFixture Workspace")
+            return chips.mentionRanges(in: editor.string) == [range]
+        }
+        try await waitUntil(highlightsProject, "The completed project is highlighted through the last word")
+        editor.insertText("🙂 ", replacementRange: NSRange(location: 0, length: 0))
+        try await waitUntil(highlightsProject, "The highlight moves when text is inserted before the project")
 
         try await edit("@CategoryFixture")
+        #expect(chips.mentionRanges(in: editor.string).isEmpty)
         try await waitUntil({ inputEditor.completeMention() }, "The MCP suggestion is ready in All")
         #expect(state.inputText == "@CategoryFixture Worker ")
 
@@ -154,6 +163,38 @@ struct InputBarMCPMentionTests {
         #expect(refreshed.map(\.relativePath) == ["tracked.swift"])
     }
 
+    @Test func selectedProjectDrawsInlineChipWithoutMCPServers() throws {
+        _ = NSApplication.shared
+        let state = WindowState()
+        state.inputText = "@agent-skills "
+        state.selectedProjectMentions = [
+            .init(id: "project", name: "agent-skills", scope: .macWorkspace, utf16Location: 0)
+        ]
+        let host = NSHostingView(rootView: InputBarView(
+            windowState: state, chatBridge: ChatBridge(), accessory: EmptyView()
+        ) { EmptyView() })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 240),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let chips = try #require(chipBackground(in: host))
+        #expect(chips.editor?.string == state.inputText)
+        try expectVisibleChip(chips, in: host)
+    }
+
+    @Test func selectedProjectTakesPriorityOverServerPrefix() {
+        let chips = ComposerMentionChipBackground()
+        chips.mentions = MCPServerMentions(names: ["Agent", "Notion"])
+        chips.projects = [
+            .init(id: "project", name: "Agent Tools", scope: .macWorkspace, utf16Location: "🙂 ".utf16.count)
+        ]
+        let text = "🙂 @Agent Tools, @Notion (@Agent Tools)"
+        let source = text as NSString
+        #expect(chips.mentionRanges(in: text) == [source.range(of: "@Agent Tools"), source.range(of: "@Notion")])
+        #expect(chips.mentionRanges(in: "🙂 @Agent Toolshed") == [source.range(of: "@Agent")])
+        #expect(chips.mentionRanges(in: "").isEmpty)
+    }
+
     @Test func restoredAndEditedMentionsDrawInlineChips() async throws {
         _ = NSApplication.shared
         let state = WindowState()
@@ -180,17 +221,7 @@ struct InputBarMCPMentionTests {
         host.layoutSubtreeIfNeeded()
         #expect(editor.string == state.inputText)
         #expect(chips.mentions.ranges(in: editor.string) == [NSRange(location: 0, length: 11)])
-        let rect = host.convert(chips.bounds, from: chips)
-        func renderEditor() throws -> Data {
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: rect))
-            host.cacheDisplay(in: rect, to: bitmap)
-            return try #require(bitmap.representation(using: .png, properties: [:]))
-        }
-        let withChip = try renderEditor()
-        chips.isHidden = true
-        let withoutChip = try renderEditor()
-        #expect(withChip != withoutChip)
-        chips.isHidden = false
+        try expectVisibleChip(chips, in: host)
 
         func replaceDraft(with text: String) {
             editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
@@ -206,6 +237,20 @@ struct InputBarMCPMentionTests {
         let text = editor.string as NSString
         #expect(state.inputText == editor.string)
         #expect(chips.mentions.ranges(in: editor.string).map { text.substring(with: $0) } == ["@git tools", "@Notion"])
+    }
+
+    private func expectVisibleChip(_ chips: ComposerMentionChipBackground, in host: NSView) throws {
+        let rect = host.convert(chips.bounds, from: chips)
+        func renderEditor() throws -> Data {
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: rect))
+            host.cacheDisplay(in: rect, to: bitmap)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        let withChip = try renderEditor()
+        chips.isHidden = true
+        defer { chips.isHidden = false }
+        let withoutChip = try renderEditor()
+        #expect(withChip != withoutChip)
     }
 
     private func chipBackground(in view: NSView) -> ComposerMentionChipBackground? {

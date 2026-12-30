@@ -917,9 +917,6 @@
     "%@ removed." : {
 
     },
-    "%@ saves preferences, facts and decisions here as you talk." : {
-
-    },
     "%@ settings" : {
 
     },
@@ -1017,9 +1014,6 @@
           }
         }
       }
-    },
-    "%@ will no longer remember it." : {
-
     },
     "%@, %@" : {
       "localizations" : {
@@ -2620,9 +2614,6 @@
           }
         }
       }
-    },
-    "A memory note can't be empty." : {
-
     },
     "A new chat thread starts in any project." : {
 
@@ -7398,9 +7389,6 @@
     "Choose a cluster first" : {
 
     },
-    "Choose a collection to inspect." : {
-
-    },
     "Choose a free port for supported servers and give each web service a stable local URL." : {
 
     },
@@ -9975,9 +9963,6 @@
     "Could Not Link Project" : {
 
     },
-    "Could Not Load Documents" : {
-
-    },
     "Could not load published versions." : {
       "localizations" : {
         "zh-Hans" : {
@@ -11985,12 +11970,6 @@
     "Delete model?" : {
 
     },
-    "Delete Note" : {
-
-    },
-    "Delete Note…" : {
-
-    },
     "Delete Permanently" : {
 
     },
@@ -12183,9 +12162,6 @@
           }
         }
       }
-    },
-    "Delete this memory note?" : {
-
     },
     "Delete this memory?" : {
 
@@ -13051,9 +13027,6 @@
           }
         }
       }
-    },
-    "Documents saved by this agent will appear here." : {
-
     },
     "Don't notify" : {
       "localizations" : {
@@ -16767,9 +16740,6 @@
 
     },
     "Grant Screen Recording Access…" : {
-
-    },
-    "Graph DB" : {
 
     },
     "Graph Memory" : {
@@ -20853,9 +20823,6 @@
     "Memory limit" : {
 
     },
-    "Memory Type" : {
-
-    },
     "Memory usage in MiB" : {
 
     },
@@ -22660,9 +22627,6 @@
         }
       }
     },
-    "No Documents Yet" : {
-
-    },
     "No Downloads" : {
 
     },
@@ -23005,9 +22969,6 @@
           }
         }
       }
-    },
-    "No Memory Yet" : {
-
     },
     "No Messages" : {
 
@@ -24043,9 +24004,6 @@
           }
         }
       }
-    },
-    "NoSQL" : {
-
     },
     "NoSQL documents and graph memory for agents in the Agents tab. Each agent keeps one store that it uses in every project." : {
 
@@ -28236,7 +28194,7 @@
     "Reload Flowcy Models" : {
 
     },
-    "Reload graph from disk" : {
+    "Reload Graph" : {
 
     },
     "Reload Models" : {
@@ -36294,9 +36252,6 @@
     "The phone sent an invalid agent." : {
 
     },
-    "The phone sent an invalid graph update." : {
-
-    },
     "The phone sent an invalid request." : {
 
     },
@@ -37011,9 +36966,6 @@
 
     },
     "This MCP server requires authentication. Sign in to test the connection again." : {
-
-    },
-    "This memory note no longer exists." : {
 
     },
     "This memory will be removed from future agent context." : {

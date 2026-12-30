@@ -2,13 +2,16 @@ import AppKit
 import RxCodeCore
 import SwiftUI
 
-/// Detail form for a single hook. Mirrors `RunProfileDetailForm` but is
-/// bash-only and adds an enabled toggle + trigger picker. Reuses
-/// `BashEnvironmentEditor` for environment presets.
+/// Detail form shared by project settings and the commit sheet.
 struct HookProfileDetailForm: View {
     @Environment(AppState.self) private var appState
     @Binding var hook: HookProfile
     let project: Project
+    var commitOnly = false
+
+    private var actions: [HookAction] {
+        HookAction.allCases.filter { !commitOnly || $0.fixedTrigger == nil || $0.fixedTrigger == .beforeCommit }
+    }
 
     var body: some View {
         Form {
@@ -16,13 +19,16 @@ struct HookProfileDetailForm: View {
                 TextField("Name", text: $hook.name)
                 Toggle("Enabled", isOn: $hook.enabled)
                 Picker("Action", selection: $hook.action) {
-                    ForEach(HookAction.allCases, id: \.self) { action in
+                    ForEach(actions, id: \.self) { action in
                         Text(action.displayName).tag(action)
                     }
                 }
                 .onChange(of: hook.action) { _, newAction in
                     // Built-in actions only run at a fixed lifecycle.
                     if let fixed = newAction.fixedTrigger { hook.trigger = fixed }
+                    if newAction == .agentChat, hook.agentChat == nil {
+                        hook.agentChat = AgentChatHookConfig()
+                    }
                     if newAction == .codeReview, hook.codeReview == nil {
                         hook.codeReview = CodeReviewConfig()
                     }
@@ -30,27 +36,37 @@ struct HookProfileDetailForm: View {
                         hook.sendMessage = SendMessageConfig()
                     }
                 }
-                Picker("Trigger", selection: $hook.trigger) {
-                    ForEach(HookTrigger.allCases, id: \.self) { trigger in
-                        Text(trigger.displayName).tag(trigger)
+                if !commitOnly {
+                    Picker("Trigger", selection: $hook.trigger) {
+                        ForEach(HookTrigger.allCases, id: \.self) { trigger in
+                            Text(trigger.displayName).tag(trigger)
+                        }
                     }
+                    .disabled(hook.action.fixedTrigger != nil)
                 }
-                .disabled(hook.action.fixedTrigger != nil)
             } header: {
                 Text("Configuration")
             } footer: {
                 Text(triggerHelp)
             }
 
-            Section {
-                HookLifecycleDiagram(trigger: hook.trigger, action: hook.action)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-            } header: {
-                Text("Lifecycle")
+            if hook.trigger != .beforeCommit {
+                Section {
+                    HookLifecycleDiagram(trigger: hook.trigger, action: hook.action)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                } header: {
+                    Text("Lifecycle")
+                }
             }
 
             switch hook.action {
+            case .lint:
+                Section("Flowcy Lint") {
+                    Text("Checks the proposed files with Flowcy Lint. Partially staged files are checked in a temporary copy of the staged tree. Install Flowcy Lint in Settings.")
+                }
+            case .agentChat:
+                agentChatSection
             case .command:
                 ProfileCommandSections(
                     profileID: hook.id,
@@ -76,6 +92,37 @@ struct HookProfileDetailForm: View {
     }
 
     // MARK: - Built-in action sections
+
+    private var agentChatSection: some View {
+        let config = Binding(get: { hook.agentChat ?? AgentChatHookConfig() }, set: { hook.agentChat = $0 })
+        let sections = appState.codingModelSections
+        let key = config.wrappedValue.model
+        return Section {
+            Picker("Model", selection: config.model) {
+                Text("Project Default").tag("")
+                if !key.isEmpty && !sections.contains(where: { $0.models.contains { $0.key == key } }) {
+                    Text("Selected model unavailable").tag(key).disabled(true)
+                }
+                ForEach(sections) { section in
+                    Section(section.title) {
+                        ForEach(section.models, id: \.key) { model in
+                            Text(verbatim: model.displayName).tag(model.key)
+                        }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Prompt").font(.subheadline)
+                TextEditor(text: config.prompt)
+                    .frame(minHeight: 90)
+                    .accessibilityLabel("Agent prompt")
+            }
+        } header: {
+            Text("Agent Chat")
+        } footer: {
+            Text("A new chat receives the commit message and diff for review. Session hooks are off. The commit requires an explicit pass from the agent.")
+        }
+    }
 
     private var codeReviewSection: some View {
         Section {
@@ -291,7 +338,10 @@ struct HookProfileDetailForm: View {
     }
 
     private var triggerHelp: String {
+        let commitHelp = "Runs only when you commit or amend in RxCode’s Git dialog. Checks run in list order and stop at the first failure."
         switch hook.action {
+        case .lint, .agentChat:
+            return commitHelp
         case .codeReview:
             return "Code Review runs after the session is finalized; a failing review sends the agent back to work and re-reviews."
         case .commitPush:
@@ -302,6 +352,8 @@ struct HookProfileDetailForm: View {
             return "Send Message runs after the session is finalized. It fires once per session and resets when you send a new message."
         case .command:
             switch hook.trigger {
+            case .beforeCommit:
+                return commitHelp + " Commands use Bash in the selected checkout and must exit with status 0."
             case .beforeSessionStart:
                 return "Runs once when a new thread starts. Its output is added to the agent's context for that turn."
             case .beforeSessionStop:
@@ -326,6 +378,8 @@ private struct HookLifecycleDiagram: View {
     var body: some View {
         VStack(spacing: 8) {
             switch trigger {
+            case .beforeCommit:
+                EmptyView()
             case .beforeSessionStart:
                 node("New thread starts", icon: "person.fill", role: .agent)
                 connector("output added to context")

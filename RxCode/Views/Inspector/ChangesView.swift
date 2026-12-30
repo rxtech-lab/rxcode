@@ -165,7 +165,7 @@ private struct WorkingTreeChanges: View {
             selection.formIntersection(files.map(\.displayPath))
         }
         .sheet(isPresented: $showsCommit) {
-            GitCommitSheet(tree: tree, message: $draft)
+            GitCommitSheet(tree: tree, message: $draft, inspectorProject: windowState.selectedProject)
         }
         .alert("Git operation failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }

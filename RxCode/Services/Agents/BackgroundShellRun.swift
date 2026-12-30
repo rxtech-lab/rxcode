@@ -1,9 +1,12 @@
 import Foundation
 
-/// One background shell command an agent started: runs `/bin/zsh -lc` in a
-/// folder, keeps the tail of its combined output, and stops on timeout or
-/// cancel.
+/// One headless shell command. Keeps a bounded tail of combined output.
 nonisolated final class BackgroundShellRun: @unchecked Sendable {
+    enum Launch {
+        case agent
+        case bash(environment: [String: String])
+    }
+
     struct Outcome: Sendable {
         let exitCode: Int32
         let output: String
@@ -24,39 +27,48 @@ nonisolated final class BackgroundShellRun: @unchecked Sendable {
     let command: String
     let workingDirectory: String
     let timeout: Duration
+    private let launch: Launch
 
-    init(command: String, workingDirectory: String, timeout: Duration) {
+    init(command: String, workingDirectory: String, timeout: Duration, launch: Launch = .agent) {
         self.command = command
         self.workingDirectory = workingDirectory
         self.timeout = timeout
+        self.launch = launch
     }
 
     /// Runs the command to completion. Safe to call once.
-    func run() async -> Outcome {
+    @concurrent func run() async -> Outcome {
         let process = Process()
         let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-lc", command]
+        switch launch {
+        case .agent:
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-lc", command]
+            var environment = ProcessInfo.processInfo.environment
+            environment["RXCODE_AGENT_BACKGROUND_TASK"] = "1"
+            process.environment = environment
+        case .bash(let environment):
+            process.executableURL = URL(fileURLWithPath: "/bin/bash")
+            process.arguments = ["-c", command]
+            process.environment = environment
+        }
         process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory, isDirectory: true)
-        var environment = ProcessInfo.processInfo.environment
-        environment["RXCODE_AGENT_BACKGROUND_TASK"] = "1"
-        process.environment = environment
         process.standardOutput = pipe
         process.standardError = pipe
         process.standardInput = FileHandle.nullDevice
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            self?.append(data)
-        }
-
-        let cancelledEarly = lock.withLock {
+        if let early = lock.withLock({ () -> Outcome? in
             self.process = process
-            return wasCancelled
+            guard wasCancelled || didTimeOut else { return nil }
+            return Outcome(exitCode: -1, output: "", timedOut: didTimeOut, cancelled: wasCancelled)
+        }) { return early }
+
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else {
+            return Outcome(exitCode: -1, output: "Could not read command output.", timedOut: false, cancelled: false)
         }
-        if cancelledEarly {
-            return Outcome(exitCode: -1, output: "", timedOut: false, cancelled: true)
-        }
+        let reader = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "RxCode.shell.output"))
+        reader.setEventHandler { self.drain(fd) }
+        reader.activate()
 
         let exitCode: Int32 = await withCheckedContinuation { continuation in
             process.terminationHandler = { finished in
@@ -64,15 +76,25 @@ nonisolated final class BackgroundShellRun: @unchecked Sendable {
             }
             do {
                 try process.run()
+                // Cancellation can arrive between publishing the Process and launch.
+                if lock.withLock({ wasCancelled || didTimeOut }) { terminate(process) }
             } catch {
                 process.terminationHandler = nil
+                try? pipe.fileHandleForWriting.close()
                 self.append(Data("Failed to start: \(error.localizedDescription)\n".utf8))
                 continuation.resume(returning: -1)
             }
         }
-        // Drain anything written just before exit.
-        pipe.fileHandleForReading.readabilityHandler = nil
-        if let rest = try? pipe.fileHandleForReading.readToEnd(), !rest.isEmpty { append(rest) }
+        // Finish the last read after any in-flight handler. A descendant may
+        // still own a write descriptor, so don't wait for EOF.
+        await withCheckedContinuation { continuation in
+            reader.setCancelHandler {
+                self.drain(fd)
+                try? pipe.fileHandleForReading.close()
+                continuation.resume()
+            }
+            reader.cancel()
+        }
 
         return lock.withLock {
             Outcome(exitCode: exitCode, output: tailText(), timedOut: didTimeOut, cancelled: wasCancelled)
@@ -100,12 +122,31 @@ nonisolated final class BackgroundShellRun: @unchecked Sendable {
             if timedOut { didTimeOut = true } else { wasCancelled = true }
             return self.process
         }
-        guard let process, process.isRunning else { return }
-        process.terminate()
-        // Escalate when the command ignores SIGTERM.
+        if let process { terminate(process) }
+    }
+
+    private func terminate(_ process: Process) {
+        guard process.isRunning else { return }
         let pid = process.processIdentifier
+        let child: RunProcess? = if case .bash = launch { RunProcess(pid, parent: getpid()) } else { nil }
+        if child?.leadsGroup == true {
+            kill(-pid, SIGTERM)
+        } else {
+            process.terminate()
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
-            if process.isRunning { kill(pid, SIGKILL) }
+            guard process.isRunning else { return }
+            kill(child?.leadsGroup == true ? -pid : pid, SIGKILL)
+        }
+    }
+
+    private func drain(_ fd: Int32) {
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        // Bound each pass so a continuous writer can't starve cancellation.
+        for _ in 0..<32 {
+            let count = read(fd, &bytes, bytes.count)
+            guard count > 0 else { return }
+            append(Data(bytes.prefix(count)))
         }
     }
 

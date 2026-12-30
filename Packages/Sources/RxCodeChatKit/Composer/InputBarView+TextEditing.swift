@@ -17,7 +17,9 @@ extension InputBarView {
             onTab: { handleTab() == .handled },
             onEscape: handleEscapeKey,
             onPasteCommandV: handlePaste,
-            onTextViewReady: { [inputEditor, serverNames] in inputEditor.attach(to: $0, serverNames: serverNames) },
+            onTextViewReady: { [inputEditor, serverNames, projects = windowState.selectedProjectMentions] in
+                inputEditor.attach(to: $0, serverNames: serverNames, projects: projects)
+            },
             onAdd: { attachment, source in
                 guard !chatBridge.acceptsOnlyText else { return nil }
                 if source == .paste {
@@ -35,6 +37,9 @@ extension InputBarView {
         .accessibilityIdentifier("chat-input")
         .onChange(of: serverNames) { _, names in
             inputEditor.mentionChips?.mentions = MCPServerMentions(names: names)
+        }
+        .onChange(of: windowState.selectedProjectMentions) { _, projects in
+            inputEditor.mentionChips?.projects = projects
         }
         .onChange(of: windowState.inputText) { oldValue, newValue in
             inputEditor.mentionChips?.needsDisplay = true

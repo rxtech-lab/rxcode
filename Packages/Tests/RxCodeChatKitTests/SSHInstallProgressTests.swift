@@ -64,8 +64,14 @@
         @Test func reportsBytesWrittenIncludingPartialLastChunk() throws {
             let chunk = 512 * 1024
             let data = Data(repeating: 7, count: chunk + 10).dropFirst(3)
+            let archive = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try Data().write(to: archive, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: archive) }
+            let output = try FileHandle(forWritingTo: archive)
             var events: [SSHInstallProgress] = []
-            try SSHConnection.writeArchive(data, to: .nullDevice) { events.append($0) }
+            try SSHConnection.writeArchive(data, to: output) { events.append($0) }
+            try output.close()
+            #expect(try Data(contentsOf: archive) == data)
             #expect(events == [
                 .uploading(sent: 0, total: data.count),
                 .uploading(sent: chunk, total: data.count),

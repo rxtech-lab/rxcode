@@ -8,7 +8,7 @@ extension RuntimeRepairRequest {
         let details = failure.map { "\($0)\n\nServer: \(address)" } ?? "Server: \(address)"
         var fence = "```"
         while details.contains(fence) { fence += fence }
-        return "\(String(localized: "Fix the RxCode runtime on \(machine)"))\n\n\(fence)text\n\(details)\n\(fence)"
+        return "\(String(localized: "Fix the Flowcy runtime on \(machine)"))\n\n\(fence)text\n\(details)\n\(fence)"
     }
 
     /// How an agent reaches the server without ever holding a password or key.

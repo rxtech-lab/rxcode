@@ -34,7 +34,7 @@ struct HookConfigurationsView: View {
                     Label(commitOnly ? "No Before Commit Hooks" : "No hooks yet", systemImage: "bolt.horizontal.circle")
                 } description: {
                     if commitOnly {
-                        Text("Run checks in order when you commit or amend in RxCode’s Git dialog. A failed check stops the commit.")
+                        Text("Run checks in order when you commit or amend in Flowcy’s Git dialog. A failed check stops the commit.")
                     }
                 } actions: {
                     addMenu

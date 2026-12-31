@@ -100,6 +100,8 @@ public struct RuntimeSubmission: Codable, Identifiable, Sendable, Equatable {
     public let model: String?
     public let prompt: String
     /// Omit the default for older peers. The host requires approval access for Auto.
+    /// Both ends must support explicit chat delivery before the model's prose is hidden.
+    public var agentTools: Bool?
     public let permissionMode: RuntimePermissionMode?
     public init(
         id: UUID = UUID(), workspace: UUID? = nil, agent: UUID? = nil, parent: UUID? = nil,
@@ -144,6 +146,7 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
         public let tool: RuntimeToolEvent?
         /// Set on what the caller said during a voice call. Those events use the
         /// status kind, so that older clients don't attribute them to the agent.
+        public var delivery: RuntimeAgentDelivery?
         public let fromUser: Bool?
         public init(id: Int, kind: Kind, text: String, tool: RuntimeToolEvent? = nil, fromUser: Bool? = nil) {
             self.tool = tool
@@ -159,6 +162,9 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
     public var conversationID: UUID?
     public let created: Date
     /// Assigned exclusively by the host so clients cannot impersonate background work.
+    public var assignmentOwner: UUID?
+    public var assignmentID: UUID?
+    public var isAssignmentReport: Bool?
     public var automationID: UUID?
     public var trigger: AgentAutomation.Trigger?
     public var isPersonalAgentMessage: Bool {
@@ -296,11 +302,14 @@ public enum RuntimeCommand: Codable, Sendable {
     case schedule(RuntimeSchedule)
     case update, restart
     case isolate(Bool, image: String?)
+    case docker(RuntimeDockerCommand)
+    case kubernetes(RuntimeKubernetesCommand)
     case preview(RuntimePreview)
     /// Watch and use the terminals that a personal agent opened.
     case terminal(RuntimeTerminalCommand)
     /// A personal agent's current read-only browser image. No revision means
     /// no page. An unchanged revision omits the image bytes.
+    case agentAttachment(run: UUID, file: UUID, offset: Int64, count: Int)
     case agentBrowserFrame(agent: UUID, run: UUID, after: String?)
     case join(invitation: UUID, proof: Data)
     case invite(RuntimeInvite)
@@ -387,6 +396,8 @@ public struct RuntimeReply: Codable, Sendable {
     public var fileMetadata: RuntimeFileMetadata?
     public var data: Data?
     public var terminal: RuntimeTerminalReply?
+    public var docker: RuntimeDockerReply?
+    public var kubernetes: RuntimeKubernetesReply?
     public var revision: String?
     public var devices: [String: Set<RuntimePermission>]?
     public init(error: String? = nil) { self.error = error }

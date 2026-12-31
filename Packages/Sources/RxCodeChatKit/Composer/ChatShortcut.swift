@@ -125,7 +125,7 @@ public enum ChatShortcutRegistry {
 
     private static func exportCommentHeader() -> String {
         let commentLines = [
-            String(localized: "RxCode shortcut export file.", bundle: .module),
+            String(localized: "Flowcy shortcut export file.", bundle: .module),
             String(localized: "Usage:", bundle: .module),
             String(localized: "Edit the array below to add, remove, or change shortcuts.", bundle: .module),
             String(localized: "Each shortcut supports these properties:", bundle: .module),

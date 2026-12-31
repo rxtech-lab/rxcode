@@ -211,7 +211,7 @@ struct AgentShareDelivery: ViewModifier {
                 try checkAccess()
                 if state.agentHub.recognizesRepeatedMessages != true {
                     guard share.files.count <= 1 else {
-                        throw MobileAgentRequestError.failed("Update RxCode on the Mac to share several files together.")
+                        throw MobileAgentRequestError.failed("Update Flowcy on the Mac to share several files together.")
                     }
                     let marker = folder.appending(path: "attempted")
                     guard !FileManager.default.fileExists(atPath: marker.path) else {

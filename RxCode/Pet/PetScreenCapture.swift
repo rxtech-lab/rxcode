@@ -76,7 +76,7 @@ final class PetScreenCapture {
     }
 
     var permissionRecoveryMessage: String {
-        "No screenshot was captured. Open System Settings → Privacy & Security → Screen & System Audio Recording and enable this copy of RxCode. If already enabled, fully quit and reopen this same app, then retry. A previously denied request may not show another prompt. Another installed or rebuilt copy can have a different permission identity.\n\n\(applicationIdentity)"
+        "No screenshot was captured. Open System Settings → Privacy & Security → Screen & System Audio Recording and enable this copy of Flowcy. If already enabled, fully quit and reopen this same app, then retry. A previously denied request may not show another prompt. Another installed or rebuilt copy can have a different permission identity.\n\n\(applicationIdentity)"
     }
 
     /// A requested capture always invokes native authorization if preflight is false.

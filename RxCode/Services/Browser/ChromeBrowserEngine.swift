@@ -28,7 +28,7 @@ nonisolated enum BrowserEngineKind: String, Codable, CaseIterable, Identifiable,
         case .webkit:
             String(localized: "Built-in macOS WebKit engine. Fast, native, and requires no extra download.")
         case .chrome:
-            String(localized: "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into RxCode.")
+            String(localized: "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into Flowcy.")
         }
     }
 

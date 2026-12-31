@@ -1,3 +1,4 @@
+import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
@@ -9,38 +10,70 @@ struct ContainerSystemView: View {
         let status = model.status
         let running = status?.running == true
         VStack(spacing: 0) {
-            ContainerHeading(icon: "cpu", title: "Apple container", subtitle: AppleContainerRuntime.executable) {
-                ContainerBadge(text: status?.status.capitalized ?? "Unavailable", color: running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
-                if running {
-                    Button("Restart…", systemImage: "arrow.clockwise") { restart = true }
-                } else if status != nil {
-                    Button("Start", systemImage: "play.fill") {
-                        model.systemAction("Start Runtime") { try await model.system.start(restart: false) }
-                    }.buttonStyle(.borderedProminent)
+            if model.isRemote {
+                ContainerHeading(icon: "server.rack", title: "Docker · \(model.targetName)",
+                                 subtitle: model.target.route ?? "Remote runtime") {
+                    ContainerBadge(text: status?.status.capitalized ?? "Unavailable",
+                                   color: running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                        .disabled(model.loading)
                 }
-            }
-            ClaudeThemeDivider()
-            Form {
-                Section("Runtime") {
-                    LabeledContent("CLI version", value: status?.client?.version ?? "Unavailable")
-                    LabeledContent("Server version", value: status?.server?.version ?? "Offline")
-                    if let error = model.runtimeError { Text(error).foregroundStyle(ClaudeTheme.textSecondary) }
-                    HStack {
-                        if FileManager.default.isExecutableFile(atPath: ContainerSystem.updater) {
-                            Button("Update Runtime…", systemImage: "arrow.down.circle") { model.sheet = .update }
-                                .disabled(model.loading)
+                ClaudeThemeDivider()
+                Form {
+                    Section("Docker Engine") {
+                        LabeledContent("Runtime", value: model.targetName)
+                        LabeledContent("Route", value: model.target.route ?? "Offline")
+                        LabeledContent("CLI version", value: status?.client?.version ?? "Unavailable")
+                        LabeledContent("Server version", value: status?.server?.version ?? "Offline")
+                        if let error = model.runtimeError ?? model.remoteDockerStatus?.error {
+                            Text(error).foregroundStyle(ClaudeTheme.textSecondary)
                         }
-                        Link("Releases and installers", destination: URL(string: "https://github.com/apple/container/releases/latest")!)
+                    }
+                    if let host = status?.host {
+                        Section("Host") {
+                            LabeledContent("Operating system", value: host.operatingSystem)
+                            LabeledContent("Architecture", value: host.architecture)
+                            LabeledContent("CPUs", value: String(host.cpus))
+                            if let memory = model.remoteDockerStatus?.memoryBytes {
+                                LabeledContent("Memory", value: containerBytes(memory))
+                            }
+                        }
+                    }
+                }.formStyle(.grouped)
+            } else {
+                ContainerHeading(icon: "cpu", title: "Apple container", subtitle: AppleContainerRuntime.executable) {
+                    ContainerBadge(text: status?.status.capitalized ?? "Unavailable", color: running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
+                    if running {
+                        Button("Restart…", systemImage: "arrow.clockwise") { restart = true }
+                    } else if status != nil {
+                        Button("Start", systemImage: "play.fill") {
+                            model.systemAction("Start Runtime") { try await model.system.start(restart: false) }
+                        }.buttonStyle(.borderedProminent)
                     }
                 }
-                if let host = status?.host {
-                    Section("Host") {
-                        LabeledContent("macOS", value: host.operatingSystem)
-                        LabeledContent("Architecture", value: host.architecture)
-                        LabeledContent("CPUs", value: String(host.cpus))
+                ClaudeThemeDivider()
+                Form {
+                    Section("Runtime") {
+                        LabeledContent("CLI version", value: status?.client?.version ?? "Unavailable")
+                        LabeledContent("Server version", value: status?.server?.version ?? "Offline")
+                        if let error = model.runtimeError { Text(error).foregroundStyle(ClaudeTheme.textSecondary) }
+                        HStack {
+                            if FileManager.default.isExecutableFile(atPath: ContainerSystem.updater) {
+                                Button("Update Runtime…", systemImage: "arrow.down.circle") { model.sheet = .update }
+                                    .disabled(model.loading)
+                            }
+                            Link("Releases and installers", destination: URL(string: "https://github.com/apple/container/releases/latest")!)
+                        }
                     }
-                }
-            }.formStyle(.grouped)
+                    if let host = status?.host {
+                        Section("Host") {
+                            LabeledContent("macOS", value: host.operatingSystem)
+                            LabeledContent("Architecture", value: host.architecture)
+                            LabeledContent("CPUs", value: String(host.cpus))
+                        }
+                    }
+                }.formStyle(.grouped)
+            }
         }
         .confirmationDialog("Restart Apple container?", isPresented: $restart, titleVisibility: .visible) {
             Button("Restart Runtime", role: .destructive) {
@@ -82,7 +115,7 @@ struct ContainerUpdateSheet: View {
                         Link("Review release notes", destination: URL(string: "https://github.com/apple/container/releases/latest")!)
                     }
                     Section("Downtime") {
-                        Text("Updating stops the runtime and interrupts all containers. RxCode starts the runtime again if it was running. You may need to restart individual containers.")
+                        Text("Updating stops the runtime and interrupts all containers. Flowcy starts the runtime again if it was running. You may need to restart individual containers.")
                     }
                 }.formStyle(.grouped)
             }

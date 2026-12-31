@@ -59,7 +59,7 @@ struct FlowcySandboxTests {
         #expect(page.summary.scaleToZeroEnabled == true)
         #expect(page.pagination.nextCursor == "2026-12-12T00:00:00.000Z")
         #expect(try await api.sandbox(id: "sandbox-1").outputFiles.first?.filename == "report.pdf")
-        let terminated = try await api.terminateSandbox(id: "sandbox-1", reason: "Terminated from RxCode Desktop")
+        let terminated = try await api.terminateSandbox(id: "sandbox-1", reason: "Terminated from Flowcy Desktop")
         #expect(terminated.status == "terminated")
         #expect(!terminated.isActive)
         #expect(try await api.attachmentDownloadURL(id: "file-1").host == "storage.example")
@@ -144,7 +144,7 @@ private final class SandboxFixtureProtocol: URLProtocol, @unchecked Sendable {
                 }
             } ?? Data()
             guard request.value(forHTTPHeaderField: "Content-Type") == "application/json",
-                  (try? JSONDecoder().decode([String: String].self, from: body)) == ["reason": "Terminated from RxCode Desktop"]
+                  (try? JSONDecoder().decode([String: String].self, from: body)) == ["reason": "Terminated from Flowcy Desktop"]
             else { respond(status: 400, body: #"{"error":"Unexpected termination body"}"#); return }
             let updated = Self.session.replacingOccurrences(of: "\"running\"", with: "\"terminated\"")
             respond(body: """

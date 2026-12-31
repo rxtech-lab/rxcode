@@ -39,7 +39,7 @@ struct ContainerRegistriesView: View {
         } message: { _ in
             Text("This removes the saved login from Apple container for all apps on this Mac using your account.")
         }
-        .confirmationDialog("Remove \(removing?.host ?? "") from RxCode?", isPresented: Binding(
+        .confirmationDialog("Remove \(removing?.host ?? "") from Flowcy?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible, presenting: removing) { endpoint in
             Button("Remove Registry", role: .destructive) { model.forget(endpoint) }

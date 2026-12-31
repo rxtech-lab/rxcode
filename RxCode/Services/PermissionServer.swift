@@ -639,7 +639,7 @@ actor PermissionServer {
                 let hookRequest = try JSONDecoder().decode(HookRequestBody.self, from: bodyData)
 
                 if IDEToolRegistry.skipsApproval(forQualifiedName: hookRequest.toolName) {
-                    try await sendHookResponse(connection, decision: "allow", reason: "RxCode IDE tool does not require approval")
+                    try await sendHookResponse(connection, decision: "allow", reason: "Flowcy IDE tool does not require approval")
                     return
                 }
 

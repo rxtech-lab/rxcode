@@ -27,8 +27,8 @@ extension PetController {
 
     /// Opening lines of the pet's prompt, naming who the pet is.
     static func personaInstructions(_ agent: AgentProfile?, role: String) -> String {
-        guard let agent else { return "You are RxBuddy, RxCode's \(role)." }
-        var lines = ["You are \(agent.displayName), the user's personal RxCode agent, acting as RxCode's \(role).",
+        guard let agent else { return "You are RxBuddy, Flowcy's \(role)." }
+        var lines = ["You are \(agent.displayName), the user's personal Flowcy agent, acting as Flowcy's \(role).",
                      "Tone: \(agent.tone.promptDescription)"]
         let personality = agent.personality.trimmingCharacters(in: .whitespacesAndNewlines)
         if !personality.isEmpty { lines.append("Personality:\n\(personality)") }

@@ -39,9 +39,9 @@ nonisolated enum ComputerControl {
         var errorDescription: String? {
             switch self {
             case .screenRecordingDenied:
-                String(localized: "RxCode needs Screen Recording permission. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording.")
+                String(localized: "Flowcy needs Screen Recording permission. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording.")
             case .accessibilityDenied:
-                String(localized: "RxCode needs Accessibility permission to control the mouse and keyboard. Allow it in System Settings → Privacy & Security → Accessibility.")
+                String(localized: "Flowcy needs Accessibility permission to control the mouse and keyboard. Allow it in System Settings → Privacy & Security → Accessibility.")
             case .displayUnavailable: String(localized: "That display is not connected.")
             case .encodingFailed: String(localized: "The screenshot could not be encoded.")
             case .eventCreationFailed: String(localized: "macOS refused to create the input event.")

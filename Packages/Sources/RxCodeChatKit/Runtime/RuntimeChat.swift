@@ -36,6 +36,7 @@ struct RuntimeChat: View {
     private var actingAgent: RuntimeAgent? {
         agent ?? availableAgents.first { $0.id == selectedAgent }
     }
+    @State private var receivedFiles = [UUID: URL]()
     @State private var timeline: [RuntimeRun] = []
     // While reconnecting, the transcript can render without giving the
     // composer, voice call or approval controls a session to act on.
@@ -555,7 +556,7 @@ struct RuntimeChat: View {
                     draftConversationID: history.last?.conversationID ?? history.first?.id,
                     draftReady: initialized || loadedPersonalCache || startingNewConversation,
                     messages: RuntimeRun.agentTranscript(history,
-                                                         pending: submitting, sendingAt: sendingAt),
+                                                         pending: submitting, sendingAt: sendingAt, files: receivedFiles),
                     isStreaming: activeTurn != nil, canSend: canSubmit, needsFreshChat: needsFreshChat,
                     pendingSubmission: submitting, cardSubmissionID: cardSubmissionID,
                     approval: pendingApproval?.prompt,
@@ -568,6 +569,24 @@ struct RuntimeChat: View {
                     agentStatus(agent)
                 }
                 .id(personalChatID)
+                #if os(iOS)
+                .environment(\.runtimeAgentFiles, Set(receivedFiles.values.map(\.path)))
+                #endif
+                .task(id: RuntimeChatFiles.fetchKey(history, online: initialized && !offline)) {
+                    guard initialized, !offline, status?.allows(.agentTools) == true else { return }
+                    for run in history {
+                        for file in run.events.flatMap({ $0.delivery?.files ?? [] }) where receivedFiles[file.id] == nil {
+                            do {
+                                let url = try await RuntimeChatFiles.download(file, run: run.id, machine: machine.id, request: chatRequest)
+                                try Task.checkCancellation()
+                                receivedFiles[file.id] = url
+                            } catch {
+                                if Task.isCancelled { return }
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                    }
+                }
                 // Stays in place under a page, so its draft and scroll position survive.
                 .opacity(covered ? 0 : 1)
                 .disabled(covered)
@@ -720,13 +739,16 @@ struct RuntimeChat: View {
         let previousID = current?.id
         let parent = needsFreshChat ? nil : current
         let choice = nextModel
-        let message = submitting ?? RuntimeSubmission(
+        var message = submitting ?? RuntimeSubmission(
             id: id, workspace: workspace?.id, agent: actingAgent?.id, parent: parent?.id,
             provider: choice.client, model: choice.model, prompt: text,
             taskID: task?.id ?? parent?.submission.taskID, delegatedBy: parent?.submission.delegatedBy,
             conversationID: status?.allows(.conversationHistory) == true ? parent?.conversationID : nil,
             permissionMode: status?.allows(.permissionModes) == true
                 ? current?.submission.permissionMode ?? task?.agent.permissionMode?.runtimeOverride : nil)
+        if submitting == nil, personalAgent != nil, status?.allows(.agentTools) == true {
+            message.agentTools = true
+        }
         submitting = message
         sendingAt = .now
         busy = true

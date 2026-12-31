@@ -223,7 +223,7 @@ struct ProjectPullRequestSheet: View {
                 Section {
                     PullRequestDraftModelPicker()
                 } footer: {
-                    Text("RxCode will push the branch, draft the title and description, and open the pull request.")
+                    Text("Flowcy will push the branch, draft the title and description, and open the pull request.")
                 }
             }
             .formStyle(.grouped)

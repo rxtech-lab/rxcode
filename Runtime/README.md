@@ -158,6 +158,14 @@ With the `agents` permission, open **Skills** or **MCP Servers** for the Linux m
 - Update Linux runtimes that lack the `marketplaceResources` capability to install MCP servers from the marketplace. Stdio commands must be executable on the server by absolute path or through the service's `PATH`. HTTP and SSE require HTTPS URLs. Codex supports HTTP and stdio. Registry ACP clients must advertise support for HTTP or SSE.
 - The remote marketplace accepts servers that need no authentication, custom headers, environment variables or working directory. Configuration is stored in plaintext. Keep secrets out of profiles, skills, URLs and command arguments.
 
+### Project delegation and Agent messages
+
+With an updated client and a host advertising `agentTools`, written personal chat uses the built-in `rxcode-ide` MCP server. Keep this name available for the built-in server. The coding client must support stdio MCP. Older clients and hosts continue to use public text events.
+
+- Give the paired device **Projects**, **Execute** and **Manage agents, skills and MCP** to enable delegation. Ask the agent to work in a linked project or name an existing project thread. The agent can use `ide__get_projects`, `ide__get_threads`, `ide__agent_spawn_subagent` and `ide__agent_jobs` on this runtime. A new worker uses the agent's model without a second profile. An existing thread keeps its provider and working directory. A busy thread queues the request.
+- Workers receive `ide__assignment_report` and `ide__assignment_check_later`. Progress and final reports return to the original personal conversation. The agent can continue or cancel a job by ID. Removing delegation access cancels outstanding jobs for that device. The **Subagents** page also supports the separate manual workflow with another profile.
+- The host records successful `ide__agent_send_text`, `ide__agent_tapback`, `ide__agent_send_image` and `ide__agent_send_attachment` deliveries. Plain model text stays out of the personal transcript. A personal agent can send files under its own directory or use `job:<job_id>/<relative path>` for its linked project. The host snapshots each file (up to 25 MiB) under `sent-files` outside the workspace. Paired clients download from the online host over the encrypted relay, verify the digest and cache the file. There is no cloud upload or delegated account token.
+
 ### Personal agents on Linux
 
 In **Agents**, choose **New Agent** and select the host in the **Runtime** picker. Profiles on paired servers appear alongside other agents with a **Remote** badge and the host name. On iPhone or iPad you can create and chat with these agents without pairing a Mac. Install and sign in to Codex, Claude Code, Antigravity CLI (`agy acp`), OpenCode or another supported ACP client first. The runtime uses the client's account and model. No local model weights are required.

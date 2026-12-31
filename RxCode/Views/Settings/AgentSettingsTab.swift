@@ -197,7 +197,7 @@ struct AgentSettingsTab: View {
                     Button("Remove…", role: .destructive) {
                         pendingRemoval = AgentSettingsRemoval(
                             kind: .client(clientID), name: runtime.displayName,
-                            message: String(localized: "RxCode’s managed copy will be removed. Separately installed copies are managed outside RxCode.")
+                            message: String(localized: "Flowcy’s managed copy will be removed. Separately installed copies are managed outside Flowcy.")
                         )
                     }
                 }
@@ -318,7 +318,7 @@ struct AgentSettingsTab: View {
                 Button("Remove…", role: .destructive) {
                     pendingRemoval = AgentSettingsRemoval(
                         kind: .client(clientID), name: item.name,
-                        message: String(localized: "“\(item.name)” will be removed from RxCode.")
+                        message: String(localized: "“\(item.name)” will be removed from Flowcy.")
                     )
                 }
             }

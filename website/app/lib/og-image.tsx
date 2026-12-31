@@ -2,17 +2,17 @@ import { ImageResponse } from "next/og";
 import { BRAND_ICON_DATA_URL } from "./brand-icon";
 
 export const OG_SIZE = { width: 1200, height: 630 };
-const DEFAULT_TITLE = "Plan the big idea. Let your agents ship it.";
+const DEFAULT_TITLE = "Your native coding agent workspace.";
 
 export function renderOgImage(
   title = DEFAULT_TITLE,
-  description = "Mac, server & mobile · Claude Code, Codex & ACP"
+  description = "Mac, Remote Linux Runtime & Mobile · Claude Code, Codex & ACP"
 ): ImageResponse {
   return new ImageResponse(
     (
       <div
         style={{
-          background: "#041438",
+          background: "#ffffff",
           width: "100%",
           height: "100%",
           display: "flex",
@@ -20,70 +20,60 @@ export function renderOgImage(
           alignItems: "center",
           justifyContent: "center",
           fontFamily: "system-ui, sans-serif",
-          padding: "80px",
+          padding: "72px",
           position: "relative",
         }}
       >
-        {/* Subtle grid overlay */}
         <div
           style={{
             position: "absolute",
-            inset: 0,
-            backgroundImage:
-              "linear-gradient(rgba(0,207,187,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(0,207,187,0.06) 1px, transparent 1px)",
-            backgroundSize: "40px 40px",
+            inset: "28px",
+            borderRadius: "44px",
+            border: "3px solid #151c27",
+            background: "#f4f8f3",
             display: "flex",
           }}
         />
 
-        {/* Glow */}
         <div
           style={{
-            position: "absolute",
-            top: "50%",
-            left: "50%",
-            transform: "translate(-50%, -60%)",
-            width: "600px",
-            height: "400px",
-            background:
-              "radial-gradient(ellipse, rgba(0,207,187,0.18) 0%, transparent 70%)",
-            display: "flex",
-          }}
-        />
-
-        {/* Logo + Name */}
-        <div
-          style={{
+            position: "relative",
             display: "flex",
             alignItems: "center",
-            gap: "20px",
-            marginBottom: "40px",
+            gap: "18px",
+            marginBottom: "36px",
           }}
         >
-          {/* Embedded artwork also used by the website and browser icons. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={BRAND_ICON_DATA_URL} width={96} height={96} alt="" style={{ borderRadius: "22px" }} />
+          <img
+            src={BRAND_ICON_DATA_URL}
+            width={88}
+            height={88}
+            alt=""
+            style={{ borderRadius: "20px" }}
+          />
           <span
             style={{
-              color: "#e8f4ff",
-              fontSize: "60px",
+              color: "#151c27",
+              fontSize: "56px",
               fontWeight: 700,
-              letterSpacing: "-1px",
+              letterSpacing: "-2.5px",
             }}
           >
-            RxCode
+            Flowcy Desktop
           </span>
         </div>
 
-        {/* Headline */}
         <div
           style={{
-            color: "#e8f4ff",
-            fontSize: "52px",
-            fontWeight: 600,
+            position: "relative",
+            color: "#151c27",
+            fontSize: "58px",
+            fontWeight: 700,
             textAlign: "center",
-            lineHeight: 1.25,
-            maxWidth: "940px",
+            lineHeight: 1.12,
+            letterSpacing: "-2px",
+            maxWidth: "960px",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -91,22 +81,32 @@ export function renderOgImage(
         >
           {title === DEFAULT_TITLE ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-              <div style={{ display: "flex", color: "#4df5c7" }}>Plan the big idea.</div>
-              <div style={{ display: "flex" }}>Let your agents ship it.</div>
+              <div style={{ display: "flex" }}>Your native coding</div>
+              <div
+                style={{
+                  display: "flex",
+                  background: "#b4f36b",
+                  padding: "4px 20px",
+                  borderRadius: "18px",
+                  marginTop: "8px",
+                }}
+              >
+                agent workspace.
+              </div>
             </div>
-          ) : title}
+          ) : (
+            title
+          )}
         </div>
 
-        {/* Sub-label */}
         <div
           style={{
-            color: "#aec8de",
-            fontSize: "22px",
-            marginTop: "28px",
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
+            position: "relative",
+            color: "#434d5e",
+            fontSize: "24px",
+            marginTop: "32px",
+            fontWeight: 500,
             display: "flex",
-            gap: "16px",
             alignItems: "center",
           }}
         >

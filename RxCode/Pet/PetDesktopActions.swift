@@ -118,7 +118,7 @@ final class PetDesktopActions {
         authorizationGranted = await driver.authorized(prompt: false)
         guard authorizationGranted else {
             permissionIssue = true
-            throw IDEToolError.handlerFailed("No desktop action was performed. Allow this copy of RxCode in System Settings → Privacy & Security → Accessibility, then retry.")
+            throw IDEToolError.handlerFailed("No desktop action was performed. Allow this copy of Flowcy in System Settings → Privacy & Security → Accessibility, then retry.")
         }
         controller.panelController.show()
         controller.presentation.inputInProgress = true

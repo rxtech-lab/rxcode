@@ -44,7 +44,7 @@ extension AppState {
     func changeProjectFolder(_ project: Project, to url: URL, in window: WindowState) async throws {
         let path = url.standardizedFileURL.path
         guard url.isFileURL, await Self.folderAvailable(path) else {
-            throw FolderError("Choose an existing folder that RxCode can read.")
+            throw FolderError("Choose an existing folder that Flowcy can read.")
         }
         let others = projects.filter { $0.id != project.id }
         let repo = try await Task.detached(priority: .userInitiated) {

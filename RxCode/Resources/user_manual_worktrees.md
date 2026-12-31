@@ -1,6 +1,6 @@
 # Git Worktrees
 
-RxCode runs every thread inside a working directory. Git worktrees let one repository host several working directories at the same time, each on its own branch, so multiple agents can edit the same project without stepping on each other.
+Flowcy runs every thread inside a working directory. Git worktrees let one repository host several working directories at the same time, each on its own branch, so multiple agents can edit the same project without stepping on each other.
 
 ## Why Use a Worktree
 
@@ -16,9 +16,9 @@ Open a project, then use **Project Menu -> Add Worktree** in the sidebar. Provid
 
 - **Branch** — pick an existing branch or create a new one.
 - **Base** — when creating a new branch, the ref to branch off (defaults to the current HEAD).
-- **Path** — RxCode suggests a sibling directory next to the repository. Accept it or pick another empty location.
+- **Path** — Flowcy suggests a sibling directory next to the repository. Accept it or pick another empty location.
 
-Behind the scenes, RxCode invokes:
+Behind the scenes, Flowcy invokes:
 
 ```sh
 git worktree add <path> <branch>
@@ -38,13 +38,13 @@ A thread running in a worktree behaves like any other project:
 
 ## Removing a Worktree
 
-Right-click the worktree in the sidebar and choose **Remove**. RxCode runs:
+Right-click the worktree in the sidebar and choose **Remove**. Flowcy runs:
 
 ```sh
 git worktree remove <path>
 ```
 
-If the working tree has uncommitted changes, RxCode warns first. Use **Force Remove** only when you intentionally want to discard the worktree's local changes — the operation cannot be undone.
+If the working tree has uncommitted changes, Flowcy warns first. Use **Force Remove** only when you intentionally want to discard the worktree's local changes — the operation cannot be undone.
 
 After removal, the underlying branch still exists. Delete the branch separately if it is no longer needed.
 
@@ -52,7 +52,7 @@ After removal, the underlying branch still exists. Delete the branch separately 
 
 - Keep worktrees in a sibling directory tree (for example `~/code/<repo>/<branch>`) so VS Code, Xcode, and other tools open the right files.
 - Avoid running two agents simultaneously on worktrees that share build artifacts in the same path (for example a shared `node_modules`). Use separate worktrees with their own dependency installs.
-- `git worktree prune` cleans up stale worktree metadata if a directory was deleted outside RxCode. Open Terminal in the repository and run it manually if a worktree disappears from disk but lingers in `git worktree list`.
+- `git worktree prune` cleans up stale worktree metadata if a directory was deleted outside Flowcy. Open Terminal in the repository and run it manually if a worktree disappears from disk but lingers in `git worktree list`.
 
 ## Limitations
 

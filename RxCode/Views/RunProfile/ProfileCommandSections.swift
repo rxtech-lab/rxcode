@@ -116,7 +116,7 @@ struct ProfileCommandSections: View {
                 TextField(
                     "Project / Workspace",
                     text: xcode.container,
-                    prompt: Text("RxCode.xcodeproj")
+                    prompt: Text("Flowcy.xcodeproj")
                 )
                 .font(.system(.body, design: .monospaced))
                 Button("Browse…") {
@@ -129,7 +129,7 @@ struct ProfileCommandSections: View {
                 }
             }
             Toggle("Use Workspace (.xcworkspace)", isOn: xcode.isWorkspace)
-            TextField("Scheme", text: xcode.scheme, prompt: Text("RxCode"))
+            TextField("Scheme", text: xcode.scheme, prompt: Text("Flowcy"))
                 .font(.system(.body, design: .monospaced))
             TextField("Configuration", text: xcode.configuration, prompt: Text("Debug"))
                 .font(.system(.body, design: .monospaced))

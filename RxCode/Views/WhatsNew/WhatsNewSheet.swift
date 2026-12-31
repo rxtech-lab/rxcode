@@ -46,7 +46,7 @@ struct WhatsNewSheet: View {
                 Text("What's New")
                     .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
                     .foregroundStyle(ClaudeTheme.textSecondary)
-                Text("New in RxCode")
+                Text("New in Flowcy")
                     .font(.system(size: ClaudeTheme.size(20), weight: .bold))
                     .foregroundStyle(ClaudeTheme.textPrimary)
             }

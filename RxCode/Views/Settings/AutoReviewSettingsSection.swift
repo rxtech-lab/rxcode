@@ -14,7 +14,7 @@ struct AutoReviewSettingsSection: View {
             Text("Auto Review")
                 .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
 
-            Text("Choose how RxCode reviews ACP actions in Auto mode. Thread Model reviews actions in RxCode. Apple Intelligence and decision models are used when the client has no native Auto mode.")
+            Text("Choose how Flowcy reviews ACP actions in Auto mode. Thread Model reviews actions in Flowcy. Apple Intelligence and decision models are used when the client has no native Auto mode.")
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

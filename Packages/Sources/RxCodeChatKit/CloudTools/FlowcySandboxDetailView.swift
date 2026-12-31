@@ -312,9 +312,9 @@ struct FlowcySandboxDetailView: View {
         defer { action = nil }
         do {
             #if os(macOS)
-            let reason = "Terminated from RxCode Desktop"
+            let reason = "Terminated from Flowcy Desktop"
             #else
-            let reason = "Terminated from RxCode Mobile"
+            let reason = "Terminated from Flowcy"
             #endif
             session = try await api.terminateSandbox(id: id, reason: reason)
             attempt += 1

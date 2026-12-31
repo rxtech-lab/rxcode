@@ -273,9 +273,9 @@ class MobileAppState @Inject constructor(
             }
             client.send(Payload.Unknown("agent_request", body), peer)
             val result = kotlinx.coroutines.withTimeoutOrNull(15000) { response.await() }
-                ?: error("Reconnect or update RxCode on your Mac.")
+                ?: error("Reconnect or update Flowcy on your Mac.")
             check(isActiveDesktop(peer) && result["ok"].toString() == "true") {
-                (result["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Update RxCode on your Mac."
+                (result["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Update Flowcy on your Mac."
             }
             return result
         } finally {

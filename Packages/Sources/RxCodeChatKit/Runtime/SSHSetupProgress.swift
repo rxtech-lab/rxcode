@@ -10,9 +10,9 @@
 
             var title: String {
                 switch self {
-                case .setup: "Setting up RxCode"
+                case .setup: "Setting up Flowcy"
                 case .inspect: "Checking your server"
-                case .update: "Updating RxCode"
+                case .update: "Updating Flowcy"
                 case .deploy: "Deploying local build"
                 case .keepRunning: "Configuring startup"
                 }
@@ -31,7 +31,7 @@
             case unpacking = "Verifying and unpacking files…"
             case installing = "Installing the runtime service…"
             case starting = "Starting the runtime service…"
-            case lingering = "Keeping RxCode running after logout…"
+            case lingering = "Keeping Flowcy running after logout…"
             case pairing = "Pairing this Mac…"
             case testing = "Checking the encrypted connection…"
             case tools = "Checking developer tools…"

@@ -150,7 +150,7 @@ nonisolated struct Kubectl: KubernetesClient {
         environment["PATH"] = path // kubeconfig authentication plugins also use PATH.
         let candidates = path.split(separator: ":").filter { $0.hasPrefix("/") }.map { "\($0)/kubectl" }
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw Failure("Install kubectl and configure a cluster to use Kubernetes in RxCode.")
+            throw Failure("Install kubectl and configure a cluster to use Kubernetes in Flowcy.")
         }
         return (executable, environment)
     }

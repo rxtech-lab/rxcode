@@ -57,7 +57,7 @@ public enum IDEContainerTool: String, CaseIterable, Sendable {
         case .dockerContexts:
             return tool("List Docker CLI context names and current context without endpoint or credential details.")
         case .inventory:
-            return tool("List containers, images, volumes or current container stats. For runtime docker pass a Docker CLI context from ide__docker_contexts. For runtime apple (RxCode’s Containers window), omit context. Pages start at 1.",
+            return tool("List containers, images, volumes or current container stats. For runtime docker pass a Docker CLI context from ide__docker_contexts. For runtime apple (Flowcy’s Containers window), omit context. Pages start at 1.",
                         ["runtime": runtime, "context": text, "resource": ["type": "string", "enum": ["containers", "images", "volumes", "stats"]],
                          "page": page], ["runtime", "resource"])
         case .search:

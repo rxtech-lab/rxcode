@@ -54,7 +54,7 @@ struct PublishLive2DSheet: View {
                     }
                 } else {
                     ContentUnavailableView("Sign In to Flowcy", systemImage: "icloud",
-                                           description: Text("Sign in to your Flowcy account in RxCode to publish this model."))
+                                           description: Text("Sign in to your Flowcy account to publish this model."))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

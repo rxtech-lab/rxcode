@@ -113,7 +113,7 @@ actor DesignTargetService {
         case .macOS:
             let windows = await desktop.windows().filter { $0.onScreen && $0.pid != getpid() && !$0.title.isEmpty }
             if windows.isEmpty && !ComputerUseWindowCapture.hasAccess {
-                throw IDEToolError.handlerFailed("Allow RxCode in System Settings → Privacy & Security → Screen & System Audio Recording to preview Mac windows.")
+                throw IDEToolError.handlerFailed("Allow Flowcy in System Settings → Privacy & Security → Screen & System Audio Recording to preview Mac windows.")
             }
             return windows.map {
                 DesignTarget(platform: platform, identifier: "\($0.pid)/\($0.id)", name: "\($0.app) · \($0.title)")

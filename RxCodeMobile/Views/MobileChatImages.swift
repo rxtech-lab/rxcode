@@ -95,6 +95,7 @@ struct MobileChatImage: View {
     let usesBubbleStyle: Bool
     /// The encrypted copy of a photo the agent sent, readable without the Mac.
     var transfer: AgentFileTransfer? = nil
+    var runtimeFile: URL? = nil
     var remotePhoto: AgentPhotoReference? = nil
     @State private var preview: UIImage?
     @State private var error: String?
@@ -178,6 +179,7 @@ struct MobileChatImage: View {
     }
 
     var file: URL {
+        if let runtimeFile { return runtimeFile }
         if let uploadedURL, FileManager.default.fileExists(atPath: uploadedURL.path) { return uploadedURL }
         return downloadedURL
     }
@@ -341,6 +343,7 @@ struct MobileChatImage: View {
         let needsDownload = !FileManager.default.fileExists(atPath: url.path)
         do {
             if needsDownload {
+                guard runtimeFile == nil else { throw URLError(.fileDoesNotExist) }
                 guard state.pairedDesktopPubkey == peer else { throw URLError(.networkConnectionLost) }
                 let bytes = try await download()
                 guard !Task.isCancelled, state.pairedDesktopPubkey == peer, !expired,

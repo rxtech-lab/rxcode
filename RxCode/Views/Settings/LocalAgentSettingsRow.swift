@@ -16,7 +16,7 @@ struct LocalAgentSettingsRow: View {
             AgentClientIconTile(glyph: .symbol("desktopcomputer", ClaudeTheme.accent))
         } content: {
             HStack(spacing: 6) {
-                Text("RxCode Agent")
+                Text("Flowcy Agent")
                     .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
                 AgentClientTag(text: String(localized: "Local"))
                 LocalServerStatusBadge(status: store.serverStatus)

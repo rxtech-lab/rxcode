@@ -403,7 +403,7 @@
                         } catch {
                             guard attempt < 4 else {
                                 throw RuntimeFailure(
-                                    "Installed \(installed), but RxCode couldn’t confirm the version over the encrypted connection. Check the runtime status before retrying.")
+                                    "Installed \(installed), but Flowcy couldn’t confirm the version over the encrypted connection. Check the runtime status before retrying.")
                             }
                             try await Task.sleep(for: .seconds(2))
                         }

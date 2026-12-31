@@ -44,7 +44,9 @@ struct ContainerCatalogView: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button("Browse Tags", systemImage: "tag") { model.inspect(.tags(repo.reference)) }
-                                Button("Pull…", systemImage: "arrow.down.circle") { model.sheet = .action(.pull(repo.reference)) }
+                                if model.canMutate {
+                                    Button("Pull…", systemImage: "arrow.down.circle") { model.sheet = .action(.pull(repo.reference)) }
+                                }
                                 ContainerCopy(label: "Copy Reference", value: repo.reference.id)
                             }
                         }
@@ -155,10 +157,12 @@ struct ContainerRepositoryView: View {
                     Button("View Local", systemImage: "internaldrive") { model.inspect(.local(image), related: true) }
                         .labelStyle(.iconOnly).help("View Local Image")
                 }
-                Button(changed ? "Update…" : local == nil ? "Pull Image…" : "Pull Again…",
-                       systemImage: "arrow.down.circle") {
-                    model.sheet = .action(.pull(image))
-                }.buttonStyle(.borderedProminent)
+                if model.canMutate {
+                    Button(changed ? "Update…" : local == nil ? "Pull Image…" : "Pull Again…",
+                           systemImage: "arrow.down.circle") {
+                        model.sheet = .action(.pull(image))
+                    }.buttonStyle(.borderedProminent)
+                }
             }
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -261,7 +265,9 @@ struct ContainerRepositoryView: View {
                 }.buttonStyle(.plain)
                 .contextMenu {
                     if let ref = initial.tagged(tag) {
-                        Button("Pull…") { model.sheet = .action(.pull(ref)) }
+                        if model.canMutate {
+                            Button("Pull…") { model.sheet = .action(.pull(ref)) }
+                        }
                         ContainerCopy(label: "Copy Reference", value: ref.id)
                     }
                 }

@@ -4,7 +4,7 @@ Permissions and the inspector help you keep control while agents work.
 
 ## Permission Requests
 
-When an agent wants to edit files or run a command, RxCode can pause and show a permission request. You can allow the single action, allow similar actions for the current session, or deny it.
+When an agent wants to edit files or run a command, Flowcy can pause and show a permission request. You can allow the single action, allow similar actions for the current session, or deny it.
 
 ## Permission Modes
 

@@ -48,7 +48,7 @@ sealed interface MobileMenuDeepLinkTarget {
 private const val SECRETS_SETUP_PROMPT =
     "Set up encrypted secrets for this repository so I can sync environment files securely."
 private const val DOCS_SETUP_PROMPT =
-    "Set up documentation publishing for this repository so its docs are indexed into RxCode docs search."
+    "Set up documentation publishing for this repository so its docs are indexed into Flowcy docs search."
 private const val RELEASE_SETUP_PROMPT =
     "Set up a release workflow for this repository (semantic-release + a GitHub Actions release workflow)."
 private const val CI_SETUP_PROMPT =

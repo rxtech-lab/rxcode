@@ -47,7 +47,7 @@ struct ChromeCookieImportSheet: View {
                         TextField("Sites", text: $sites, prompt: Text("All sites"))
                             .accessibilityIdentifier("chrome-cookie-sites")
                     } footer: {
-                        Text("Separate sites with commas, such as github.com, vercel.com. macOS asks before RxCode can read Chrome Safe Storage. Cookies stay on this Mac.")
+                        Text("Separate sites with commas, such as github.com, vercel.com. macOS asks before Flowcy can read Chrome Safe Storage. Cookies stay on this Mac.")
                             .foregroundStyle(.secondary)
                     }
                 }

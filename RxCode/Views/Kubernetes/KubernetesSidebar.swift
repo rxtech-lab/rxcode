@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -72,10 +73,25 @@ struct KubernetesSidebar: View {
         .navigationTitle("Kubernetes")
         .navigationSplitViewColumnWidth(min: 208, ideal: 248, max: 350)
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                KubernetesContextMenu()
-                Button("Add Cluster…", systemImage: "plus") { model.addingCluster = true }
-                    .buttonStyle(.borderless).labelStyle(.iconOnly).help("Add Cluster…")
+            VStack(alignment: .leading, spacing: 10) {
+                RemoteRuntimeTargetPicker(
+                    selection: model.target,
+                    localSubtitle: "Local",
+                    remoteSubtitle: "Kubernetes",
+                    disabled: model.busy || model.operation != nil
+                ) { next in
+                    model.selectTarget(next)
+                }
+                if !RemoteAgents.machines.isEmpty || model.isRemote {
+                    ClaudeThemeDivider()
+                }
+                HStack {
+                    KubernetesContextMenu()
+                    if !model.isRemote {
+                        Button("Add Cluster…", systemImage: "plus") { model.addingCluster = true }
+                            .buttonStyle(.borderless).labelStyle(.iconOnly).help("Add Cluster…")
+                    }
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(ClaudeTheme.sidebarBackground)

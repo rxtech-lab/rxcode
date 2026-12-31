@@ -193,7 +193,7 @@ actor RunRouteRegistry {
             port = try await startRouter()
         } catch {
             let issue = error is CocoaError || error is DecodingError
-                ? "Couldn’t save local addresses. Check the RxCode data folder."
+                ? "Couldn’t save local addresses. Check the Flowcy data folder."
                 : "Router port \(routerPort) is unavailable. Free the port and retry."
             return services.map { RunEndpoint(id: $0.key, listener: $0.value, url: nil, issue: issue) }
         }
@@ -215,7 +215,7 @@ actor RunRouteRegistry {
                 result.append(RunEndpoint(id: service, listener: listener, url: url, issue: nil))
             } catch {
                 result.append(RunEndpoint(id: service, listener: listener, url: nil,
-                                          issue: "Couldn’t save this address. Check the RxCode data folder."))
+                                          issue: "Couldn’t save this address. Check the Flowcy data folder."))
             }
         }
         return result

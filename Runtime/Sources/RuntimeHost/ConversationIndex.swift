@@ -33,7 +33,7 @@ struct ConversationIndex {
         let since = cursor.flatMap { $0.epoch == epoch && $0.revision <= revision ? $0.revision : nil } ?? 0
         let changes = revisions.filter { id, version in
             guard version > since, let head = turns[id]?.last else { return false }
-            return assignments || runs[head]?.submission.delegatedBy == nil
+            return assignments || runs[head]?.isAssignment != true
         }.sorted { $0.value < $1.value }
         var reply = RuntimeReply()
         let page = changes.prefix(min(limit, 16))

@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import RuntimeProtocol
+import RxCodeChatKit
 
 /// The menu extra shares the context with the window, but only the window loads cluster resources.
 @MainActor @Observable
@@ -42,6 +44,7 @@ final class KubernetesModel {
     }
 
     struct Query: Equatable {
+        let target: RemoteRuntimeTarget
         let context: String?
         let namespace: String?
         let page: Page
@@ -66,8 +69,14 @@ final class KubernetesModel {
         }
     }
 
-    let client: any KubernetesClient
+    private let localClient: any KubernetesClient
+    private let remoteClientFactory: @Sendable (String) -> any KubernetesClient
+    private let remoteHelmFactory: @Sendable (String, @escaping @Sendable () async throws -> String?) -> Helm
+    private let remoteAvailability: @MainActor (RemoteRuntimeTarget) async -> String?
+    private let remoteMutateCheck: @MainActor (String) -> Bool
     let forwards = KubeForwards()
+    private(set) var target: RemoteRuntimeTarget = .local
+    private var selectedRemoteContext: String?
     private(set) var config: KubeConfig?
     private(set) var configError: String?
     private(set) var switchingTo: String?
@@ -75,6 +84,32 @@ final class KubernetesModel {
     private var configRequest = UUID()
     private var listRequest = UUID()
     private var revision = 0
+
+    var client: any KubernetesClient {
+        switch target {
+        case .local: localClient
+        case .remote(let machineID): remoteClientFactory(machineID)
+        }
+    }
+
+    var helm: Helm {
+        switch target {
+        case .local:
+            return Helm()
+        case .remote(let machineID):
+            let activeClient = client
+            return remoteHelmFactory(machineID) { try await activeClient.config().current }
+        }
+    }
+
+    var isRemote: Bool { target.isRemote }
+    var targetName: String { target.displayName }
+
+    /// Remote mutations (scale, restart, delete, server context switch) require `.maintenance`.
+    var canMutate: Bool {
+        guard case .remote(let machineID) = target else { return true }
+        return remoteMutateCheck(machineID)
+    }
 
     var page: Page = .overview {
         didSet { if oldValue != page { resetBrowser() } }
@@ -140,18 +175,19 @@ final class KubernetesModel {
     }
 
     func sample(_ target: Inspection, context: String) async {
+        let activeTarget = self.target
         guard self.context == context, metricTargets.contains(target) else { return }
         let item = target == .cluster ? nil : inspectedResource
         do {
             let value = try await client.metrics(context: context, resource: item)
-            guard !Task.isCancelled, self.context == context, metricTargets.contains(target) else { return }
+            guard !Task.isCancelled, self.target == activeTarget, self.context == context, metricTargets.contains(target) else { return }
             let cutoff = value.time.addingTimeInterval(-3600)
             history = history.filter { ($0.value.last?.time ?? .distantPast) >= cutoff }
             history[target, default: []].removeAll { $0.time < cutoff }
             history[target, default: []].append(value)
             metricFailures[target] = nil
         } catch {
-            guard !Task.isCancelled, self.context == context, metricTargets.contains(target) else { return }
+            guard !Task.isCancelled, self.target == activeTarget, self.context == context, metricTargets.contains(target) else { return }
             metricFailures[target] = "Metrics unavailable. Check access to the Kubernetes Metrics API."
         }
     }
@@ -164,24 +200,77 @@ final class KubernetesModel {
     var notice: String?
     var actionError: String?
 
-    init(client: any KubernetesClient = Kubectl()) {
-        self.client = client
+    init(
+        client: any KubernetesClient = Kubectl(),
+        remoteClientFactory: @escaping @Sendable (String) -> any KubernetesClient = { RemoteKubectl(machineID: $0) },
+        remoteHelmFactory: @escaping @Sendable (String, @escaping @Sendable () async throws -> String?) -> Helm = {
+            RemoteHelm.make(machineID: $0, currentContext: $1)
+        },
+        remoteAvailability: @escaping @MainActor (RemoteRuntimeTarget) async -> String? = { target in
+            if case .remote(let machineID) = target, RemoteAgents.status(for: machineID) == nil {
+                try? await RemoteAgents.refreshMachine(machineID)
+            }
+            return target.availabilityError(for: .kubernetes, featureName: "Kubernetes clusters")
+        },
+        remoteMutateCheck: @escaping @MainActor (String) -> Bool = {
+            RemoteAgents.status(for: $0)?.permissions.contains(.maintenance) == true
+        }
+    ) {
+        self.localClient = client
+        self.remoteClientFactory = remoteClientFactory
+        self.remoteHelmFactory = remoteHelmFactory
+        self.remoteAvailability = remoteAvailability
+        self.remoteMutateCheck = remoteMutateCheck
     }
 
-    var context: String? { config?.current }
-    var query: Query { Query(context: context, namespace: namespace, page: page, revision: revision) }
+    var context: String? {
+        if isRemote, let selectedRemoteContext, config?.contexts.contains(selectedRemoteContext) == true {
+            return selectedRemoteContext
+        }
+        return config?.current ?? (isRemote ? config?.contexts.first : nil)
+    }
+    var query: Query { Query(target: target, context: context, namespace: namespace, page: page, revision: revision) }
     var busy: Bool { switchingTo != nil || working != nil }
+
+    func selectTarget(_ next: RemoteRuntimeTarget) {
+        guard next != target else { return }
+        configRequest = UUID()
+        listRequest = UUID()
+        target = next
+        selectedRemoteContext = nil
+        switchingTo = nil
+        switchError = nil
+        config = nil
+        configError = nil
+        forwards.stopAll()
+        history = [:]
+        metricFailures = [:]
+        namespace = nil
+        resetBrowser()
+        resources = [:]
+        failures = [:]
+        notice = nil
+        actionError = nil
+        Task { await refreshContexts() }
+    }
 
     func refreshContexts() async {
         guard !busy else { return }
         let request = UUID()
+        let activeTarget = target
         configRequest = request
         do {
+            if activeTarget.isRemote, let issue = await remoteAvailability(activeTarget) {
+                guard request == configRequest, target == activeTarget, !Task.isCancelled else { return }
+                updateConfig(nil)
+                configError = issue
+                return
+            }
             let value = try await client.config()
-            guard request == configRequest, !Task.isCancelled else { return }
+            guard request == configRequest, target == activeTarget, !Task.isCancelled else { return }
             updateConfig(value)
         } catch {
-            guard request == configRequest, !Task.isCancelled else { return }
+            guard request == configRequest, target == activeTarget, !Task.isCancelled else { return }
             updateConfig(nil)
             configError = error.localizedDescription
         }
@@ -189,7 +278,24 @@ final class KubernetesModel {
 
     func switchContext(to name: String) async {
         guard !busy, operation == nil, name != context, config?.contexts.contains(name) == true else { return }
+        if isRemote && !canMutate {
+            // Read-only remote access lets users browse any configured context without writing remote kubeconfig.
+            let previous = context
+            selectedRemoteContext = name
+            if previous != name {
+                history = [:]
+                metricFailures = [:]
+                namespace = nil
+                resetBrowser()
+                resources = [:]
+                failures = [:]
+                notice = nil
+                actionError = nil
+            }
+            return
+        }
         configRequest = UUID()
+        let activeTarget = target
         switchingTo = name
         switchError = nil
         notice = nil
@@ -203,18 +309,26 @@ final class KubernetesModel {
         // Read back kubectl's selection even on failure (e.g. a timeout after writing).
         do {
             let value = try await client.config()
+            guard target == activeTarget else { return }
+            if isRemote { selectedRemoteContext = value.current == name ? name : selectedRemoteContext }
             updateConfig(value)
             if value.current != name {
                 switchError = failure ?? "kubectl did not select \(name). Check your kubeconfig and try again."
             }
         } catch {
+            guard target == activeTarget else { return }
             updateConfig(nil)
             configError = error.localizedDescription
         }
     }
 
     private func updateConfig(_ value: KubeConfig?) {
-        if value?.current != context {
+        let previous = context
+        config = value
+        if let selectedRemoteContext, value?.contexts.contains(selectedRemoteContext) != true {
+            self.selectedRemoteContext = nil
+        }
+        if context != previous {
             forwards.stopAll()
             history = [:]
             metricFailures = [:]
@@ -225,7 +339,6 @@ final class KubernetesModel {
             notice = nil
             actionError = nil
         }
-        config = value
         configError = nil
         switchError = nil
     }
@@ -290,7 +403,7 @@ final class KubernetesModel {
     }
 
     func prepare(_ action: KubeAction, for resource: KubeResource) {
-        guard let context, !busy, operation == nil, resource.status != "Terminating",
+        guard canMutate, let context, !busy, operation == nil, resource.status != "Terminating",
               resources[resource.kind]?.contains(resource) == true else { return }
         switch (action, resource.kind) {
         case (.scale(let current), .deployments), (.scale(let current), .statefulsets):

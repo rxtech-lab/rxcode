@@ -17,6 +17,8 @@ struct MachineOverview: View {
     var send: () -> Void = {}
     var test: () -> Void = {}
     var openTerminal: (() -> Void)?
+    var openDocker: (() -> Void)?
+    var openKubernetes: (() -> Void)?
     var canUseTouchID = false
     var forgetSavedPassword: (() -> Void)?
     var repair: (() -> Void)?
@@ -40,7 +42,8 @@ struct MachineOverview: View {
             if status?.lingers == false { Section { lingerWarning } }
             if allows(.isolation), let isolation = status?.isolation, isolation.blocksJobs { Section { dockerWarning(isolation) } }
             if let sending, allows(.agents), allows(.manageAgents) { Section { sendRow(sending) } }
-            if allows(.agents) || allows(.projects) || allows(.conversations) || (allows(.previews) && previews > 0) {
+            if allows(.agents) || allows(.projects) || allows(.conversations) || (allows(.previews) && previews > 0)
+                || (openDocker != nil && allows(.docker)) || (openKubernetes != nil && allows(.kubernetes)) {
                 Section("Workspace") {
                     if allows(.agents) {
                         pageRow("Agents", "person.crop.circle", .agents, count: agents)
@@ -54,6 +57,16 @@ struct MachineOverview: View {
                     }
                     if allows(.previews) && previews > 0 {
                         pageRow("Private Previews", "globe", .previews, count: previews)
+                    }
+                    if let openDocker, allows(.docker) {
+                        RuntimeRow(symbol: "shippingbox", title: "Docker Containers") {
+                            glassButton("Open", action: openDocker).disabled(!online)
+                        }
+                    }
+                    if let openKubernetes, allows(.kubernetes) {
+                        RuntimeRow(symbol: "helm", title: "Kubernetes") {
+                            glassButton("Open", action: openKubernetes).disabled(!online)
+                        }
                     }
                 }
             }
@@ -229,7 +242,7 @@ struct MachineOverview: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: Self.lingerCommand).font(.callout.monospaced()).textSelection(.enabled)
                 } else {
-                    Text("Linux stops this runtime when you sign out of the server. RxCode can keep it running.")
+                    Text("Linux stops this runtime when you sign out of the server. Flowcy can keep it running.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

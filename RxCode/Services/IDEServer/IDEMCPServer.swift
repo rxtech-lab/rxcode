@@ -692,7 +692,7 @@ private enum MemoryAPIError: LocalizedError {
         case .invalidPort(let port):
             return "Port \(port) is invalid. Use 1024–65535, excluding 19847–19946."
         case .portUnavailable(let port):
-            return "Port \(port) is already in use by RxCode."
+            return "Port \(port) is already in use by Flowcy."
         case .listenerFailed(let port, let message):
             return "Could not start the memory MCP server on port \(port): \(message)"
         }

@@ -148,7 +148,7 @@ struct LocalStudioSettingsSheet: View {
         } header: {
             Text(String(localized: "Setup Agent"))
         } footer: {
-            Text(String(localized: "The first time a model runs, this agent reads its Hugging Face card and files to find the companion files it needs. RxCode only downloads files it has seen listed in the repository. The choice applies to this studio's future setups."))
+            Text(String(localized: "The first time a model runs, this agent reads its Hugging Face card and files to find the companion files it needs. Flowcy only downloads files it has seen listed in the repository. The choice applies to this studio's future setups."))
         }
     }
 

@@ -13,20 +13,26 @@ struct LocalImageDetail: View {
             if let image = model.inventory.image(for: reference) {
                 VStack(spacing: 0) {
                     ContainerHeading(icon: "shippingbox", title: reference.title, subtitle: reference.version) {
-                        Button("Run…", systemImage: "play.fill") { model.sheet = .action(.run(image, name: "")) }
-                            .buttonStyle(.borderedProminent)
+                        if !model.isRemote {
+                            Button("Run…", systemImage: "play.fill") { model.sheet = .action(.run(image, name: "")) }
+                                .buttonStyle(.borderedProminent)
+                        }
                         Menu("Actions", systemImage: "ellipsis") { ContainerImageCommands(image: image) }
                             .labelStyle(.iconOnly).fixedSize()
                     }
                     ClaudeThemeDivider()
                     Form {
-                        Section("Local image") {
+                        Section(model.isRemote ? "Image on \(model.targetName)" : "Local image") {
                             LabeledContent("Reference", value: image.id)
                             LabeledContent("Digest", value: image.digest).font(.callout.monospaced())
-                            LabeledContent("Platforms", value: image.platforms.joined(separator: ", "))
-                            LabeledContent("Exposed ports", value: image.exposedPorts.isEmpty ? "None declared" : image.exposedPorts.joined(separator: ", "))
+                            if !image.platforms.isEmpty {
+                                LabeledContent(model.isRemote ? "Size" : "Platforms", value: image.platforms.joined(separator: ", "))
+                            }
+                            if !model.isRemote {
+                                LabeledContent("Exposed ports", value: image.exposedPorts.isEmpty ? "None declared" : image.exposedPorts.joined(separator: ", "))
+                            }
                         }.textSelection(.enabled)
-                        Section("Local tags for this digest") {
+                        Section(model.isRemote ? "Tags for this digest" : "Local tags for this digest") {
                             ForEach(model.inventory.tags(for: image)) { tag in
                                 if tag.id == image.id {
                                     Label(tag.id, systemImage: "tag.fill").textSelection(.enabled)
@@ -34,7 +40,9 @@ struct LocalImageDetail: View {
                                     Button(tag.id) { model.inspect(.local(tag.reference), related: true) }
                                 }
                             }
-                            Button("Add Local Tag…") { model.sheet = .action(.tag(image, as: reference)) }
+                            if !model.isRemote {
+                                Button("Add Local Tag…") { model.sheet = .action(.tag(image, as: reference)) }
+                            }
                             Button("Browse Registry Tags") { model.inspect(.tags(reference), related: true) }
                         }
                         Section("Registry") {
@@ -44,28 +52,36 @@ struct LocalImageDetail: View {
                                 else if let manifest, let digest = manifest.digest {
                                     LabeledContent("Registry digest", value: digest).font(.callout.monospaced()).textSelection(.enabled)
                                     if image.hasUpdate(manifest) {
-                                        Button("Update Image…") { model.sheet = .action(.pull(reference)) }
+                                        if model.canMutate {
+                                            Button("Update Image…") { model.sheet = .action(.pull(reference)) }
+                                        }
                                     } else {
                                         Label("Up to date", systemImage: "checkmark.circle").foregroundStyle(ClaudeTheme.statusSuccess)
                                     }
                                 } else {
                                     if let issue { Text(issue).foregroundStyle(ClaudeTheme.textSecondary) }
-                                    Button("Pull Again…") { model.sheet = .action(.pull(reference)) }
+                                    if model.canMutate {
+                                        Button("Pull Again…") { model.sheet = .action(.pull(reference)) }
+                                    }
                                 }
                             }
-                            Button("Publish Image…") { model.sheet = .action(.publish(image, to: reference)) }
+                            if !model.isRemote {
+                                Button("Publish Image…") { model.sheet = .action(.publish(image, to: reference)) }
+                            }
                         }
                         Section("Containers") {
                             ForEach(model.inventory.containers.filter { $0.reference == reference }) { item in
                                 Button { model.inspect(.container(item.id), related: true) } label: {
-                                    LabeledContent(item.id, value: item.needsRecreation(with: image) ? "Recreate to update" : item.state.capitalized)
+                                    LabeledContent(item.id, value: !model.isRemote && item.needsRecreation(with: image) ? "Recreate to update" : item.state.capitalized)
                                 }
                             }
                             if !model.inventory.containers.contains(where: { $0.reference == reference }) {
                                 Text("No containers use this reference.").foregroundStyle(ClaudeTheme.textSecondary)
                             }
                         }
-                        Button("Remove Local Image…", role: .destructive) { model.sheet = .action(.removeImage(image)) }
+                        if model.canMutate {
+                            Button(model.isRemote ? "Remove Image…" : "Remove Local Image…", role: .destructive) { model.sheet = .action(.removeImage(image)) }
+                        }
                     }.formStyle(.grouped)
                 }
             } else {

@@ -20,7 +20,7 @@ struct MCPServerSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("MCP Server")
                         .font(.system(size: ClaudeTheme.size(16), weight: .semibold))
-                    Text("Expose selected RxCode tools to other local MCP clients.")
+                    Text("Expose selected Flowcy tools to other local MCP clients.")
                         .font(.system(size: ClaudeTheme.size(11)))
                         .foregroundStyle(.secondary)
                 }
@@ -112,7 +112,7 @@ struct MCPServerSettingsSheet: View {
 
                 serverStatus
 
-                Text("Keep RxCode running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions.")
+                Text("Keep Flowcy running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

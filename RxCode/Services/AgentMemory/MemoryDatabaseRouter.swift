@@ -216,7 +216,7 @@ actor MemoryDatabaseRouter: AgentMemoryDocuments {
         if job?.phase == .migrated, try route(for: scope).active != requested(scope) { return nil }
         if job?.phase == .copying, !running.contains(scope) {
             job?.phase = .interrupted
-            job?.detail = "RxCode closed before migration completed."
+            job?.detail = "Flowcy closed before migration completed."
         }
         return job
     }

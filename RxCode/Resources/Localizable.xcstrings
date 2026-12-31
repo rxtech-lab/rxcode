@@ -221,7 +221,7 @@
         }
       }
     },
-    "“%@” will be removed from RxCode." : {
+    "“%@” will be removed from Flowcy." : {
 
     },
     "\"%@\" will stop running. This can't be undone." : {
@@ -482,6 +482,9 @@
       }
     },
     "%@ · Closed" : {
+
+    },
+    "%@ · Docker" : {
 
     },
     "%@ · iOS %@" : {
@@ -935,6 +938,9 @@
           }
         }
       }
+    },
+    "%@ unavailable" : {
+
     },
     "%@ Until then, Auto mode asks you about every action." : {
       "localizations" : {
@@ -2654,7 +2660,7 @@
     "A tool call is waiting for your approval." : {
 
     },
-    "A turn finishes with an unread reply. Desktop banners only appear while RxCode is in the background." : {
+    "A turn finishes with an unread reply. Desktop banners only appear while Flowcy is in the background." : {
 
     },
     "A workflow failed" : {
@@ -4407,7 +4413,7 @@
     "All Namespaces" : {
 
     },
-    "All nodes · Samples collected by RxCode" : {
+    "All nodes · Samples collected by Flowcy" : {
 
     },
     "All Processes" : {
@@ -4612,7 +4618,7 @@
     "Allow this conversation to call the selected phones." : {
 
     },
-    "Allow this copy of RxCode in Privacy & Security → Accessibility to focus windows and perform requested clicks or scrolling. Then retry the action." : {
+    "Allow this copy of Flowcy in Privacy & Security → Accessibility to focus windows and perform requested clicks or scrolling. Then retry the action." : {
 
     },
     "Allow this tool for the session" : {
@@ -4807,7 +4813,7 @@
         }
       }
     },
-    "An unread reply bubble in an agent’s conversation finishes. Desktop banners only appear while RxCode is in the background." : {
+    "An unread reply bubble in an agent’s conversation finishes. Desktop banners only appear while Flowcy is in the background." : {
 
     },
     "Analyze README" : {
@@ -4831,7 +4837,7 @@
     "Annotation (optional)" : {
 
     },
-    "Another copy of RxCode is using this folder. Quit that copy before opening this one." : {
+    "Another copy of Flowcy is using this folder. Quit that copy before opening this one." : {
 
     },
     "another device" : {
@@ -6271,7 +6277,7 @@
     "Billing API token saved" : {
 
     },
-    "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team, and the RxCode Vercel app must be granted the Team and Billing read permissions. Vercel returns HTTP 403 when either is missing." : {
+    "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team, and the Flowcy Vercel app must be granted the Team and Billing read permissions. Vercel returns HTTP 403 when either is missing." : {
 
     },
     "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team. Vercel returns HTTP 403 when the token's scope or role doesn't allow it." : {
@@ -7206,10 +7212,10 @@
     "Check for Chrome runtime updates" : {
 
     },
-    "Check for runtime updates" : {
+    "Check for Flowcy Updates" : {
 
     },
-    "Check for RxCode Updates" : {
+    "Check for runtime updates" : {
 
     },
     "Check for Updates" : {
@@ -7460,15 +7466,15 @@
     "Choose a project" : {
 
     },
-    "Choose a project from the workspace most recently used in RxCode." : {
+    "Choose a project from the workspace most recently used in Flowcy." : {
 
     },
-    "Choose a published stable npm or PyPI release. RxCode will pin and verify it before saving." : {
+    "Choose a published stable npm or PyPI release. Flowcy will pin and verify it before saving." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择已发布的稳定版 npm 或 PyPI 版本。RxCode 会固定并验证该版本后再保存。"
+            "value" : "选择已发布的稳定版 npm 或 PyPI 版本。Flowcy 会固定并验证该版本后再保存。"
           }
         }
       }
@@ -7479,7 +7485,7 @@
     "Choose a runtime for this task" : {
 
     },
-    "Choose a setup agent in the studio's Engine & Setup settings first. RxCode's local agent can't read model cards." : {
+    "Choose a setup agent in the studio's Engine & Setup settings first. Flowcy's local agent can't read model cards." : {
 
     },
     "Choose a single window in the macOS sharing picker." : {
@@ -7603,10 +7609,10 @@
     "Choose General Agent…" : {
 
     },
-    "Choose how people and services can reach this agent." : {
+    "Choose how Flowcy reviews ACP actions in Auto mode. Thread Model reviews actions in Flowcy. Apple Intelligence and decision models are used when the client has no native Auto mode." : {
 
     },
-    "Choose how RxCode reviews ACP actions in Auto mode. Thread Model reviews actions in RxCode. Apple Intelligence and decision models are used when the client has no native Auto mode." : {
+    "Choose how people and services can reach this agent." : {
 
     },
     "Choose how this client should authenticate." : {
@@ -7756,6 +7762,16 @@
         }
       }
     },
+    "Choose which Flowcy tools are available to other local MCP clients." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择向其他本地 MCP 客户端开放哪些 Flowcy 工具。"
+          }
+        }
+      }
+    },
     "Choose which kinds of briefing to show." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7778,16 +7794,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择要显示的提供方和限额。"
-          }
-        }
-      }
-    },
-    "Choose which RxCode tools are available to other local MCP clients." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择向其他本地 MCP 客户端开放哪些 RxCode 工具。"
           }
         }
       }
@@ -7829,7 +7835,7 @@
     "Chrome for Testing" : {
 
     },
-    "Chrome for Testing is downloaded on demand from Google’s official release servers into Application Support and is never bundled inside RxCode." : {
+    "Chrome for Testing is downloaded on demand from Google’s official release servers into Application Support and is never bundled inside Flowcy." : {
 
     },
     "Chrome Runtime" : {
@@ -8447,7 +8453,7 @@
     "Close Test Services" : {
 
     },
-    "Close the preview in the other RxCode window before choosing a new window." : {
+    "Close the preview in the other Flowcy window before choosing a new window." : {
 
     },
     "Close UI card" : {
@@ -10435,6 +10441,9 @@
     "Create Branch Here…" : {
 
     },
+    "Create Flowcy Secrets environments and files." : {
+
+    },
     "Create from Chat" : {
 
     },
@@ -10603,9 +10612,6 @@
           }
         }
       }
-    },
-    "Create RxCode Secrets environments and files." : {
-
     },
     "Create Scheduled Task with AI" : {
       "localizations" : {
@@ -12779,7 +12785,7 @@
         }
       }
     },
-    "Disable this extension in RxCode?" : {
+    "Disable this extension in Flowcy?" : {
 
     },
     "Disable this extension?" : {
@@ -12949,6 +12955,9 @@
         }
       }
     },
+    "Docker Engine" : {
+
+    },
     "Docker Hub · Official images" : {
 
     },
@@ -12959,6 +12968,9 @@
 
     },
     "Docker Official Image" : {
+
+    },
+    "Docker Unavailable on %@" : {
 
     },
     "Docs" : {
@@ -13171,7 +13183,7 @@
     "Download a large model?" : {
 
     },
-    "Download a model from Browse to use the RxCode Agent." : {
+    "Download a model from Browse to use the Flowcy Agent." : {
 
     },
     "Download Action Failed" : {
@@ -13363,13 +13375,13 @@
     "Downloads (%lld)" : {
 
     },
-    "Downloads use npm and are stored in RxCode's application support folder. Use Manage to install a specific published version." : {
+    "Downloads use npm and are stored in Flowcy's application support folder. Use Manage to install a specific published version." : {
       "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下载使用 npm，并存储在 RxCode 的应用程序支持文件夹中。使用“管理”安装指定的已发布版本。"
+            "value" : "下载使用 npm，并存储在 Flowcy 的应用程序支持文件夹中。使用“管理”安装指定的已发布版本。"
           }
         }
       }
@@ -14250,6 +14262,9 @@
     "Enable Extension" : {
 
     },
+    "Enable Flowcy in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen Flowcy." : {
+
+    },
     "Enable Focus Mode" : {
       "localizations" : {
         "en" : {
@@ -14288,7 +14303,7 @@
         }
       }
     },
-    "Enable in RxCode" : {
+    "Enable in Flowcy" : {
 
     },
     "Enable MCP Server" : {
@@ -14327,10 +14342,7 @@
         }
       }
     },
-    "Enable or disable in RxCode" : {
-
-    },
-    "Enable RxCode in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen RxCode." : {
+    "Enable or disable in Flowcy" : {
 
     },
     "Enable this if your server rejects requests to its assigned hostname." : {
@@ -14690,7 +14702,7 @@
         }
       }
     },
-    "Estimates use recent daily activity and measured limit costs for each model. Cache reads are excluded. Session time is used when token measurements are unavailable. Work outside RxCode and provider accounting changes can affect the result." : {
+    "Estimates use recent daily activity and measured limit costs for each model. Cache reads are excluded. Session time is used when token measurements are unavailable. Work outside Flowcy and provider accounting changes can affect the result." : {
 
     },
     "Event" : {
@@ -15072,12 +15084,12 @@
         }
       }
     },
-    "Expose selected RxCode tools to other local MCP clients." : {
+    "Expose selected Flowcy tools to other local MCP clients." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "向其他本地 MCP 客户端开放所选的 RxCode 工具。"
+            "value" : "向其他本地 MCP 客户端开放所选的 Flowcy 工具。"
           }
         }
       }
@@ -15774,7 +15786,7 @@
     "Fix Git Error" : {
 
     },
-    "Fix the RxCode runtime on %@" : {
+    "Fix the Flowcy runtime on %@" : {
 
     },
     "Fix with Agent" : {
@@ -15824,13 +15836,34 @@
         }
       }
     },
+    "Flowcy Agent" : {
+
+    },
+    "Flowcy asks for read access to your profile, your repositories and the gated repositories you can open. It never gets write access." : {
+
+    },
+    "Flowcy Auto Review" : {
+
+    },
+    "Flowcy can choose another port if this one is busy. Ports set explicitly in the command take precedence." : {
+
+    },
     "Flowcy Cloud" : {
 
     },
     "Flowcy Cloud separates the face, hair and body, then builds the model with eight motions." : {
 
     },
+    "Flowcy couldn’t open its data folder" : {
+
+    },
+    "Flowcy couldn’t save the agent’s work. Check the workspace storage and try again." : {
+
+    },
     "Flowcy Default" : {
+
+    },
+    "Flowcy hasn't been allowed to show macOS notifications yet." : {
 
     },
     "Flowcy Lint" : {
@@ -15841,6 +15874,28 @@
     },
     "Flowcy Lint will verify this WebAssembly module and enable it in your %@ policy. This saves the change immediately." : {
 
+    },
+    "Flowcy needs Accessibility permission to control the mouse and keyboard. Allow it in System Settings → Privacy & Security → Accessibility." : {
+
+    },
+    "Flowcy needs Screen Recording permission. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording." : {
+
+    },
+    "Flowcy needs the GitHub App to see your repositories. Install it for the account or organizations you want to import from." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy가 저장소를 보려면 GitHub 앱이 필요합니다. 가져올 계정 또는 조직에 설치하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 需要 GitHub App 才能查看你的仓库。请为你想要导入的账户或组织安装它。"
+          }
+        }
+      }
     },
     "Flowcy project" : {
       "localizations" : {
@@ -15858,7 +15913,46 @@
         }
       }
     },
+    "Flowcy quit while the helper was working. What it had started may be incomplete." : {
+
+    },
+    "Flowcy runs Claude Code or Codex locally. Install one of them to start your first project." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy는 Claude Code 또는 Codex를 로컬에서 실행합니다. 첫 프로젝트를 시작하려면 둘 중 하나를 설치하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 在本地运行 Claude Code 或 Codex，安装其一即可开始第一个项目。"
+          }
+        }
+      }
+    },
     "Flowcy Speech Voice" : {
+
+    },
+    "Flowcy User Guide" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 사용 가이드"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 用户指南"
+          }
+        }
+      }
+    },
+    "Flowcy verifies the signed GitHub release for this Mac. Track progress or cancel in Downloads." : {
 
     },
     "Flowcy voice" : {
@@ -15895,6 +15989,27 @@
           }
         }
       }
+    },
+    "Flowcy will push the branch, draft the title and description, and open the pull request." : {
+
+    },
+    "Flowcy will stop using %@. The file and clusters will remain unchanged." : {
+
+    },
+    "Flowcy.xcodeproj" : {
+
+    },
+    "Flowcy's copy of llama.cpp will be deleted. GGUF models stay on disk and need the engine reinstalled before they run." : {
+
+    },
+    "Flowcy's copy of stable-diffusion.cpp will be deleted. Diffusion models stay on disk and need the engine reinstalled before they run." : {
+
+    },
+    "Flowcy’s downloaded Chrome for Testing runtime will be deleted from Application Support. If no other Chrome runtime is available, the in-app browser will switch back to WebKit." : {
+
+    },
+    "Flowcy’s managed copy will be removed. Separately installed copies are managed outside Flowcy." : {
+
     },
     "Focus Address" : {
 
@@ -17474,6 +17589,9 @@
     "Image" : {
 
     },
+    "Image on %@" : {
+
+    },
     "Image Unavailable" : {
 
     },
@@ -17582,7 +17700,7 @@
     "Import…" : {
 
     },
-    "Imported extensions keep the permissions they have in Chrome. RxCode runs them with WebKit, so some Chrome-only features may not work." : {
+    "Imported extensions keep the permissions they have in Chrome. Flowcy runs them with WebKit, so some Chrome-only features may not work." : {
 
     },
     "Importing Chrome cookies…" : {
@@ -17733,13 +17851,13 @@
     "Include untracked files" : {
 
     },
-    "Includes RxCode's Application Support and Caches data across all workspaces." : {
+    "Includes Flowcy's Application Support and Caches data across all workspaces." : {
       "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包括所有工作区中 RxCode 的应用程序支持和缓存数据。"
+            "value" : "包括所有工作区中 Flowcy 的应用程序支持和缓存数据。"
           }
         }
       }
@@ -17933,18 +18051,18 @@
     "Install %@?" : {
 
     },
-    "Install a DOCS_UPLOAD_TOKEN secret so this repo's CI can upload docs. RxCode mints the token and stores it as the repository's GitHub Actions secret for you — no terminal needed." : {
+    "Install a DOCS_UPLOAD_TOKEN secret so this repo's CI can upload docs. Flowcy mints the token and stores it as the repository's GitHub Actions secret for you — no terminal needed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 저장소의 CI가 문서를 업로드할 수 있도록 DOCS_UPLOAD_TOKEN 시크릿을 설치합니다. RxCode가 토큰을 생성하여 저장소의 GitHub Actions 시크릿으로 저장해 줍니다 — 터미널이 필요 없습니다."
+            "value" : "이 저장소의 CI가 문서를 업로드할 수 있도록 DOCS_UPLOAD_TOKEN 시크릿을 설치합니다. Flowcy가 토큰을 생성하여 저장소의 GitHub Actions 시크릿으로 저장해 줍니다 — 터미널이 필요 없습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为该仓库安装 DOCS_UPLOAD_TOKEN 密钥，使其 CI 能够上传文档。RxCode 会为你创建令牌并将其保存为仓库的 GitHub Actions 密钥——无需使用终端。"
+            "value" : "为该仓库安装 DOCS_UPLOAD_TOKEN 密钥，使其 CI 能够上传文档。Flowcy 会为你创建令牌并将其保存为仓库的 GitHub Actions 密钥——无需使用终端。"
           }
         }
       }
@@ -17965,18 +18083,18 @@
         }
       }
     },
-    "Install additional ACP-compatible agents — RxCode downloads the right binary for macOS and probes the model list." : {
+    "Install additional ACP-compatible agents — Flowcy downloads the right binary for macOS and probes the model list." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "추가 ACP 호환 에이전트를 설치하세요 — RxCode가 macOS에 맞는 바이너리를 다운로드하고 모델 목록을 조회합니다."
+            "value" : "추가 ACP 호환 에이전트를 설치하세요 — Flowcy가 macOS에 맞는 바이너리를 다운로드하고 모델 목록을 조회합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安装更多兼容 ACP 的代理 —— RxCode 会下载适配 macOS 的二进制并探测模型列表。"
+            "value" : "安装更多兼容 ACP 的代理 —— Flowcy 会下载适配 macOS 的二进制并探测模型列表。"
           }
         }
       }
@@ -18292,19 +18410,19 @@
     "Installed skills" : {
 
     },
-    "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+    "Installed skills are managed by Flowcy, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
       "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설치된 스킬은 RxCode가 관리하며, OpenAI Agent Skills 및 호환 카탈로그에서 제공되고 지원되는 경우 Claude Code, Codex, ACP 에이전트에 활성화됩니다."
+            "value" : "설치된 스킬은 Flowcy가 관리하며, OpenAI Agent Skills 및 호환 카탈로그에서 제공되고 지원되는 경우 Claude Code, Codex, ACP 에이전트에 활성화됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已安装技能由 RxCode 管理，来源于 OpenAI Agent Skills 和兼容目录，并会在支持的 Claude Code、Codex 和 ACP 智能体中启用。"
+            "value" : "已安装技能由 Flowcy 管理，来源于 OpenAI Agent Skills 和兼容目录，并会在支持的 Claude Code、Codex 和 ACP 智能体中启用。"
           }
         }
       }
@@ -18692,18 +18810,18 @@
         }
       }
     },
-    "Keep My YAML" : {
-
-    },
-    "Keep RxCode running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions." : {
+    "Keep Flowcy running while another MCP client uses this server. Ports 19847–19946 are reserved for chat sessions." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "其他 MCP 客户端使用此服务器时，让 RxCode 保持运行。端口 19847–19946 专用于对话会话。"
+            "value" : "其他 MCP 客户端使用此服务器时，让 Flowcy 保持运行。端口 19847–19946 专用于对话会话。"
           }
         }
       }
+    },
+    "Keep My YAML" : {
+
     },
     "Keep summaries on the thread model, or route titles and briefings through an OpenAI-compatible endpoint." : {
       "localizations" : {
@@ -18828,13 +18946,16 @@
     "Kubernetes" : {
 
     },
+    "Kubernetes · %@" : {
+
+    },
     "Kubernetes Action Failed" : {
 
     },
     "Kubernetes context" : {
 
     },
-    "Kubernetes Metrics API · Samples collected by RxCode" : {
+    "Kubernetes Metrics API · Samples collected by Flowcy" : {
 
     },
     "Kubernetes will create or remove pods to reach the desired count." : {
@@ -19154,7 +19275,7 @@
     "Lets this agent ring your iPhone with a voice call from its conversation." : {
 
     },
-    "Lets you watch agents that use the computer, and take over, from the RxCode app on your phone." : {
+    "Lets you watch agents that use the computer, and take over, from the Flowcy app on your phone." : {
 
     },
     "Letters, numbers, dot, dash and underscore. Max 32 characters." : {
@@ -19456,7 +19577,7 @@
     "llama.cpp %@" : {
 
     },
-    "llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when RxCode has not installed one. MLX ships with RxCode and updates with it. Uninstalling an engine keeps its models on disk." : {
+    "llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when Flowcy has not installed one. MLX ships with Flowcy and updates with it. Uninstalling an engine keeps its models on disk." : {
 
     },
     "Load from .env file" : {
@@ -19903,6 +20024,9 @@
     "Local port" : {
 
     },
+    "Local Port Forwarding Unavailable" : {
+
+    },
     "Local project: stays on this Mac. Click to sync it to the cloud or link an Flowcy project." : {
       "localizations" : {
         "ko" : {
@@ -20012,7 +20136,7 @@
     "macOS doesn't list Siri voices for apps. To use a Siri voice, select it as the System Voice in System Settings → Accessibility → Read & Speak, then choose Spoken Content System Voice here. Speech speed may not apply to every Siri voice." : {
 
     },
-    "macOS notifications are turned off for RxCode. Allow them in System Settings to see desktop banners." : {
+    "macOS notifications are turned off for Flowcy. Allow them in System Settings to see desktop banners." : {
 
     },
     "macOS refused to create the input event." : {
@@ -20286,18 +20410,18 @@
     "Manage Looks…" : {
 
     },
-    "Manage MCP servers once in RxCode, then enable or disable them globally or per project." : {
+    "Manage MCP servers once in Flowcy, then enable or disable them globally or per project." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode에서 MCP 서버를 한 번 관리한 다음 전역 또는 프로젝트별로 활성화하거나 비활성화하세요."
+            "value" : "Flowcy에서 MCP 서버를 한 번 관리한 다음 전역 또는 프로젝트별로 활성화하거나 비활성화하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 RxCode 中统一管理 MCP 服务器，然后全局或按项目启用/禁用。"
+            "value" : "在 Flowcy 中统一管理 MCP 服务器，然后全局或按项目启用/禁用。"
           }
         }
       }
@@ -20375,9 +20499,6 @@
           }
         }
       }
-    },
-    "Manage Runtime" : {
-
     },
     "Manage Runtimes…" : {
 
@@ -20982,7 +21103,7 @@
     "Messages are being cleared. Try again in a moment." : {
 
     },
-    "Messages stay synced with your agent conversation in RxCode." : {
+    "Messages stay synced with your agent conversation in Flowcy." : {
 
     },
     "Messages, tool inputs, results, and attachments are kept. An old copy is permanently removed only when its messages are preserved in another saved thread. This may take several minutes." : {
@@ -21085,7 +21206,7 @@
     "MLX %@" : {
 
     },
-    "MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift runtime included with RxCode. No Python installation is needed." : {
+    "MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift runtime included with Flowcy. No Python installation is needed." : {
 
     },
     "Mobile" : {
@@ -21768,18 +21889,18 @@
         }
       }
     },
-    "New in RxCode" : {
+    "New in Flowcy" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode의 새로운 기능"
+            "value" : "Flowcy의 새로운 기능"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode 新功能"
+            "value" : "Flowcy 新功能"
           }
         }
       }
@@ -22627,6 +22748,12 @@
         }
       }
     },
+    "No Docker containers are present on %@." : {
+
+    },
+    "No Docker images were found on %@." : {
+
+    },
     "No documentation repositories yet. Set up docs publishing from a project's chat to index its docs." : {
       "localizations" : {
         "ko" : {
@@ -22830,6 +22957,9 @@
     "No ignored files" : {
 
     },
+    "No Images" : {
+
+    },
     "No installed items" : {
 
     },
@@ -22865,13 +22995,13 @@
         }
       }
     },
+    "No local Flowcy processes are running." : {
+
+    },
     "No Local Images" : {
 
     },
     "No Local Models" : {
-
-    },
-    "No local RxCode processes are running." : {
 
     },
     "No local transcription model is installed yet. Apple on-device speech recognition will be used automatically until you install an audio transcription model in Local Models." : {
@@ -22915,6 +23045,9 @@
       }
     },
     "No matching branches" : {
+
+    },
+    "No matching Docker containers on %@." : {
 
     },
     "No Matching Findings" : {
@@ -24550,7 +24683,7 @@
     "Only enter credentials issued for this registry. Apple container connects over HTTPS." : {
 
     },
-    "Only link files you trust. Kubeconfigs can run local authentication programs. RxCode keeps the file in place, adds all its contexts and remembers the selection separately from your terminal." : {
+    "Only link files you trust. Kubeconfigs can run local authentication programs. Flowcy keeps the file in place, adds all its contexts and remembers the selection separately from your terminal." : {
 
     },
     "Only pair a device you recognize." : {
@@ -24724,6 +24857,39 @@
     "Open Extension Settings" : {
 
     },
+    "Open Flowcy" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 열기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Flowcy"
+          }
+        }
+      }
+    },
+    "Open Flowcy on your phone, then tap Pair Device and scan the QR code." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰에서 Flowcy를 열고 기기 페어링을 탭한 후 QR 코드를 스캔하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上打开 Flowcy，点击\"配对设备\"并扫描二维码。"
+          }
+        }
+      }
+    },
     "Open Git history, branches, and rebase tools" : {
 
     },
@@ -24777,6 +24943,9 @@
         }
       }
     },
+    "Open in Flowcy" : {
+
+    },
     "Open in GitHub" : {
       "localizations" : {
         "ko" : {
@@ -24810,9 +24979,6 @@
       }
     },
     "Open in Right Sidebar" : {
-
-    },
-    "Open in RxCode" : {
 
     },
     "Open in Sheet" : {
@@ -25024,39 +25190,6 @@
         }
       }
     },
-    "Open RxCode" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 열기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开 RxCode"
-          }
-        }
-      }
-    },
-    "Open RxCode on your phone, then tap Pair Device and scan the QR code." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "휴대폰에서 RxCode를 열고 기기 페어링을 탭한 후 QR 코드를 스캔하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在手机上打开 RxCode，点击\"配对设备\"并扫描二维码。"
-          }
-        }
-      }
-    },
     "Open Scene" : {
 
     },
@@ -25148,7 +25281,7 @@
         }
       }
     },
-    "Open the browser in RxCode first." : {
+    "Open the browser in Flowcy first." : {
 
     },
     "Open the project task board" : {
@@ -25257,6 +25390,9 @@
     "Opens this version in the plan pane" : {
 
     },
+    "Operating system" : {
+
+    },
     "Optional" : {
       "localizations" : {
         "zh-Hans" : {
@@ -25322,7 +25458,7 @@
         }
       }
     },
-    "Or open Agents → %@ → Pair Runtime in RxCode." : {
+    "Or open Agents → %@ → Pair Runtime in Flowcy." : {
 
     },
     "Organization" : {
@@ -25869,7 +26005,7 @@
     "Permanently delete selected items?" : {
 
     },
-    "Permanently delete temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in RxCode." : {
+    "Permanently delete temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in Flowcy." : {
 
     },
     "Permission" : {
@@ -26348,6 +26484,9 @@
       }
     },
     "PORT" : {
+
+    },
+    "Port forwarding runs kubectl locally on this Mac. Use Private Previews or an SSH tunnel to reach services on %@." : {
 
     },
     "Port Forwarding Stopped" : {
@@ -27489,10 +27628,13 @@
     "Read chats and approve requests from your phone or tablet." : {
 
     },
-    "Read contacts through RxCode." : {
+    "Read contacts through Flowcy." : {
 
     },
     "Read files outside the project and sensitive files." : {
+
+    },
+    "Read Flowcy Secrets after passkey verification." : {
 
     },
     "Read local usage, rate limits and task costs." : {
@@ -27502,9 +27644,6 @@
 
     },
     "Read project files, excluding sensitive files." : {
-
-    },
-    "Read RxCode Secrets after passkey verification." : {
 
     },
     "Read Secret" : {
@@ -27953,18 +28092,18 @@
     "Regenerate from README" : {
 
     },
-    "Register repositories for semantic-release publishing. Pick which workflow cuts releases, install the RELEASE_TOKEN secret, and trigger releases from RxCode." : {
+    "Register repositories for semantic-release publishing. Pick which workflow cuts releases, install the RELEASE_TOKEN secret, and trigger releases from Flowcy." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "semantic-release 게시를 위해 저장소를 등록하세요. 릴리스를 생성하는 워크플로를 선택하고 RELEASE_TOKEN 시크릿을 설치한 후 RxCode에서 릴리스를 트리거하세요."
+            "value" : "semantic-release 게시를 위해 저장소를 등록하세요. 릴리스를 생성하는 워크플로를 선택하고 RELEASE_TOKEN 시크릿을 설치한 후 Flowcy에서 릴리스를 트리거하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为 semantic-release 发布注册仓库。选择执行发布的工作流，安装 RELEASE_TOKEN 密钥，并从 RxCode 触发发布。"
+            "value" : "为 semantic-release 发布注册仓库。选择执行发布的工作流，安装 RELEASE_TOKEN 密钥，并从 Flowcy 触发发布。"
           }
         }
       }
@@ -28324,6 +28463,9 @@
         }
       }
     },
+    "Remote Runtimes" : {
+
+    },
     "Remote runtimes don’t support Plan mode. Turn it off or choose a model on this Mac." : {
       "localizations" : {
         "ko" : {
@@ -28400,10 +28542,17 @@
         }
       }
     },
-    "Remove %@ from RxCode?" : {
-
+    "Remove %@ from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ from %2$@?"
+          }
+        }
+      }
     },
-    "Remove %@ from this Mac?" : {
+    "Remove %@ from Flowcy?" : {
 
     },
     "Remove %@?" : {
@@ -28692,7 +28841,7 @@
     "Remove this look?" : {
 
     },
-    "Remove this reference from this Mac. Remote tags and volumes are unchanged." : {
+    "Remove this reference from %@. Remote tags and volumes are unchanged." : {
 
     },
     "Remove this release repository?" : {
@@ -29112,7 +29261,7 @@
     "Requested access" : {
 
     },
-    "Required for requested window focus, clicks, scrolling and typing. Enable this copy of RxCode in System Settings. If authorization does not update, fully quit and reopen the same app. Screen Recording is a separate permission." : {
+    "Required for requested window focus, clicks, scrolling and typing. Enable this copy of Flowcy in System Settings. If authorization does not update, fully quit and reopen the same app. Screen Recording is a separate permission." : {
 
     },
     "Requires accepting the model's terms on Hugging Face" : {
@@ -29848,6 +29997,9 @@
         }
       }
     },
+    "Route" : {
+
+    },
     "Routing" : {
 
     },
@@ -29918,7 +30070,7 @@
     "Run Benchmark" : {
 
     },
-    "Run checks in order when you commit or amend in RxCode’s Git dialog. A failed check stops the commit." : {
+    "Run checks in order when you commit or amend in Flowcy’s Git dialog. A failed check stops the commit." : {
 
     },
     "Run commands automatically at session lifecycle points. Hooks are configured per project." : {
@@ -30345,6 +30497,9 @@
     "Runtime default" : {
 
     },
+    "Runtime Details" : {
+
+    },
     "Runtime unavailable" : {
 
     },
@@ -30357,118 +30512,12 @@
     "Runtimes…" : {
 
     },
-    "RxCode" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode"
-          }
-        }
-      }
-    },
-    "RxCode Agent" : {
-
-    },
-    "RxCode asks for read access to your profile, your repositories and the gated repositories you can open. It never gets write access." : {
-
-    },
-    "RxCode Auto Review" : {
-
-    },
-    "RxCode can choose another port if this one is busy. Ports set explicitly in the command take precedence." : {
-
-    },
-    "RxCode couldn’t open its data folder" : {
-
-    },
-    "RxCode couldn’t save the agent’s work. Check the workspace storage and try again." : {
-
-    },
-    "RxCode hasn't been allowed to show macOS notifications yet." : {
-
-    },
-    "RxCode needs Accessibility permission to control the mouse and keyboard. Allow it in System Settings → Privacy & Security → Accessibility." : {
-
-    },
-    "RxCode needs Screen Recording permission. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording." : {
-
-    },
-    "RxCode needs the GitHub App to see your repositories. Install it for the account or organizations you want to import from." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode가 저장소를 보려면 GitHub 앱이 필요합니다. 가져올 계정 또는 조직에 설치하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 需要 GitHub App 才能查看你的仓库。请为你想要导入的账户或组织安装它。"
-          }
-        }
-      }
-    },
-    "RxCode project" : {
-
-    },
-    "RxCode quit while the helper was working. What it had started may be incomplete." : {
-
-    },
-    "RxCode runs Claude Code or Codex locally. Install one of them to start your first project." : {
+    "RxCode.xcodeproj" : {
       "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode는 Claude Code 또는 Codex를 로컬에서 실행합니다. 첫 프로젝트를 시작하려면 둘 중 하나를 설치하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 在本地运行 Claude Code 或 Codex，安装其一即可开始第一个项目。"
-          }
-        }
-      }
-    },
-    "RxCode User Guide" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 사용 가이드"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 用户指南"
-          }
-        }
-      }
-    },
-    "RxCode verifies the signed GitHub release for this Mac. Track progress or cancel in Downloads." : {
-
-    },
-    "RxCode will push the branch, draft the title and description, and open the pull request." : {
-
-    },
-    "RxCode will stop using %@. The file and clusters will remain unchanged." : {
-
-    },
-    "RxCode.xcodeproj" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "RxCode.xcodeproj"
           }
         },
@@ -30479,18 +30528,6 @@
           }
         }
       }
-    },
-    "RxCode's copy of llama.cpp will be deleted. GGUF models stay on disk and need the engine reinstalled before they run." : {
-
-    },
-    "RxCode's copy of stable-diffusion.cpp will be deleted. Diffusion models stay on disk and need the engine reinstalled before they run." : {
-
-    },
-    "RxCode’s downloaded Chrome for Testing runtime will be deleted from Application Support. If no other Chrome runtime is available, the in-app browser will switch back to WebKit." : {
-
-    },
-    "RxCode’s managed copy will be removed. Separately installed copies are managed outside RxCode." : {
-
     },
     "rxcode/feature-name" : {
       "localizations" : {
@@ -30528,18 +30565,18 @@
     "rxtech-lab/flowcylint:v1.0.0" : {
 
     },
-    "Safe actions run and risky ones ask first. Claude and Codex judge this with their own auto modes. ACP agents use their own auto mode when they have one, otherwise RxCode's Auto Review." : {
+    "Safe actions run and risky ones ask first. Claude and Codex judge this with their own auto modes. ACP agents use their own auto mode when they have one, otherwise Flowcy's Auto Review." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "안전한 작업은 바로 실행하고 위험한 작업은 먼저 묻습니다. Claude와 Codex는 자체 자동 모드로 판단합니다. ACP 에이전트는 자체 자동 모드가 있으면 그것을, 없으면 RxCode의 자동 검토를 사용합니다."
+            "value" : "안전한 작업은 바로 실행하고 위험한 작업은 먼저 묻습니다. Claude와 Codex는 자체 자동 모드로 판단합니다. ACP 에이전트는 자체 자동 모드가 있으면 그것을, 없으면 Flowcy의 자동 검토를 사용합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安全的操作直接运行，有风险的操作先询问。Claude 和 Codex 使用各自的自动模式判断。ACP 智能体有自动模式时使用其自动模式，否则使用 RxCode 的自动审核。"
+            "value" : "安全的操作直接运行，有风险的操作先询问。Claude 和 Codex 使用各自的自动模式判断。ACP 智能体有自动模式时使用其自动模式，否则使用 Flowcy 的自动审核。"
           }
         }
       }
@@ -30801,19 +30838,19 @@
     "Scan with Camera on your iPhone or iPad." : {
 
     },
-    "Scan with the RxCode app on your iPhone or iPad." : {
+    "Scan with the Flowcy app on your iPhone or iPad." : {
       "extractionState" : "stale",
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone 또는 iPad의 RxCode 앱으로 스캔하세요."
+            "value" : "iPhone 또는 iPad의 Flowcy 앱으로 스캔하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 iPhone 或 iPad 上的 RxCode 应用扫描。"
+            "value" : "使用 iPhone 或 iPad 上的 Flowcy 应用扫描。"
           }
         }
       }
@@ -32168,25 +32205,25 @@
     "Sending queued instruction" : {
 
     },
-    "Sends a system notification while RxCode is in the background." : {
+    "Sends a system notification while Flowcy is in the background." : {
       "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sends a system notification while RxCode is in the background."
+            "value" : "Sends a system notification while Flowcy is in the background."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode가 백그라운드에 있을 때 시스템 알림을 보냅니다."
+            "value" : "Flowcy가 백그라운드에 있을 때 시스템 알림을 보냅니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当 RxCode 在后台时发送系统通知。"
+            "value" : "当 Flowcy 在后台时发送系统通知。"
           }
         }
       }
@@ -32227,7 +32264,7 @@
     "Sent with your next message." : {
 
     },
-    "Separate sites with commas, such as github.com, vercel.com. macOS asks before RxCode can read Chrome Safe Storage. Cookies stay on this Mac." : {
+    "Separate sites with commas, such as github.com, vercel.com. macOS asks before Flowcy can read Chrome Safe Storage. Cookies stay on this Mac." : {
 
     },
     "Series" : {
@@ -33625,7 +33662,7 @@
         }
       }
     },
-    "Sign in to your Flowcy account in RxCode to publish this model." : {
+    "Sign in to your Flowcy account to publish this model." : {
 
     },
     "Sign in with %@" : {
@@ -33768,16 +33805,16 @@
     "Sign-in Failed" : {
 
     },
-    "Sign-in opens your browser and returns to RxCode through a local callback on port %@." : {
+    "Sign-in opens your browser and returns to Flowcy through a local callback on port %@." : {
 
     },
-    "Sign-in opens your browser and returns to RxCode. Credentials are stored only in Keychain." : {
+    "Sign-in opens your browser and returns to Flowcy. Credentials are stored only in Keychain." : {
 
     },
     "Sign-in required" : {
 
     },
-    "Signed by rxlab · Verified by RxCode." : {
+    "Signed by rxlab · Verified by Flowcy." : {
 
     },
     "Signed in" : {
@@ -33832,10 +33869,10 @@
     "Signed out" : {
 
     },
-    "Signed with a test key · Verified by RxCode." : {
+    "Signed with a test key · Verified by Flowcy." : {
 
     },
-    "Signing in lets the RxCode Agent browse and download your private models and public gated models your account has been granted access to." : {
+    "Signing in lets the Flowcy Agent browse and download your private models and public gated models your account has been granted access to." : {
 
     },
     "Signing in…" : {
@@ -34170,7 +34207,7 @@
         }
       }
     },
-    "Some features may not work in RxCode:" : {
+    "Some features may not work in Flowcy:" : {
 
     },
     "Some items could not be deleted" : {
@@ -35019,6 +35056,9 @@
         }
       }
     },
+    "Switch between this Mac and paired remote runtimes" : {
+
+    },
     "Switch branch" : {
       "localizations" : {
         "ko" : {
@@ -35250,6 +35290,9 @@
     "Tags (comma separated)" : {
 
     },
+    "Tags for this digest" : {
+
+    },
     "Take Over" : {
 
     },
@@ -35312,6 +35355,9 @@
       }
     },
     "Target no longer present" : {
+
+    },
+    "Target runtime" : {
 
     },
     "Target thread id" : {
@@ -35879,18 +35925,18 @@
     "The audio connection to the iPhone ended." : {
 
     },
-    "The Auto review decision model isn't installed. Install it in Settings → Agent → RxCode Agent → Runtimes." : {
+    "The Auto review decision model isn't installed. Install it in Settings → Agent → Flowcy Agent → Runtimes." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "자동 검토 결정 모델이 설치되지 않았습니다. 설정 → 에이전트 → RxCode 에이전트 → 런타임에서 설치하세요."
+            "value" : "자동 검토 결정 모델이 설치되지 않았습니다. 설정 → 에이전트 → Flowcy 에이전트 → 런타임에서 설치하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动审核决策模型尚未安装。请在“设置”→“智能体”→“RxCode 智能体”→“运行时”中安装。"
+            "value" : "自动审核决策模型尚未安装。请在“设置”→“智能体”→“Flowcy 智能体”→“运行时”中安装。"
           }
         }
       }
@@ -35997,7 +36043,7 @@
     "The current branch has no upstream" : {
 
     },
-    "The default model is used when a RxCode Agent chat does not pick one." : {
+    "The default model is used when a Flowcy Agent chat does not pick one." : {
 
     },
     "The delay is recorded with your name and the current time." : {
@@ -36064,7 +36110,7 @@
     "The extension doesn’t contain a manifest.json file." : {
 
     },
-    "The extension’s files and stored data are deleted from RxCode. Chrome isn’t affected." : {
+    "The extension’s files and stored data are deleted from Flowcy. Chrome isn’t affected." : {
 
     },
     "The file is not a valid Chrome extension (.crx) or ZIP archive." : {
@@ -36076,7 +36122,7 @@
     "The first line of the instructions tells teammates what this agent is good at, so they know when to ask it for help." : {
 
     },
-    "The first time a model runs, this agent reads its Hugging Face card and files to find the companion files it needs. RxCode only downloads files it has seen listed in the repository. The choice applies to this studio's future setups." : {
+    "The first time a model runs, this agent reads its Hugging Face card and files to find the companion files it needs. Flowcy only downloads files it has seen listed in the repository. The choice applies to this studio's future setups." : {
 
     },
     "The follow-up could not be sent to the task's chat." : {
@@ -36117,7 +36163,7 @@
     "The helper was stopped." : {
 
     },
-    "The helper’s project was removed from RxCode." : {
+    "The helper’s project was removed from Flowcy." : {
 
     },
     "The helper’s thread was archived." : {
@@ -36310,7 +36356,7 @@
     "The page stopped responding." : {
 
     },
-    "The pet only takes a single photo when you ask. It can photograph its display, another display, or a visible window. macOS may require reopening RxCode after access changes." : {
+    "The pet only takes a single photo when you ask. It can photograph its display, another display, or a visible window. macOS may require reopening Flowcy after access changes." : {
 
     },
     "The phone sent an invalid agent." : {
@@ -36392,18 +36438,18 @@
         }
       }
     },
-    "The release CI authenticates to GitHub with a RELEASE_TOKEN secret. Paste a GitHub token (a PAT with contents:write) and RxCode installs it as the repository's GitHub Actions secret for you — no terminal needed." : {
+    "The release CI authenticates to GitHub with a RELEASE_TOKEN secret. Paste a GitHub token (a PAT with contents:write) and Flowcy installs it as the repository's GitHub Actions secret for you — no terminal needed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "릴리스 CI는 RELEASE_TOKEN 시크릿으로 GitHub에 인증합니다. GitHub 토큰(contents:write 권한이 있는 PAT)을 붙여넣으면 RxCode가 저장소의 GitHub Actions 시크릿으로 대신 설치합니다 — 터미널이 필요 없습니다."
+            "value" : "릴리스 CI는 RELEASE_TOKEN 시크릿으로 GitHub에 인증합니다. GitHub 토큰(contents:write 권한이 있는 PAT)을 붙여넣으면 Flowcy가 저장소의 GitHub Actions 시크릿으로 대신 설치합니다 — 터미널이 필요 없습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发布 CI 使用 RELEASE_TOKEN 密钥向 GitHub 进行身份验证。粘贴一个 GitHub 令牌（具有 contents:write 权限的 PAT），RxCode 会为你将其安装为仓库的 GitHub Actions 密钥 — 无需终端。"
+            "value" : "发布 CI 使用 RELEASE_TOKEN 密钥向 GitHub 进行身份验证。粘贴一个 GitHub 令牌（具有 contents:write 权限的 PAT），Flowcy 会为你将其安装为仓库的 GitHub Actions 密钥 — 无需终端。"
           }
         }
       }
@@ -36826,18 +36872,18 @@
     "This agent no longer exists." : {
 
     },
-    "This agent reports its models over ACP. RxCode refreshes the list every session start." : {
+    "This agent reports its models over ACP. Flowcy refreshes the list every session start." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 에이전트는 ACP를 통해 모델을 보고합니다. RxCode는 세션을 시작할 때마다 목록을 새로 고칩니다."
+            "value" : "이 에이전트는 ACP를 통해 모델을 보고합니다. Flowcy는 세션을 시작할 때마다 목록을 새로 고칩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此智能体通过 ACP 报告模型。RxCode 会在每次会话开始时刷新列表。"
+            "value" : "此智能体通过 ACP 报告模型。Flowcy 会在每次会话开始时刷新列表。"
           }
         }
       }
@@ -37023,6 +37069,9 @@
         }
       }
     },
+    "This Mac (%@)" : {
+
+    },
     "This Mac can only run cloud tasks." : {
 
     },
@@ -37169,12 +37218,12 @@
     "This removes the `agy` executable at %@. Your Google sign-in and chat history are kept." : {
 
     },
-    "This removes the history stored on this Mac. RxCode also uses it to avoid sending a briefing twice." : {
+    "This removes the history stored on this Mac. Flowcy also uses it to avoid sending a briefing twice." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这会移除存储在此 Mac 上的历史记录。RxCode 也会利用这些记录避免重复发送简报。"
+            "value" : "这会移除存储在此 Mac 上的历史记录。Flowcy 也会利用这些记录避免重复发送简报。"
           }
         }
       }
@@ -37377,24 +37426,24 @@
         }
       }
     },
-    "This will remove the project from RxCode. The files on disk will not be deleted." : {
+    "This will remove the project from Flowcy. The files on disk will not be deleted." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This will remove the project from RxCode. The files on disk will not be deleted."
+            "value" : "This will remove the project from Flowcy. The files on disk will not be deleted."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode에서 프로젝트가 제거됩니다. 디스크의 파일은 삭제되지 않습니다."
+            "value" : "Flowcy에서 프로젝트가 제거됩니다. 디스크의 파일은 삭제되지 않습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这会从 RxCode 中移除该项目。磁盘上的文件不会被删除。"
+            "value" : "这会从 Flowcy 中移除该项目。磁盘上的文件不会被删除。"
           }
         }
       }
@@ -38281,7 +38330,7 @@
     "Update Copy" : {
 
     },
-    "Update couldn't be verified. This version of RxCode doesn't recognize its signing key." : {
+    "Update couldn't be verified. This version of Flowcy doesn't recognize its signing key." : {
 
     },
     "Update Extension" : {
@@ -38361,7 +38410,7 @@
     "Updating setup…" : {
 
     },
-    "Updating stops the runtime and interrupts all containers. RxCode starts the runtime again if it was running. You may need to restart individual containers." : {
+    "Updating stops the runtime and interrupts all containers. Flowcy starts the runtime again if it was running. You may need to restart individual containers." : {
 
     },
     "Updating task model…" : {
@@ -38472,7 +38521,7 @@
     "Usage details" : {
 
     },
-    "Usage is read from the agent connections already configured in RxCode." : {
+    "Usage is read from the agent connections already configured in Flowcy." : {
 
     },
     "Usage limits" : {
@@ -38829,7 +38878,7 @@
         }
       }
     },
-    "Used for typed conversations, daily report summaries, and Local Speech voice mode. Choose any available Claude Code, Codex, ACP client, or RxCode Local Agent model with RxCode IDE tools. Codex Realtime has its own model in the Voice tab." : {
+    "Used for typed conversations, daily report summaries, and Local Speech voice mode. Choose any available Claude Code, Codex, ACP client, or Flowcy Local Agent model with Flowcy IDE tools. Codex Realtime has its own model in the Voice tab." : {
 
     },
     "Used to auto-fill task and story forms, create tasks and stories from natural language, generate cron schedules, and write Swift filters and context-menu conditions. ACP clients run in a separate session." : {
@@ -38883,7 +38932,7 @@
     "Username" : {
 
     },
-    "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into RxCode." : {
+    "Uses an optional downloaded Chrome for Testing runtime (or system Google Chrome) without bundling Chromium into Flowcy." : {
 
     },
     "Uses Apple container’s registry login. A new local tag is kept even if the push fails." : {
@@ -39123,7 +39172,7 @@
         }
       }
     },
-    "Verified by RxCode" : {
+    "Verified by Flowcy" : {
 
     },
     "Verified with finding" : {
@@ -39703,18 +39752,18 @@
     "Weekly limit" : {
 
     },
-    "Welcome to RxCode" : {
+    "Welcome to Flowcy" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RxCode에 오신 것을 환영합니다"
+            "value" : "Flowcy에 오신 것을 환영합니다"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "欢迎使用 RxCode"
+            "value" : "欢迎使用 Flowcy"
           }
         }
       }
@@ -39843,12 +39892,12 @@
         }
       }
     },
-    "When an agent publishes a briefing, RxCode waits for its run to finish. If the run hasn't already sent a notification, the general AI task agent reads the briefing and the project's settings and decides whether to email it. Local images are uploaded as WebP attachments." : {
+    "When an agent publishes a briefing, Flowcy waits for its run to finish. If the run hasn't already sent a notification, the general AI task agent reads the briefing and the project's settings and decides whether to email it. Local images are uploaded as WebP attachments." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体发布简报后，RxCode 会等待本次运行结束。如果运行期间尚未发送通知，通用 AI 任务智能体会阅读简报和项目设置，并决定是否通过电子邮件发送。本地图片会作为 WebP 附件上传。"
+            "value" : "智能体发布简报后，Flowcy 会等待本次运行结束。如果运行期间尚未发送通知，通用 AI 任务智能体会阅读简报和项目设置，并决定是否通过电子邮件发送。本地图片会作为 WebP 附件上传。"
           }
         }
       }

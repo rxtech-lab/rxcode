@@ -16,7 +16,7 @@ Commands 标签用于管理斜杠命令和保存的快捷项。可以通过 JSON
 
 ## GitHub 和 Autopilot
 
-点击侧边栏的导入按钮，用 rxlab 登录并导入 GitHub 仓库。登录后，RxCode 可以列出 GitHub App 授权的仓库，并把它们克隆为项目。
+点击侧边栏的导入按钮，用 rxlab 登录并导入 GitHub 仓库。登录后，Flowcy 可以列出 GitHub App 授权的仓库，并把它们克隆为项目。
 
 ## 移动端同步
 

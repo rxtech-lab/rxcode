@@ -3476,6 +3476,9 @@
     "Docker" : {
 
     },
+    "Docker Containers" : {
+
+    },
     "Docker Image" : {
 
     },
@@ -4399,7 +4402,57 @@
     "Flowcy Email Address" : {
 
     },
+    "Flowcy shortcut export file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Flowcy shortcut export file."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 단축키 내보내기 파일입니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 快捷方式导出文件。"
+          }
+        }
+      }
+    },
+    "Flowcy slash command export file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Flowcy slash command export file."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 슬래시 커맨드 내보내기 파일입니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowcy 斜杠命令导出文件。"
+          }
+        }
+      }
+    },
     "Flowcy Tools" : {
+
+    },
+    "Flowcy will use the runtime on your server or install the signed preview if needed." : {
+
+    },
+    "Flowcy won’t save this information." : {
 
     },
     "Folder" : {
@@ -5086,7 +5139,7 @@
     "Installed" : {
 
     },
-    "Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
+    "Installed skills are managed by Flowcy, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
 
     },
     "Installed version" : {
@@ -5370,6 +5423,9 @@
     "Key passphrase" : {
 
     },
+    "Kubernetes" : {
+
+    },
     "Language and Length" : {
 
     },
@@ -5403,7 +5459,7 @@
     "Linux stops the runtime when you sign out. Turn on lingering to keep it running and start it at boot." : {
 
     },
-    "Linux stops this runtime when you sign out of the server. RxCode can keep it running." : {
+    "Linux stops this runtime when you sign out of the server. Flowcy can keep it running." : {
 
     },
     "List available skills" : {
@@ -5959,6 +6015,12 @@
 
     },
     "Missed runs are combined into one when Linux comes back online." : {
+
+    },
+    "Missing Docker response from runtime." : {
+
+    },
+    "Missing Kubernetes response from runtime." : {
 
     },
     "Missing runtime status" : {
@@ -8146,7 +8208,7 @@
     "Run rxcode pair in your Linux terminal and paste the pairing link here." : {
 
     },
-    "Run this command in the RxCode repository, then choose the .tar.gz file from Runtime/dist." : {
+    "Run this command in the Flowcy repository, then choose the .tar.gz file from Runtime/dist." : {
 
     },
     "Running" : {
@@ -8211,56 +8273,6 @@
 
     },
     "Runtime Version and Updates" : {
-
-    },
-    "RxCode shortcut export file." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "RxCode shortcut export file."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 단축키 내보내기 파일입니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 快捷方式导出文件。"
-          }
-        }
-      }
-    },
-    "RxCode slash command export file." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "RxCode slash command export file."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 슬래시 커맨드 내보내기 파일입니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RxCode 斜杠命令导出文件。"
-          }
-        }
-      }
-    },
-    "RxCode will use the runtime on your server or install the signed preview if needed." : {
-
-    },
-    "RxCode won’t save this information." : {
 
     },
     "Sampling Steps" : {
@@ -8360,7 +8372,7 @@
     "Scale to zero enabled" : {
 
     },
-    "Scan with Camera on your phone or tablet, or choose Pair Runtime in RxCode." : {
+    "Scan with Camera on your phone or tablet, or choose Pair Runtime in Flowcy." : {
 
     },
     "Schedules" : {
@@ -9712,24 +9724,24 @@
     "The image file is no longer on this device." : {
 
     },
-    "The leading slash is optional while editing names; RxCode saves names without it." : {
+    "The leading slash is optional while editing names; Flowcy saves names without it." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The leading slash is optional while editing names; RxCode saves names without it."
+            "value" : "The leading slash is optional while editing names; Flowcy saves names without it."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이름을 편집할 때 앞의 /는 선택사항입니다. RxCode는 / 없이 저장합니다."
+            "value" : "이름을 편집할 때 앞의 /는 선택사항입니다. Flowcy는 / 없이 저장합니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑名称时开头的斜杠可选；RxCode 保存时不包含它。"
+            "value" : "编辑名称时开头的斜杠可选；Flowcy 保存时不包含它。"
           }
         }
       }
@@ -9794,7 +9806,7 @@
     "The server is asking for more information." : {
 
     },
-    "The server will run unsigned build %@ as your SSH user. RxCode will restart the runtime if it’s idle." : {
+    "The server will run unsigned build %@ as your SSH user. Flowcy will restart the runtime if it’s idle." : {
 
     },
     "The setup agent is reading this model's README to build its settings" : {
@@ -9999,6 +10011,9 @@
 
     },
     "This runtime doesn’t support managing agents." : {
+
+    },
+    "This runtime is no longer paired." : {
 
     },
     "This runtime is no longer paired. Choose another machine in the toolbar." : {

@@ -11,19 +11,22 @@ struct ContainerOverview: View {
         Form {
             if item.running {
                 Section("Live usage") {
-                    ContainerUsageCharts(containerID: item.id)
+                    ContainerUsageCharts(containerID: item.statsKey)
                 }
             }
             Section("Container") {
+                if model.isRemote { LabeledContent("Runtime", value: model.targetName) }
                 LabeledContent("State", value: item.state.capitalized)
-                if let started = item.started { LabeledContent("Last started", value: started) }
+                if let started = item.started { LabeledContent(model.isRemote ? "Status" : "Last started", value: started) }
                 if let cpus = item.cpus { LabeledContent("CPUs", value: String(cpus)) }
                 if let memory = item.memory { LabeledContent("Memory limit", value: containerBytes(memory)) }
-                LabeledContent("Image", value: item.reference.id)
-                LabeledContent("Created from", value: item.digest).font(.callout.monospaced()).textSelection(.enabled)
+                LabeledContent("Image", value: item.imageDisplayName)
+                if !item.digest.isEmpty {
+                    LabeledContent("Created from", value: item.digest).font(.callout.monospaced()).textSelection(.enabled)
+                }
                 if let local {
-                    Button("View Local Image") { model.inspect(.local(local.reference), related: true) }
-                    if item.needsRecreation(with: local) {
+                    Button(model.isRemote ? "View Image" : "View Local Image") { model.inspect(.local(local.reference), related: true) }
+                    if !model.isRemote, item.needsRecreation(with: local) {
                         LabeledContent("Current tag", value: local.digest).font(.callout.monospaced()).textSelection(.enabled)
                         Text(item.running ? "Stop this container and recreate it to apply the new image." :
                              "This container still uses the previous image. Recreate it to apply the update.")
@@ -34,9 +37,13 @@ struct ContainerOverview: View {
             }
             Section("Networking") {
                 values("Interfaces", item.networks, empty: "None")
-                values("Image-exposed ports", source?.exposedPorts, empty: "None declared")
+                if !model.isRemote {
+                    values("Image-exposed ports", source?.exposedPorts, empty: "None declared")
+                }
                 values("Host-published ports", item.publishedPorts, empty: "None published")
-                values("Local domain routes", item.routes, empty: "None reported")
+                if !model.isRemote || item.routes != nil {
+                    values("Local domain routes", item.routes, empty: "None reported")
+                }
             }.textSelection(.enabled)
             Section("Storage") {
                 if item.mounts.isEmpty { Text("No mounts").foregroundStyle(ClaudeTheme.textSecondary) }

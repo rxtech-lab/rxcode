@@ -148,7 +148,7 @@ struct PetSettingsView: View {
                 Text("Microphone access is restricted by this Mac's policy. Contact your administrator.")
                     .foregroundStyle(.secondary)
             } else {
-                Text("Enable RxCode in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen RxCode.")
+                Text("Enable Flowcy in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen Flowcy.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -228,7 +228,7 @@ struct PetSettingsView: View {
                 Task { await controller.desktopActions.refreshAuthorization() }
             }
             .disabled(controller.desktopActions.isCheckingAuthorization)
-            Text("Required for requested window focus, clicks, scrolling and typing. Enable this copy of RxCode in System Settings. If authorization does not update, fully quit and reopen the same app. Screen Recording is a separate permission.")
+            Text("Required for requested window focus, clicks, scrolling and typing. Enable this copy of Flowcy in System Settings. If authorization does not update, fully quit and reopen the same app. Screen Recording is a separate permission.")
                 .foregroundStyle(.secondary)
         }
         .task { await controller.desktopActions.refreshAuthorization() }
@@ -258,7 +258,7 @@ struct PetSettingsView: View {
                     LabeledContent("Last Native Request", value: granted ? "Access confirmed" : "Access not confirmed")
                 }
             }
-            Text("The pet only takes a single photo when you ask. It can photograph its display, another display, or a visible window. macOS may require reopening RxCode after access changes.")
+            Text("The pet only takes a single photo when you ask. It can photograph its display, another display, or a visible window. macOS may require reopening Flowcy after access changes.")
                 .foregroundStyle(.secondary)
         }
         .task { controller.screenCapture.refreshPermission() }
@@ -402,7 +402,7 @@ struct PetSettingsView: View {
         } header: {
             Text("General Agent")
         } footer: {
-            Text("Used for typed conversations, daily report summaries, and Local Speech voice mode. Choose any available Claude Code, Codex, ACP client, or RxCode Local Agent model with RxCode IDE tools. Codex Realtime has its own model in the Voice tab.")
+            Text("Used for typed conversations, daily report summaries, and Local Speech voice mode. Choose any available Claude Code, Codex, ACP client, or Flowcy Local Agent model with Flowcy IDE tools. Codex Realtime has its own model in the Voice tab.")
         }
     }
 

@@ -26,7 +26,7 @@ enum RxCodeTips {
         }
 
         var message: Text? {
-            Text("Manage MCP servers once in RxCode, then enable or disable them globally or per project.")
+            Text("Manage MCP servers once in Flowcy, then enable or disable them globally or per project.")
         }
 
         var image: Image? {

@@ -31,6 +31,7 @@ public struct RuntimeFileShare: Codable, Sendable {
     public let agent: UUID
     public let provider: RuntimeProvider
     public let model: String?
+    public var agentTools: Bool?
     public let caption: String
     public let files: [File]
 
@@ -62,6 +63,8 @@ public struct RuntimeFileShare: Codable, Sendable {
               }) else { throw RuntimeFailure("Invalid shared files.") }
         let paths = files.indices.map { directory + "/" + name(at: $0) }.joined(separator: "\n")
         let prompt = [caption, "Shared files in the working directory:\n" + paths].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return RuntimeSubmission(id: id, agent: agent, provider: provider, model: model, prompt: prompt)
+        var message = RuntimeSubmission(id: id, agent: agent, provider: provider, model: model, prompt: prompt)
+        message.agentTools = agentTools
+        return message
     }
 }

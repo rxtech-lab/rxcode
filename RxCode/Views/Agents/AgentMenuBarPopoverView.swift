@@ -262,7 +262,7 @@ struct AgentMenuBarPopoverView: View {
                    systemImage: showsTranscript ? "chevron.up" : "chevron.down") {
                 controller.setExpanded(!controller.isExpanded)
             }
-            Button("Open in RxCode", systemImage: "arrow.up.forward.app") {
+            Button("Open in Flowcy", systemImage: "arrow.up.forward.app") {
                 controller.openSelectedAgentInMainWindow()
             }
             Button("Menu Bar Settings…", systemImage: "gearshape") {
@@ -602,7 +602,7 @@ private struct AgentMenuBarTranscript: View, Equatable {
                 ContentUnavailableView {
                     Label("Say hi to \(agentName)", systemImage: "bubble.left.and.bubble.right")
                 } description: {
-                    Text("Messages stay synced with your agent conversation in RxCode.")
+                    Text("Messages stay synced with your agent conversation in Flowcy.")
                 }
                 .padding(.top, 70)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

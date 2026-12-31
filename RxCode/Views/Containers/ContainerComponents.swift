@@ -124,7 +124,7 @@ struct ContainerRowStatus: View {
     let item: ManagedContainerInfo
 
     var body: some View {
-        if !model.inspectorPresented, item.running, let sample = model.monitor.latest[item.id] {
+        if !model.inspectorPresented, item.running, let sample = model.monitor.latest[item.statsKey] {
             metric("CPU", sample.cpu)
             metric("Memory", containerBytes(sample.memoryUsageBytes))
         }
@@ -146,17 +146,21 @@ struct ContainerCommands: View {
         Button("Overview", systemImage: "info.circle") { model.inspect(.container(item.id)) }
         Button("View Logs", systemImage: "text.alignleft") { model.inspect(.container(item.id, .logs)) }
         Button("Resources", systemImage: "chart.xyaxis.line") { model.inspect(.container(item.id, .resources)) }
-        Button("Exec", systemImage: "terminal") { model.inspect(.container(item.id, .exec)) }.disabled(!item.running)
-        Divider()
-        if item.running {
-            Button("Restart…", systemImage: "arrow.clockwise") { model.sheet = .action(.restart(item)) }
-            Button("Stop…", systemImage: "stop") { model.sheet = .action(.stop(item)) }
-        } else if item.state == "stopped" {
-            Button("Start…", systemImage: "play") { model.sheet = .action(.start(item)) }
-            if let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
-                Button("Recreate…") { model.sheet = .action(.recreate(item, with: image, name: "")) }
+        if !model.isRemote {
+            Button("Exec", systemImage: "terminal") { model.inspect(.container(item.id, .exec)) }.disabled(!item.running)
+        }
+        if model.canMutate {
+            Divider()
+            if item.running {
+                Button("Restart…", systemImage: "arrow.clockwise") { model.sheet = .action(.restart(item)) }
+                Button("Stop…", systemImage: "stop") { model.sheet = .action(.stop(item)) }
+            } else if item.isStopped {
+                Button("Start…", systemImage: "play") { model.sheet = .action(.start(item)) }
+                if !model.isRemote, let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
+                    Button("Recreate…") { model.sheet = .action(.recreate(item, with: image, name: "")) }
+                }
+                Button("Delete…", systemImage: "trash", role: .destructive) { model.sheet = .action(.delete(item)) }
             }
-            Button("Delete…", systemImage: "trash", role: .destructive) { model.sheet = .action(.delete(item)) }
         }
         Divider()
         ContainerCopy(label: "Copy Name", value: item.id)
@@ -168,16 +172,26 @@ struct ContainerImageCommands: View {
     let image: LocalContainerImage
     var body: some View {
         Button("View Image", systemImage: "info.circle") { model.inspect(.local(image.reference)) }
-        Button("Run…", systemImage: "play") { model.sheet = .action(.run(image, name: "")) }
+        if !model.isRemote {
+            Button("Run…", systemImage: "play") { model.sheet = .action(.run(image, name: "")) }
+        }
         Button("Browse Registry Tags", systemImage: "tag") { model.inspect(.tags(image.reference)) }
-        Button("Add Local Tag…", systemImage: "tag.circle") { model.sheet = .action(.tag(image, as: image.reference)) }
+        if !model.isRemote {
+            Button("Add Local Tag…", systemImage: "tag.circle") { model.sheet = .action(.tag(image, as: image.reference)) }
+        }
         Divider()
-        Button("Pull…", systemImage: "arrow.down.circle") { model.sheet = .action(.pull(image.reference)) }
-        Button("Publish…", systemImage: "arrow.up.circle") { model.sheet = .action(.publish(image, to: image.reference)) }
+        if model.canMutate {
+            Button("Pull…", systemImage: "arrow.down.circle") { model.sheet = .action(.pull(image.reference)) }
+            if !model.isRemote {
+                Button("Publish…", systemImage: "arrow.up.circle") { model.sheet = .action(.publish(image, to: image.reference)) }
+            }
+        }
         ContainerCopy(label: "Copy Reference", value: image.id)
         ContainerCopy(label: "Copy Digest", value: image.digest)
-        Divider()
-        Button("Remove Image…", systemImage: "trash", role: .destructive) { model.sheet = .action(.removeImage(image)) }
+        if model.canMutate {
+            Divider()
+            Button("Remove Image…", systemImage: "trash", role: .destructive) { model.sheet = .action(.removeImage(image)) }
+        }
     }
 }
 

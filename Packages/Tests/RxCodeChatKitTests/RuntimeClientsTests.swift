@@ -71,9 +71,9 @@ func runtimeClientManageMenu(provider: RuntimeProvider) throws {
 }
 
 @MainActor @Test func runtimeThreadRows() async throws {
-    let remote = SessionSidebarRow(title: "Run the Linux test suite", projectName: "RxCode",
+    let remote = SessionSidebarRow(title: "Run the Linux test suite", projectName: "Flowcy",
         updatedAt: Date().addingTimeInterval(-120), isPinned: true, isRemote: true)
-    let local = SessionSidebarRow(title: "Review sidebar spacing", projectName: "RxCode",
+    let local = SessionSidebarRow(title: "Review sidebar spacing", projectName: "Flowcy",
         updatedAt: Date().addingTimeInterval(-540))
     #expect(try remote.inspect().findAll(RemoteRuntimeIcon.self).count == 1)
     #expect(try local.inspect().findAll(RemoteRuntimeIcon.self).isEmpty)
@@ -214,7 +214,7 @@ func runtimeClientManageMenu(provider: RuntimeProvider) throws {
     #expect(http.value(forHTTPHeaderField: "Referrer-Policy") == "no-referrer")
     #expect(http.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("default-src 'none'") == true)
     let html = String(decoding: data, as: UTF8.self)
-    let title = hasError ? "Sign-in interrupted" : "Continue in RxCode"
+    let title = hasError ? "Sign-in interrupted" : "Continue in Flowcy"
     #expect(html.contains("<h1>\(title)</h1>"))
     #expect(html.contains(#"href="rxcode://""#))
     #expect(!html.contains("private-"))

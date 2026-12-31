@@ -194,7 +194,7 @@ extension MobileSyncService {
             }
             let payload = NotificationPayload(
                 kind: .generic,
-                title: "RxCode test notification",
+                title: "Flowcy test notification",
                 body: "Notifications are working for \(device.displayName)."
             )
             try await sendFCMPush(payload, to: device, pushURL: deviceRelayURL)
@@ -216,7 +216,7 @@ extension MobileSyncService {
 
         logger.info("[APNs] sending test push deviceKey=\(String(device.pubkeyHex.prefix(12)), privacy: .public) tokenPrefix=\(String(token.prefix(12)), privacy: .public) environment=\(device.apnsEnvironment ?? "<nil>", privacy: .public) sender=\(String(self.identity.publicKeyHex.prefix(12)), privacy: .public)")
         let plaintext = AlertPlaintext(
-            title: "RxCode test notification",
+            title: "Flowcy test notification",
             body: "Notifications are working for \(device.displayName).",
             kind: NotificationPayload.Kind.generic.rawValue
         )

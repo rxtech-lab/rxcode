@@ -13,7 +13,7 @@ struct DocumentationCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button("RxCode User Guide") {
+            Button("Flowcy User Guide") {
                 appState.userGuideRequest = UserGuideRequest()
             }
             .keyboardShortcut("?", modifiers: .command)

@@ -359,7 +359,7 @@ struct LocalModelsSheet: View {
             ContentUnavailableView(
                 "No Local Models",
                 systemImage: "shippingbox",
-                description: Text("Download a model from Browse to use the RxCode Agent.")
+                description: Text("Download a model from Browse to use the Flowcy Agent.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

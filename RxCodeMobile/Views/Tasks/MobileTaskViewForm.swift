@@ -47,7 +47,7 @@ struct MobileTaskViewForm: View {
             if draft.hasFilterScript {
                 Section("Swift Filter") {
                     Label("Managed on Mac", systemImage: "lock")
-                    Text("Edit this view's Swift filter in RxCode on your Mac.")
+                    Text("Edit this view's Swift filter in Flowcy on your Mac.")
                         .foregroundStyle(.secondary)
                 }
             }

@@ -20,7 +20,7 @@ final class AgentProcess {
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
     private(set) var container: Container?
-    /// The host asks for approval of these tools itself, or they only reach the agent's own memory.
+    /// The host validates these tools against the run's role and permissions.
     private(set) var approvedTools: Set<String> = []
     private(set) var permissionMode = PermissionMode.default
     let executable: URL

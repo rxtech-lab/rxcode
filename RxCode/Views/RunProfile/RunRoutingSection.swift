@@ -71,7 +71,7 @@ struct RunRoutingOptionsSheet: View {
                         Text("Choose a valid variable name such as PORT. RXCODE_EXECUTION_ID is reserved.")
                             .foregroundStyle(ClaudeTheme.statusWarning)
                     } else {
-                        Text("RxCode can choose another port if this one is busy. Ports set explicitly in the command take precedence.")
+                        Text("Flowcy can choose another port if this one is busy. Ports set explicitly in the command take precedence.")
                     }
                 }
 

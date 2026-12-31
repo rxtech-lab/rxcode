@@ -99,7 +99,7 @@ struct ChatPermissionMenu: View {
                 return String(localized: "Antigravity Auto")
             }
             if !hasNativeAuto {
-                return String(localized: "RxCode Auto Review")
+                return String(localized: "Flowcy Auto Review")
             }
         }
         return option.displayNameText

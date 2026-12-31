@@ -110,7 +110,7 @@ struct ReleaseRepoDetailView: View {
     @ViewBuilder
     private var tokenSection: some View {
         Section("Release token") {
-            Text("The release CI authenticates to GitHub with a RELEASE_TOKEN secret. Paste a GitHub token (a PAT with contents:write) and RxCode installs it as the repository's GitHub Actions secret for you — no terminal needed.")
+            Text("The release CI authenticates to GitHub with a RELEASE_TOKEN secret. Paste a GitHub token (a PAT with contents:write) and Flowcy installs it as the repository's GitHub Actions secret for you — no terminal needed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

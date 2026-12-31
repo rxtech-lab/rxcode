@@ -87,7 +87,7 @@ struct ACPVersionSheet: View {
                 }
             }
             Text(supportsExactVersions
-                ? "Choose a published stable npm or PyPI release. RxCode will pin and verify it before saving."
+                ? "Choose a published stable npm or PyPI release. Flowcy will pin and verify it before saving."
                 : "This client has a binary distribution only. The registry supplies a download for its current release.")
                 .font(.system(size: ClaudeTheme.size(11)))
                 .foregroundStyle(.secondary)
@@ -353,7 +353,7 @@ struct ACPClientEditorSheet: View {
                     modelList
                 }
                 if client.modelConfigId != nil {
-                    Text("This agent reports its models over ACP. RxCode refreshes the list every session start.")
+                    Text("This agent reports its models over ACP. Flowcy refreshes the list every session start.")
                         .font(.system(size: ClaudeTheme.size(10)))
                         .foregroundStyle(ClaudeTheme.textTertiary)
                 }

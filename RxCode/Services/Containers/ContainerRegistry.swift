@@ -52,6 +52,12 @@ nonisolated struct ContainerImageReference: Hashable, Sendable, Identifiable {
     var id: String { "\(host)/\(repository)\(pinned ? "@" : ":")\(version)" }
     var title: String { host == "docker.io" ? repository : "\(host)/\(repository)" }
 
+    init(rawHost: String, repository: String, version: String) {
+        self.host = rawHost
+        self.repository = repository
+        self.version = version
+    }
+
     init?(_ input: String) {
         var path = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if let at = path.lastIndex(of: "@") {

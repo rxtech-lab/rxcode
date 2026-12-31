@@ -25,7 +25,7 @@ available, just like the integrated terminal.
 
 Choose **+ → Clear Thread Temporary Files** and click **Apply** to enable
 automatic cleanup for the project. After a successful turn with no queued
-messages or background tasks, RxCode permanently deletes the thread's managed
+messages or background tasks, Flowcy permanently deletes the thread's managed
 scratch folders and all their contents, including files from earlier turns.
 This cannot be undone. Keep anything you want to save outside those folders.
 

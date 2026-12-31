@@ -156,7 +156,7 @@ struct AutopilotSettingsTab: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Releases")
                     .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                Text("Register repositories for semantic-release publishing. Pick which workflow cuts releases, install the RELEASE_TOKEN secret, and trigger releases from RxCode.")
+                Text("Register repositories for semantic-release publishing. Pick which workflow cuts releases, install the RELEASE_TOKEN secret, and trigger releases from Flowcy.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

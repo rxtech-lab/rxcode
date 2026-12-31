@@ -181,7 +181,7 @@ extension MobileAppState {
         let deadline = ContinuousClock.now + timeout
         while !isDesktopTaskSyncReady {
             guard ContinuousClock.now < deadline else {
-                throw AutopilotRemoteError.server(String(localized: "\(desktop.displayName) isn't reachable. Make sure RxCode is open on it."))
+                throw AutopilotRemoteError.server(String(localized: "\(desktop.displayName) isn't reachable. Make sure Flowcy is open on it."))
             }
             try await Task.sleep(for: .milliseconds(250))
         }

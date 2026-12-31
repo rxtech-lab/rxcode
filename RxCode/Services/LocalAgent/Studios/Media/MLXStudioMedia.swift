@@ -54,7 +54,7 @@ actor MLXMediaRuntimeInstaller {
                 let candidates = [FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin/uv").path,
                                   "/opt/homebrew/bin/uv", "/usr/local/bin/uv"]
                 guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-                    throw MLXStudioMedia.Failure("MLX media setup needs uv. Install uv, then generate again; RxCode will create an isolated Python runtime.")
+                    throw MLXStudioMedia.Failure("MLX media setup needs uv. Install uv, then generate again; Flowcy will create an isolated Python runtime.")
                 }
                 let uv = URL(filePath: path)
                 try FileManager.default.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)

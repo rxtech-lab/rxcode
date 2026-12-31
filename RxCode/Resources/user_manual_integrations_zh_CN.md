@@ -1,10 +1,10 @@
 # MCP 与 ACP 客户端
 
-RxCode 通过两种协议接入外部工具：用于工具服务器的 Model Context Protocol（MCP）和用于第三方编码代理的 Agent Client Protocol（ACP）。
+Flowcy 通过两种协议接入外部工具：用于工具服务器的 Model Context Protocol（MCP）和用于第三方编码代理的 Agent Client Protocol（ACP）。
 
 ## MCP 服务器
 
-MCP 服务器为已安装的代理提供工具、资源和提示词。RxCode 读取、写入、探测并复用底层 CLI 代理的配置，因此在 RxCode 中添加的服务器也可被 Claude Code 和 Codex 使用。
+MCP 服务器为已安装的代理提供工具、资源和提示词。Flowcy 读取、写入、探测并复用底层 CLI 代理的配置，因此在 Flowcy 中添加的服务器也可被 Claude Code 和 Codex 使用。
 
 ### 添加服务器
 
@@ -22,7 +22,7 @@ stdio 服务器以子进程方式运行，可通过 **环境** 编辑器逐服�
 
 ### 探测与工具列表
 
-保存后 RxCode 会探测服务器、固定配置并列出可用工具。状态指示器显示 `connected`、`disconnected` 或错误。可通过开关启用或停用某个服务器而无需删除。
+保存后 Flowcy 会探测服务器、固定配置并列出可用工具。状态指示器显示 `connected`、`disconnected` 或错误。可通过开关启用或停用某个服务器而无需删除。
 
 ### 项目覆盖
 
@@ -30,23 +30,23 @@ stdio 服务器以子进程方式运行，可通过 **环境** 编辑器逐服�
 
 ## ACP 客户端
 
-Agent Client Protocol 让 RxCode 接入 Claude Code 和 Codex 之外的代理，例如 OpenCode、Gemini CLI 等。
+Agent Client Protocol 让 Flowcy 接入 Claude Code 和 Codex 之外的代理，例如 OpenCode、Gemini CLI 等。
 
 ### 从注册表安装
 
-打开 **设置 -> ACP 客户端 -> 注册表**。RxCode 会从 `cdn.agentclientprotocol.com` 获取官方注册表，按版本、许可证和简介列出每个代理。
+打开 **设置 -> ACP 客户端 -> 注册表**。Flowcy 会从 `cdn.agentclientprotocol.com` 获取官方注册表，按版本、许可证和简介列出每个代理。
 
-点击 **添加** 即可安装。RxCode 会把对应平台的二进制分发包下载到：
+点击 **添加** 即可安装。Flowcy 会把对应平台的二进制分发包下载到：
 
 ```
 ~/Library/Application Support/RxCode/acp-binaries/<id>/<version>/
 ```
 
-如果该代理没有 macOS 二进制分发，RxCode 会回退到注册表声明的 `npx` 或 `uvx` 包。
+如果该代理没有 macOS 二进制分发，Flowcy 会回退到注册表声明的 `npx` 或 `uvx` 包。
 
 ### 模型
 
-安装后 RxCode 通过 ACP 探测代理对外公开的模型列表。若代理没有提供模型选择器，模型菜单只显示一个 **Default**，由代理在运行时自行决定模型。可在编辑器中点击 **Fetch** 重新探测。
+安装后 Flowcy 通过 ACP 探测代理对外公开的模型列表。若代理没有提供模型选择器，模型菜单只显示一个 **Default**，由代理在运行时自行决定模型。可在编辑器中点击 **Fetch** 重新探测。
 
 ### 环境
 

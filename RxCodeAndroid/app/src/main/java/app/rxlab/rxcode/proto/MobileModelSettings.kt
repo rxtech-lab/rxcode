@@ -30,7 +30,7 @@ data class MobileModelSettings(
                     "claudeCode" -> "Claude Code"
                     "codex" -> "Codex"
                     "acp" -> "ACP"
-                    "localAgent" -> "RxCode Agent"
+                    "localAgent" -> "Flowcy Agent"
                     "flowcy" -> "Flowcy"
                     else -> provider
                 }

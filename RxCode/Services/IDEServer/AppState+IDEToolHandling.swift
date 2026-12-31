@@ -176,7 +176,7 @@ extension AppState {
             return try await handlePetVoiceHistory(arguments: arguments, sessionKey: sessionKey)
         case "ide__skill_get":
             let skillName = arguments["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !skillName.isEmpty else { throw IDEToolError.invalidArguments("Pass an RxCode skill name.") }
+            guard !skillName.isEmpty else { throw IDEToolError.invalidArguments("Pass a Flowcy skill name.") }
             return textResult(try await marketplace.skillContent(named: skillName, for: ideAgentProvider(for: sessionKey)))
         case "ide__media_models", "ide__generate_media", "ide__pet_draft":
             return try await handleMediaTool(name: name, arguments: arguments, sessionKey: sessionKey)

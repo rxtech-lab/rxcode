@@ -210,15 +210,17 @@ public extension RemoteAgentContact {
               !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw RuntimeFailure("Reconnect to the runtime and check chat access.")
         }
-        let submission: RuntimeSubmission
+        var submission: RuntimeSubmission
         let command: RuntimeCommand
         if files.isEmpty {
             submission = RuntimeSubmission(id: requestID, agent: current.agent.id,
                 provider: current.agent.provider, model: current.agent.model, prompt: text)
+            if current.status?.allows(.agentTools) == true { submission.agentTools = true }
             command = .submit(submission)
         } else {
             guard current.acceptsSharedFiles else { throw RuntimeFailure("Check runtime attachment access.") }
-            let share = RuntimeFileShare(id: requestID, agent: current.agent, caption: text, files: files)
+            var share = RuntimeFileShare(id: requestID, agent: current.agent, caption: text, files: files)
+            if current.status?.allows(.agentTools) == true { share.agentTools = true }
             submission = try share.submission()
             command = .shareAgentFiles(share)
         }

@@ -68,7 +68,13 @@ struct AgentChatHistory {
         if run.isVoiceCall {
             return run.spoken.map { Line(role: $0.fromUser == true ? "user" : "assistant", text: $0.text) }
         }
-        var messages = [Line(role: "user", text: run.submission.prompt)]
+        var messages = run.isAssignmentReport == true ? [] : [Line(role: "user", text: run.submission.prompt)]
+        if run.usesChatTools {
+            return messages + run.events.compactMap { event in
+                guard event.delivery != nil, !event.text.isEmpty else { return nil }
+                return Line(role: "assistant", text: event.text)
+            }
+        }
         let reply = run.events.filter { $0.kind == .text }.map(\.text).joined()
         if !reply.isEmpty { messages.append(Line(role: "assistant", text: reply)) }
         return messages

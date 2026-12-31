@@ -420,7 +420,7 @@ struct LocalModelDetailView: View {
             case .gguf:
                 Text("Smaller quantizations (Q4) use less memory with a small quality cost. Q4_K_M is a good default.")
             case .mlx:
-                Text("MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift runtime included with RxCode. No Python installation is needed.")
+                Text("MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift runtime included with Flowcy. No Python installation is needed.")
             }
         }
         .fixedSize(horizontal: false, vertical: true)

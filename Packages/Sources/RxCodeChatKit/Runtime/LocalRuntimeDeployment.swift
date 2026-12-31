@@ -43,7 +43,7 @@
                     Text("Local Build")
                 } footer: {
                     if archive == nil {
-                        Text("Run this command in the RxCode repository, then choose the .tar.gz file from Runtime/dist.")
+                        Text("Run this command in the Flowcy repository, then choose the .tar.gz file from Runtime/dist.")
                         Text(verbatim: "make linux-runtime ARCH=\(server.architecture)")
                             .font(.callout.monospaced()).textSelection(.enabled)
                     } else {
@@ -97,7 +97,7 @@
             ) { build in
                 Button("Deploy and Restart", role: .destructive) { deploy(build) }
             } message: { build in
-                Text("The server will run unsigned build \(build.version) as your SSH user. RxCode will restart the runtime if it’s idle.")
+                Text("The server will run unsigned build \(build.version) as your SSH user. Flowcy will restart the runtime if it’s idle.")
             }
         }
     }

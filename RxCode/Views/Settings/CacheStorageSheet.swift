@@ -76,7 +76,7 @@ struct CacheStorageSheet: View {
                 }
                 Divider()
                 HStack(spacing: 20) {
-                    description("Clear briefings, summaries, search embeddings, icons, and compiled caches. Chats and attachments stay in RxCode.")
+                    description("Clear briefings, summaries, search embeddings, icons, and compiled caches. Chats and attachments stay in Flowcy.")
                     Button("Clear Cached Data…", role: .destructive) { confirmClear = true }
                         .confirmationDialog("Clear all cached data?", isPresented: $confirmClear) {
                             Button("Clear Cached Data", role: .destructive) { Task { await clear() } }

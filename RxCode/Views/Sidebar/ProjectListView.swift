@@ -96,7 +96,7 @@ struct ProjectListView: View {
                     projectToDelete = nil
                 }
             } message: {
-                Text("This will remove the project from RxCode. The files on disk will not be deleted.")
+                Text("This will remove the project from Flowcy. The files on disk will not be deleted.")
             }
             .sheet(item: $projectToRename) { project in
                 RenameProjectSheet(name: $renameText) {

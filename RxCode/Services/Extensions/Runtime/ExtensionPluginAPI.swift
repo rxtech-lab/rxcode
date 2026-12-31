@@ -83,7 +83,7 @@ nonisolated enum ExtensionPluginAPI {
         case .undeclared:
             return "This extension does not declare a plugin API version. It may not work with plugin API \(host)."
         case .mismatch(let declared):
-            return "Built for plugin API \(declared), but this RxCode build supports \(host). Rebuild the extension to avoid incompatibilities."
+            return "Built for plugin API \(declared), but this Flowcy build supports \(host). Rebuild the extension to avoid incompatibilities."
         }
     }
 }

@@ -16,7 +16,7 @@ struct ContainerLibraryView: View {
     }
     private var subtitle: String {
         switch section {
-        case .images: "\(model.inventory.images.count) local references"
+        case .images: "\(model.inventory.images.count) \(model.isRemote ? "remote" : "local") references"
         case .volumes: "\(model.inventory.volumes.count) named volumes"
         case .running: monitor.issue ?? "\(items.count) active containers · Live usage"
         default: "\(items.count) inactive containers"
@@ -25,12 +25,12 @@ struct ContainerLibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ContainerHeading(icon: section.icon, title: section.rawValue, subtitle: subtitle) {
+            ContainerHeading(icon: section.icon, title: model.isRemote && section == .images ? "Images" : section.rawValue, subtitle: subtitle) {
                 ContainerSearch(prompt: "Filter \(section.rawValue.lowercased())", query: $query).frame(maxWidth: 220)
-                if section == .volumes {
+                if section == .volumes && model.canMutate {
                     Button("Create…", systemImage: "plus") { model.sheet = .action(.createVolume("")) }
                         .buttonStyle(.borderedProminent).disabled(model.inventory.volumeError != nil)
-                } else if section == .images {
+                } else if section == .images && (!model.isRemote || model.canMutate) {
                     Button("Open Reference…", systemImage: "plus") { model.sheet = .reference }
                 }
             }
@@ -53,14 +53,17 @@ struct ContainerLibraryView: View {
     @ViewBuilder private var images: some View {
         let rows = model.inventory.images.filter { matches($0.id) || matches($0.digest) }
         if model.inventory.images.isEmpty {
-            ContentUnavailableView("No Local Images", systemImage: section.icon,
-                                   description: Text("Pull an image from Discover or open a registry reference."))
-        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+            ContentUnavailableView(model.isRemote ? "No Images" : "No Local Images", systemImage: section.icon,
+                                   description: Text(model.isRemote
+                                                     ? "No Docker images were found on \(model.targetName)."
+                                                     : "Pull an image from Discover or open a registry reference."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
             List(rows) { image in
                 ContainerRow(page: .local(image.reference), icon: "shippingbox", name: image.reference.title,
                              subtitle: ([String(image.digest.prefix(19))] + image.platforms).joined(separator: "  ·  ")) {
-                    if model.inventory.containers.contains(where: { $0.needsRecreation(with: image) }) {
+                    if !model.isRemote, model.inventory.containers.contains(where: { $0.needsRecreation(with: image) }) {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(ClaudeTheme.statusWarning)
                             .help("Containers using a previous image")
                     }
@@ -72,16 +75,20 @@ struct ContainerLibraryView: View {
     }
 
     @ViewBuilder private var containers: some View {
-        let rows = items.filter { matches($0.id) || matches($0.reference.id) }
+        let rows = items.filter { matches($0.id) || matches($0.imageDisplayName) }
         if items.isEmpty {
             ContentUnavailableView(section == .running ? "No Running Containers" : "No Stopped Containers",
-                                   systemImage: section.icon, description: Text("Open a local image to run a container."))
-        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+                                   systemImage: section.icon,
+                                   description: Text(model.isRemote
+                                                     ? "No matching Docker containers on \(model.targetName)."
+                                                     : "Open a local image to run a container."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
             List(rows) { item in
                 ContainerRow(page: .container(item.id), icon: "cube", color: item.running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary,
-                             name: item.id, subtitle: item.reference.id) {
-                    if let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
+                             name: item.id, subtitle: item.imageDisplayName) {
+                    if !model.isRemote, let image = model.inventory.image(for: item.reference), item.needsRecreation(with: image) {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(ClaudeTheme.statusWarning).help("Recreate to update")
                     }
                     ContainerRowStatus(item: item)
@@ -94,10 +101,12 @@ struct ContainerLibraryView: View {
         let rows = model.inventory.volumes.filter { matches($0.name) }
         if let error = model.inventory.volumeError {
             ContentUnavailableView("Volumes Unavailable", systemImage: section.icon, description: Text(error))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.inventory.volumes.isEmpty {
             ContentUnavailableView("No Volumes", systemImage: section.icon,
                                    description: Text("Create a volume to keep data across container replacements."))
-        } else if rows.isEmpty { ContentUnavailableView.search(text: query) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if rows.isEmpty { ContentUnavailableView.search(text: query).frame(maxWidth: .infinity, maxHeight: .infinity) }
         else {
             List(rows) { volume in
                 let used = !model.inventory.users(of: volume).isEmpty
@@ -108,7 +117,9 @@ struct ContainerLibraryView: View {
                 } actions: {
                     Button("Inspect") { model.inspect(.volume(volume.name)) }
                     ContainerCopy(label: "Copy Name", value: volume.name)
-                    Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }.disabled(used)
+                    if model.canMutate {
+                        Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }.disabled(used)
+                    }
                 }
             }
         }
@@ -124,8 +135,10 @@ struct ContainerVolumeDetail: View {
                 let users = model.inventory.users(of: volume)
                 VStack(spacing: 0) {
                     ContainerHeading(icon: "externaldrive", title: name, subtitle: users.isEmpty ? "Unused" : "In use") {
-                        Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }
-                            .disabled(!users.isEmpty)
+                        if model.canMutate {
+                            Button("Delete…", role: .destructive) { model.sheet = .action(.deleteVolume(volume)) }
+                                .disabled(!users.isEmpty)
+                        }
                     }
                     ClaudeThemeDivider()
                     Form {

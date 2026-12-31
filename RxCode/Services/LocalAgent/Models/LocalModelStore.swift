@@ -47,8 +47,8 @@ final class LocalModelStore {
     let modelsRoot: URL
 
     nonisolated static func runtimeSupport(for modelsRoot: URL) -> URL {
-        modelsRoot.path == SharedModelStorage.root.appending(path: "RxCode").path
-            ? URL.applicationSupportDirectory.appending(path: "RxCode")
+        modelsRoot.path == SharedModelStorage.root.appending(path: "Flowcy").path
+            ? URL.applicationSupportDirectory.appending(path: "Flowcy")
             : modelsRoot.deletingLastPathComponent()
     }
 
@@ -70,10 +70,10 @@ final class LocalModelStore {
 
     init(appSupport: URL? = nil, manager: LlamaServerManager = .shared) {
         let base = appSupport ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "RxCode")
+            .appending(path: "Flowcy")
         self.appSupport = base
         let legacy = base.appending(path: "LocalModels")
-        self.modelsRoot = appSupport == nil ? SharedModelStorage.directory("RxCode", legacy: legacy) : legacy
+        self.modelsRoot = appSupport == nil ? SharedModelStorage.directory("Flowcy", legacy: legacy) : legacy
         self.manager = manager
         load()
         runtime = LlamaRuntimeInstaller.locate(appSupport: base)
@@ -366,7 +366,7 @@ final class LocalModelStore {
         guard let runtime else { throw LlamaRuntimeInstaller.InstallError.binaryNotFound }
         let binary = URL(filePath: runtime.path).deletingLastPathComponent().appending(path: name)
         guard FileManager.default.isExecutableFile(atPath: binary.path) else {
-            throw StudioSetupError.unsupported("This llama.cpp install has no \(name). Update llama.cpp in Settings → Agent → RxCode Agent → Runtimes.")
+            throw StudioSetupError.unsupported("This llama.cpp install has no \(name). Update llama.cpp in Settings → Agent → Flowcy Agent → Runtimes.")
         }
         return binary
     }

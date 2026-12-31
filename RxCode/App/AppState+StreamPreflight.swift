@@ -347,7 +347,7 @@ extension AppState {
             return StreamPreflight(
                 mcpCodexOverrides: [], acpMCPServers: [], resolvedPrompt: prompt, resolvedModel: model,
                 resolvedSendMode: permissionMode,
-                earlyStream: Self.failedStream("Could not start the RxCode MCP bridge. Restart RxCode and retry.", sessionId: cliSessionId)
+                earlyStream: Self.failedStream("Could not start the Flowcy MCP bridge. Restart Flowcy and retry.", sessionId: cliSessionId)
             )
         }
         let briefingContext = includePriorContext ? projectBriefingSystemPrompt(projectId: projectId, canFetchDetails: bridge != nil) : ""
@@ -388,7 +388,7 @@ extension AppState {
             """
         }
         let extensionContext = bridge != nil && extensionDevelopmentWorkspaces[streamId] != nil
-            ? "For a native RxCode workspace service extension, use ide__create_extension, edit the generated Swift source, then use ide__reload_extension and ide__test_extension to check its response. Repeat reload and test after each source change."
+            ? "For a native Flowcy workspace service extension, use ide__create_extension, edit the generated Swift source, then use ide__reload_extension and ide__test_extension to check its response. Repeat reload and test after each source change."
             : ""
         let scope = managedMCPScope(sessionKey: sessionKey)
         let records = if let scope { await mcp.agentRecords(agentID: scope.agentID, projectPath: scope.projectPath) } else { [MCPServerRecord]() }
@@ -398,7 +398,7 @@ extension AppState {
             hasIDETools: bridge != nil || (agentProvider == .localAgent && shouldIncludeIDEMCP)
         )
         if !records.isEmpty && !isGroupTurn && (bridge != nil || agentProvider == .localAgent) {
-            taskProgressContext += "\nFor RxCode-managed integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names. Use tools provided by your client directly."
+            taskProgressContext += "\nFor Flowcy-managed integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names. Use tools provided by your client directly."
         }
         if shouldIncludeIDEMCP && prompt.contains("](rxcode://thread/open?") {
             taskProgressContext += """
@@ -474,7 +474,7 @@ extension AppState {
                 earlyStream = AsyncStream<StreamEvent> { c in
                     c.yield(.user(UserMessage(
                         toolUseId: nil,
-                        content: "No local model is installed. Download one in Settings → Agent → RxCode Agent.",
+                        content: "No local model is installed. Download one in Settings → Agent → Flowcy Agent.",
                         isError: true
                     )))
                     c.yield(.result(ResultEvent(

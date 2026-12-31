@@ -69,7 +69,7 @@ struct NotificationSettingsSheet: View {
             } header: {
                 Text("Briefings")
             } footer: {
-                Text("When an agent publishes a briefing, RxCode waits for its run to finish. If the run hasn't already sent a notification, the general AI task agent reads the briefing and the project's settings and decides whether to email it. Local images are uploaded as WebP attachments.")
+                Text("When an agent publishes a briefing, Flowcy waits for its run to finish. If the run hasn't already sent a notification, the general AI task agent reads the briefing and the project's settings and decides whether to email it. Local images are uploaded as WebP attachments.")
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -563,7 +563,7 @@ private struct NotificationHistoryView: View {
                 Task { await clear() }
             }
         } message: {
-            Text("This removes the history stored on this Mac. RxCode also uses it to avoid sending a briefing twice.")
+            Text("This removes the history stored on this Mac. Flowcy also uses it to avoid sending a briefing twice.")
         }
         .task { records = await appState.notificationHistory() }
     }

@@ -40,7 +40,7 @@ extension AppState {
             return rules.studioConfig(modelID: modelID, previous: previous)
         }
         guard let taskModel = studioSetupTaskModel(for: model.studioKind) else {
-            throw StudioConfigAgent.Failure(String(localized: "Choose a setup agent in the studio's Engine & Setup settings first. RxCode's local agent can't read model cards."))
+            throw StudioConfigAgent.Failure(String(localized: "Choose a setup agent in the studio's Engine & Setup settings first. Flowcy's local agent can't read model cards."))
         }
         return try await StudioConfigAgent.generate(model: model, modelsRoot: localModels.modelsRoot,
                                                     taskModel: taskModel, previous: previous)

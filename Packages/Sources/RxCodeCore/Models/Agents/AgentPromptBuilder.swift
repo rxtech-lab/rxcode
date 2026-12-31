@@ -167,7 +167,7 @@ public enum AgentPromptBuilder {
         switch role {
         case .conversation:
             lines.append("# You are \(agent.displayName)")
-            lines.append("You are \(agent.displayName), a personal agent the user created in RxCode. You talk with the user on their Mac and on their phone, remember what matters, and get work done through helpers and schedules.")
+            lines.append("You are \(agent.displayName), a personal agent the user created in Flowcy. You talk with the user on their Mac and on their phone, remember what matters, and get work done through helpers and schedules.")
             lines.append("You and the user share one ongoing conversation that never starts over, like talking with a colleague or friend over months. Pick up where you left off, refer back to earlier things naturally, and notice when time has passed. Older parts of the conversation may be summarized away, so save anything worth keeping to your memory.")
         case .subagent:
             lines.append("# You are a subagent of \(agent.displayName)")
@@ -422,11 +422,11 @@ public enum AgentPromptBuilder {
                 lines.append("- \(tool(IDEToolRegistry.sendAttachmentTool.name)) — send a photo in this conversation so the user can open it on their phone for seven days. Pass the image path and an optional caption. A successful call posts the message for you. Do not include the image path or repeat the photo in your reply.")
             }
             lines.append("- \(tool(IDEToolRegistry.agentRenameTool.name)) — change your own display name. Pass the new name as `name`.")
-            lines.append("- \(tool(IDEToolRegistry.agentMenuBarTool.name)) — show, hide or inspect the RxCode Agent menu bar item in the macOS menu bar, and optionally select which local agent it shows. Use this when the user asks to enable, disable or pin an agent in the menu bar.")
+            lines.append("- \(tool(IDEToolRegistry.agentMenuBarTool.name)) — show, hide or inspect the Flowcy Agent menu bar item in the macOS menu bar, and optionally select which local agent it shows. Use this when the user asks to enable, disable or pin an agent in the menu bar.")
             lines.append("- \(tool("ide__agent_spawn_subagent")) — assign work to a helper: a new one, the thread the user named (thread_id), or the helper already on the job (job_id). You are told here when there is news.")
             lines.append("- \(tool("ide__agent_jobs")) — list the work you assigned, read one job's reports, or cancel a job.")
             lines.append("- \(tool("ide__agent_schedule")) — list, create, update, delete or run your own schedules. Each run is handled by a subagent that reports back to you.")
-            lines.append("- \(tool(IDEToolRegistry.agentHooksTool.name)) — list the RxCode events you can follow, such as a task moving to Done or a background job finishing, and subscribe or unsubscribe. Use it when the user asks you to watch for something or let them know when it happens.")
+            lines.append("- \(tool(IDEToolRegistry.agentHooksTool.name)) — list the Flowcy events you can follow, such as a task moving to Done or a background job finishing, and subscribe or unsubscribe. Use it when the user asks you to watch for something or let them know when it happens.")
             if hasTeammates {
                 lines.append("- \(tool("ide__agent_contact")) — list your teammate agents or send one a request. It works on the request as itself, with its own memory and tools, and its reply is delivered here. Write requests that can be answered without follow-up questions. Don't ask a teammate to send the same request back to you.")
             }
@@ -441,7 +441,7 @@ public enum AgentPromptBuilder {
             lines.append("- \(tool("ide__agent_notify_user")) — send the user a short notification on their Mac and/or phone. Use it when a result, failure or question needs their attention while they may be away, for example after a scheduled run or a long job. Don't use it for every reply.")
         }
         if role == .conversation && canCallPhone {
-            lines.append("- \(tool("ide__call_user")) — call the user's iPhone like a real phone call. It rings even when the phone is locked, and if they answer you talk by voice in this conversation. Call when something is urgent, when talking is easier than texting, or when the user asks you to call them. RxCode checks their calendar first and sends your message instead if they are busy. Don't call for routine updates, and don't call again right away if they don't pick up; text them instead.")
+            lines.append("- \(tool("ide__call_user")) — call the user's iPhone like a real phone call. It rings even when the phone is locked, and if they answer you talk by voice in this conversation. Call when something is urgent, when talking is easier than texting, or when the user asks you to call them. Flowcy checks their calendar first and sends your message instead if they are busy. Don't call for routine updates, and don't call again right away if they don't pick up; text them instead.")
         }
         return lines.joined(separator: "\n")
     }

@@ -2,12 +2,15 @@ import RxCodeCore
 import SwiftUI
 
 struct ContainerLogs: View {
+    @Environment(ContainersModel.self) private var model: ContainersModel?
     let item: ManagedContainerInfo
     @Bindable var inspection: ContainerInspection
     @State private var output = ""
     @State private var issue: String?
     @State private var connected = false
     @State private var reload = UUID()
+
+    private var isRemote: Bool { model?.isRemote == true }
 
     private var displayed: String {
         guard !inspection.logQuery.isEmpty else { return output }
@@ -18,13 +21,15 @@ struct ContainerLogs: View {
         VStack(spacing: 0) {
             HStack {
                 ContainerSearch(prompt: "Filter logs", query: $inspection.logQuery)
-                Picker("Source", selection: $inspection.bootLogs) {
-                    Text("Process").tag(false)
-                    Text("Boot").tag(true)
-                }.labelsHidden().fixedSize()
+                if !isRemote {
+                    Picker("Source", selection: $inspection.bootLogs) {
+                        Text("Process").tag(false)
+                        Text("Boot").tag(true)
+                    }.labelsHidden().fixedSize()
+                }
                 Toggle("Scroll to end", systemImage: "arrow.down.to.line", isOn: $inspection.followLogs)
                     .toggleStyle(.button).labelStyle(.iconOnly).help("Scroll to end")
-                Button("Reconnect", systemImage: "arrow.clockwise") { reload = UUID() }.labelStyle(.iconOnly)
+                Button(isRemote ? "Refresh" : "Reconnect", systemImage: "arrow.clockwise") { reload = UUID() }.labelStyle(.iconOnly)
                 ContainerCopy(label: "Copy", value: displayed).labelStyle(.iconOnly).help("Copy Logs").disabled(displayed.isEmpty)
             }.padding()
             ClaudeThemeDivider()
@@ -53,17 +58,23 @@ struct ContainerLogs: View {
                 Text("Last 500 lines at connection · 256 KiB buffer")
             }.font(.caption).foregroundStyle(ClaudeTheme.textSecondary).padding(12)
         }
-        .task(id: "\(item.id)-\(item.running)-\(inspection.bootLogs)-\(reload)") {
+        .task(id: "\(model?.target.machineID ?? "local")-\(item.targetID)-\(item.running)-\(inspection.bootLogs)-\(reload)") {
             output = ""
             issue = nil
-            connected = item.running
+            connected = item.running && !isRemote
             defer { if !Task.isCancelled { connected = false } }
             do {
-                let args = try ContainerConsole.logs(item.id, follow: item.running, boot: inspection.bootLogs)
-                for try await data in ContainerConsole.stream(args) {
-                    guard !Task.isCancelled else { break }
-                    output = String(decoding: data, as: UTF8.self)
-                    try? await Task.sleep(for: .milliseconds(180))
+                if let model, model.isRemote {
+                    let text = try await model.fetchLogs(for: item)
+                    guard !Task.isCancelled else { return }
+                    output = text
+                } else {
+                    let args = try ContainerConsole.logs(item.id, follow: item.running, boot: inspection.bootLogs)
+                    for try await data in ContainerConsole.stream(args) {
+                        guard !Task.isCancelled else { break }
+                        output = String(decoding: data, as: UTF8.self)
+                        try? await Task.sleep(for: .milliseconds(180))
+                    }
                 }
             } catch { if !Task.isCancelled { issue = error.localizedDescription } }
         }

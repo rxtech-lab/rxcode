@@ -8,7 +8,7 @@ final class TaskCardModelMenuTests: XCTestCase {
     private func openTaskBoard(readOnly: Bool = false, pairedRuntime: Bool = false) throws -> (XCUIApplication, String, URL) {
         continueAfterFailure = false
         let app = XCUIApplication()
-        try XCTSkipIf(app.state != .notRunning, "Run against a separate test build while RxCode is open.")
+        try XCTSkipIf(app.state != .notRunning, "Run against a separate test build while Flowcy is open.")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("TaskCardModelMenu-\(UUID())")
         let project = root.appendingPathComponent("Repository")
         let support = root.appendingPathComponent("AppSupport")
@@ -51,7 +51,7 @@ final class TaskCardModelMenuTests: XCTestCase {
         app.launchEnvironment = ["RXCODE_APP_SUPPORT_DIR": support.path, "RXCODE_UNIT_TESTING": "1"]
         app.launch()
 
-        let whatsNew = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let whatsNew = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if whatsNew.waitForExistence(timeout: 5) {
             whatsNew.buttons["xmark"].click()
         }

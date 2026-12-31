@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -40,7 +41,11 @@ struct KubernetesWindow: View {
             }
             .background(ClaudeTheme.background)
             .navigationTitle(model.page.title)
-            .navigationSubtitle(model.context ?? "No context selected")
+            .navigationSubtitle(
+                model.isRemote
+                    ? "\(model.targetName) · \(model.context ?? "No context selected")"
+                    : (model.context ?? "No context selected")
+            )
             .toolbar { browserToolbar }
         }
         .accessibilityIdentifier(Self.id)
@@ -79,6 +84,9 @@ struct KubernetesWindow: View {
         }
         .task(id: phase) {
             if phase != .background { await model.refreshContexts() }
+        }
+        .task(id: phase) {
+            if phase != .background { await RemoteAgents.refresh() }
         }
         .task(id: query) { await model.load(query) }
         .task(id: nodeQuery) {
@@ -185,7 +193,11 @@ struct KubernetesWindow: View {
         } else if model.context == nil {
             let empty = model.config?.contexts.isEmpty == true
             unavailable(empty ? "No Kubernetes Contexts" : "Choose a Context",
-                        empty ? "Add a cluster by choosing a trusted kubeconfig file." : "Choose a context in the sidebar to browse its resources.")
+                        empty
+                            ? (model.isRemote
+                                ? "Configure a kubeconfig on \(model.targetName) to browse its clusters."
+                                : "Add a cluster by choosing a trusted kubeconfig file.")
+                            : "Choose a context in the sidebar to browse its resources.")
         } else if model.page == .portForwarding {
             KubernetesPortForwarding()
         } else if model.page.kinds.allSatisfy({ model.failures[$0] != nil }) {
@@ -209,7 +221,9 @@ struct KubernetesWindow: View {
         } description: {
             Text(reason).textSelection(.enabled)
         } actions: {
-            Button("Add Cluster…") { model.addingCluster = true }
+            if !model.isRemote {
+                Button("Add Cluster…") { model.addingCluster = true }
+            }
             Button("Refresh") { Task { await model.refresh() } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

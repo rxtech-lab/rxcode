@@ -16,7 +16,7 @@ struct RxAuthSignInView: View {
         RxSignInView(
             manager: manager,
             appearance: RxSignInAppearance(
-                title: "Welcome to RxCode",
+                title: "Welcome to Flowcy",
                 subtitle: subtitle,
                 accentColor: ClaudeTheme.accent
             ),

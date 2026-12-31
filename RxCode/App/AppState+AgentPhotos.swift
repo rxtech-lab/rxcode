@@ -149,7 +149,7 @@ extension AppState {
         do {
             try threadStore.persistAgentPhoto(message, sessionID: sessionID)
         } catch {
-            throw IDEToolError.handlerFailed("RxCode could not save the photo in this conversation.")
+            throw IDEToolError.handlerFailed("Flowcy could not save the photo in this conversation.")
         }
         flushPendingUpdates(for: sessionID, forceText: true)
         updateState(sessionID) { $0.messages.append(message) }
@@ -216,7 +216,7 @@ extension AppState {
         } catch ExtensionFileAccess.Failure.tooLarge {
             throw IDEToolError.invalidArguments("Choose a source photo of 20 MB or less.")
         } catch {
-            throw IDEToolError.invalidArguments("RxCode cannot read that photo in this conversation.")
+            throw IDEToolError.invalidArguments("Flowcy cannot read that photo in this conversation.")
         }
         guard let image = CGImageSourceCreateWithData(bytes as CFData, nil),
               let identifier = CGImageSourceGetType(image),

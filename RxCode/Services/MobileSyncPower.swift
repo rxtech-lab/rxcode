@@ -54,7 +54,7 @@ final class MobileSyncPower {
             if activity == nil {
                 activity = ProcessInfo.processInfo.beginActivity(
                     options: .idleSystemSleepDisabled,
-                    reason: "Keep RxCode available to paired mobile devices"
+                    reason: "Keep Flowcy available to paired mobile devices"
                 )
             }
         } else {

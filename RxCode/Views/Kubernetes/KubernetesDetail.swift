@@ -43,7 +43,7 @@ struct KubernetesDetail: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            if let item, item.status != "Terminating",
+            if let item, model.canMutate, item.status != "Terminating",
                [.pods, .deployments, .statefulsets, .daemonsets].contains(item.kind) {
                 Menu("Actions", systemImage: "ellipsis.circle") { KubernetesActions(item: item) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -64,6 +64,7 @@ struct KubernetesDetail: View {
                 KubernetesMetrics(target: .cluster)
                 Divider()
                 properties {
+                    if model.isRemote { field("Runtime", model.targetName) }
                     field("Context", context)
                     field("Namespace filter", model.namespace ?? "All namespaces")
                     if let namespaces = model.resources[.namespaces] {
@@ -120,6 +121,7 @@ struct KubernetesDetail: View {
                     Text("Properties").font(.headline)
                     properties {
                         field("Name", item.name)
+                        if model.isRemote { field("Runtime", model.targetName) }
                         field("Context", context)
                         if let namespace = item.namespace { field("Namespace", namespace) }
                         GridRow {

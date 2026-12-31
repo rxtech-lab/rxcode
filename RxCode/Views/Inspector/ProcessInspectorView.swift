@@ -62,7 +62,7 @@ struct ProcessBrowser: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visible.isEmpty {
                 ContentUnavailableView("No Processes", systemImage: "waveform.path.ecg",
-                    description: Text(global ? "No local RxCode processes are running." :
+                    description: Text(global ? "No local Flowcy processes are running." :
                         "Start an agent or open a terminal in this thread."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

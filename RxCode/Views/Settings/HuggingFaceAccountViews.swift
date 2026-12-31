@@ -74,7 +74,7 @@ struct HuggingFaceSignInSheet: View {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Signing in lets the RxCode Agent browse and download your private models and public gated models your account has been granted access to.")
+                        Text("Signing in lets the Flowcy Agent browse and download your private models and public gated models your account has been granted access to.")
                             .foregroundStyle(.secondary)
                         Button {
                             run("Waiting for Hugging Face in your browser…") {
@@ -92,7 +92,7 @@ struct HuggingFaceSignInSheet: View {
                 } header: {
                     Text("Browser")
                 } footer: {
-                    Text("RxCode asks for read access to your profile, your repositories and the gated repositories you can open. It never gets write access.")
+                    Text("Flowcy asks for read access to your profile, your repositories and the gated repositories you can open. It never gets write access.")
                 }
 
                 Section {

@@ -24,7 +24,7 @@ struct RateLimitForecastView: View {
                 }
             }
             Section {
-                Text("Estimates use recent daily activity and measured limit costs for each model. Cache reads are excluded. Session time is used when token measurements are unavailable. Work outside RxCode and provider accounting changes can affect the result.")
+                Text("Estimates use recent daily activity and measured limit costs for each model. Cache reads are excluded. Session time is used when token measurements are unavailable. Work outside Flowcy and provider accounting changes can affect the result.")
                     .foregroundStyle(.secondary)
                 Text("A forecast needs two completed days of activity and at least three isolated cost measurements for each active model. Partial days and overlapping task costs are excluded.")
                     .foregroundStyle(.secondary)

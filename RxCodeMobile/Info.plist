@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundleURLTypes</key>
     <array><dict>
-        <key>CFBundleURLName</key><string>RxCode OAuth</string>
+        <key>CFBundleURLName</key><string>Flowcy OAuth</string>
         <key>CFBundleURLSchemes</key><array><string>rxcode</string></array>
     </dict></array>
     <key>ITSAppUsesNonExemptEncryption</key>
@@ -20,13 +20,13 @@
     <key>NSFaceIDUsageDescription</key>
     <string>Use Face ID to confirm clearing an agent’s messages.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Scan a QR code shown by RxCode on your Mac to pair this device.</string>
+    <string>Scan a QR code shown by Flowcy on your Mac to pair this device.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Use the microphone for voice calls with your pet or agent and to dictate chat messages.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Transcribe your voice into editable chat messages using on-device speech recognition.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>RxCode connects directly to your Mac over the local network for a faster, private peer-to-peer sync.</string>
+    <string>Flowcy connects directly to your Mac over the local network for a faster, private peer-to-peer sync.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_rxcode-sync._tcp</string>

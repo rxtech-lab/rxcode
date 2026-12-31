@@ -264,7 +264,7 @@ public struct AgentJob: Identifiable, Codable, Sendable, Hashable {
         jobs.map { job in
             guard job.status.isActive, !job.isAssignment || job.deliveries.isEmpty else { return job }
             var copy = job
-            copy.finish(.interrupted, summary: job.resultSummary, error: "RxCode quit while this job was running.", at: date)
+            copy.finish(.interrupted, summary: job.resultSummary, error: "Flowcy quit while this job was running.", at: date)
             copy.parentNotified = true
             return copy
         }

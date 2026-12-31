@@ -103,6 +103,7 @@ extension Runtime {
 
     public func runAutomations(now: Date = .now) throws {
         guard !paused else { return }
+        try processAssignments(now: now)
         for (id, snapshot) in state.automations ?? [:] {
             let rule = snapshot.rule
             guard rule.enabled, rule.trigger.isSchedule ? rule.nextFire <= now : !snapshot.events.isEmpty,

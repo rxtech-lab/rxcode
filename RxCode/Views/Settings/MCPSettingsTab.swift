@@ -58,7 +58,7 @@ struct MCPSettingsTab: View {
                 }
             }
         } message: { server in
-            Text(verbatim: "“\(server.name)” will be removed from RxCode MCP settings.")
+            Text(verbatim: "“\(server.name)” will be removed from Flowcy MCP settings.")
         }
         .alert("MCP error", isPresented: actionErrorBinding, presenting: actionError) { _ in
             Button("OK", role: .cancel) { actionError = nil }

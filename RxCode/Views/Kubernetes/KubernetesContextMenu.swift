@@ -1,3 +1,4 @@
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -43,7 +44,9 @@ struct KubernetesContextMenu: View {
                         .foregroundStyle(ClaudeTheme.accent)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(compact ? "Kubernetes" : "Current context")
+                    Text(compact
+                         ? (model.isRemote ? "Kubernetes · \(model.targetName)" : "Kubernetes")
+                         : "Current context")
                         .font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
                     Menu {
                         Section("Switch Context") {
@@ -61,8 +64,16 @@ struct KubernetesContextMenu: View {
                             .pickerStyle(.inline)
                             .labelsHidden()
                         }
-                        if !compact {
+                        if !compact && !model.isRemote {
                             Button("Add Cluster…", systemImage: "plus") { model.addingCluster = true }
+                        }
+                        if compact && (!RemoteAgents.machines.isEmpty || model.isRemote) {
+                            Menu("Runtime") {
+                                Button("This Mac") { model.selectTarget(.local) }
+                                ForEach(RemoteAgents.machines) { machine in
+                                    Button(machine.name) { model.selectTarget(.remote(machine.id)) }
+                                }
+                            }
                         }
                         Button("Refresh Contexts", systemImage: "arrow.clockwise") {
                             Task { await model.refreshContexts() }

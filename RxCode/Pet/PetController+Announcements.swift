@@ -116,7 +116,7 @@ extension PetController {
         speakProactivelyOrQueue(report.spokenSummary)
     }
 
-    func previewVoiceSample(_ sampleText: String = "Hi there! I am RxBuddy, your RxCode voice companion.") {
+    func previewVoiceSample(_ sampleText: String = "Hi there! I am RxBuddy, your Flowcy voice companion.") {
         guard !phoneOwnsAudio, !isMuted else { return }
         voiceDraftPreview?.stop()
         let generation = muteGeneration

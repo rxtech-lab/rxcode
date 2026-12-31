@@ -1,6 +1,6 @@
 # Custom Context Menus
 
-Custom context menus let you add your own items to RxCode's right-click menus.
+Custom context menus let you add your own items to Flowcy's right-click menus.
 Each item runs an action — an HTTP request, or seeding a new / existing chat
 thread — and can be scoped to specific projects, attached to one or more menu
 surfaces, and gated by a Swift "show condition" that decides whether it appears.

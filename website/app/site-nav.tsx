@@ -2,84 +2,134 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Brand } from "./brand";
+import styles from "./home/landing.module.css";
 import { AppleIcon, ArrowRightIcon, GITHUB_REPO_URL, GitHubIcon } from "./home/ui";
+import { LanguagePicker } from "./language-picker";
+import type { Locale } from "./lib/i18n/config";
+import type { SiteMessages } from "./lib/i18n/messages";
 import { TrackedLink } from "./tracked-link";
 
-/** Homepage sections, in scroll order. */
-const SECTIONS = [
-  { id: "sprint", label: "Sprint board" },
-  { id: "routing", label: "Routing" },
-  { id: "team", label: "Agent team" },
-  { id: "mobile", label: "Mobile" },
-  { id: "everyday", label: "Everyday" },
-  { id: "flowcy", label: "Flowcy" },
-  { id: "agents", label: "Agents" },
-  { id: "finetune", label: "Fine-tune" },
-  { id: "oncall", label: "On call" },
-  { id: "screenshots", label: "Gallery" },
-];
+const TOP = 80;
+const BACK = 48;
 
-const PAGES = [{ href: "/release", label: "Releases" }];
-
-/**
- * Floating pill navbar shared by every page. It stays minimal; on the
- * homepage, section links live in an auto-hiding rail on the right edge.
- */
-export function SiteNav({ dmgUrl }: { dmgUrl?: string }) {
+export function SiteNav({
+  locale,
+  messages,
+  dmgUrl,
+}: {
+  locale: Locale;
+  messages: SiteMessages["nav"];
+  dmgUrl?: string;
+}) {
   const pathname = usePathname();
-  const isHome = pathname === "/";
-  const scrolled = useScrolled(24);
-  const activeSection = useActiveSection(isHome);
+  const homePath = `/${locale}`;
+  const isHome = pathname === homePath || pathname === `${homePath}/`;
+
+  const allSections = useMemo(
+    () => [
+      { id: "workspace", label: messages.workspace },
+      { id: "why", label: messages.why },
+      { id: "remote-linux", label: messages.remoteLinux },
+      { id: "capabilities", label: messages.capabilities },
+      { id: "workflow", label: messages.workflow },
+      { id: "scenarios", label: messages.scenarios },
+      { id: "questions", label: messages.faq },
+    ],
+    [messages]
+  );
+
+  const headerSections = useMemo(
+    () => [
+      { id: "workspace", label: messages.workspace },
+      { id: "remote-linux", label: messages.remoteLinux },
+      { id: "capabilities", label: messages.capabilities },
+      { id: "scenarios", label: messages.scenarios },
+      { id: "questions", label: messages.faq },
+    ],
+    [messages]
+  );
+
+  const compact = useCompactHeader(isHome);
+  const activeSection = useActiveSection(isHome, allSections);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const sectionHref = (id: string) => (isHome ? `#${id}` : `/#${id}`);
-  const isActive = (key: string) =>
-    isHome ? activeSection === key : pathname.startsWith(key);
+  const sectionHref = (id: string) => (isHome ? `#${id}` : `${homePath}#${id}`);
+  const releaseHref = `${homePath}/release`;
 
   return (
     <>
-      <nav className="fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-3 sm:px-4">
-        <div
-          className={`flex h-14 w-full items-center justify-between gap-4 rounded-full pl-4 pr-2 transition-all duration-500 ${
-            scrolled || !isHome
-              ? "max-w-3xl border border-white/10 bg-background/75 shadow-[0_10px_40px_-10px_rgba(0,0,0,0.6)] backdrop-blur-xl"
-              : "max-w-[var(--container-max)] border border-transparent"
-          }`}
-        >
+      <nav
+        className={styles.header}
+        data-compact={isHome && compact}
+        aria-label="Primary navigation"
+      >
+        <div className={styles.headerInner}>
           <Link
-            href="/"
-            aria-label="RxCode home"
-            className="shrink-0 font-display text-lg font-semibold tracking-tight text-on-surface [&_img]:h-7 [&_img]:w-7"
+            href={homePath}
+            aria-label={messages.homeAria}
+            className="flex shrink-0 items-center"
           >
-            <Brand />
+            <Brand foldWordmark={isHome} />
           </Link>
 
-          <div className="flex items-center gap-1.5">
-            <div className="hidden items-center text-sm lg:flex">
-              {PAGES.map((page) => (
-                <NavPill key={page.href} href={page.href} active={isActive(page.href)}>
-                  {page.label}
-                </NavPill>
-              ))}
+          <div className="hidden items-center gap-3.5 lg:flex xl:gap-6">
+            {headerSections.map((section) => {
+              const active = isHome && activeSection === section.id;
+              return (
+                <a
+                  key={section.id}
+                  href={sectionHref(section.id)}
+                  className={
+                    active
+                      ? "whitespace-nowrap border-b-2 border-[#32cd32] pb-1 text-[13px] font-semibold text-[#151c27] transition-colors xl:text-sm"
+                      : "whitespace-nowrap border-b-2 border-transparent pb-1 text-[13px] font-medium text-[#283741] transition-colors hover:text-[#151c27] xl:text-sm"
+                  }
+                >
+                  {section.label}
+                </a>
+              );
+            })}
+            <Link
+              href={releaseHref}
+              data-fold=""
+              className={
+                pathname?.startsWith(releaseHref)
+                  ? "whitespace-nowrap border-b-2 border-[#32cd32] pb-1 text-[13px] font-semibold text-[#151c27] transition-colors xl:text-sm"
+                  : "whitespace-nowrap border-b-2 border-transparent pb-1 text-[13px] font-medium text-[#575e70] transition-colors hover:text-[#151c27] xl:text-sm"
+              }
+            >
+              {messages.releases}
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div data-fold="">
+              <LanguagePicker locale={locale} label={messages.languageLabel} />
             </div>
             <a
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noreferrer"
-              aria-label="RxCode on GitHub"
-              className="hidden h-9 w-9 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-white/8 hover:text-on-surface sm:inline-flex"
+              data-fold=""
+              aria-label={messages.githubAria}
+              className="hidden h-9 w-9 items-center justify-center rounded-full text-[#151c27] transition-colors hover:bg-[#151c27]/8 sm:inline-flex"
             >
               <GitHubIcon className="h-[18px] w-[18px]" />
             </a>
-            <DownloadButton dmgUrl={dmgUrl} location="top_nav" />
+            <DownloadButton
+              dmgUrl={dmgUrl}
+              releaseHref={releaseHref}
+              label={messages.download}
+              location="top_nav"
+            />
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
-              aria-label="Open menu"
+              aria-label={messages.openMenu}
               aria-expanded={menuOpen}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-white/8 lg:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#151c27] transition-colors hover:bg-[#151c27]/8 lg:hidden"
             >
               <MenuIcon className="h-5 w-5" />
             </button>
@@ -87,120 +137,80 @@ export function SiteNav({ dmgUrl }: { dmgUrl?: string }) {
         </div>
       </nav>
 
-      {isHome && <SectionRail active={activeSection} />}
+      {isHome && <SectionRail active={activeSection} sections={allSections} />}
 
       <MobileMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        locale={locale}
+        homePath={homePath}
+        releaseHref={releaseHref}
         dmgUrl={dmgUrl}
+        messages={messages}
         items={[
-          ...SECTIONS.map((s) => ({
+          ...allSections.map((s) => ({
             href: sectionHref(s.id),
             label: s.label,
-            active: isActive(s.id),
+            active: isHome && activeSection === s.id,
           })),
-          ...PAGES.map((p) => ({ ...p, active: isActive(p.href) })),
+          {
+            href: releaseHref,
+            label: messages.releases,
+            active: Boolean(pathname?.startsWith(releaseHref)),
+          },
         ]}
       />
     </>
   );
 }
 
-/** Vertical scroll-spy pinned to the right edge of the homepage. */
-function SectionRail({ active }: { active: string | null }) {
-  const activeIndex = SECTIONS.findIndex((section) => section.id === active);
-
-  return (
-    <nav
-      aria-label="Page sections"
-      className="group fixed bottom-10 right-5 top-24 z-50 hidden pl-6 lg:block"
-    >
-      {/* Track through the dot centres, filled up to the current section. */}
-      <span className="absolute bottom-[5px] right-[4.5px] top-[5px] w-px bg-white/10" aria-hidden="true">
-        <span
-          className="absolute inset-x-0 top-0 bg-gradient-to-b from-primary/20 to-primary transition-[height] duration-500"
-          style={{ height: `${(Math.max(0, activeIndex) / (SECTIONS.length - 1)) * 100}%` }}
-        />
-      </span>
-      <ul className="relative flex h-full flex-col items-end justify-between">
-        {SECTIONS.map((section, i) => {
-          const current = i === activeIndex;
-          const passed = i < activeIndex;
-          return (
-            <li key={section.id}>
-              <Link
-                href={`#${section.id}`}
-                aria-current={current ? "true" : undefined}
-                className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.2em]"
-              >
-                <span
-                  className={`whitespace-nowrap transition-all duration-300 ${
-                    current
-                      ? "text-primary"
-                      : "translate-x-2 text-on-surface-variant opacity-0 group-hover:translate-x-0 group-hover:opacity-100 hover:text-on-surface"
-                  }`}
-                >
-                  {section.label}
-                </span>
-                <span
-                  className={`block h-2.5 w-2.5 rounded-full border transition-all duration-300 ${
-                    current
-                      ? "scale-125 border-primary bg-background shadow-[0_0_12px_2px_rgba(77,245,199,0.45)]"
-                      : passed
-                        ? "scale-75 border-primary bg-primary"
-                        : "scale-75 border-white/30 bg-background"
-                  }`}
-                />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
-}
-
-function NavPill({
-  href,
+function SectionRail({
   active,
-  children,
+  sections,
 }: {
-  href: string;
-  active: boolean;
-  children: React.ReactNode;
+  active: string | null;
+  sections: readonly { id: string; label: string }[];
 }) {
   return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={`rounded-full px-3 py-1.5 transition-colors duration-300 ${
-        active
-          ? "bg-white/10 text-on-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-          : "text-on-surface-variant hover:bg-white/5 hover:text-on-surface"
-      }`}
+    <ul
+      className={styles.rail}
+      data-shown={active !== null}
+      aria-label="Page sections"
     >
-      {children}
-    </Link>
+      {sections.map(({ id, label }) => (
+        <li key={id}>
+          <a
+            href={`#${id}`}
+            aria-current={active === id ? "location" : undefined}
+          >
+            <span>{label}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function DownloadButton({
   dmgUrl,
+  releaseHref,
+  label,
   location,
   className = "",
 }: {
   dmgUrl?: string;
+  releaseHref: string;
+  label: string;
   location: string;
   className?: string;
 }) {
-  const classes = `inline-flex items-center justify-center gap-2 rounded-full bg-on-surface px-4 py-2 text-sm font-semibold text-background transition-transform hover:scale-[1.03] active:scale-95 ${className}`;
+  const classes = `${styles.navCta} ${className}`;
 
-  // Pages without release info send visitors to the release list instead.
   if (!dmgUrl) {
     return (
-      <Link href="/release" className={classes}>
+      <Link href={releaseHref} className={classes}>
         <AppleIcon className="h-3.5 w-3.5" />
-        Download
+        {label}
       </Link>
     );
   }
@@ -209,26 +219,33 @@ function DownloadButton({
     <TrackedLink
       href={dmgUrl}
       analyticsEventName="download_button_click"
-      analyticsLabel="Download for macOS"
+      analyticsLabel="Download Flowcy Desktop for macOS"
       analyticsLocation={location}
       className={classes}
     >
       <AppleIcon className="h-3.5 w-3.5" />
-      Download
+      {label}
     </TrackedLink>
   );
 }
 
-/** Full-screen dialog menu for small screens. */
 function MobileMenu({
   open,
   onClose,
+  locale,
+  homePath,
+  releaseHref,
   dmgUrl,
+  messages,
   items,
 }: {
   open: boolean;
   onClose: () => void;
+  locale: Locale;
+  homePath: string;
+  releaseHref: string;
   dmgUrl?: string;
+  messages: SiteMessages["nav"];
   items: { href: string; label: string; active: boolean }[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -247,111 +264,127 @@ function MobileMenu({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-3 backdrop:bg-background/70 backdrop:backdrop-blur-md lg:hidden"
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-3 backdrop:bg-[#151c27]/45 backdrop:backdrop-blur-sm lg:hidden"
     >
-      <div className="fade-in glass-panel flex flex-col rounded-[28px] bg-surface/90 p-3">
-        <div className="flex h-12 items-center justify-between pl-2">
-          <Link
-            href="/"
-            onClick={onClose}
-            className="font-display text-lg font-semibold tracking-tight text-on-surface [&_img]:h-7 [&_img]:w-7"
-          >
+      <div className="flex flex-col rounded-[28px] border-2 border-[#151c27] bg-white p-4 shadow-2xl">
+        <div className="flex h-12 items-center justify-between pl-1">
+          <Link href={homePath} onClick={onClose}>
             <Brand />
           </Link>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close menu"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-white/8"
-          >
-            <CloseIcon className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <LanguagePicker locale={locale} label={messages.languageLabel} />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={messages.closeMenu}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#151c27] transition-colors hover:bg-[#151c27]/8"
+            >
+              <CloseIcon className="h-5 w-5" />
+            </button>
+          </div>
         </div>
-        <ul className="mt-2 flex flex-col gap-0.5">
+        <ul className="mt-2 flex flex-col gap-1">
           {items.map((item) => (
             <li key={item.href}>
               <Link
                 href={item.href}
                 onClick={onClose}
                 aria-current={item.active ? "page" : undefined}
-                className={`flex items-center justify-between rounded-2xl px-4 py-3 text-base transition-colors ${
+                className={`flex items-center justify-between rounded-2xl px-4 py-3 text-base font-medium transition-colors ${
                   item.active
-                    ? "bg-white/10 text-on-surface"
-                    : "text-on-surface-variant hover:bg-white/5 hover:text-on-surface"
+                    ? "bg-[#b4f36b] text-[#151c27]"
+                    : "text-[#434d5e] hover:bg-[#f4f8f3] hover:text-[#151c27]"
                 }`}
               >
                 {item.label}
-                <ArrowRightIcon className="h-4 w-4 opacity-50" />
+                <ArrowRightIcon className="h-4 w-4 opacity-60" />
               </Link>
             </li>
           ))}
         </ul>
-        <div className="mt-3 flex gap-2 border-t border-white/8 pt-3">
+        <div className="mt-4 flex gap-2 border-t border-[#d5dfd0] pt-4">
           <a
             href={GITHUB_REPO_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-white/12 bg-white/5 px-4 py-2.5 text-sm font-medium text-on-surface"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#151c27] bg-white px-4 py-2.5 text-sm font-semibold text-[#151c27]"
           >
             <GitHubIcon className="h-4 w-4" />
             GitHub
           </a>
-          <DownloadButton dmgUrl={dmgUrl} location="mobile_menu" className="flex-1 py-2.5" />
+          <DownloadButton
+            dmgUrl={dmgUrl}
+            releaseHref={releaseHref}
+            label={messages.download}
+            location="mobile_menu"
+            className="flex-1 py-2.5"
+          />
         </div>
       </div>
     </dialog>
   );
 }
 
-function useScrolled(threshold: number) {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > threshold);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [threshold]);
-  return scrolled;
-}
-
-/** The last homepage section whose top has passed the middle of the viewport. */
-function useActiveSection(enabled: boolean) {
-  const [active, setActive] = useState<string | null>(null);
+function useCompactHeader(enabled: boolean) {
+  const [compact, setCompact] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const mid = window.innerHeight / 2;
-      let current: string | null = null;
-      for (const { id } of SECTIONS) {
-        const rect = document.getElementById(id)?.getBoundingClientRect();
-        if (rect && rect.top <= mid) current = id;
+    let lowest = 0;
+    function update() {
+      const y = Math.max(0, window.scrollY);
+      if (y <= TOP || y < lowest - BACK) {
+        setCompact(false);
+        lowest = y;
+      } else if (y > lowest) {
+        setCompact(true);
+        lowest = y;
       }
-      setActive(current);
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    measure();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (frame) cancelAnimationFrame(frame);
-    };
+    }
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
   }, [enabled]);
 
-  return enabled ? active : null;
+  return enabled && compact;
+}
+
+function useActiveSection(
+  enabled: boolean,
+  sections: readonly { id: string }[]
+) {
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const elements = sections
+      .map((s) => document.getElementById(s.id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { isIntersecting, target } of entries) {
+          setActiveId((id) =>
+            isIntersecting ? target.id : id === target.id ? null : id
+          );
+        }
+      },
+      { rootMargin: "-45% 0px -45% 0px" }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [enabled, sections]);
+
+  return enabled ? activeId : null;
 }
 
 type IconProps = { className?: string };
 
 function MenuIcon({ className = "" }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
       <path d="M4 8h16M4 16h16" />
     </svg>
   );
@@ -359,7 +392,7 @@ function MenuIcon({ className = "" }: IconProps) {
 
 function CloseIcon({ className = "" }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
       <path d="M6 6l12 12M18 6 6 18" />
     </svg>
   );

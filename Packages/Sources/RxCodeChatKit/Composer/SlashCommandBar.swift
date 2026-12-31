@@ -398,10 +398,10 @@ public enum SlashCommandRegistry {
 
     private static func exportCommentHeader() -> String {
         let commentLines = [
-            String(localized: "RxCode slash command export file.", bundle: .module),
+            String(localized: "Flowcy slash command export file.", bundle: .module),
             String(localized: "Usage:", bundle: .module),
             String(localized: "Edit the array below to add, remove, or change custom slash commands.", bundle: .module),
-            String(localized: "The leading slash is optional while editing names; RxCode saves names without it.", bundle: .module),
+            String(localized: "The leading slash is optional while editing names; Flowcy saves names without it.", bundle: .module),
             String(localized: "Built-in command names are ignored on import and are never exported.", bundle: .module),
             String(localized: "Each custom command supports these properties:", bundle: .module),
             String(localized: "name: command name without the leading slash.", bundle: .module),

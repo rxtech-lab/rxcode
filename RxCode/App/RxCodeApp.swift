@@ -63,6 +63,7 @@ struct RxCodeApp: App {
     @NSApplicationDelegateAdaptor(ChatTerminationDelegate.self) private var terminationDelegate
     @State private var workspaceManager: WorkspaceManager
     @State private var settingsNavigation: SettingsNavigation
+    @State private var containers = ContainersModel()
     @State private var kubernetes = KubernetesModel()
     @AppStorage("showMenuBarExtra") private var showMenuBarExtra: Bool = true
 
@@ -77,9 +78,9 @@ struct RxCodeApp: App {
             } catch {
                 let alert = NSAlert()
                 alert.alertStyle = .critical
-                alert.messageText = String(localized: "RxCode couldn’t open its data folder")
+                alert.messageText = String(localized: "Flowcy couldn’t open its data folder")
                 alert.informativeText = (error as? POSIXError)?.code == .EAGAIN
-                    ? String(localized: "Another copy of RxCode is using this folder. Quit that copy before opening this one.")
+                    ? String(localized: "Another copy of Flowcy is using this folder. Quit that copy before opening this one.")
                     : error.localizedDescription
                 alert.addButton(withTitle: String(localized: "Quit"))
                 alert.runModal()
@@ -271,6 +272,8 @@ struct RxCodeApp: App {
             SettingsWindowRoot(appState: appState)
                 .environment(workspaceManager)
                 .environment(settingsNavigation)
+                .environment(containers)
+                .environment(kubernetes)
                 .modifier(CacheStoragePresenter(workspaceManager: workspaceManager))
                 .modifier(DownloadWindowPresenter())
                 .modifier(PetWindowPresenter(workspaceManager: workspaceManager))
@@ -327,7 +330,7 @@ struct RxCodeApp: App {
         .defaultSize(width: 680, height: 580)
 
         Window("Containers", id: ContainersWindow.id) {
-            ContainersWindow()
+            ContainersWindow(model: containers)
                 .frame(minWidth: 880, minHeight: 580)
                 .containerBackground(ClaudeTheme.background, for: .window)
                 .appThemeForeground()

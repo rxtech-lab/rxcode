@@ -43,7 +43,7 @@ actor LlamaServerManager {
 
         var errorDescription: String? {
             switch self {
-            case .runtimeMissing: "The llama.cpp runtime is not installed. Install it from Settings → Agent → RxCode Agent."
+            case .runtimeMissing: "The llama.cpp runtime is not installed. Install it from Settings → Agent → Flowcy Agent."
             case .modelMissing(let path): "The model file is missing: \(path). Download the model again."
             case .notLanguageModel(let name): "\(name) has no model architecture metadata, so llama.cpp cannot load it. It is likely not a chat model (for example an image, audio or diffusion component). Choose a different GGUF file."
             case .exited(let log): "The local model server stopped while loading.\n\(log)"
@@ -469,7 +469,7 @@ nonisolated struct LocalLlamaHarnessModel: HarnessModel {
                 await manager.beginRequest()
                 do {
                     let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                        .appending(path: "RxCode/local-tool-context")
+                        .appending(path: "Flowcy/local-tool-context")
                     let request = try LocalModelContext.compact(request, directory: directory)
                     if let window = base.contextWindow {
                         try LocalModelContext.checkCompaction(request, promptTokens: TokenEstimator.estimate(

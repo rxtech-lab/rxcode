@@ -4,7 +4,7 @@ The sidebar is part of the main workflow. It is the first column of the app and 
 
 ## Adding Projects
 
-Add a project with the **+** button in the sidebar or by dragging a folder into RxCode. Each project keeps its own sessions, branch context, run profiles, and memo.
+Add a project with the **+** button in the sidebar or by dragging a folder into Flowcy. Each project keeps its own sessions, branch context, run profiles, and memo.
 
 Double-click a project to open it in a dedicated project window. Dedicated windows are independent, so several projects can stay active at the same time.
 

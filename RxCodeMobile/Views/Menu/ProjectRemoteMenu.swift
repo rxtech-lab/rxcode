@@ -22,7 +22,7 @@ func mobileMenuDeepLinkTarget(_ url: URL) -> MobileMenuDeepLinkTarget? {
     case MenuDeepLink.secretsSetup:
         return .setupChat("Set up encrypted secrets for this repository so I can sync environment files securely.")
     case MenuDeepLink.docsSetup:
-        return .setupChat("Set up documentation publishing for this repository so its docs are indexed into RxCode docs search.")
+        return .setupChat("Set up documentation publishing for this repository so its docs are indexed into Flowcy docs search.")
     case MenuDeepLink.releaseCreate:
         return .releaseCreate
     case MenuDeepLink.releaseSetup:

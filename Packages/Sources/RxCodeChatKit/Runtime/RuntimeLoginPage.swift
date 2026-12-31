@@ -20,7 +20,7 @@ nonisolated enum RuntimeLoginPage {
 
     private static func page(hasError: Bool) -> String {
         // The remote provider still has to confirm sign-in after this handoff.
-        let title = hasError ? "Sign-in interrupted" : "Continue in RxCode"
+        let title = hasError ? "Sign-in interrupted" : "Continue in Flowcy"
         let message = hasError
             ? "Return to the app to review the issue and try again."
             : "Check your sign-in status in the app."
@@ -128,7 +128,7 @@ nonisolated enum RuntimeLoginPage {
             </div>
             <h1>\(title)</h1>
             <p>\(message)</p>
-            <a href="rxcode://">Open RxCode
+            <a href="rxcode://">Open Flowcy
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-linecap="round" stroke-width="2.2"><path d="M5 19 19 5M6 5h13v13"/></svg>
             </a>

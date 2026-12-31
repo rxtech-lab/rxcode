@@ -34,7 +34,7 @@ private struct ShareSheet: View {
             Group {
                 if !busy && people.isEmpty {
                     ContentUnavailableView("No agents available", systemImage: "person.crop.circle.badge.questionmark",
-                        description: Text("Open RxCode, sign in and connect to an agent with chat access."))
+                        description: Text("Open Flowcy, sign in and connect to an agent with chat access."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
@@ -74,7 +74,7 @@ private struct ShareSheet: View {
                                 .accessibilityAddTraits(selected?.id == person.id ? .isSelected : [])
                             }
                         } header: { Text("Send to") } footer: {
-                            Text("Open RxCode to deliver queued items. RxCode checks chat access before sending.")
+                            Text("Open Flowcy to deliver queued items. Flowcy checks chat access before sending.")
                         }
                     }
                 }

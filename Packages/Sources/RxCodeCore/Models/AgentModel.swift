@@ -20,7 +20,7 @@ public enum AgentProvider: String, Codable, CaseIterable, Sendable, Hashable {
         case .claudeCode: return "Claude Code"
         case .codex: return "Codex"
         case .acp: return "ACP"
-        case .localAgent: return "RxCode Agent"
+        case .localAgent: return "Flowcy Agent"
         case .flowcy: return "Flowcy"
         case .remote: return "Remote Runtime"
         }

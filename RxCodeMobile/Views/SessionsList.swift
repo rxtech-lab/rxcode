@@ -174,7 +174,7 @@ struct SessionsList: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes “\(project?.name ?? "this project")” and all its threads from RxCode. Your files on the Mac are not deleted.")
+                Text("This removes “\(project?.name ?? "this project")” and all its threads from Flowcy. Your files on the Mac are not deleted.")
             }
             .mobileAutopilotLoadingDialog(
                 isCreatingPR,

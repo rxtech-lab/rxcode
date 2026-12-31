@@ -19,7 +19,7 @@ extension AppState {
     @MainActor
     func handleMemoryAdd(arguments: JSONValue, defaultScope: String = "project") async throws -> JSONValue {
         guard memoryEnabled else {
-            throw IDEToolError.handlerFailed("Memory is disabled. Turn on Enable Memory in RxCode Settings → General → Memory, then retry.")
+            throw IDEToolError.handlerFailed("Memory is disabled. Turn on Enable Memory in Flowcy Settings → General → Memory, then retry.")
         }
         guard let content = arguments["content"]?.stringValue, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw IDEToolError.invalidArguments("missing 'content'")
@@ -42,7 +42,7 @@ extension AppState {
     @MainActor
     func handleMemoryUpdate(arguments: JSONValue) async throws -> JSONValue {
         guard memoryEnabled else {
-            throw IDEToolError.handlerFailed("Memory is disabled. Turn on Enable Memory in RxCode Settings → General → Memory, then retry.")
+            throw IDEToolError.handlerFailed("Memory is disabled. Turn on Enable Memory in Flowcy Settings → General → Memory, then retry.")
         }
         guard let id = arguments["id"]?.stringValue, !id.isEmpty else {
             throw IDEToolError.invalidArguments("missing 'id'")

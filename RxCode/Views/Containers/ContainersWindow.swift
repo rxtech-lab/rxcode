@@ -1,3 +1,5 @@
+import RuntimeProtocol
+import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
@@ -61,8 +63,11 @@ final class ContainersModel {
     }
 
     let registry: any ContainerRegistry
-    let lifecycle: any ContainerLifecycle
+    private let localLifecycle: any ContainerLifecycle
+    private let remoteLifecycleFactory: @Sendable (String) -> RemoteDockerLifecycle
     let system: ContainerSystem
+    private(set) var target: RemoteRuntimeTarget = .local
+    private(set) var remoteDockerStatus: RuntimeDockerStatus?
     var status: ContainerSystemStatus?
     private static let registryKey = "containers.customRegistries"
     private let defaults: UserDefaults
@@ -80,6 +85,22 @@ final class ContainersModel {
     var inspectorPresented: Bool {
         get { selection != nil }
         set { if !newValue { path.removeAll() } }
+    }
+
+    var isRemote: Bool { target.isRemote }
+    var targetName: String { target.displayName }
+    var runtimeTitle: String { isRemote ? "Docker" : "Apple container" }
+
+    var lifecycle: any ContainerLifecycle {
+        switch target {
+        case .local: localLifecycle
+        case .remote(let machineID): remoteLifecycleFactory(machineID)
+        }
+    }
+
+    var canMutate: Bool {
+        guard case .remote(let machineID) = target else { return true }
+        return RemoteAgents.status(for: machineID)?.permissions.contains(.maintenance) == true
     }
 
     func inspect(_ page: Page, related: Bool = false) {
@@ -109,13 +130,37 @@ final class ContainersModel {
 
     init(registry: any ContainerRegistry = OnlineContainerRegistry(),
          lifecycle: any ContainerLifecycle = AppleContainerLifecycle(),
+         remoteLifecycleFactory: @escaping @Sendable (String) -> RemoteDockerLifecycle = { RemoteDockerLifecycle(machineID: $0) },
          system: ContainerSystem = ContainerSystem(), defaults: UserDefaults = .standard) {
         self.system = system
         self.defaults = defaults
         self.customRegistries = Set((defaults.stringArray(forKey: Self.registryKey) ?? [])
             .compactMap(RegistryEndpoint.init)).subtracting(RegistryEndpoint.presets)
         self.registry = registry
-        self.lifecycle = lifecycle
+        self.localLifecycle = lifecycle
+        self.remoteLifecycleFactory = remoteLifecycleFactory
+    }
+
+    func selectTarget(_ next: RemoteRuntimeTarget) {
+        guard next != target else { return }
+        target = next
+        path.removeAll()
+        sheet = nil
+        status = nil
+        remoteDockerStatus = nil
+        logins = nil
+        runtimeError = nil
+        notice = nil
+        failure = nil
+        inventory = ContainerInventory()
+        Task { await refresh() }
+    }
+
+    func fetchLogs(for item: ManagedContainerInfo) async throws -> String {
+        guard case .remote(let machineID) = target else {
+            throw ContainerServiceError("Use local streaming for Apple container logs.")
+        }
+        return try await remoteLifecycleFactory(machineID).logs(containerID: item.targetID)
     }
 
     func remember(_ registry: RegistryEndpoint) {
@@ -130,25 +175,51 @@ final class ContainersModel {
 
     func refresh() async {
         let request = UUID()
+        let activeTarget = target
         refreshID = request
         loading = true
         defer { if request == refreshID { loading = false } }
-        async let status = system.status()
-        async let login = system.registryLogins()
-        do {
-            let snapshot = try await lifecycle.inventory()
-            guard request == refreshID else { return }
-            inventory = snapshot
-            runtimeError = nil
-        } catch {
-            guard request == refreshID else { return }
-            runtimeError = error.localizedDescription
-            inventory = ContainerInventory()
+        switch activeTarget {
+        case .local:
+            async let status = system.status()
+            async let login = system.registryLogins()
+            do {
+                let snapshot = try await localLifecycle.inventory()
+                guard request == refreshID, target == activeTarget else { return }
+                inventory = snapshot
+                runtimeError = nil
+            } catch {
+                guard request == refreshID, target == activeTarget else { return }
+                runtimeError = error.localizedDescription
+                inventory = ContainerInventory()
+            }
+            let info = await (status, login)
+            guard request == refreshID, target == activeTarget else { return }
+            self.status = info.0
+            self.remoteDockerStatus = nil
+            logins = info.1
+
+        case .remote(let machineID):
+            if RemoteAgents.status(for: machineID) == nil {
+                try? await RemoteAgents.refreshMachine(machineID)
+            }
+            let remote = remoteLifecycleFactory(machineID)
+            let remoteStatus = try? await remote.rawStatus()
+            do {
+                let snapshot = try await remote.inventory()
+                guard request == refreshID, target == activeTarget else { return }
+                inventory = snapshot
+                runtimeError = nil
+            } catch {
+                guard request == refreshID, target == activeTarget else { return }
+                runtimeError = remoteStatus?.error ?? error.localizedDescription
+                inventory = ContainerInventory()
+            }
+            guard request == refreshID, target == activeTarget else { return }
+            self.remoteDockerStatus = remoteStatus
+            self.status = remoteStatus.map(RemoteDockerLifecycle.mapStatus)
+            self.logins = nil
         }
-        let info = await (status, login)
-        guard request == refreshID else { return }
-        self.status = info.0
-        logins = info.1
     }
 
     func systemAction(_ title: String, retry: ContainerAction? = nil,
@@ -173,13 +244,14 @@ final class ContainersModel {
     }
 
     func perform(_ action: ContainerAction) {
-        guard active == nil else { return }
+        guard active == nil, canMutate else { return }
+        let activeLifecycle = lifecycle
         sheet = nil
         notice = nil
         active = action.title
         Task {
             do {
-                try await lifecycle.perform(action)
+                try await activeLifecycle.perform(action)
                 await refresh()
                 switch action {
                 case .removeImage(let image): removeFromInspector(.local(image.reference))
@@ -234,6 +306,11 @@ struct ContainersWindow: View {
     @State private var preferredInspectorWidth: CGFloat = 440
     @GestureState private var resizeTranslation: CGFloat = 0
 
+    private struct MonitoringKey: Equatable {
+        let active: Bool
+        let target: RemoteRuntimeTarget
+    }
+
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
@@ -242,7 +319,9 @@ struct ContainersWindow: View {
                 entry(.overview).themedListRow(Section.overview, selection: section)
                 SwiftUI.Section("Images") {
                     entry(.discover).themedListRow(Section.discover, selection: section)
-                    entry(.images).badge(model.inventory.images.count).themedListRow(Section.images, selection: section)
+                    entry(.images, title: model.isRemote ? "Images" : Section.images.rawValue)
+                        .badge(model.inventory.images.count)
+                        .themedListRow(Section.images, selection: section)
                 }
                 SwiftUI.Section("Containers") {
                     entry(.running)
@@ -254,7 +333,9 @@ struct ContainersWindow: View {
                 }
                 SwiftUI.Section("System") {
                     entry(.volumes).badge(model.inventory.volumes.count).themedListRow(Section.volumes, selection: section)
-                    entry(.registries).themedListRow(Section.registries, selection: section)
+                    if !model.isRemote {
+                        entry(.registries).themedListRow(Section.registries, selection: section)
+                    }
                     entry(.runtime).themedListRow(Section.runtime, selection: section)
                 }
             }
@@ -263,14 +344,33 @@ struct ContainersWindow: View {
             .background(ClaudeTheme.sidebarBackground)
             .navigationTitle("Containers")
             .navigationSplitViewColumnWidth(min: 175, ideal: 205, max: 260)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !RemoteAgents.machines.isEmpty || model.isRemote {
+                    VStack(spacing: 0) {
+                        RemoteRuntimeTargetPicker(
+                            selection: model.target,
+                            localSubtitle: "Apple container",
+                            remoteSubtitle: "Docker",
+                            disabled: model.active != nil
+                        ) { next in
+                            model.selectTarget(next)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        ClaudeThemeDivider()
+                    }
+                    .background(ClaudeTheme.sidebarBackground)
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 Button { section = .runtime } label: {
-                    Label(model.loading ? "Refreshing…" : model.runtimeError == nil ? "Runtime " + (model.status?.client?.version ?? "ready") : "Runtime unavailable",
+                    let version = model.status?.server?.version ?? model.status?.client?.version ?? "ready"
+                    Label(model.loading ? "Refreshing…" : model.runtimeError == nil ? "\(model.runtimeTitle) \(version)" : "\(model.runtimeTitle) unavailable",
                       systemImage: "circle.fill")
                     .font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
                     .labelStyle(RuntimeLabelStyle(ready: model.runtimeError == nil && !model.loading))
                     .frame(maxWidth: .infinity, alignment: .leading).padding()
-                    .help(model.runtimeError ?? "Apple container")
+                    .help(model.runtimeError ?? "\(model.runtimeTitle) · \(model.targetName)")
                 }.buttonStyle(.plain)
             }
         } detail: {
@@ -292,24 +392,33 @@ struct ContainersWindow: View {
             }
             .scrollContentBackground(.hidden)
             .background(ClaudeTheme.background)
-            .navigationTitle(section.rawValue)
+            .navigationTitle(model.isRemote && section == .images ? "Images" : section.rawValue)
+            .navigationSubtitle(model.isRemote ? "\(model.targetName) · Docker" : "")
             .toolbar {
-                if model.inspectorPresented && section != .discover && section != .images {
+                if model.inspectorPresented && section != .discover && section != .images && (!model.isRemote || model.canMutate) {
                     Button("Open Image Reference…", systemImage: "link.badge.plus") { model.sheet = .reference }
                         .help("Open Image Reference…")
                 }
-                Button("Manage Registries", systemImage: "person.crop.circle") {
-                    section = .registries
-                    model.inspectorPresented = false
-                }.help("Manage Registries")
+                if !model.isRemote {
+                    Button("Manage Registries", systemImage: "person.crop.circle") {
+                        section = .registries
+                        model.inspectorPresented = false
+                    }.help("Manage Registries")
+                }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
                     .keyboardShortcut("r").disabled(model.loading)
             }
         }
         .disabled(model.active != nil)
         .onChange(of: section) { model.inspectorPresented = false }
+        .onChange(of: model.target) { _, next in
+            if next.isRemote && (section == .registries || section == .discover) {
+                section = .overview
+            }
+        }
         .task { await model.refresh() }
-        .task(id: monitoring) {
+        .task { await RemoteAgents.refresh() }
+        .task(id: MonitoringKey(active: monitoring, target: model.target)) {
             if monitoring { await model.monitor.watch(model.lifecycle) }
         }
         .sheet(item: $model.sheet) { sheet in
@@ -390,16 +499,19 @@ struct ContainersWindow: View {
             ContainerSystemView()
         } else if let error = model.runtimeError {
             ContentUnavailableView {
-                Label("Runtime Unavailable", systemImage: "cube.transparent")
+                Label(model.isRemote ? "Docker Unavailable on \(model.targetName)" : "Runtime Unavailable", systemImage: "cube.transparent")
             } description: {
                 Text(error)
             } actions: {
-                Button("Manage Runtime") { section = .runtime }
+                Button("Runtime Details") { section = .runtime }
                 Button("Retry") { Task { await model.refresh() } }
-                Link("Apple Container", destination: URL(string: "https://github.com/apple/container#get-started")!)
+                if !model.isRemote {
+                    Link("Apple Container", destination: URL(string: "https://github.com/apple/container#get-started")!)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.loading && model.inventory.images.isEmpty && model.inventory.containers.isEmpty {
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if section == .overview {
             ContainersOverview(section: $section)
         } else {
@@ -440,8 +552,8 @@ struct ContainersWindow: View {
         return model.inventory.containers.contains { $0.id == id && $0.running }
     }
 
-    private func entry(_ item: Section) -> some View {
-        Label(item.rawValue, systemImage: item.icon)
+    private func entry(_ item: Section, title: String? = nil) -> some View {
+        Label(title ?? item.rawValue, systemImage: item.icon)
     }
 
     private struct RuntimeLabelStyle: LabelStyle {

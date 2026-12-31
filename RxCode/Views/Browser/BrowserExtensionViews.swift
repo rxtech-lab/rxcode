@@ -211,7 +211,7 @@ struct BrowserExtensionsSheet: View {
                 Task { await manager.remove(record.id) }
             }
         } message: { _ in
-            Text("The extension’s files and stored data are deleted from RxCode. Chrome isn’t affected.")
+            Text("The extension’s files and stored data are deleted from Flowcy. Chrome isn’t affected.")
         }
     }
 }
@@ -312,7 +312,7 @@ struct ChromeExtensionImportSheet: View {
                     } header: {
                         Text("Extensions")
                     } footer: {
-                        Text("Imported extensions keep the permissions they have in Chrome. RxCode runs them with WebKit, so some Chrome-only features may not work.")
+                        Text("Imported extensions keep the permissions they have in Chrome. Flowcy runs them with WebKit, so some Chrome-only features may not work.")
                             .foregroundStyle(.secondary)
                     }
                 }

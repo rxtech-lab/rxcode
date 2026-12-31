@@ -270,7 +270,7 @@ struct AutopilotRepoSheet: View {
                     .font(.headline)
                     .foregroundStyle(ClaudeTheme.textPrimary)
 
-                Text("RxCode needs the GitHub App to see your repositories. Install it for the account or organizations you want to import from.")
+                Text("Flowcy needs the GitHub App to see your repositories. Install it for the account or organizations you want to import from.")
                     .font(.subheadline)
                     .foregroundStyle(ClaudeTheme.textSecondary)
                     .multilineTextAlignment(.center)

@@ -113,7 +113,7 @@ struct RxCodeWidgetEntryView: View {
                 Image(systemName: "hammer.fill")
                     .font(.caption2)
                     .foregroundStyle(rxAccent)
-                Text("RxCode")
+                Text("Flowcy")
                     .font(.caption2.weight(.bold))
                     .textCase(.uppercase)
                     .foregroundStyle(.secondary)
@@ -223,7 +223,7 @@ struct RxCodeWidget: Widget {
             RxCodeWidgetEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("RxCode Jobs")
+        .configurationDisplayName("Flowcy Jobs")
         .description("Ongoing jobs and Claude Code / Codex usage.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

@@ -103,11 +103,11 @@ enum ModelAdapterActivationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .featureDisabled: "Enable the Extension API in this test build, then reopen Video Studio."
-        case .unverified: "This app has no Developer ID adapter signing trust configured. Install a signed RxCode build with the production trust keys."
+        case .unverified: "This app has no Developer ID adapter signing trust configured. Install a signed Flowcy build with the production trust keys."
         case .missing: "Install the signed video model adapter from Settings → Extensions, then generate again."
         case .incompatible: "Update the model adapter from Settings → Extensions to a version compatible with this checkpoint and engine."
         case .disabled: "Enable the model adapter in Settings → Extensions, then generate again."
-        case .systemApproval: "In RxCode Settings → Extensions → Installed, select Review Access for the model adapter, approve it, then generate again."
+        case .systemApproval: "In Flowcy Settings → Extensions → Installed, select Review Access for the model adapter, approve it, then generate again."
         case .revoked: "Install an updated model adapter from Settings → Extensions. The current signature has been revoked."
         case .timedOut: "The model adapter timed out. Check that it is enabled in Settings → Extensions, then try again."
         case .tied(let ids): "Multiple model adapters match this checkpoint. Disable the duplicate in Settings → Extensions: \(ids.joined(separator: ", "))."

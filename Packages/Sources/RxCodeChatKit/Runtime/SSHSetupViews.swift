@@ -160,7 +160,7 @@
                 Label(
                     deploying
                         ? "Sign in to check the server’s processor, then choose a runtime archive from this Mac."
-                        : "RxCode will use the runtime on your server or install the signed preview if needed.",
+                        : "Flowcy will use the runtime on your server or install the signed preview if needed.",
                     systemImage: deploying ? "arrow.up.doc" : "arrow.down.circle"
                 )
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -316,12 +316,12 @@
                                 ? (canUseTouchID
                                     ? "Stored in Keychain on this Mac and protected by Touch ID."
                                     : "Stored in Keychain on this Mac.")
-                                : "RxCode won’t save this information."
+                                : "Flowcy won’t save this information."
                         )
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     } else {
-                        Text("RxCode won’t save this information.").foregroundStyle(.secondary)
+                        Text("Flowcy won’t save this information.").foregroundStyle(.secondary)
                     }
                     HStack {
                         Button("Cancel", role: .cancel) { answer(nil) }

@@ -5,28 +5,12 @@ import Foundation
 /// chat bubble, files arrive as attachments and a tapback reacts to one of the
 /// user's messages. The agent's plain reply text stays private.
 public enum AgentMessagingTool {
-    public enum Kind: String, CaseIterable, Sendable {
-        case text = "ide__agent_send_text"
-        case image = "ide__agent_send_image"
-        case attachment = "ide__agent_send_attachment"
-        case tapback = "ide__agent_tapback"
-
-        /// Whether the call shows a bubble, so the conversation shows the
-        /// typing indicator while it is on its way.
-        public var deliversBubble: Bool { self != .tapback }
-    }
-
-    /// Every tool name, as RxCode's IDE server offers them.
-    public static let names: Set<String> = Set(Kind.allCases.map(\.rawValue))
-
-    /// Days the phone copy of a sent file stays in storage.
-    public static let fileRetentionDays = 7
-
-    /// Longest text one bubble carries.
-    public static let textLimit = 4000
-
-    /// Reactions the tapback tool accepts; `remove` takes a reaction back.
-    public static let reactions = ["love", "like", "dislike", "laugh", "emphasize", "question", "remove"]
+    public typealias Kind = AgentChatTools.Kind
+    public static let names = AgentChatTools.names
+    public static let fileRetentionDays = AgentChatTools.fileRetentionDays
+    public static let textLimit = AgentChatTools.textLimit
+    public static let reactions = AgentChatTools.reactions
+    public static let imageLimit = AgentChatTools.imageLimit
 
     /// The messaging tool a chat call is, however the runtime prefixed it
     /// (`mcp__rxcode-ide__ide__agent_send_text`, a Codex MCP wrapper, …).
@@ -75,9 +59,6 @@ public enum AgentMessagingTool {
               !quote.isEmpty else { return nil }
         return (reaction, quote)
     }
-
-    /// Most images one image call sends; they show as one stack of photos.
-    public static let imageLimit = 10
 
     /// The first file an image or attachment call delivered, read from its result.
     public static func sentFile(of toolCall: ToolCall) -> AgentSentFile? {

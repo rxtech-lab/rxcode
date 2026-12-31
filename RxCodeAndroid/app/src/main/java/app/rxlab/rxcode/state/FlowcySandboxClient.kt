@@ -117,7 +117,7 @@ internal class FlowcySandboxClient(private val account: GroupFlowcyClient) {
     suspend fun terminate(id: String): SandboxSession =
         request<Terminated>(
             endpoint("sandboxes", id, "terminate"),
-            json.encodeToString(Termination("Terminated from RxCode Mobile")),
+            json.encodeToString(Termination("Terminated from Flowcy")),
         ).session
 
     suspend fun download(id: String): String {

@@ -264,7 +264,7 @@ enum MobileAgentRequestError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .timedOut: String(localized: "The Mac has not confirmed the change. Check RxCode on your Mac before retrying.")
+        case .timedOut: String(localized: "The Mac has not confirmed the change. Check Flowcy on your Mac before retrying.")
         case .failed(let message): message.isEmpty ? String(localized: "The Mac could not complete the request.") : message
         }
     }

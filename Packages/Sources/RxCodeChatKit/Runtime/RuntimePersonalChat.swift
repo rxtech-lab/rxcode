@@ -82,9 +82,9 @@ extension RuntimeRun {
     /// Show an outgoing bubble during the request, never in persisted history.
     /// A poll can deliver the same turn before the submit request returns.
     nonisolated static func agentTranscript(
-        _ timeline: [RuntimeRun], pending: RuntimeSubmission?, sendingAt: Date?
+        _ timeline: [RuntimeRun], pending: RuntimeSubmission?, sendingAt: Date?, files: [UUID: URL] = [:]
     ) -> [ChatMessage] {
-        var messages = timeline.flatMap(\.agentMessages)
+        var messages = timeline.flatMap { $0.chatMessages(files: files) }
         if let sendingAt, let pending, !timeline.contains(where: { $0.submission.id == pending.id }) {
             var message = pending.agentPrompt(at: sendingAt)
             message.isSendingToAgent = true
@@ -95,7 +95,9 @@ extension RuntimeRun {
 
     /// Only the submitted message and the client's public text belong in a
     /// personal chat. Tool names, decisions and lifecycle events stay in history.
-    nonisolated var agentMessages: [ChatMessage] {
+    nonisolated var agentMessages: [ChatMessage] { chatMessages(files: [:]) }
+
+    private nonisolated func chatMessages(files: [UUID: URL]) -> [ChatMessage] {
         if isVoiceCall { return callMessages }
         var prompt = submission.agentPrompt(at: created)
         if isPersonalAgentMessage {
@@ -107,6 +109,7 @@ extension RuntimeRun {
                 }
             prompt.agentReadAt = agentReadAt
         }
+        let prompts = isAssignmentReport == true ? [] : [prompt]
         var blocks: [MessageBlock] = []
         var cards: [String: ToolCall] = [:]
         var text = ""
@@ -119,7 +122,20 @@ extension RuntimeRun {
             text = ""
         }
         for event in events {
-            if event.kind == .text {
+            if let delivery = event.delivery, let kind = AgentMessagingTool.Kind(rawValue: delivery.tool) {
+                flushText(event.id)
+                let key = "\(id.uuidString)/delivery/\(event.id)"
+                var call = ToolCall(id: key, name: delivery.tool, input: delivery.arguments.mapValues(JSONValue.string))
+                let attachments = delivery.files.compactMap { file -> AgentSentFile? in
+                    guard let url = files[file.id] else { return nil }
+                    return AgentSentFile(kind: kind == .image ? "image" : "file", name: file.name, file: url.path)
+                }
+                if attachments.count != delivery.files.count {
+                    call = ToolCall(id: key, name: AgentMessagingTool.Kind.text.rawValue, input: ["text": .string(event.text)])
+                }
+                call.result = AgentSentFile.combined(attachments)?.encoded() ?? "Sent."
+                blocks.append(.toolCall(call))
+            } else if event.kind == .text {
                 if separated && !text.isEmpty { text += "\n\n" }
                 text += event.text
                 separated = false
@@ -147,17 +163,31 @@ extension RuntimeRun {
                 }
             }
         }
+        // Project accepted deliveries per turn. A later voice call or older
+        // client in this same conversation can still supply public text.
+        if events.contains(where: { $0.delivery != nil }) {
+            flushText(events.count + 1)
+            var message = ChatMessage(id: id, role: .assistant, blocks: blocks,
+                isResponseComplete: !phase.active, timestamp: created)
+            message = AgentConversationProjection.visibleMessage(message)
+            if phase == .failed {
+                message.isError = true
+                message.blocks.append(.text(failure ?? String(localized: "The agent couldn’t complete this request.", bundle: .module),
+                                            id: id.uuidString + "/failure"))
+            }
+            return prompts + [message]
+        }
         if phase == .failed {
             if !text.isEmpty { text += "\n\n" }
             text += failure ?? String(localized: "The agent couldn’t complete this request.", bundle: .module)
         }
         flushText(events.count + 1)
-        guard !blocks.isEmpty else { return [prompt] }
+        guard !blocks.isEmpty else { return prompts }
         // The runtime has already selected visible deltas. Keep the streaming
         // state on the bridge so the local private-reasoning filter leaves them visible.
         let reply = ChatMessage(id: id, role: .assistant, blocks: blocks,
             isResponseComplete: !phase.active, timestamp: created, isError: phase == .failed)
-        return [prompt, reply]
+        return prompts + [reply]
     }
 
     /// A call shows what each side said, without its placeholder prompt.
@@ -219,6 +249,8 @@ public struct RemoteAgentInput {
 }
 
 extension EnvironmentValues {
+    /// Only local copies verified by this runtime conversation may bypass paired Mac transfers.
+    @Entry public var runtimeAgentFiles: Set<String> = []
     @Entry var runtimeAgentChat: (@MainActor (RemoteAgentContact, RemoteAgentInput) -> AnyView)?
 }
 

@@ -3,7 +3,7 @@ import Foundation
 extension IDEToolRegistry {
     static let searchHuggingFaceModelsTool = IDETool(
         name: "ide__search_huggingface_models",
-        description: "Search Hugging Face model repositories in GGUF and MLX formats. Returns task metadata, repository URLs, and open_url links. Show each chosen open_url as a Markdown link so the user can open RxCode's model sheet with that model selected, review variants, and initiate a download. This tool does not download models. Catalog results do not guarantee local runtime support.",
+        description: "Search Hugging Face model repositories in GGUF and MLX formats. Returns task metadata, repository URLs, and open_url links. Show each chosen open_url as a Markdown link so the user can open Flowcy's model sheet with that model selected, review variants, and initiate a download. This tool does not download models. Catalog results do not guarantee local runtime support.",
         visibility: .alwaysIDEOnly,
         inputSchema: .object([
             "type": .string("object"),

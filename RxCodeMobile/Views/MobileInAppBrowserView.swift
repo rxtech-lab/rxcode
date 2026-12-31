@@ -193,7 +193,7 @@ struct MobileInAppBrowserView: View {
             HStack(spacing: 18) {
                 Image(systemName: "shield.lefthalf.filled")
                     .font(.system(size: 24, weight: .semibold))
-                Text("RxCode keeps this browser session separate from your regular Safari data.")
+                Text("Flowcy keeps this browser session separate from your regular Safari data.")
                     .font(.title3)
                     .fixedSize(horizontal: false, vertical: true)
             }

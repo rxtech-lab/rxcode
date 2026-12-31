@@ -4,6 +4,9 @@ import RxCodeSync
 import SwiftUI
 
 struct MobileSettingsTab: View {
+    @Environment(ContainersModel.self) private var containers: ContainersModel?
+    @Environment(KubernetesModel.self) private var kubernetes: KubernetesModel?
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var sync = MobileSyncService.shared
     var catalog = RelayPresetCatalog.shared
     @State private var showPairingSheet = false
@@ -25,6 +28,16 @@ struct MobileSettingsTab: View {
                     })
                 }, openTerminal: { machine, arguments, disconnect in
                     RuntimeTerminalWindow.open(machine: machine, arguments: arguments, disconnect: disconnect)
+                }, openDocker: containers.map { model in
+                    { machineID in
+                        model.selectTarget(.remote(machineID))
+                        openWindow(id: ContainersWindow.id)
+                    }
+                }, openKubernetes: kubernetes.map { model in
+                    { machineID in
+                        model.selectTarget(.remote(machineID))
+                        openWindow(id: KubernetesWindow.id)
+                    }
                 })
                 pairedSection
                 MobileAvailabilitySection(sync: sync)
@@ -361,7 +374,7 @@ struct MobileSettingsTab: View {
                 try await sync.sendTestNotification(to: device)
                 testNotificationAlert = TestNotificationAlert(
                     title: "Test notification sent",
-                    message: "Check \(device.displayName) for the RxCode notification."
+                    message: "Check \(device.displayName) for the Flowcy notification."
                 )
             } catch {
                 testNotificationAlert = TestNotificationAlert(
@@ -374,7 +387,7 @@ struct MobileSettingsTab: View {
 
     private func testNotificationHelp(for device: PairedDevice) -> String {
         if MobileSyncService.pushToken(for: device)?.isEmpty ?? true {
-            let app = MobileSyncService.pushProvider(for: device) == "fcm" ? "RxCode on Android" : "RxCode Mobile"
+            let app = MobileSyncService.pushProvider(for: device) == "fcm" ? "Flowcy on Android" : "Flowcy"
             return "Open \(app) on this device once so it can register for push notifications."
         }
         if sync.connectionState != .connected {

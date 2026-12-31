@@ -47,7 +47,7 @@ extension AppState {
         let revision = agentHubSaveRevision
         await agentHubPersistenceTask?.value
         guard agentHubSavedRevision >= revision else {
-            throw AgentHubError.sendFailed(String(localized: "RxCode couldn’t save the agent’s work. Check the workspace storage and try again."))
+            throw AgentHubError.sendFailed(String(localized: "Flowcy couldn’t save the agent’s work. Check the workspace storage and try again."))
         }
     }
 
@@ -407,7 +407,7 @@ extension AppState {
               let delivery = job.deliveries.first(where: { $0.id == deliveryID }), delivery.state.isOpen else { return }
         let outcome = AgentTurnOutcome(messages: messages, delivery: delivery, job: job)
         let error: String? = if stoppedByUser { String(localized: "The helper was stopped.") }
-            else if cutOff { String(localized: "RxCode quit while the helper was working. What it had started may be incomplete.") }
+            else if cutOff { String(localized: "Flowcy quit while the helper was working. What it had started may be incomplete.") }
             else { outcome.error }
 
         if let groupID = job.projectGroupID {
@@ -533,7 +533,7 @@ extension AppState {
         }.filter { !$0.isEmpty }
         let late = first.dueAt.map { Date.now.timeIntervalSince($0) > 120 } == true
         var text = "[Check] You asked to be woken for this assignment.\n" + reasons.joined(separator: "\n")
-        if late { text += "\n(This check is overdue because RxCode wasn't running.)" }
+        if late { text += "\n(This check is overdue because Flowcy wasn't running.)" }
         text += "\nIf nothing has changed, say so briefly. Ask for another check if there is more to wait for."
         do {
             try continueAssignment(jobID, text: text, kind: .check, deliveryID: first.id)

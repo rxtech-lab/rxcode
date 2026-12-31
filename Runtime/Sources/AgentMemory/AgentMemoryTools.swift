@@ -10,7 +10,9 @@ public protocol AgentMemoryDocuments: Sendable {
     func delete(_ request: MemoryDelete, scope: MemoryDatabaseScope) async throws -> MemoryInsertReceipt
 }
 
-public struct AgentMemoryTool: Sendable {
+public typealias AgentMemoryTool = AgentToolDefinition
+
+public struct AgentToolDefinition: Sendable {
     public let name: String
     public let description: String
     public let inputSchema: JSONValue

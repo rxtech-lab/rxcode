@@ -17,7 +17,7 @@ struct LoadingView: View {
                 .opacity(pulse ? 1.0 : 0.7)
                 .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: pulse)
 
-            Text("RxCode")
+            Text("Flowcy")
                 .font(.system(size: ClaudeTheme.size(28), weight: .semibold))
                 .foregroundStyle(ClaudeTheme.textPrimary)
 

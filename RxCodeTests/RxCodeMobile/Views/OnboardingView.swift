@@ -15,7 +15,7 @@ struct OnboardingView: View {
             Text("Pair with your Mac")
                 .font(.title2)
                 .fontWeight(.semibold)
-            Text("Open RxCode on your Mac, go to Settings → Mobile, and tap “Pair new device”. Then scan the QR code with this app.")
+            Text("Open Flowcy on your Mac, go to Settings → Mobile, and tap “Pair new device”. Then scan the QR code with this app.")
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

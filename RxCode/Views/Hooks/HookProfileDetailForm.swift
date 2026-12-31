@@ -338,7 +338,7 @@ struct HookProfileDetailForm: View {
     }
 
     private var triggerHelp: String {
-        let commitHelp = "Runs only when you commit or amend in RxCode’s Git dialog. Checks run in list order and stop at the first failure."
+        let commitHelp = "Runs only when you commit or amend in Flowcy’s Git dialog. Checks run in list order and stop at the first failure."
         switch hook.action {
         case .lint, .agentChat:
             return commitHelp
@@ -347,7 +347,7 @@ struct HookProfileDetailForm: View {
         case .commitPush:
             return "Commit & Push runs after the session is finalized and saved."
         case .clearThreadTemporaryFiles:
-            return "After a successful turn, RxCode permanently deletes this thread’s scratch folders and everything in them. Other temporary files stay available for manual review."
+            return "After a successful turn, Flowcy permanently deletes this thread’s scratch folders and everything in them. Other temporary files stay available for manual review."
         case .sendMessage:
             return "Send Message runs after the session is finalized. It fires once per session and resets when you send a new message."
         case .command:

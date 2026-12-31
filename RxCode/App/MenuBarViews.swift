@@ -381,7 +381,7 @@ struct MenuBarContentView: View {
 
     private var footer: some View {
         HStack {
-            Button("Open RxCode") {
+            Button("Open Flowcy") {
                 NSApp.activate(ignoringOtherApps: true)
             }
             .buttonStyle(.borderless)

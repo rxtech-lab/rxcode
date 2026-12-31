@@ -46,7 +46,7 @@ extension MobileAppState {
         }
         #endif
         // Project chats always run on the paired Mac, even with cloud task boards.
-        let requiresMac = domain == .debates || op == .chatReasoningLevels || op == .updateChatModel
+        let requiresMac = domain == .debates || op == .chatReasoningLevels || op == .updateChatModel || op == .threadPage
         if usesCloudTasks && !requiresMac {
             let request = AutopilotRequestPayload(domain: domain, operation: op, body: bodyData)
             let body = try await FlowcyDirectService().perform(op, request: request)

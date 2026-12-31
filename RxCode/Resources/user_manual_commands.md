@@ -1,6 +1,6 @@
 # Commands and Shortcuts
 
-RxCode supports slash commands, saved shortcuts, and keyboard shortcuts for repeated workflows.
+Flowcy supports slash commands, saved shortcuts, and keyboard shortcuts for repeated workflows.
 
 ## Slash Commands
 

@@ -521,7 +521,7 @@ private struct PluginDetailView: View {
                             if let destination {
                                 Text("This skill adds standing instructions to every turn with \(destination).")
                             } else {
-                                Text("Installed skills are managed by RxCode, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported.")
+                                Text("Installed skills are managed by Flowcy, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported.")
                             }
                         }
                         .font(.system(size: ClaudeTheme.size(12)))

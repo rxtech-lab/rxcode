@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Brand } from "../brand";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://code.rxlab.app";
 const MOBILE_APP_STORE_ID =
@@ -17,8 +18,8 @@ export async function generateMetadata({
   const pairURL = pairURLFromSearchParams(params);
 
   return {
-    title: "Pair RxCode Mobile",
-    description: "Open RxCode Mobile to pair this device with your Mac.",
+    title: "Pair with Flowcy Desktop",
+    description: "Open Flowcy to pair this device with Flowcy Desktop or a remote Linux runtime.",
     robots: {
       index: false,
       follow: false,
@@ -38,34 +39,31 @@ export default async function PairPage({ searchParams }: PairPageProps) {
   const relayURL = first(params.relay);
 
   return (
-    <main className="min-h-screen flex items-center justify-center px-6 py-16">
+    <main className="flex min-h-screen items-center justify-center bg-white px-6 py-16 text-[#151c27]">
       <section className="w-full max-w-lg">
-        <Link
-          href="/"
-          className="font-display text-2xl font-bold text-primary tracking-tight"
-        >
-          RxCode
+        <Link href="/">
+          <Brand />
         </Link>
 
-        <div className="mt-10 border border-surface-variant bg-surface-container-low p-6 rounded-xl">
-          <p className="font-mono text-[11px] uppercase tracking-widest text-primary">
+        <div className="mt-8 rounded-[32px] border-2 border-[#151c27] bg-[#f4f8f3] p-7">
+          <span className="inline-flex rounded-full border border-[#151c27] bg-[#b4f36b] px-3 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-widest text-[#151c27]">
             Pairing link
-          </p>
-          <h1 className="mt-4 font-display text-3xl font-semibold">
-            Open RxCode Mobile
+          </span>
+          <h1 className="mt-4 font-display text-3xl font-semibold tracking-[-0.03em] text-[#151c27]">
+            Open Flowcy
           </h1>
-          <p className="mt-4 text-on-surface-variant leading-relaxed">
-            If RxCode Mobile is installed, this link opens the app and starts
-            the existing pairing flow. If it is not installed, Safari can show
-            the App Store banner for RxCode Mobile.
+          <p className="mt-3 leading-relaxed text-[#434d5e]">
+            If Flowcy is installed on this device, this link opens the app and
+            starts pairing with Flowcy Desktop or your remote Linux runtime. If
+            it is not installed, Safari can show the App Store banner.
           </p>
 
           {relayURL ? (
-            <div className="mt-5 border border-outline-variant bg-surface-container p-4 rounded-lg">
-              <p className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+            <div className="mt-5 rounded-2xl border border-[#151c27]/20 bg-white p-4">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-[#575e70]">
                 Relay URL
               </p>
-              <p className="mt-2 break-all font-mono text-xs text-on-surface">
+              <p className="mt-1.5 break-all font-mono text-xs text-[#151c27]">
                 {relayURL}
               </p>
             </div>
@@ -73,9 +71,9 @@ export default async function PairPage({ searchParams }: PairPageProps) {
 
           <a
             href={pairURL}
-            className="mt-6 inline-flex w-full items-center justify-center bg-primary text-on-primary px-5 py-3 font-mono text-xs tracking-widest uppercase border border-primary hover:bg-transparent hover:text-primary transition-colors"
+            className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-[#151c27] px-5 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#2b3949]"
           >
-            Open RxCode Mobile
+            Open Flowcy
           </a>
         </div>
       </section>

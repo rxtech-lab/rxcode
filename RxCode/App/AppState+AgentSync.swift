@@ -146,7 +146,7 @@ extension AppState {
             }
             return result
         case .projectGroup:
-            guard let command = request.groupCommand else { throw GroupFailure("Update RxCode to use groups.") }
+            guard let command = request.groupCommand else { throw GroupFailure("Update Flowcy to use groups.") }
             try await performGroupCommand(command)
             return .init(clientRequestID: request.clientRequestID, ok: true)
         case .createAgent:

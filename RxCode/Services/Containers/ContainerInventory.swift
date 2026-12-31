@@ -5,7 +5,9 @@ nonisolated struct LocalContainerImage: Identifiable, Sendable {
     let digest: String
     let platforms: [String]
     let exposedPorts: [String]
-    var id: String { reference.id }
+    var rawID: String? = nil
+    var sizeText: String? = nil
+    var id: String { rawID.map { "\(reference.id)#\($0)" } ?? reference.id }
 
     func hasUpdate(_ manifest: RegistryManifest) -> Bool {
         guard !reference.pinned, let latest = manifest.digest, !latest.isEmpty, !digest.isEmpty else { return false }
@@ -53,7 +55,15 @@ nonisolated struct ManagedContainerInfo: Identifiable, Sendable {
     let digest: String
     let mounts: [ContainerMount]
     let mappings: [ContainerPortMapping]
-    var publishedPorts: [String] { mappings.map(\.description) }
+    var rawID: String? = nil
+    var customPublishedPorts: [String]? = nil
+    var rawImageName: String? = nil
+    var statusDetail: String? = nil
+    var actionID: String { rawID ?? id }
+    var targetID: String { actionID }
+    var statsKey: String { id }
+    var imageDisplayName: String { rawImageName?.isEmpty == false ? rawImageName! : reference.id }
+    var publishedPorts: [String] { customPublishedPorts ?? mappings.map(\.description) }
     /// nil means there is no route provider. An empty result means no configured routes.
     let routes: [String]?
     var cpus: Int?
@@ -61,6 +71,7 @@ nonisolated struct ManagedContainerInfo: Identifiable, Sendable {
     var started: String?
     var networks: [String] = []
     var running: Bool { state == "running" }
+    var isStopped: Bool { state == "stopped" || state == "exited" || state == "created" }
 
     func needsRecreation(with image: LocalContainerImage) -> Bool {
         reference == image.reference && !reference.pinned && digest != image.digest

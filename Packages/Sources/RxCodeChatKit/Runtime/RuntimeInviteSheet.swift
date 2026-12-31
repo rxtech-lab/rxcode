@@ -68,7 +68,7 @@ struct RuntimeInviteContent: View {
         case .code(let link, let expires):
             VStack(spacing: 6) {
                 Text("Pair with \(machine)").font(.title2.bold())
-                Text("Scan with Camera on your phone or tablet, or choose Pair Runtime in RxCode.")
+                Text("Scan with Camera on your phone or tablet, or choose Pair Runtime in Flowcy.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

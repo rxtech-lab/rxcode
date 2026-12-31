@@ -14,11 +14,18 @@ struct KubernetesPortForwarding: View {
                 Label("Local connections", systemImage: "network").font(.headline)
                 Spacer()
                 Button("Forward Port…", systemImage: "plus") { adding = true }
-                    .disabled(model.context == nil)
+                    .disabled(model.context == nil || model.isRemote)
             }.padding(14)
             Divider()
 
-            if routes.isEmpty {
+            if model.isRemote {
+                ContentUnavailableView(
+                    "Local Port Forwarding Unavailable",
+                    systemImage: "arrow.left.arrow.right",
+                    description: Text("Port forwarding runs kubectl locally on this Mac. Use Private Previews or an SSH tunnel to reach services on \(model.targetName).")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if routes.isEmpty {
                 ContentUnavailableView("No Port Forwards", systemImage: "arrow.left.arrow.right",
                     description: Text("Forward a port from a pod or service to this Mac. Connections stop when you switch contexts or close this window."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

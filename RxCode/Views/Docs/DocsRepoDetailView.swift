@@ -87,7 +87,7 @@ struct DocsRepoDetailView: View {
     @ViewBuilder
     private var tokenSection: some View {
         Section("CI upload token") {
-            Text("Install a DOCS_UPLOAD_TOKEN secret so this repo's CI can upload docs. RxCode mints the token and stores it as the repository's GitHub Actions secret for you — no terminal needed.")
+            Text("Install a DOCS_UPLOAD_TOKEN secret so this repo's CI can upload docs. Flowcy mints the token and stores it as the repository's GitHub Actions secret for you — no terminal needed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

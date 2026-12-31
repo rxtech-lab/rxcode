@@ -35,7 +35,7 @@ actor PetDesktopDriver {
 
     /// Hit-test the selected window's own accessibility tree even when the inspector covers it.
     func designElement(in target: PetDesktopWindow, fraction: CGPoint) throws -> String {
-        guard authorized(prompt: false) else { throw IDEToolError.handlerFailed("Allow RxCode in Privacy & Security → Accessibility to inspect Mac controls.") }
+        guard authorized(prompt: false) else { throw IDEToolError.handlerFailed("Allow Flowcy in Privacy & Security → Accessibility to inspect Mac controls.") }
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.4)
         let window = try exactWindow(target, application: app)

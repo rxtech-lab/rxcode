@@ -19,7 +19,7 @@ final class ChatHistoryTests: XCTestCase {
         ]
         app.launchEnvironment = ["RXCODE_APP_SUPPORT_DIR": support.path, "RXCODE_UNIT_TESTING": "1"]
         app.launch()
-        let whatsNew = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let whatsNew = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if whatsNew.waitForExistence(timeout: 5) { whatsNew.buttons["xmark"].click() }
         app.activate()
 
@@ -64,7 +64,7 @@ final class ChatHistoryTests: XCTestCase {
             "RXCODE_UI_TESTING": "1", "RXCODE_UI_TEST_AGENTS_HISTORY": "1",
         ]
         app.launch()
-        let notes = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let notes = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if notes.waitForExistence(timeout: 3) { notes.buttons["xmark"].click() }
         let agents = app.buttons["general-route-agents"]
         XCTAssertTrue(agents.waitForExistence(timeout: 30))
@@ -153,7 +153,7 @@ final class ChatHistoryTests: XCTestCase {
             "RXCODE_UI_TEST_AGENTS_HISTORY": "1",
         ]
         app.launch()
-        let releaseNotes = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let releaseNotes = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if releaseNotes.waitForExistence(timeout: 3) { releaseNotes.buttons["xmark"].click() }
 
         let agents = app.buttons["general-route-agents"]

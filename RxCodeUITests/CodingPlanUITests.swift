@@ -87,7 +87,7 @@ final class CodingPlanUITests: XCTestCase {
         }
         app.launch()
         app.activate()
-        let whatsNew = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let whatsNew = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if whatsNew.waitForExistence(timeout: 3) { whatsNew.buttons["xmark"].click() }
         let chat = app.buttons["general-route-agents"]
         XCTAssertTrue(chat.waitForExistence(timeout: 25))

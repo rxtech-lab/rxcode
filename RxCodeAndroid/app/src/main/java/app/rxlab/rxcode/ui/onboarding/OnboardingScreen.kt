@@ -117,7 +117,7 @@ fun OnboardingScreen(
                     pairingLog("photo QR decoded (${raw.length} chars)")
                     val token = PairingToken.parseOrNull(raw)
                     if (token == null) {
-                        Log.w(TAG, "photo QR rejected: not an RxCode pairing token")
+                        Log.w(TAG, "photo QR rejected: not a Flowcy pairing token")
                         localError = "Unrecognized QR. Try scanning the one from the Mac app."
                     } else {
                         pairingLog("photo QR accepted: ${token.logSummary()}")
@@ -252,7 +252,7 @@ private fun PairingInstructions() {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            StepRow(number = 1, text = "On your Mac, open RxCode → Settings → Mobile.")
+            StepRow(number = 1, text = "On your Mac, open Flowcy → Settings → Mobile.")
             StepRow(number = 2, text = "Click Pair new device and follow the steps.")
             StepRow(number = 3, text = "Scan the code here, then confirm on your Mac.")
         }
@@ -450,8 +450,8 @@ private fun PairingCameraScreen(
                     },
                     onInvalidQr = {
                         if (!scanLocked) {
-                            Log.w(TAG, "camera QR rejected: not an RxCode pairing token")
-                            scanError = "That QR code is not an RxCode pairing code."
+                            Log.w(TAG, "camera QR rejected: not a Flowcy pairing token")
+                            scanError = "That QR code is not a Flowcy pairing code."
                         }
                     },
                 )

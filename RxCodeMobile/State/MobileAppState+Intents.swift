@@ -241,6 +241,8 @@ extension MobileAppState {
         // Optimistic local removal — drop the project and its sessions.
         projects.removeAll { $0.id == projectID }
         sessions.removeAll { $0.projectId == projectID }
+        threadPages[projectID] = nil
+        loadedThreadPages.remove(projectID)
 
         do {
             try await client.send(.deleteProjectRequest(request), toHex: pairedDesktopPubkey)

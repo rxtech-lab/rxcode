@@ -13,15 +13,16 @@ struct RunRoutingTests {
         EnvironmentPreset(name: "Local", manualVars: [.init(key: "ZDOTDIR", value: root.path)])
     }
 
-    private func withService(_ body: (RunService, RunRouteRegistry, Project) async throws -> Void) async throws {
+    private func withService(_ body: (RunService, RunRouteRegistry, RunRouteTLSAuthority, Project) async throws -> Void) async throws {
         _ = NSApplication.shared
         let path = root.appendingPathComponent("shop")
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let routes = RunRouteRegistry(file: root.appendingPathComponent("routes.json"))
+        let authority = RunRouteTLSAuthority(directory: root.appendingPathComponent("ca", isDirectory: true))
+        let routes = RunRouteRegistry(file: root.appendingPathComponent("routes.json"), tlsAuthority: authority)
         let service = RunService(routes: routes)
         do {
-            try await body(service, routes, Project(name: "Shop", path: path.path))
+            try await body(service, routes, authority, Project(name: "Shop", path: path.path))
         } catch {
             await service.shutdown()
             await routes.shutdown()
@@ -68,7 +69,7 @@ struct RunRoutingTests {
     }
 
     @Test func simultaneousWorktreesRerunAndMissingCheckout() async throws {
-        try await withService { service, routes, project in
+        try await withService { service, routes, _, project in
             let cart = root.appendingPathComponent("cart")
             for args in [["init", "-q"], ["-c", "user.name=Test", "-c", "user.email=test@example.org",
                                          "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Initial"],
@@ -125,7 +126,10 @@ struct RunRoutingTests {
             service.clearFinished()
 
             await routes.shutdown()
-            let restored = RunRouteRegistry(file: root.appendingPathComponent("routes.json"))
+            let restored = RunRouteRegistry(
+                file: root.appendingPathComponent("routes.json"),
+                tlsAuthority: RunRouteTLSAuthority(directory: root.appendingPathComponent("ca", isDirectory: true))
+            )
             await restored.restore()
             let saved = try await restored.hostname(instance: linked.context.key, service: "primary", project: "New", profile: "New")
             #expect(saved == bookmark.host)
@@ -148,7 +152,7 @@ struct RunRoutingTests {
     }
 
     @Test func boundedRetriesSkipSetupAndCleanup() async throws {
-        try await withService { service, _, project in
+        try await withService { service, _, _, project in
             var profile = RunProfile(projectId: project.id, name: "Conflict",
                 bash: .init(command: #"echo "EADDRINUSE $RXCODE_PORT"; exit 1"#, environments: [shellPreset]),
                 routing: .init(mode: .custom))
@@ -169,7 +173,7 @@ struct RunRoutingTests {
     }
 
     @Test func ignoredPortRapidRerunsAndOrdinaryCommands() async throws {
-        try await withService { service, _, project in
+        try await withService { service, _, _, project in
             var profile = RunProfile(projectId: project.id, name: "API",
                 bash: .init(command: "/usr/bin/python3 -m http.server 0 --bind 127.0.0.1", environments: [shellPreset]),
                 routing: .init(mode: .environment, preferredPort: 3000))
@@ -188,6 +192,56 @@ struct RunRoutingTests {
             #expect(ordinary.status == .succeeded)
             #expect(!ordinary.detecting && ordinary.endpoints.isEmpty)
             #expect(!current.listener.stillListening)
+        }
+    }
+
+    @Test func httpsRoutingPublishesAndServesHTTPS() async throws {
+        try await withService { service, _, authority, project in
+            try FileManager.default.createDirectory(
+                at: URL(fileURLWithPath: project.path).appendingPathComponent("web"),
+                withIntermediateDirectories: true
+            )
+            try "secure-ok\n".write(
+                to: URL(fileURLWithPath: project.path).appendingPathComponent("web/index.html"),
+                atomically: true,
+                encoding: .utf8
+            )
+            let caPath = try await authority.ensureCACertificateFile().path
+            let profile = RunProfile(
+                projectId: project.id,
+                name: "Secure",
+                bash: .init(
+                    command: "/usr/bin/python3 -m http.server --bind 127.0.0.1",
+                    workingDirectory: "web",
+                    environments: [shellPreset]
+                ),
+                routing: .init(preferredPort: 3000, useHTTPS: true)
+            )
+            let task = service.start(profile: profile, project: project)
+            let published = try await endpoint(task)
+            let url = try #require(published.url)
+            #expect(url.scheme == "https")
+            let host = try #require(url.host)
+            let port = try #require(url.port)
+            let body = try await Task.detached {
+                let curl = Process(), output = Pipe(), errors = Pipe()
+                curl.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+                curl.arguments = [
+                    "-sS", "--max-time", "5", "--noproxy", "*",
+                    "--cacert", caPath,
+                    "--resolve", "\(host):\(port):127.0.0.1",
+                    "https://\(host):\(port)/",
+                ]
+                curl.standardOutput = output
+                curl.standardError = errors
+                try curl.run()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                let err = errors.fileHandleForReading.readDataToEndOfFile()
+                curl.waitUntilExit()
+                try #require(curl.terminationStatus == 0, "\(String(decoding: err, as: UTF8.self))")
+                return String(decoding: data, as: UTF8.self)
+            }.value
+            #expect(body == "secure-ok\n")
         }
     }
 }

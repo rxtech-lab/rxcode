@@ -5,7 +5,7 @@ import SwiftUI
 
 struct WorkspacePreview: View {
     var body: some View {
-        OnboardingMockWindow(title: "RxCode") {
+        OnboardingMockWindow(title: "Flowcy") {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     PreviewSidebarRow(icon: "folder", title: LocalizedStringKey("Projects"), isActive: true)

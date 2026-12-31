@@ -14,6 +14,7 @@ extension RemoteRuntimeChatTests {
         var workspaces: [RuntimeWorkspace] = []
         var runs: [RuntimeRun] = []
         var fetched: [UUID] = []
+        var decisions: [(run: UUID, approval: UUID, allow: Bool)] = []
         lazy var session = PairedRuntimeSession(
             machine: .init(id: machine.id, name: machine.name, isConnected: true), directory: directory
         ) { [weak self] command in
@@ -35,6 +36,8 @@ extension RemoteRuntimeChatTests {
                 guard var turn = runs.first(where: { $0.id == id }) else { throw RuntimeFailure("Unknown run") }
                 turn.events = Array(turn.events.dropFirst(after))
                 reply.runs = [turn]
+            case .decide(let id, let approval, let allow):
+                decisions.append((id, approval, allow))
             default:
                 XCTFail("Opening the runtime sidebar must not start or interrupt a turn.")
                 throw RuntimeFailure("Unexpected command")
@@ -249,6 +252,93 @@ extension RemoteRuntimeChatTests {
         XCTAssertEqual(app.allSessionSummaries.map(\.id), ["local"])
     }
 
+    func testRuntimeSidebarSheetKeepsLongApprovalActionsVisible() async throws {
+        let theme = ThemeStore.shared.current
+        ThemeStore.shared.current = .claude
+        defer { ThemeStore.shared.current = theme }
+        let suite = "runtime.sidebar.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = try SidebarHost(id: "linux", defaults: defaults, name: "kvm4")
+        let workspace = RuntimeWorkspace(id: UUID(), path: "/root/.local/share/rxcode/workspaces/rxlab-auth",
+                                         branch: "main", revision: nil, dirty: false)
+        host.workspaces = [workspace]
+        var run = RuntimeRun(submission: .init(workspace: workspace.id, provider: .codex,
+            prompt: "Check the admin user sheet and run the browser tests."))
+        run.phase = .waiting
+        let approval = RuntimeApproval(detail: """
+            Bash /bin/sh -lc "find node_modules/next/dist/docs/app -iname '*server-and-client*' -exec head -95 {} \\\\; ; \
+            cat actions/admin/users/update.ts actions/admin/users/roles.ts; cat components/admin/user-sheet.tsx | head -180; \
+            grep -in role components/admin/user-list.tsx; ls node_modules/@mui/material-nextjs; cat next.config.ts; \
+            bunx playwright install chromium"
+            """, expires: .now.addingTimeInterval(600))
+        run.pending = approval
+        run.events = [
+            .init(id: 1, kind: .text, text: "I found the **user sheet** and its role settings. I’ll check the form and test setup."),
+            .init(id: 2, kind: .tool, text: "Bash", tool: .init(id: "list", name: "Bash",
+                inputJSON: #"{"command":"ls components/admin"}"#, output: "user-sheet.tsx", failed: false)),
+            .init(id: 3, kind: .decision, text: "Allowed once"),
+            .init(id: 4, kind: .tool, text: "Bash", tool: .init(id: "read", name: "Bash",
+                inputJSON: #"{"command":"cat package.json"}"#, output: "{}", failed: false)),
+            .init(id: 5, kind: .decision, text: "Allowed once"),
+            .init(id: 6, kind: .tool, text: "Bash", tool: .init(id: "check", name: "Bash",
+                inputJSON: #"{"command":"find node_modules/next/dist/docs/app"}"#)),
+        ]
+        host.runs = [run]
+        let destination = RuntimeSidebarDestination(session: host.session, workspace: workspace.id, conversation: run.id)
+        let root = Color.clear.frame(width: 980, height: 800).sheet(isPresented: .constant(true)) {
+            RuntimeSidebarChat(destination: destination)
+        }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !host.fetched.contains(run.id), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        sheet.setContentSize(.init(width: 740, height: 660))
+        try await Task.sleep(for: .milliseconds(450))
+        try captureRuntimeScreenshot(content.superview ?? content, name: "Runtime project approval")
+        sheet.setContentSize(.init(width: 560, height: 480))
+        try await Task.sleep(for: .milliseconds(300))
+        try captureRuntimeScreenshot(content.superview ?? content, name: "Runtime project compact")
+        func button(_ title: String) throws -> AnyObject {
+            var nodes: [AnyObject] = [sheet]
+            while let node = nodes.popLast() {
+                if node.accessibilityRole?() == .button,
+                   node.accessibilityTitle?() == title || node.accessibilityLabel?() == title { return node }
+                nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
+            }
+            throw RuntimeFailure("Missing button: \(title)")
+        }
+        let close = try XCTUnwrap(button("Close").accessibilityFrame?())
+        let files = try XCTUnwrap(button("Files").accessibilityFrame?())
+        let changes = try XCTUnwrap(button("Changes").accessibilityFrame?())
+        let allow = try button("Allow Once")
+        let frame = try XCTUnwrap(allow.accessibilityFrame?())
+        let deny = try XCTUnwrap(button("Deny").accessibilityFrame?())
+        XCTAssertLessThan(sheet.frame.maxY - close.midY, 56)
+        XCTAssertEqual(files.midY, close.midY, accuracy: 2)
+        XCTAssertEqual(changes.midY, close.midY, accuracy: 2)
+        XCTAssertTrue(sheet.frame.contains(frame) && sheet.frame.contains(deny))
+        XCTAssertEqual(frame.midY, deny.midY, accuracy: 2)
+        XCTAssertTrue(host.decisions.isEmpty)
+        XCTAssertEqual(allow.accessibilityPerformPress?(), true)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(host.decisions.count, 1)
+        XCTAssertEqual(host.decisions.first?.run, run.id)
+        XCTAssertEqual(host.decisions.first?.approval, approval.id)
+        XCTAssertEqual(host.decisions.first?.allow, true)
+    }
+
     func captureRuntimeView(_ content: some View, name: String) async throws {
         let controller = NSHostingController(rootView: content)
         let window = NSWindow(contentViewController: controller)
@@ -256,7 +346,10 @@ extension RemoteRuntimeChatTests {
         window.orderBack(nil)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(450))
-        let view = controller.view
+        try captureRuntimeScreenshot(controller.view, name: name)
+    }
+
+    private func captureRuntimeScreenshot(_ view: NSView, name: String) throws {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))

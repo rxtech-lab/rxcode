@@ -87,7 +87,7 @@ final class ThreadDiffBannerUITests: XCTestCase {
         ]
         app.launch()
         app.activate()
-        let whatsNew = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let whatsNew = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if whatsNew.waitForExistence(timeout: 3) { whatsNew.buttons["xmark"].click() }
         openNewChat(in: app)
         return (app, project)

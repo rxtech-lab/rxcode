@@ -75,7 +75,7 @@ extension CodexAppServer {
                     hasPendingIDEBridge = true
                 } else if isBridge, status == "failed" {
                     throw CodexError.startupFailed(method: "mcpServerStatus/list", directory: cwd,
-                        detail: "Codex could not connect to the local RxCode IDE bridge. Retry the turn.")
+                        detail: "Codex could not connect to the local Flowcy IDE bridge. Retry the turn.")
                 } else if status != "disabled" {
                     throw failure("Unexpected MCP connection state for \(name): \(status).")
                 }
@@ -88,14 +88,14 @@ extension CodexAppServer {
             }
             if requiresBridge, !hasConnectedIDEBridge, hasPendingIDEBridge {
                 guard retries < Self.maxRetries else {
-                    throw failure("Timed out waiting for the RxCode tool connection to start.")
+                    throw failure("Timed out waiting for the Flowcy tool connection to start.")
                 }
                 retries += 1
                 hasPendingIDEBridge = false
                 cursors.removeAll()
                 return .retry
             }
-            guard !requiresBridge || hasConnectedIDEBridge else { throw failure("The RxCode tool connection is unavailable.") }
+            guard !requiresBridge || hasConnectedIDEBridge else { throw failure("The Flowcy tool connection is unavailable.") }
             return .ready
         }
     }
@@ -164,7 +164,7 @@ extension CodexAppServer {
         }
         if requireBridge {
             guard let bridge = configured["rxcode-ide"], bridge["command"]?.stringValue != nil else {
-                throw Self.mcpStartupError(cwd, "Codex did not load the RxCode tool connection.")
+                throw Self.mcpStartupError(cwd, "Codex did not load the Flowcy tool connection.")
             }
             launchServers["rxcode-ide"] = Self.withoutNulls(bridge)
         }

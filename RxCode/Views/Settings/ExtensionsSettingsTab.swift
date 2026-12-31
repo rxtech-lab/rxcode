@@ -417,7 +417,7 @@ private struct ExtensionRow: View {
                         HStack(spacing: 6) {
                             Text(verbatim: item.name).font(.headline).lineLimit(1)
                             if item.verification != nil {
-                                Image(systemName: "checkmark.seal.fill").foregroundStyle(.tint).help("Verified by RxCode")
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(.tint).help("Verified by Flowcy")
                             }
                             if !item.compatibility.isCompatible {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(ClaudeTheme.statusWarning)
@@ -451,7 +451,7 @@ private struct ExtensionRow: View {
                     .help("Approve this extension in macOS")
             }
             if item.isDevelopment || (item.verification?.blocked == false && item.manifest.map({ !catalog.pendingRemovals.contains($0.id) }) == true) {
-                Toggle("Enable in RxCode", isOn: Binding(
+                Toggle("Enable in Flowcy", isOn: Binding(
                     get: { !locallyDisabled },
                     set: { enabled in
                         if !enabled { confirmDisable = true }
@@ -460,12 +460,12 @@ private struct ExtensionRow: View {
                     }
                 ))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                .help("Enable or disable in RxCode")
+                .help("Enable or disable in Flowcy")
                 .accessibilityIdentifier("extension.toggle." + item.id)
                 .disabled(disabling)
                 .overlay { if disabling { ProgressView().controlSize(.small) } }
                 .sheet(isPresented: $enabling) { ExtensionInstallSheet(enabling: item) }
-                .confirmationDialog("Disable this extension in RxCode?", isPresented: $confirmDisable) {
+                .confirmationDialog("Disable this extension in Flowcy?", isPresented: $confirmDisable) {
                     Button("Disable") { changeEnabled(false) }
                     Button("Cancel", role: .cancel) {}
                 }

@@ -41,7 +41,9 @@ struct ContainerActionSheet: View {
             if let error = model.runtimeError {
                 Section("Runtime unavailable") {
                     Text(error).textSelection(.enabled)
-                    Link("Apple Container Setup", destination: URL(string: "https://github.com/apple/container#get-started")!)
+                    if !model.isRemote {
+                        Link("Apple Container Setup", destination: URL(string: "https://github.com/apple/container#get-started")!)
+                    }
                     Button("Retry") { Task { await model.refresh() } }
                 }
             }
@@ -75,7 +77,7 @@ struct ContainerActionSheet: View {
                 }
             case .removeImage(let image):
                 imageDetails(image)
-                Text("Remove this reference from this Mac. Remote tags and volumes are unchanged.")
+                Text("Remove this reference from \(model.isRemote ? model.targetName : "this Mac"). Remote tags and volumes are unchanged.")
             case .publish(let image, _):
                 imageDetails(image)
                 Section {
@@ -160,7 +162,7 @@ struct ContainerActionSheet: View {
             case .publish(_, let target): Text("Push to \(target.id)? This can replace a remote tag.")
             case .deleteVolume(let volume): Text("Permanently delete all data in \(volume.name)?")
             case .delete(let item): Text("Permanently delete \(item.id) and its writable layer?")
-            case .removeImage(let image): Text("Remove \(image.id) from this Mac?")
+            case .removeImage(let image): Text("Remove \(image.id) from \(model.isRemote ? model.targetName : "this Mac")?")
             case .recreate(let item, _, let name): Text("Create \(name) from the new image and keep \(item.id) stopped?")
             default: EmptyView()
             }

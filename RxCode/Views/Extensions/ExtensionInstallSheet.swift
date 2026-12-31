@@ -211,7 +211,7 @@ struct ExtensionInstallSheet: View {
             if choices.count == 1 { workspace = choices.first }
         }
         .alert("Extension installation failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            if unknownKey { Button("Check for RxCode Updates") { UpdateService.shared.checkForUpdates() } }
+            if unknownKey { Button("Check for Flowcy Updates") { UpdateService.shared.checkForUpdates() } }
             Button("OK", role: .cancel) {}
         } message: { Text(error ?? "") }
     }
@@ -273,7 +273,7 @@ struct ExtensionInstallSheet: View {
             }
             catch ExtensionVerificationError.unknownKey {
                 unknownKey = true
-                error = String(localized: "Update couldn't be verified. This version of RxCode doesn't recognize its signing key.")
+                error = String(localized: "Update couldn't be verified. This version of Flowcy doesn't recognize its signing key.")
             } catch { unknownKey = false; self.error = error.localizedDescription }
         }
     }

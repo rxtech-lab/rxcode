@@ -259,7 +259,7 @@ nonisolated struct Helm: Sendable {
         environment["PATH"] = path
         let candidates = path.split(separator: ":").filter { $0.hasPrefix("/") }.map { "\($0)/helm" }
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw Failure("Install the Helm CLI to manage charts and releases in RxCode.")
+            throw Failure("Install the Helm CLI to manage charts and releases in Flowcy.")
         }
         try Task.checkCancellation()
         let installing = arguments.first == "install"

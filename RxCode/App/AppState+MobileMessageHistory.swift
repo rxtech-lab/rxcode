@@ -313,7 +313,7 @@ extension AppState {
         }
 
         guard Self.isPath(path, underAnyProject: projects.map(\.path)) else {
-            await reply(ok: false, error: "This file is outside your RxCode projects.")
+            await reply(ok: false, error: "This file is outside your Flowcy projects.")
             return
         }
 

@@ -40,7 +40,7 @@ import XCTest
     private func launchAndOpenPlanThread() {
         app.launch()
         app.activate()
-        let new = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let new = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if new.waitForExistence(timeout: 2) { new.buttons["xmark"].click() }
         let chat = item("general-route-agents")
         XCTAssertTrue(chat.waitForExistence(timeout: 25))

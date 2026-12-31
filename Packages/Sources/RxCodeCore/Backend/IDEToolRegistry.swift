@@ -29,7 +29,7 @@ public enum IDEToolRegistry {
     /// Offered only by the scoped debate handler.
     public static let createPlanStoryboard = IDETool(
         name: "ide__create_plan_storyboard",
-        description: "Queue a storyboard for the current debate plan. Supply four visual scene descriptions in reading order, or omit scenes to illustrate the current plan automatically. RxCode draws and displays them when this turn finishes. Repeating the call updates the pending descriptions.",
+        description: "Queue a storyboard for the current debate plan. Supply four visual scene descriptions in reading order, or omit scenes to illustrate the current plan automatically. Flowcy draws and displays them when this turn finishes. Repeating the call updates the pending descriptions.",
         visibility: .alwaysIDEOnly,
         inputSchema: .object([
             "type": .string("object"),
@@ -73,7 +73,7 @@ public enum IDEToolRegistry {
         cleanThreadTempFiles,
         IDETool(
             name: "ide__skill_get",
-            description: "Load an RxCode skill's instructions by its advertised name.",
+            description: "Load a Flowcy skill's instructions by its advertised name.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -84,7 +84,7 @@ public enum IDEToolRegistry {
         askUser,
         IDETool(
             name: "ide__set_todos",
-            description: "Replace the current chat's todo list shown in RxCode. Send the full list to track progress on large, multi-step tasks.",
+            description: "Replace the current chat's todo list shown in Flowcy. Send the full list to track progress on large, multi-step tasks.",
             visibility: .polyfill(.todos, alsoFor: [.claudeCode, .codex, .localAgent]),
             inputSchema: .object([
                 "type": .string("object"),
@@ -136,15 +136,7 @@ public enum IDEToolRegistry {
                 "required": .array([.string("job_id")]),
             ])
         ),
-        IDETool(
-            name: "ide__get_projects",
-            description: "List every project registered in RxCode. Use to discover sibling projects you may want to read threads from or chat with.",
-            visibility: .alwaysIDEOnly,
-            inputSchema: .object([
-                "type": .string("object"),
-                "properties": .object([:]),
-            ])
-        ),
+        IDETool(AgentChatTools.projects),
         IDETool(
             name: "ide__get_stories",
             description: "List stories on a project task board so you can choose an existing story before creating a task. Each story includes linked_project_ids — the other projects it is shared with — and per-board progress. Uses the current chat's project unless project_id is given.",
@@ -201,7 +193,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__create_task",
-            description: "Create a task from the user's chat request. Write the title and details as actionable work for the assigned agent. Do not add tracking-only labels, tracking commentary, or instructions such as 'no agent run is requested' unless the user explicitly requests them. Pass story_id to add it to an existing story found with ide__get_stories; omit it for an independent task. Uses the current chat's project unless project_id is given. If title is omitted, RxCode derives one from details. Pass starts_after_task_ids when the task must wait for several existing tasks; create prerequisite tasks first and use their returned ids.",
+            description: "Create a task from the user's chat request. Write the title and details as actionable work for the assigned agent. Do not add tracking-only labels, tracking commentary, or instructions such as 'no agent run is requested' unless the user explicitly requests them. Pass story_id to add it to an existing story found with ide__get_stories; omit it for an independent task. Uses the current chat's project unless project_id is given. If title is omitted, Flowcy derives one from details. Pass starts_after_task_ids when the task must wait for several existing tasks; create prerequisite tasks first and use their returned ids.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -266,7 +258,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__create_scheduled_task",
-            description: "Propose a scheduled task: a prompt RxCode sends to an agent on a cron schedule, optionally in a project. RxCode shows the user a confirmation dialog where they can edit, add, or cancel it; this call waits for their decision and reports whether the task was added. Uses project_id when given, else the current chat's project; from a chat outside any project, the task has no project.",
+            description: "Propose a scheduled task: a prompt Flowcy sends to an agent on a cron schedule, optionally in a project. Flowcy shows the user a confirmation dialog where they can edit, add, or cancel it; this call waits for their decision and reports whether the task was added. Uses project_id when given, else the current chat's project; from a chat outside any project, the task has no project.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -351,31 +343,10 @@ public enum IDEToolRegistry {
                 "required": .array([.string("task_id")]),
             ])
         ),
-        IDETool(
-            name: "ide__get_threads",
-            description: "List or natural-language search chat threads. With `query`, results are ranked by the same on-device embedding search the global search overlay uses and include matched snippets + scores. Without `query`, returns recent threads sorted by updatedAt. Each result includes the AI-generated summary when available.",
-            visibility: .alwaysIDEOnly,
-            inputSchema: .object([
-                "type": .string("object"),
-                "properties": .object([
-                    "project_id": .object([
-                        "type": .string("string"),
-                        "description": .string("Optional UUID to restrict results to a single project. Applied after ranking when `query` is set."),
-                    ]),
-                    "query": .object([
-                        "type": .string("string"),
-                        "description": .string("Optional natural-language query. When set, results are ranked by semantic similarity using on-device embeddings."),
-                    ]),
-                    "limit": .object([
-                        "type": .string("integer"),
-                        "description": .string("Maximum number of threads to return. Default 50, capped at 200."),
-                    ]),
-                ]),
-            ])
-        ),
+        IDETool(AgentChatTools.threads),
         IDETool(
             name: "ide__get_thread_messages",
-            description: "Fetch the message history of a specific thread by id. Hydrates the full ChatSession (CLI-backed history or RxCode JSON) and returns role+text per message. Use ide__list_coding_plans with thread_id for the separate coding-plan history.",
+            description: "Fetch the message history of a specific thread by id. Hydrates the full ChatSession (CLI-backed history or Flowcy JSON) and returns role+text per message. Use ide__list_coding_plans with thread_id for the separate coding-plan history.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -407,7 +378,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__memory_search",
-            description: "Search durable RxCode memories. Use this to retrieve saved user preferences, project facts, or decisions relevant to the current task.",
+            description: "Search durable Flowcy memories. Use this to retrieve saved user preferences, project facts, or decisions relevant to the current task.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -431,7 +402,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__memory_add",
-            description: "Add a durable memory to RxCode. Use only when the user explicitly asks to remember something, states a stable preference, or gives a recurring instruction for future/next-time agent runs. Do not save completed work, build results, files changed, available tools, or other transient task details.",
+            description: "Add a durable memory to Flowcy. Use only when the user explicitly asks to remember something, states a stable preference, or gives a recurring instruction for future/next-time agent runs. Do not save completed work, build results, files changed, available tools, or other transient task details.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -455,7 +426,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__memory_update",
-            description: "Update an existing RxCode memory by id.",
+            description: "Update an existing Flowcy memory by id.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),
@@ -480,7 +451,7 @@ public enum IDEToolRegistry {
         ),
         IDETool(
             name: "ide__memory_delete",
-            description: "Delete a durable RxCode memory by id.",
+            description: "Delete a durable Flowcy memory by id.",
             visibility: .alwaysIDEOnly,
             inputSchema: .object([
                 "type": .string("object"),

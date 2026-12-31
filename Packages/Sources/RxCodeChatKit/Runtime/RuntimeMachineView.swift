@@ -13,6 +13,8 @@ struct MachineView: View {
     @State private var repair: RuntimeRepairTarget?
     let initialMachine: ExecutionMachine
     var openTerminal: OpenRuntimeTerminal?
+    var openDocker: (@MainActor (String) -> Void)?
+    var openKubernetes: (@MainActor (String) -> Void)?
     var profile: AgentProfile?
     var artwork: (@MainActor () async throws -> Data?)?
     var config: TaskAgentConfig?
@@ -133,6 +135,8 @@ struct MachineView: View {
             send: { Task { await copyAgent() } },
             test: { Task { await load(announce: true) } },
             openTerminal: openTerminal != nil && machine.sshHost != nil ? { openSSHTerminal() } : nil,
+            openDocker: openDocker.map { open in { dismiss(); open(machine.id) } },
+            openKubernetes: openKubernetes.map { open in { dismiss(); open(machine.id) } },
             canUseTouchID: canUseTouchID,
             forgetSavedPassword: hasSavedSSHPassword ? { forgetSavedSSHPassword() } : nil,
             repair: canRepair ? { repair = .init(machine: machine, failure: error) } : nil,

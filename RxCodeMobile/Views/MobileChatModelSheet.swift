@@ -108,7 +108,7 @@ private struct MobileChatModelSheet: View {
                     }
                     .disabled(summary.isStreaming)
                 } else {
-                    Text("Update RxCode on your Mac to change this chat’s model.")
+                    Text("Update Flowcy on your Mac to change this chat’s model.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 MobileModelUsage()

@@ -84,7 +84,7 @@ final class CodingPlanQuestions: IDEToolHandling {
             guard !closed, let room, room.runID == runID, room.plan.approvedVersionID == nil else { throw CancellationError() }
             if let fields = arguments.objectValue, fields.isEmpty {
                 storyboardPrompts = []
-                return .string("Storyboard queued. RxCode will plan and draw four scenes when this turn finishes.")
+                return .string("Storyboard queued. Flowcy will plan and draw four scenes when this turn finishes.")
             }
             guard let values = arguments["scenes"]?.arrayValue, values.count == 4 else {
                 throw IDEToolError.invalidArguments("Supply four scenes in reading order.")

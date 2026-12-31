@@ -38,7 +38,7 @@ struct SyncLoadingView: View {
         var failure: (title: LocalizedStringKey, detail: Text)? {
             switch self {
             case .mac(_, _, true, _):
-                ("Connection Timed Out", Text("Unable to connect to your Mac. Make sure RxCode is running on your desktop and both devices have an internet connection."))
+                ("Connection Timed Out", Text("Unable to connect to your Mac. Make sure Flowcy is running on your desktop and both devices have an internet connection."))
             case .runtime(_, let error?, _):
                 ("Runtime Unavailable", Text(error))
             default: nil

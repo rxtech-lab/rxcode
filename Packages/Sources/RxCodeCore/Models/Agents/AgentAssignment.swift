@@ -270,7 +270,7 @@ extension AgentJob {
                 return threadTitle.map { String(localized: "\(title) is waiting for \(waitingFor) in the \($0) thread.") }
                     ?? String(localized: "\(title) is waiting for \(waitingFor).")
             case .deliveryUnconfirmed:
-                return String(localized: "RxCode quit before the helper confirmed this message. It may already have run.")
+                return String(localized: "Flowcy quit before the helper confirmed this message. It may already have run.")
             default:
                 guard let nextCheckAt else { return nil }
                 let time = nextCheckAt.formatted(date: Calendar.current.isDate(nextCheckAt, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)

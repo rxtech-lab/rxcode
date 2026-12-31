@@ -630,7 +630,7 @@ enum AgentHubError: LocalizedError {
         case .clearingMessages: String(localized: "Messages are being cleared. Try again in a moment.")
         case .workerThreadDeleted: String(localized: "The helper’s thread was deleted.")
         case .workerThreadArchived: String(localized: "The helper’s thread was archived.")
-        case .workerProjectRemoved: String(localized: "The helper’s project was removed from RxCode.")
+        case .workerProjectRemoved: String(localized: "The helper’s project was removed from Flowcy.")
         case .emptyMessage: String(localized: "Write a message first.")
         case .contactSelf: String(localized: "An agent can't send a request to itself.")
         case .collaborationTooDeep:

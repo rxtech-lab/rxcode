@@ -176,31 +176,46 @@ public struct PairedRuntimeChat: View {
     let workspaceID: UUID?
     let runID: UUID?
     let task: ProjectTask?
+    let loading: Bool
+    let onClose: (() -> Void)?
 
-    public init(session: PairedRuntimeSession, workspaceID: UUID? = nil, runID: UUID? = nil, task: ProjectTask? = nil) {
+    public init(session: PairedRuntimeSession, workspaceID: UUID? = nil, runID: UUID? = nil,
+                task: ProjectTask? = nil, loading: Bool = false, onClose: (() -> Void)? = nil) {
         self.session = session
         self.workspaceID = workspaceID
         self.runID = runID
         self.task = task
+        self.loading = loading
+        self.onClose = onClose
     }
 
     public var body: some View {
         let initial = runID.flatMap { id in session.conversationSummaries.first { $0.contains(id) }?.latest }
         let project = workspaceID ?? initial?.submission.workspace
-        if let host = session.host, let folder = session.folders.first(where: { $0.id == project }),
+        if !loading, let host = session.host, let folder = session.folders.first(where: { $0.id == project }),
            session.status?.allows(.conversations) == true, runID == nil || initial?.submission.workspace == project {
             let agents = session.directory.agents[host.id] ?? []
             RuntimeChat(machine: host, agent: agents.first { $0.id == initial?.submission.agent },
                         workspace: folder, initial: initial, task: task, availableAgents: agents,
-                        request: { command, _ in try await session.request(command) }, directory: session.directory)
+                        request: { command, _ in try await session.request(command) }, directory: session.directory,
+                        closeProject: onClose)
                 .id("\(host.id)/\(runID?.uuidString ?? folder.id.uuidString)")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
         } else {
-            ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right",
-                description: Text("Check your project and conversation access on \(session.machine.name)."))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right",
+                        description: Text("Check your project and conversation access on \(session.machine.name)."))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if let onClose { RuntimeProjectCloseButton(close: onClose).padding(16) }
+            }
         }
     }
 }

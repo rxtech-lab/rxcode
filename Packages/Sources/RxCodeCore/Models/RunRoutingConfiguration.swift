@@ -9,6 +9,7 @@ public struct RunRoutingConfiguration: Codable, Hashable, Sendable {
     public var variable: String
     public var preferredPort: Int?
     public var rewriteHost: Bool
+    public var useHTTPS: Bool
     /// A configured identifier lets a service keep its bookmark when its port changes.
     public var serviceIDs: [Int: String]
 
@@ -21,12 +22,14 @@ public struct RunRoutingConfiguration: Codable, Hashable, Sendable {
         variable: String = "PORT",
         preferredPort: Int? = nil,
         rewriteHost: Bool = false,
+        useHTTPS: Bool = false,
         serviceIDs: [Int: String] = [:]
     ) {
         self.mode = mode
         self.variable = variable
         self.preferredPort = preferredPort
         self.rewriteHost = rewriteHost
+        self.useHTTPS = useHTTPS
         self.serviceIDs = serviceIDs
     }
 
@@ -36,6 +39,7 @@ public struct RunRoutingConfiguration: Codable, Hashable, Sendable {
         variable = try fields.decodeIfPresent(String.self, forKey: .variable) ?? "PORT"
         preferredPort = try fields.decodeIfPresent(Int.self, forKey: .preferredPort)
         rewriteHost = try fields.decodeIfPresent(Bool.self, forKey: .rewriteHost) ?? false
+        useHTTPS = try fields.decodeIfPresent(Bool.self, forKey: .useHTTPS) ?? false
         serviceIDs = try fields.decodeIfPresent([Int: String].self, forKey: .serviceIDs) ?? [:]
     }
 }

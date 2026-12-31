@@ -65,7 +65,7 @@ struct UsageIntegrationEditor: View {
                         ForEach(pluginIDs, id: \.self) { Text(providerName($0)).tag($0) }
                     }.disabled(existing)
                     TextField("Name", text: $integration.title)
-                    Picker("RxCode project", selection: $integration.projectID) {
+                    Picker("Flowcy project", selection: $integration.projectID) {
                         Text("All projects").tag(UUID?.none)
                         ForEach(appState.projects) { Text($0.name).tag(Optional($0.id)) }
                     }
@@ -227,7 +227,7 @@ struct UsageIntegrationEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Label("Uses existing agent connections", systemImage: "person.crop.circle")
-                Text("Usage is read from the agent connections already configured in RxCode.")
+                Text("Usage is read from the agent connections already configured in Flowcy.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -241,7 +241,7 @@ struct UsageIntegrationEditor: View {
                         .foregroundStyle(ClaudeTheme.statusSuccess)
                 }
                 signInButton
-                Text("Sign-in opens your browser and returns to RxCode. Credentials are stored only in Keychain.")
+                Text("Sign-in opens your browser and returns to Flowcy. Credentials are stored only in Keychain.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 SecureField("API key (leave blank to keep existing key)", text: $credential)
@@ -310,7 +310,7 @@ struct UsageIntegrationEditor: View {
                     Label("Signed in with Vercel", systemImage: "checkmark.circle.fill").foregroundStyle(ClaudeTheme.statusSuccess)
                 }
                 signInButton
-                Text("Sign-in opens your browser and returns to RxCode through a local callback on port \(String(VercelUsageOAuth.callbackPort)).").font(.caption).foregroundStyle(.secondary)
+                Text("Sign-in opens your browser and returns to Flowcy through a local callback on port \(String(VercelUsageOAuth.callbackPort)).").font(.caption).foregroundStyle(.secondary)
             } else {
                 SecureField("Access token (leave blank to keep existing token)", text: $credential)
                     .onSubmit { loadVercelAccounts() }
@@ -340,7 +340,7 @@ struct UsageIntegrationEditor: View {
             }
             TextField("Project ID (optional)", text: $integration.resource)
             Text(vercelOAuth
-                 ? "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team, and the RxCode Vercel app must be granted the Team and Billing read permissions. Vercel returns HTTP 403 when either is missing."
+                 ? "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team, and the Flowcy Vercel app must be granted the Team and Billing read permissions. Vercel returns HTTP 403 when either is missing."
                  : "Billing charges require an Owner, Member, Developer, Security, Billing, or Enterprise Viewer role on the team. Vercel returns HTTP 403 when the token's scope or role doesn't allow it.")
                 .font(.caption).foregroundStyle(.secondary)
         }

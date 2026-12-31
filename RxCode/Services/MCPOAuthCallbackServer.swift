@@ -158,10 +158,10 @@ final class MCPOAuthCallbackServer {
     /// Self-contained markup: no remote assets or callback values leave this page.
     nonisolated static func callbackPage(received: Bool, hasError: Bool) -> String {
         let isSuccess = received && !hasError
-        let title = isSuccess ? "Continue in RxCode" : "Let’s try that again"
+        let title = isSuccess ? "Continue in Flowcy" : "Let’s try that again"
         let message = isSuccess
-            ? "Your authorization response has been received. Return to RxCode to finish connecting."
-            : "Sign-in could not be completed. Return to RxCode to review the message and start a new sign-in."
+            ? "Your authorization response has been received. Return to Flowcy to finish connecting."
+            : "Sign-in could not be completed. Return to Flowcy to review the message and start a new sign-in."
         let label = isSuccess ? "AUTHORIZATION RECEIVED" : "SIGN-IN NEEDS ATTENTION"
         let symbol = isSuccess ? "<path d=\"m8 16 5 5 11-11\"/>" : "<path d=\"M16 9v9m0 5h.01\"/>"
         return """
@@ -221,7 +221,7 @@ final class MCPOAuthCallbackServer {
               <p class="eyebrow">\(label)</p>
               <h1>\(title)</h1>
               <p class="description">\(message)</p>
-              <a class="button" href="rxcode://">Return to RxCode <span aria-hidden="true">↗</span></a>
+              <a class="button" href="rxcode://">Return to Flowcy <span aria-hidden="true">↗</span></a>
               <p class="hint">If the app doesn’t open, switch to RxCode from your Dock.</p>
             </main>
             <footer>You can safely close this tab.</footer>

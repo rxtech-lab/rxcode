@@ -219,7 +219,7 @@ struct InstalledModelDetailView: View {
                 }
                 Button("Delete…", role: .destructive, action: onDelete)
             } footer: {
-                Text("The default model is used when a RxCode Agent chat does not pick one.")
+                Text("The default model is used when a Flowcy Agent chat does not pick one.")
             }
         }
         .formStyle(.grouped)

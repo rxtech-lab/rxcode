@@ -115,7 +115,7 @@ struct KubernetesAddClusterSheet: View {
                     ProgressView("Reading contexts…").controlSize(.small)
                 }
             } footer: {
-                Text("Only link files you trust. Kubeconfigs can run local authentication programs. RxCode keeps the file in place, adds all its contexts and remembers the selection separately from your terminal.")
+                Text("Only link files you trust. Kubeconfigs can run local authentication programs. Flowcy keeps the file in place, adds all its contexts and remembers the selection separately from your terminal.")
             }
             if !KubeConfigFiles.paths.isEmpty {
                 Section("Linked Kubeconfigs") {
@@ -160,7 +160,7 @@ struct KubernetesAddClusterSheet: View {
                 }
             }
         } message: { path in
-            Text("RxCode will stop using \(path). The file and clusters will remain unchanged.")
+            Text("Flowcy will stop using \(path). The file and clusters will remain unchanged.")
         }
     }
 }

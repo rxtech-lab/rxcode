@@ -215,7 +215,7 @@ final class PetLookCreationSession: Identifiable {
     private func localModelFiles(design: AvatarDesign, image: Data) async throws -> [String: Data] {
         let controller = PetController.shared
         guard let state = controller.appState else {
-            throw IDEToolError.handlerFailed("Open an RxCode workspace to build a Live2D model.")
+            throw IDEToolError.handlerFailed("Open a Flowcy workspace to build a Live2D model.")
         }
         guard let selection = imageSelection else {
             throw IDEToolError.handlerFailed("Choose an image model before building Live2D.")

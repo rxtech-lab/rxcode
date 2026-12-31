@@ -416,6 +416,7 @@ struct RemoteWorkspaceView: View {
     private func resolvedProjectID(forSession sessionID: String, projectID: UUID?) -> UUID? {
         projectID
             ?? state.sessions.first(where: { $0.id == sessionID })?.projectId
+            ?? state.threadSummary(sessionID: sessionID)?.projectId
             ?? MobileDraftSessionID.projectID(from: sessionID)
     }
 

@@ -51,8 +51,8 @@ enum LocalAgentBackendFactory {
 
         var errorDescription: String? {
             switch self {
-            case .noModel: "No local model is installed. Download one in Settings → Agent → RxCode Agent."
-            case .noRuntime(let format): "The \(format.runtimeName) runtime is not installed. Install it in Settings → Agent → RxCode Agent."
+            case .noModel: "No local model is installed. Download one in Settings → Agent → Flowcy Agent."
+            case .noRuntime(let format): "The \(format.runtimeName) runtime is not installed. Install it in Settings → Agent → Flowcy Agent."
             }
         }
     }
@@ -87,7 +87,7 @@ enum LocalAgentBackendFactory {
     static func configuration(store: any HarnessSessionStore, extraTools: [any HarnessTool] = []) -> HarnessConfiguration {
         HarnessConfiguration(
             tools: HarnessToolset.standard() + extraTools, store: store,
-            systemPrompt: HarnessSystemPrompt(agentName: "RxCode"),
+            systemPrompt: HarnessSystemPrompt(agentName: "Flowcy"),
             compaction: HarnessCompactionPolicy(automatic: false)
         )
     }
@@ -188,7 +188,7 @@ enum LocalAgentBackendFactory {
         guard LocalGenerationEngine.resolve(for: model, preferences: preferences) == nil else { return nil }
         let engines = LocalGenerationEngine.engines(for: model.studioKind).filter { ($0.runtime == .mlx) == (model.format == .mlx) }
         let reasons = engines.compactMap { $0.incompatibility(with: model) }
-        return "RxCode can't run this \(model.studioKind.rawValue) model yet. " + (reasons.first ?? "")
+        return "Flowcy can't run this \(model.studioKind.rawValue) model yet. " + (reasons.first ?? "")
     }
 
     static func makeHarnessClient(
@@ -248,7 +248,7 @@ enum LocalAgentBackendFactory {
 
         return HarnessAgentClient(
             id: clientID,
-            displayName: "RxCode Agent",
+            displayName: "Flowcy Agent",
             agent: agent,
             models: {
                 await MainActor.run {

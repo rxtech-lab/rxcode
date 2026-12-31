@@ -6,15 +6,18 @@ struct ContainersOverview: View {
     @Binding var section: ContainersWindow.Section
 
     private var host: String {
-        guard let host = model.status?.host else { return "Local runtime" }
-        return "\(host.operatingSystem) · \(host.architecture) · \(host.cpus) CPUs"
+        if let host = model.status?.host {
+            let prefix = model.isRemote ? "\(model.targetName) · " : ""
+            return "\(prefix)\(host.operatingSystem) · \(host.architecture) · \(host.cpus) CPUs"
+        }
+        return model.isRemote ? "\(model.targetName) · Remote Docker" : "Local runtime"
     }
 
     var body: some View {
         let inventory = model.inventory
         let running = inventory.containers.filter(\.running).count
         VStack(spacing: 0) {
-            ContainerHeading(icon: "chart.xyaxis.line", title: "Apple container", subtitle: host) {
+            ContainerHeading(icon: "chart.xyaxis.line", title: model.runtimeTitle, subtitle: host) {
                 Button("Runtime", systemImage: "cpu") { section = .runtime }
             }
             ClaudeThemeDivider()
@@ -37,9 +40,11 @@ struct ContainersOverview: View {
                             ContentUnavailableView {
                                 Label("No Containers", systemImage: "cube")
                             } description: {
-                                Text("Run a local image or discover images on Docker Hub.")
+                                Text(model.isRemote
+                                     ? "No Docker containers are present on \(model.targetName)."
+                                     : "Run a local image or discover images on Docker Hub.")
                             } actions: {
-                                Button("Local Images") { section = .images }
+                                Button(model.isRemote ? "Images" : "Local Images") { section = .images }
                                 Button("Discover") { section = .discover }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,7 +67,7 @@ struct ContainersOverview: View {
                 if item.id != containers.first?.id { ClaudeThemeDivider() }
                 ContainerRow(page: .container(item.id), icon: "cube",
                              color: item.running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary,
-                             name: item.id, subtitle: item.reference.id) {
+                             name: item.id, subtitle: item.imageDisplayName) {
                     ContainerRowStatus(item: item)
                 } actions: { ContainerCommands(item: item) }
             }

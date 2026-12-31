@@ -14,12 +14,18 @@ extension AppState {
         return mobileSnapshotSeq
     }
 
+    /// Runs one broadcast at a time. Changes that arrive during a broadcast share
+    /// the next one, so a burst cannot stack up snapshots and their git calls.
     func scheduleMobileSnapshotBroadcast() {
-        mobileSnapshotBroadcastTask?.cancel()
+        mobileSnapshotBroadcastPending = true
+        guard mobileSnapshotBroadcastTask == nil else { return }
         mobileSnapshotBroadcastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.broadcastMobileSnapshots()
+            while self?.mobileSnapshotBroadcastPending == true {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                self?.mobileSnapshotBroadcastPending = false
+                await self?.broadcastMobileSnapshots()
+            }
+            self?.mobileSnapshotBroadcastTask = nil
         }
     }
 
@@ -88,7 +94,7 @@ extension AppState {
         let knownProjectIDs = Set(projects.map(\.id))
         let deletions = active.id.flatMap { threadStore.fetch(id: $0)?.agentMessageDeletionsData }
             .map(ThreadStore.decodeAgentMessageDeletions)
-        let payload = SnapshotPayload(
+        let fullPayload = SnapshotPayload(
             projects: projects,
             sessions: sessions,
             branchBriefings: mobileBranchBriefings(),
@@ -115,7 +121,32 @@ extension AppState {
             agentRelayRevision: agentRelayFloor,
             activeSessionAgentMessageDeletions: deletions
         )
-        await MobileSyncService.shared.send(.snapshot(payload), toHex: hex)
+        if let activeID = active.id {
+            var opened = mobileOpenedThreads[hex, default: []]
+            opened.removeAll { $0 == activeID }
+            mobileOpenedThreads[hex] = opened.suffix(19) + [activeID]
+        }
+        let pagesThreads = MobileSyncService.shared.pairedDevices.first { $0.pubkeyHex == hex }?.pagesThreads == true
+        let payload = pagesThreads
+            ? fullPayload.pagingThreads(opened: Set(mobileOpenedThreads[hex] ?? []))
+            : fullPayload
+        // The relay closes the socket on an oversized message. The phone then
+        // reconnects and asks again, so sending one repeats this work forever.
+        let fitted: SnapshotPayload?
+        do {
+            fitted = try await payload.fitting()
+        } catch {
+            fitted = nil
+            logger.error("[MobileSync] could not encode snapshot: \(error.localizedDescription, privacy: .public)")
+        }
+        if let fitted {
+            if fitted.sessions.count < payload.sessions.count {
+                logger.info("[MobileSync] left \(payload.sessions.count - fitted.sessions.count, privacy: .public) older archived sessions out of the snapshot to fit the relay limit")
+            }
+            await MobileSyncService.shared.send(.snapshot(fitted), toHex: hex)
+        } else {
+            logger.error("[MobileSync] snapshot not sent: it does not fit the relay limit without archived sessions")
+        }
         // The snapshot doesn't carry the question queue; send it alongside so a
         // freshly connected device renders any outstanding question banner.
         await MobileSyncService.shared.send(
@@ -132,24 +163,37 @@ extension AppState {
         )
     }
 
+    /// One page of a project's thread history for a phone that scrolled past the
+    /// threads in its snapshot.
+    func mobileThreadPage(_ request: ThreadPageRequest) async -> ThreadPageResult {
+        let page = ThreadPaging.page(of: allSessionSummaries, for: request)
+        return ThreadPageResult(
+            sessions: await mobileSessionSummaries(for: page.items),
+            cursor: page.cursor, remainingCount: page.remainingCount
+        )
+    }
+
     func mobileSessionSummaries() async -> [RxCodeSync.SessionSummary] {
-        let persisted = await threadStoreReader.loadMobileSessionData(excluding: threadStore.legacyShellEditFilters)
         // Agent conversations and subagent threads show in the phone's Chat tab.
         let knownProjectIds = Set(sessionProjects.map(\.id))
-        return allSessionSummaries
+        return await mobileSessionSummaries(for: allSessionSummaries
             .filter { knownProjectIds.contains($0.projectId) }
             .sorted { lhs, rhs in
                 if lhs.isPinned != rhs.isPinned { return lhs.isPinned && !rhs.isPinned }
                 return lhs.updatedAt > rhs.updatedAt
-            }
-            .map { summary in
-                mobileSessionSummary(
-                    from: summary,
-                    todos: mobileTodoItems(forSessionId: summary.id, recorded: persisted.todos[summary.id]),
-                    queued: persisted.queues[summary.id] ?? [],
-                    changedFileCount: persisted.fileEditCounts[summary.id] ?? 0
-                )
-            }
+            })
+    }
+
+    private func mobileSessionSummaries(for summaries: [ChatSession.Summary]) async -> [RxCodeSync.SessionSummary] {
+        let persisted = await threadStoreReader.loadMobileSessionData(excluding: threadStore.legacyShellEditFilters)
+        return summaries.map { summary in
+            mobileSessionSummary(
+                from: summary,
+                todos: mobileTodoItems(forSessionId: summary.id, recorded: persisted.todos[summary.id]),
+                queued: persisted.queues[summary.id] ?? [],
+                changedFileCount: persisted.fileEditCounts[summary.id] ?? 0
+            )
+        }
     }
 
     func mobileSessionSummary(for sessionID: String, savedCount: Int? = nil) -> RxCodeSync.SessionSummary? {
@@ -522,17 +566,34 @@ extension AppState {
         )
     }
 
-    /// Resolve the current git branch and the local branch list for each known
-    /// project. Runs the per-project git calls concurrently so a large project
-    /// list doesn't serialize on disk I/O.
+    /// Current branch, local branches and dirty state for each project. Only one
+    /// sweep runs at a time. Callers that arrive during a sweep share the next
+    /// one, so they still see any change they just made.
     func mobileProjectBranches() async -> [ProjectBranchInfo] {
-        let inputs = projects.map { (id: $0.id, path: $0.path) }
+        if let queuedMobileBranchSweep { return await queuedMobileBranchSweep.value }
+        let running = mobileBranchSweep
+        let sweep = Task { @MainActor [weak self] () -> [ProjectBranchInfo] in
+            _ = await running?.value
+            guard let self else { return [] }
+            queuedMobileBranchSweep = nil
+            return await loadMobileProjectBranches()
+        }
+        queuedMobileBranchSweep = sweep
+        mobileBranchSweep = sweep
+        return await sweep.value
+    }
+
+    /// Reads a few projects at a time. Starting git for every project at once
+    /// slows other git checks past their deadline.
+    private func loadMobileProjectBranches() async -> [ProjectBranchInfo] {
+        var inputs = projects.map { (id: $0.id, path: $0.path) }[...]
         return await withTaskGroup(of: ProjectBranchInfo?.self) { group in
-            for input in inputs {
+            func addNext() {
+                guard let input = inputs.popFirst() else { return }
                 group.addTask {
                     async let current = GitHelper.currentBranch(at: input.path)
                     async let list = GitHelper.listLocalBranches(at: input.path)
-                    async let status = GitHelper.run(["status", "--porcelain"], at: input.path)
+                    async let status = GitHelper.run(["status", "--porcelain"], at: input.path, timeout: 30)
                     guard let branch = await current else { return nil }
                     let branches = await list
                     // `nil` (git call failed / not a repo) stays "unknown" so the
@@ -548,9 +609,11 @@ extension AppState {
                     )
                 }
             }
+            for _ in 0..<4 { addNext() }
             var result: [ProjectBranchInfo] = []
             for await info in group {
                 if let info { result.append(info) }
+                addNext()
             }
             return result
         }

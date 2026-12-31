@@ -47,7 +47,7 @@ struct BrowserEngineSheet: View {
                 Task { await manager.uninstallManagedChrome() }
             }
         } message: {
-            Text("RxCode’s downloaded Chrome for Testing runtime will be deleted from Application Support. If no other Chrome runtime is available, the in-app browser will switch back to WebKit.")
+            Text("Flowcy’s downloaded Chrome for Testing runtime will be deleted from Application Support. If no other Chrome runtime is available, the in-app browser will switch back to WebKit.")
         }
     }
 
@@ -98,7 +98,7 @@ struct BrowserEngineSheet: View {
         } header: {
             Text("Chrome Runtime")
         } footer: {
-            Text("Chrome for Testing is downloaded on demand from Google’s official release servers into Application Support and is never bundled inside RxCode.")
+            Text("Chrome for Testing is downloaded on demand from Google’s official release servers into Application Support and is never bundled inside Flowcy.")
         }
     }
 

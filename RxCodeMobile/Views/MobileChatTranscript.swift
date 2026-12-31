@@ -112,6 +112,7 @@ struct MobileChatTranscriptSnapshot: Equatable {
 }
 
 struct MobileChatTranscript: View, Equatable {
+    @Environment(\.runtimeAgentFiles) private var runtimeAgentFiles
     let state: MobileAppState
     let snapshot: MobileChatTranscriptSnapshot
     @Binding var isAtBottom: Bool
@@ -185,7 +186,12 @@ struct MobileChatTranscript: View, Equatable {
         })
         .environment(\.openAgentAttachment, { attachment in
             MobileHaptics.buttonTap()
-            let url = try await Self.downloadSentFile(attachment)
+            let url: URL
+            if runtimeAgentFiles.contains(attachment.path) {
+                url = URL(fileURLWithPath: attachment.path)
+            } else {
+                url = try await Self.downloadSentFile(attachment)
+            }
             previewedFile = try await .open(url, filename: attachment.name)
         })
         .mobileAgentFilePreview($previewedFile)
@@ -217,7 +223,8 @@ struct MobileChatTranscript: View, Equatable {
                         session: snapshot.sessionID, messageID: message.id, path: path,
                         attachmentIndex: message.attachmentPaths.firstIndex { $0.path == path },
                         usesBubbleStyle: message.role == .user && snapshot.agentConversation,
-                        transfer: message.attachmentPaths.first { $0.path == path }?.transfer)
+                        transfer: message.attachmentPaths.first { $0.path == path }?.transfer,
+                        runtimeFile: runtimeAgentFiles.contains(path) ? URL(fileURLWithPath: path) : nil)
     }
 
     @ViewBuilder

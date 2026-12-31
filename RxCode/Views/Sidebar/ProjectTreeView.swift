@@ -126,7 +126,7 @@ struct ProjectTreeView: View {
             }
             Button("Cancel", role: .cancel) { deleteProject = nil }
         } message: {
-            Text("This will remove the project from RxCode. The files on disk will not be deleted.")
+            Text("This will remove the project from Flowcy. The files on disk will not be deleted.")
         }
         .alert("Rename Session", isPresented: Binding(
             get: { renameSession != nil },

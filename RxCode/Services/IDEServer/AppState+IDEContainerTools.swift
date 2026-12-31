@@ -112,7 +112,7 @@ struct IDEContainerTools {
             throw IDEToolError.handlerFailed(error.message)
         } catch {
             // Subprocess and decoding errors can include sensitive input.
-            throw IDEToolError.handlerFailed("Could not complete \(tool.rawValue). Check the runtime, target and access in RxCode before retrying.")
+            throw IDEToolError.handlerFailed("Could not complete \(tool.rawValue). Check the runtime, target and access in Flowcy before retrying.")
         }
     }
 

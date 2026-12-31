@@ -12,7 +12,7 @@ extension IDEToolRegistry {
 
     public static let cleanThreadTempFiles = IDETool(
         name: "ide__clean_thread_temp_files",
-        description: "Request to move selected temporary items from this thread to Trash. Pass IDs from ide__list_thread_temp_files only after work using them has stopped. RxCode asks the user for confirmation. Never retry a cancellation unless asked.",
+        description: "Request to move selected temporary items from this thread to Trash. Pass IDs from ide__list_thread_temp_files only after work using them has stopped. Flowcy asks the user for confirmation. Never retry a cancellation unless asked.",
         visibility: .alwaysIDEOnly,
         inputSchema: .object([
             "type": .string("object"),

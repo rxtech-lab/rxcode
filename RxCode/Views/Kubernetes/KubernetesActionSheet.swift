@@ -32,7 +32,7 @@ struct KubernetesActions: View {
     let item: KubeResource
 
     var body: some View {
-        if item.status != "Terminating" {
+        if model.canMutate, item.status != "Terminating" {
             if let replicas = item.replicas {
                 Button("Scale…", systemImage: "arrow.up.and.down") { model.prepare(.scale(replicas), for: item) }
             }

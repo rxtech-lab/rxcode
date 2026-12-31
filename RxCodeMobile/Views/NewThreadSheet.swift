@@ -298,7 +298,7 @@ struct NewThreadSheet: View {
     private func attemptJumpToNewSession(in sessions: [SessionSummary]) {
         guard let existing = awaitingFromSessionIDs else { return }
         let newest = sessions.lazy
-            .filter { $0.projectId == projectID && !existing.contains($0.id) }
+            .filter { $0.projectId == projectID && !existing.contains($0.id) && !state.isOlderThread($0) }
             .max(by: { $0.updatedAt < $1.updatedAt })
         guard let newest else { return }
         openSession(newest.id)

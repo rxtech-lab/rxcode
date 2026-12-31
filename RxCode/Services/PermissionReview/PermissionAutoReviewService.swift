@@ -26,7 +26,7 @@ final class PermissionAutoReviewService {
             return .success(AppleIntelligencePermissionReviewer())
         case .decisionModel(let id):
             guard let job = LocalAgentBackendFactory.decisionJob(store: store, modelID: id) else {
-                return .failure(.unavailable(String(localized: "The Auto review decision model isn't installed. Install it in Settings → Agent → RxCode Agent → Runtimes.")))
+                return .failure(.unavailable(String(localized: "The Auto review decision model isn't installed. Install it in Settings → Agent → Flowcy Agent → Runtimes.")))
             }
             return .success(DecisionModelPermissionReviewer(
                 displayName: job.model.displayName,
@@ -51,7 +51,7 @@ final class PermissionAutoReviewService {
         switch reviewer(settings: settings) {
         case .failure(let error):
             logger.info("auto review unavailable: \(error.localizedDescription, privacy: .public)")
-            return PermissionReview(risk: .high, reason: error.localizedDescription, lowRiskProbability: nil, reviewer: "RxCode")
+            return PermissionReview(risk: .high, reason: error.localizedDescription, lowRiskProbability: nil, reviewer: "Flowcy")
         case .success(let reviewer):
             do {
                 let review = try await Self.run(reviewer, request)

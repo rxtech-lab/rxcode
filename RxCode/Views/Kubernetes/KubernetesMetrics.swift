@@ -66,7 +66,7 @@ struct KubernetesMetrics: View {
             } else if visible.isEmpty {
                 ProgressView("Reading metrics…").controlSize(.small)
             } else {
-                Text(target == .cluster ? "All nodes · Samples collected by RxCode" : "Kubernetes Metrics API · Samples collected by RxCode")
+                Text(target == .cluster ? "All nodes · Samples collected by Flowcy" : "Kubernetes Metrics API · Samples collected by Flowcy")
                     .font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
             }
         }

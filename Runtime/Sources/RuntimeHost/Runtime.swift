@@ -14,6 +14,7 @@ public actor Runtime {
         var isolated: Bool?
         var image: String?
         var agents: [UUID: RuntimeAgent] = [:]
+        var assignments: [UUID: ProjectAssignment]?
         var automations: [UUID: AutomationState]?
         var folders: [UUID: String] = [:]
         var flowcyProjectIDs: [UUID: String]?
@@ -257,14 +258,19 @@ public actor Runtime {
             throw RuntimeFailure("Device lacks permission")
         }
         switch command {
+        case .submit(let message):
+            if let parent = message.parent, runs[parent]?.isAssignment == true,
+               !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
+                throw RuntimeFailure("Device lacks permission")
+            }
         case .history(let reference, _, _, _):
             let id = runs[reference]?.conversationID ?? reference
-            if let head = conversations.turns[id]?.last, runs[head]?.submission.delegatedBy != nil,
+            if let head = conversations.turns[id]?.last, runs[head]?.isAssignment == true,
                !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
                 throw RuntimeFailure("Device lacks permission")
             }
         case .fetch(let id, _), .interrupt(let id), .decide(let id, _, _):
-            if runs[id]?.submission.delegatedBy != nil, !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
+            if runs[id]?.isAssignment == true, !access.isSuperset(of: RuntimeCapability.subagents.permissions) {
                 throw RuntimeFailure("Device lacks permission")
             }
         default: break
@@ -289,12 +295,20 @@ public actor Runtime {
         case .update: try launchMaintenance("update")
         case .restart: try launchMaintenance("restart-idle")
         case .isolate(let enabled, let image): try isolate(enabled, image: image)
+        case .docker(let operation):
+            reply.docker = try await DockerInspection.execute(operation, docker: dockerCommand)
+            try authorize(command, device: device)
+        case .kubernetes(let operation):
+            reply.kubernetes = try await KubernetesInspection.execute(operation, providerDirectory: providerDirectory)
+            try authorize(command, device: device)
         case .preview(let operation):
             guard let device else { throw RuntimeFailure("Device required") }
             return try preview(operation, device: device)
         case .terminal(let operation):
             reply.terminal = try await terminals.perform(operation)
             try authorize(command, device: device)
+        case .agentAttachment(let run, let file, let offset, let count):
+            reply.data = try readAttachment(run: run, file: file, offset: offset, count: count)
         case .agentApps(let agent):
             guard state.agents[agent] != nil else { throw RuntimeFailure("Unknown agent") }
             let folder = "agents/\(agent.uuidString)"
@@ -341,9 +355,9 @@ public actor Runtime {
                 .clients, .modelRefresh, .resources, .marketplaceResources, .resourceRevisions, .isolation, .devices, .invites,
             ]
             features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
-                                .toolDetails, .skillBundles, .permissionModes, .voiceCalls])
+                                .toolDetails, .skillBundles, .permissionModes, .voiceCalls, .docker, .kubernetes])
             if canUpdate { features.insert(.maintenance) }
-            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles]) }
+            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles, .agentTools]) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -364,10 +378,12 @@ public actor Runtime {
             next.devices[key] = permissions
             if !permissions.isSuperset(of: RuntimeCapability.agentAutomation.permissions) { next.disableRules(of: key) }
             try commit(next)
+            if !permissions.isSuperset(of: RuntimeCapability.subagents.permissions) { try processAssignments(revokedDevice: key) }
         case .revoke(let key):
             next.devices.removeValue(forKey: key)
             next.disableRules(of: key)
             try commit(next)
+            try processAssignments(revokedDevice: key)
         case .agents: reply.agents = state.agents.values.sorted { $0.name < $1.name }
         case .agentArtwork(let id, let revision):
             guard state.agents[id]?.avatarRevision == revision else { throw RuntimeFailure("Avatar unavailable") }
@@ -423,11 +439,12 @@ public actor Runtime {
             try commit(next)
         case .removeAgent(let id):
             guard !runs.values.contains(where: {
-                $0.phase.active && ($0.submission.agent == id || $0.submission.delegatedBy == id)
+                $0.phase.active && ($0.submission.agent == id || $0.submission.delegatedBy == id || $0.assignmentOwner == id)
             }) else {
                 throw RuntimeFailure("Finish this agent’s active runs before deleting it.")
             }
             let oldAvatar = next.agents.removeValue(forKey: id)?.avatarRevision
+            next.assignments = next.assignments?.filter { $0.value.owner != id }
             next.automations = next.automations?.filter { $0.value.rule.agent != id }
             try commit(next)
             if let oldAvatar { try? FileManager.default.removeItem(at: avatarFile(oldAvatar)) }
@@ -518,7 +535,7 @@ public actor Runtime {
             let assignments = device.map {
                 state.devices[$0]?.isSuperset(of: RuntimeCapability.subagents.permissions) == true
             } ?? true
-            let visible = runs.values.filter { assignments || $0.submission.delegatedBy == nil }
+            let visible = runs.values.filter { assignments || !$0.isAssignment }
             reply.runs = visible.sorted { $0.created < $1.created }.map { run in
                 var summary = run
                 summary.events = []
@@ -566,7 +583,14 @@ extension RuntimeCommand {
     var mutates: Bool {
         switch self {
         case .agentMemory(_, let request): request.changesMemory
-        case .fileMetadata, .readRange, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end),
+        case .docker(let op):
+            if case .action = op { true } else { false }
+        case .kubernetes(let op):
+            switch op {
+            case .useContext, .perform: true
+            default: false
+            }
+        case .fileMetadata, .readRange, .agentAttachment, .agentApps, .agentBrowserFrame, .call(.poll), .call(.end),
             .terminal(.list), .terminal(.output): false
         case .login(.poll), .invite(.poll), .maintenance, .preview(.list), .preview(.exchange), .preview(.close), .resources, .status,
             .runs, .conversations, .history, .taskBoard,
@@ -578,6 +602,7 @@ extension RuntimeCommand {
     var permissions: Set<RuntimePermission> {
         switch self {
         case .fileMetadata, .readRange: RuntimeCapability.fileRanges.permissions
+        case .agentAttachment: RuntimeCapability.agentTools.permissions
         case .agentApps: RuntimeCapability.agentApps.permissions
         case .terminal: RuntimeCapability.agentTerminals.permissions
         case .agentBrowserFrame: RuntimeCapability.agentLiveBrowser.permissions
@@ -588,6 +613,13 @@ extension RuntimeCommand {
         case .removeAgent: [.agents]
         case .preview: [.previews]
         case .maintenance, .schedule, .update, .restart, .isolate: [.maintenance]
+        case .docker(let op):
+            if case .action = op { [.maintenance] } else { RuntimeCapability.docker.permissions }
+        case .kubernetes(let op):
+            switch op {
+            case .useContext, .perform: [.maintenance]
+            default: RuntimeCapability.kubernetes.permissions
+            }
         case .status: [.status]
         case .refreshModels: RuntimeCapability.modelRefresh.permissions
         case .agents, .workspaces, .taskBoard, .list, .read, .changes: [.projects]

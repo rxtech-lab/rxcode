@@ -89,7 +89,9 @@
                     if !progress.cancelling, let transfer = progress.transfer {
                         Text("\(size(transfer.bytes)) of \(size(transfer.total))")
                         Spacer()
-                        if let speed = transfer.speed {
+                        if transfer.bytes >= transfer.total {
+                            Text("Waiting for server…")
+                        } else if let speed = transfer.speed {
                             Text("\(size(speed))/s")
                         }
                     }

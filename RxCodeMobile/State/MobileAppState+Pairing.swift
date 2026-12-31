@@ -115,7 +115,7 @@ extension MobileAppState {
                 guard let self else { return }
                 guard self.pairingStatus == .inProgress else { return }
                 self.failPairing(
-                    String(localized: "Your Mac didn't respond. Make sure RxCode is open and connected, then try again.")
+                    String(localized: "Your Mac didn't respond. Make sure Flowcy is open and connected, then try again.")
                 )
             }
         }

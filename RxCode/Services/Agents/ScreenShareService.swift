@@ -154,7 +154,7 @@ final class ScreenShareService {
             guard canWakeScreen, transport.isPairedPeer(sender) else { return }
             // Light the physical display once and let macOS apply its normal idle timeout.
             let result = IOPMAssertionDeclareUserActivity(
-                "RxCode Wake Screen" as CFString, kIOPMUserActiveLocal, &wakeAssertion
+                "Flowcy Wake Screen" as CFString, kIOPMUserActiveLocal, &wakeAssertion
             )
             if result != kIOReturnSuccess {
                 publishState(message: "macOS couldn’t wake the display.")
@@ -252,7 +252,7 @@ final class ScreenShareService {
                     )), toHex: peer)
                 }
             } else if live?.status == .needsAccess && current.preview == nil {
-                stop(message: "Allow Screen Recording for RxCode on the Mac to watch Codex work live.")
+                stop(message: "Allow Screen Recording for Flowcy on the Mac to watch Codex work live.")
                 return
             }
             try? await Task.sleep(until: tick + .seconds(1.0 / Double(fps)), clock: .continuous)

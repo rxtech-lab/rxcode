@@ -5,7 +5,7 @@ extension Runtime {
     /// A personal chat keeps its own working directory. Only project names in a
     /// user prompt select working copies. Never scan model output or tool results.
     func personalProjects(for run: RuntimeRun) -> (instructions: String, mounts: [Container.Mount]) {
-        guard run.isPersonalAgentMessage, !run.isVoiceCall, run.submission.taskID == nil else { return ("", []) }
+        guard run.isAssignmentReport != true, run.isPersonalAgentMessage, !run.isVoiceCall, run.submission.taskID == nil else { return ("", []) }
         let folders = Set(state.folders.values).sorted().compactMap {
             try? Workspace.folder($0, under: workspaces, create: false)
         }
@@ -24,7 +24,7 @@ extension Runtime {
         var parent = run.submission.parent
         while selected.isEmpty, let id = parent, let previous = runs[id], previous.isPersonalAgentMessage,
               previous.conversationID == run.conversationID, previous.submission.agent == run.submission.agent {
-            selected = mentioned(in: previous.submission.prompt)
+            if previous.isAssignmentReport != true { selected = mentioned(in: previous.submission.prompt) }
             parent = previous.submission.parent
         }
         let names = folders.map(\.lastPathComponent).joined(separator: ", ")

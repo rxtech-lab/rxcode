@@ -65,12 +65,15 @@ struct RxCodeToolbarContent: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarSpacer(.flexible, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            TodoProgressToolbarItem()
-                .padding(.horizontal, 6)
-        }
+        // Keep these in one item. As separate items that each change width, they
+        // can make NSToolbar lay out forever when the window barely fits them,
+        // and AppKit then raises an exception. The spacer above must stay too.
         ToolbarItemGroup(placement: .primaryAction) {
-            RunProfileToolbarGroup()
+            HStack(spacing: 6) {
+                TodoProgressToolbarItem()
+                RunProfileToolbarGroup()
+            }
+            .fixedSize()
         }
 
         ToolbarItemGroup(placement: .primaryAction) {

@@ -492,6 +492,10 @@ extension AppState {
                 openURL: result.openURL?.absoluteString
             ))
 
+        case .threadPage:
+            let body = try decodeAutopilotBody(request, as: ThreadPageRequest.self)
+            return try encoder.encode(await mobileThreadPage(body))
+
         // MARK: Global search
         case .searchThreadsAndDocs:
             let body = try decodeAutopilotBody(request, as: AutopilotSearchBody.self)

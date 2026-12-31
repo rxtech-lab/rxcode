@@ -14,10 +14,19 @@ public struct ExecutionMachines: View {
     @State private var adding = false
     let setup: ((@escaping () -> Void) -> AnyView)?
     let openTerminal: OpenRuntimeTerminal?
+    let openDocker: (@MainActor (String) -> Void)?
+    let openKubernetes: (@MainActor (String) -> Void)?
 
-    public init(setup: ((@escaping () -> Void) -> AnyView)? = nil, openTerminal: OpenRuntimeTerminal? = nil) {
+    public init(
+        setup: ((@escaping () -> Void) -> AnyView)? = nil,
+        openTerminal: OpenRuntimeTerminal? = nil,
+        openDocker: (@MainActor (String) -> Void)? = nil,
+        openKubernetes: (@MainActor (String) -> Void)? = nil
+    ) {
         self.setup = setup
         self.openTerminal = openTerminal
+        self.openDocker = openDocker
+        self.openKubernetes = openKubernetes
     }
 
     public var body: some View {
@@ -61,7 +70,12 @@ public struct ExecutionMachines: View {
             }
         }
         .sheet(item: $selected) { machine in
-            MachineView(initialMachine: machine, openTerminal: openTerminal)
+            MachineView(
+                initialMachine: machine,
+                openTerminal: openTerminal,
+                openDocker: openDocker,
+                openKubernetes: openKubernetes
+            )
         }
         .sheet(isPresented: $adding) {
             NavigationStack {

@@ -132,22 +132,30 @@ extension Runtime {
 
     // MARK: Tools
 
-    /// The memory tools of the agent that runs. They have the same names as on the Mac.
-    func memoryBridge(for run: RuntimeRun, resources: [RuntimeResource]) -> ToolBridge? {
-        guard let serviceAdapter, let agent = run.submission.agent,
+    /// One rxcode-ide server per run, with tools selected by the host for this role.
+    func memoryBridge(for run: RuntimeRun, resources: [RuntimeResource], device: String? = nil) -> ToolBridge? {
+        guard let serviceAdapter, run.submission.agent != nil || run.assignmentID != nil,
             !resources.contains(where: { $0.kind == .mcp && $0.name == ToolBridge.memoryName })
         else { return nil }
         let id = run.id
-        let tools = ([AgentMemoryTools.notes] + AgentMemoryTools.database).map { tool in
+        let agent = run.submission.agent
+        let chat = chatDefinitions(run, device: device)
+        let memory = agent == nil || run.assignmentID != nil ? [] : [AgentMemoryTools.notes] + AgentMemoryTools.database
+        let tools = (chat + memory).map { tool in
             ToolBridge.Tool(
-                name: tool.name, description: tool.description,
+                name: tool.name, description: Self.runtimeDescription(tool, run: run),
                 schema: (try? JSONEncoder().encode(tool.inputSchema)) ?? Data("{}".utf8),
-                readOnly: AgentMemoryTools.readNames.contains(tool.name))
+                readOnly: AgentMemoryTools.readNames.contains(tool.name)
+                    || tool.name == AgentChatTools.projects.name || tool.name == AgentChatTools.threads.name)
         }
         let bridge = try? ToolBridge(
             name: ToolBridge.memoryName, socket: ToolBridge.memorySocket(id, under: root), adapter: serviceAdapter, tools: tools
         ) { [self] tool, arguments in
-            try await callMemory(tool, arguments: arguments, agent: agent, run: id)
+            if chat.contains(where: { $0.name == tool }) {
+                return try await callChatTool(tool, arguments: arguments, id: id, device: device)
+            }
+            guard let agent else { throw RuntimeFailure("Unknown agent") }
+            return try await callMemory(tool, arguments: arguments, agent: agent, run: id)
         }
         memoryBridges[id] = bridge
         return bridge

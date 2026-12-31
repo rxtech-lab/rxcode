@@ -308,3 +308,32 @@ enum Workspace {
         return reply
     }
 }
+
+extension Workspace {
+    /// Snapshot through the same descriptor-relative, no-symlink reads as project downloads.
+    @concurrent static func snapshotAttachment(_ root: URL, path: String, destination: URL,
+                                               image: Bool) async throws -> RuntimeAgentDelivery.File {
+        let id = UUID()
+        let path = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        guard !image || ["jpg","jpeg","png","gif","webp","heic","heif","tiff","bmp"].contains((name as NSString).pathExtension.lowercased()),
+              let meta = try files(root, path: path, command: .fileMetadata(id, path: path)).fileMetadata,
+              (1...Int64(RuntimeFileMetadata.attachmentLimit)).contains(meta.size) else {
+            throw RuntimeFailure("Invalid attachment or file exceeds 25 MiB")
+        }
+        var data = Data()
+        while data.count < meta.size {
+            try Task.checkCancellation()
+            let count = min(RuntimeFileMetadata.maximumChunk, Int(meta.size) - data.count)
+            guard let part = try files(root, path: path, command: .readRange(id, path: path,
+                revision: meta.revision, offset: Int64(data.count), count: count)).data else {
+                throw RuntimeFailure("Attachment unavailable")
+            }
+            data.append(part)
+        }
+        guard data.runtimeDigest == meta.sha256 else { throw RuntimeFailure("File changed") }
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try data.write(to: destination.appendingPathComponent(id.uuidString), options: .atomic)
+        return .init(id: id, name: name, size: data.count, digest: meta.sha256)
+    }
+}

@@ -62,8 +62,8 @@ enum AgentPage: String, CaseIterable, Identifiable {
         summaries.filter { conversation in
             let run = conversation.latest
             return switch self {
-            case .subagents: run.submission.delegatedBy == agent
-            case .history: run.submission.delegatedBy == nil && run.submission.agent == agent
+            case .subagents: run.submission.delegatedBy == agent || run.assignmentOwner == agent
+            case .history: !run.isAssignment && run.submission.agent == agent
             default: false
             }
         }

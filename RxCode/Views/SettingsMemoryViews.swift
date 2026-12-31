@@ -144,7 +144,7 @@ struct MemorySettingsTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("MCP Server")
                         .font(.system(size: ClaudeTheme.size(13), weight: .medium))
-                    Text("Choose which RxCode tools are available to other local MCP clients.")
+                    Text("Choose which Flowcy tools are available to other local MCP clients.")
                         .font(.system(size: ClaudeTheme.size(11)))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

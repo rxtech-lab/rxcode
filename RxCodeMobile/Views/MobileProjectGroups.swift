@@ -27,7 +27,7 @@ struct MobileProjectGroups: View {
                          groups: (hub.projectGroups ?? []) + cloud, creating: creating) { command in
             let mixed = command.cloud && command.action == .create && command.members?.contains(where: { !$0.cloud }) == true
             if !command.cloud || mixed {
-                guard hub.projectGroups != nil else { throw GroupFailure("Update RxCode on the paired Mac to use groups.") }
+                guard hub.projectGroups != nil else { throw GroupFailure("Update Flowcy on the paired Mac to use groups.") }
                 var request = AgentRequestPayload(operation: .projectGroup)
                 request.groupCommand = command
                 _ = try await state.performAgentRequest(request)

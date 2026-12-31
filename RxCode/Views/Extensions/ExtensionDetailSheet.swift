@@ -207,13 +207,13 @@ struct ExtensionDetailSheet: View {
                     if verification.blocked {
                         Label("Extension blocked · update required", systemImage: "nosign").foregroundStyle(.red)
                     } else if ["test-active", "test-backup"].contains(verification.keyId) {
-                        Label("Signed with a test key · Verified by RxCode.", systemImage: "checkmark.seal")
+                        Label("Signed with a test key · Verified by Flowcy.", systemImage: "checkmark.seal")
                     } else {
-                        Label("Signed by rxlab · Verified by RxCode.", systemImage: "checkmark.seal")
+                        Label("Signed by rxlab · Verified by Flowcy.", systemImage: "checkmark.seal")
                     }
                     if let id = item.manifest?.id, catalog.unknownSigningKeyUpdates.contains(id) {
-                        Label("Update couldn't be verified. This version of RxCode doesn't recognize its signing key.", systemImage: "exclamationmark.triangle")
-                        Button("Check for RxCode Updates") { UpdateService.shared.checkForUpdates() }
+                        Label("Update couldn't be verified. This version of Flowcy doesn't recognize its signing key.", systemImage: "exclamationmark.triangle")
+                        Button("Check for Flowcy Updates") { UpdateService.shared.checkForUpdates() }
                     }
                     if let id = item.manifest?.id, catalog.disabledIDs.contains(id) {
                         Label("Disabled", systemImage: "pause.circle")

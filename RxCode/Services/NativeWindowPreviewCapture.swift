@@ -27,7 +27,7 @@ final class NativeWindowPreviewCapture: NSObject, SCContentSharingPickerObserver
         guard !isChoosingWindow, stream == nil else { return }
         let picker = SCContentSharingPicker.shared
         guard !picker.isActive else {
-            errorMessage = "Close the preview in the other RxCode window before choosing a new window."
+            errorMessage = "Close the preview in the other Flowcy window before choosing a new window."
             return
         }
 

@@ -112,7 +112,7 @@ struct PairedCardProjectDetailView: View {
                             .font(.headline)
                         Spacer()
                         if !threads.isEmpty {
-                            Text("\(threads.count)")
+                            Text("\(state.threadCount(in: project.id))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

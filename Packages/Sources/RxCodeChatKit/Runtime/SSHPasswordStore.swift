@@ -190,7 +190,7 @@
                     kSecClass as String: kSecClassGenericPassword,
                     kSecAttrService as String: service,
                     kSecAttrAccount as String: account,
-                    kSecAttrLabel as String: "RxCode SSH Password (\(account))",
+                    kSecAttrLabel as String: "Flowcy SSH Password (\(account))",
                     kSecUseDataProtectionKeychain as String: true,
                     kSecAttrAccessControl as String: access,
                     kSecValueData as String: data,
@@ -294,7 +294,7 @@
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
                 kSecAttrAccount as String: account,
-                kSecAttrLabel as String: "RxCode SSH Password (\(account))",
+                kSecAttrLabel as String: "Flowcy SSH Password (\(account))",
                 kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                 kSecValueData as String: data,
             ]

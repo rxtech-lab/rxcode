@@ -41,6 +41,8 @@ struct PairedDevice: Codable, Identifiable, Sendable, Hashable {
     var liveActivityStartToken: String?
     /// Per-activity Live Activity update tokens, one per running job activity.
     var liveActivityTokens: [LiveActivityTokenRef]?
+    /// Whether this phone loads older threads page by page.
+    var pagesThreads: Bool?
     var pairedAt: Date
     var lastSeen: Date?
     /// The relay server URL this device was paired through.
@@ -82,6 +84,7 @@ struct PairedDevice: Codable, Identifiable, Sendable, Hashable {
         case allowedCallConversations
         case liveActivityStartToken
         case liveActivityTokens
+        case pagesThreads
         case pairedAt
         case lastSeen
         case relayURL

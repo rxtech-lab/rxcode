@@ -1,8 +1,8 @@
 # Overview
 
-RxCode is a native macOS client for coding agents. It gives Claude Code, Codex, and ACP clients a project-based interface with chat, permissions, file browsing, run profiles, Git tools, mobile sync, and local settings.
+Flowcy is a native macOS client for coding agents. It gives Claude Code, Codex, and ACP clients a project-based interface with chat, permissions, file browsing, run profiles, Git tools, mobile sync, and local settings.
 
-## What RxCode Does
+## What Flowcy Does
 
 - Runs coding agents inside a desktop workspace.
 - Keeps chat history, files, Git state, and project context together.

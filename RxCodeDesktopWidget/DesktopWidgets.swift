@@ -184,7 +184,7 @@ struct TaskWidgetView: View {
     }
 
     private var emptyMessage: String {
-        if entry.snapshot.updatedAt == .distantPast { return "Open RxCode to load your projects." }
+        if entry.snapshot.updatedAt == .distantPast { return "Open Flowcy to load your projects." }
         if entry.projectID != nil && projects.isEmpty { return "Choose a project from the current workspace in Edit Widget." }
         return "No ongoing or recent activity."
     }
@@ -203,7 +203,7 @@ struct AgentUsageWidgetView: View {
             Label("Agent Usage", systemImage: "gauge.with.dots.needle.50percent")
                 .font(.caption.weight(.semibold))
             if agents.isEmpty {
-                Text(entry.agentID == nil ? "Open RxCode to load agent limits." : "Agent unavailable. Choose an agent in Edit Widget.").font(.caption).foregroundStyle(.secondary)
+                Text(entry.agentID == nil ? "Open Flowcy to load agent limits." : "Agent unavailable. Choose an agent in Edit Widget.").font(.caption).foregroundStyle(.secondary)
             }
             if family == .systemMedium {
                 HStack(alignment: .top, spacing: 16) {
@@ -340,13 +340,13 @@ extension DesktopWidgetEntry {
             ProjectTask(projectId: projectID, storyId: story.id, title: "Review usage limits", status: .done)
         ])
         return Self(date: .now, snapshot: DesktopWidgetSnapshot(workspaceID: "personal", workspaceName: "Personal",
-            projects: [WidgetProject(id: projectID, name: "RxCode", board: board)], agents: [
+            projects: [WidgetProject(id: projectID, name: "Flowcy", board: board)], agents: [
                 WidgetAgentUsage(id: "claude", name: "Claude Code", usage: RateLimitUsage(fiveHourPercent: 45, sevenDayPercent: 18, fiveHourResetsAt: .now.addingTimeInterval(3600), sevenDayResetsAt: .now.addingTimeInterval(86400))),
                 WidgetAgentUsage(id: "codex", name: "Codex", usage: nil),
                 WidgetAgentUsage(id: "acp", name: "ACP Client", usage: nil, supportsLimits: false)
             ], threads: [
-                WidgetThread(id: "preview-chat", projectID: projectID, projectName: "RxCode", title: "Review widget layout", isOngoing: true, updatedAt: .now),
-                WidgetThread(id: "preview-stopped", projectID: projectID, projectName: "RxCode", title: "Investigate build", isOngoing: false, updatedAt: .now.addingTimeInterval(-600))
+                WidgetThread(id: "preview-chat", projectID: projectID, projectName: "Flowcy", title: "Review widget layout", isOngoing: true, updatedAt: .now),
+                WidgetThread(id: "preview-stopped", projectID: projectID, projectName: "Flowcy", title: "Investigate build", isOngoing: false, updatedAt: .now.addingTimeInterval(-600))
             ]))
     }
 }

@@ -201,7 +201,7 @@ struct PetOverlayView: View {
         .alert("Accessibility Access Required", isPresented: Binding(get: { controller.desktopActions.permissionIssue }, set: { controller.desktopActions.permissionIssue = $0 })) {
             Button("Open System Settings") { controller.desktopActions.openSettings() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Allow this copy of RxCode in Privacy & Security → Accessibility to focus windows and perform requested clicks or scrolling. Then retry the action.") }
+        } message: { Text("Allow this copy of Flowcy in Privacy & Security → Accessibility to focus windows and perform requested clicks or scrolling. Then retry the action.") }
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.16)) {
                 isHovering = hovering

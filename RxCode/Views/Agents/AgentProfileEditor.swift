@@ -448,7 +448,7 @@ struct AgentRemoteAccessView: View {
                     }))
                     .disabled(!state.agentRemoteAccess.allowsViewing)
                 } footer: {
-                    Text("Lets you watch agents that use the computer, and take over, from the RxCode app on your phone.")
+                    Text("Lets you watch agents that use the computer, and take over, from the Flowcy app on your phone.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

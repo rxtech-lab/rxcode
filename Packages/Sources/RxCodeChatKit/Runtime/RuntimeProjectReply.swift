@@ -4,10 +4,54 @@ import SwiftUI
 
 /// Keep Linux tools as data. Local inspectors, MCP apps and generated media
 /// controls assume paths and processes on the current device.
+struct RuntimeProjectTranscript: View {
+    let timeline: [RuntimeRun]
+    let machineID: String
+    let workspace: RuntimeWorkspace?
+    let emptyDescription: String
+    let showsDecisions: Bool
+    let horizontalPadding: CGFloat
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                ForEach(timeline) { turn in
+                    let transcript = turn.projectTranscript
+                    Text(turn.submission.prompt)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.leading, 52)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    ForEach(transcript.messages.dropFirst()) { message in
+                        RuntimeProjectReply(message: message, machineID: machineID, workspace: workspace,
+                                            decisionIDs: showsDecisions ? transcript.decisionIDs : [])
+                    }
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, 16)
+        }
+        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .overlay {
+            if timeline.isEmpty {
+                ContentUnavailableView(
+                    "New Conversation", systemImage: "bubble.left.and.bubble.right",
+                    description: Text(emptyDescription)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
 struct RuntimeProjectReply: View {
     let message: ChatMessage
     let machineID: String
     let workspace: RuntimeWorkspace?
+    var decisionIDs: Set<String> = []
 
     var body: some View {
         let base = RuntimeMarkdown.baseURL(workspace)
@@ -15,6 +59,11 @@ struct RuntimeProjectReply: View {
             ForEach(message.blocks) { block in
                 if let tool = block.toolCall {
                     RuntimeToolRow(tool: tool, isStreaming: message.isStreaming, base: base)
+                } else if let text = block.text, decisionIDs.contains(block.id) {
+                    Label(text, systemImage: "hand.raised")
+                        .font(.caption)
+                        .foregroundStyle(ClaudeTheme.textSecondary)
+                        .padding(.leading, 30)
                 } else if let text = block.text {
                     MarkdownContentView(text: RuntimeMarkdown.links(text), baseURL: base)
                 }

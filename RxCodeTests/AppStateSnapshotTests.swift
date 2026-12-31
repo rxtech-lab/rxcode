@@ -164,6 +164,46 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertFalse(window.isComputerUsePreviewMinimized)
     }
 
+    func testMobileThreadPagesCoverOpenAndArchivedHistory() async throws {
+        let project = makeProject("Paged")
+        let other = makeProject("Other")
+        appState.projects = [project, other]
+        appState.allSessionSummaries = (0..<100).map { index in
+            var summary = ChatSession(id: "thread-\(index)", projectId: index == 99 ? other.id : project.id).summary
+            summary.updatedAt = Date(timeIntervalSince1970: Double(index))
+            summary.isArchived = index < 40
+            return summary
+        }
+        let snapshot = SnapshotPayload(projects: appState.projects, sessions: await appState.mobileSessionSummaries()).pagingThreads()
+        XCTAssertEqual(snapshot.sessions.count, ThreadPaging.pageSize + 1)
+        let info = try XCTUnwrap(snapshot.threadPages?.first { $0.projectId == project.id })
+        XCTAssertEqual(info.threadCount, 59)
+        XCTAssertEqual(info.archivedCount, 40)
+
+        // Same path a phone request takes, including decoding and encoding.
+        func pages(archived: Bool, after start: ThreadPageCursor?) async throws -> [String] {
+            var cursor = start
+            var ids: [String] = []
+            for _ in 0..<10 {
+                let body = try JSONEncoder().encode(ThreadPageRequest(
+                    projectId: project.id, archived: archived, after: cursor, limit: 12
+                ))
+                let data = try await appState.performAutopilotOperation(.threadPage, request: AutopilotRequestPayload(
+                    domain: .project, operation: .threadPage, body: body
+                ))
+                let page = try JSONDecoder().decode(ThreadPageResult.self, from: XCTUnwrap(data))
+                ids += page.sessions.map(\.id)
+                cursor = page.cursor
+                if page.remainingCount == 0 { break }
+            }
+            return ids
+        }
+        let open = try await pages(archived: false, after: info.cursor)
+        XCTAssertEqual(open, (40..<69).reversed().map { "thread-\($0)" })
+        let archived = try await pages(archived: true, after: nil)
+        XCTAssertEqual(archived, (0..<40).reversed().map { "thread-\($0)" })
+    }
+
     func testMobileComputerUseFollowsTheActiveTurnOnly() throws {
         let project = makeProject("Preview")
         let session = ChatSession(id: UUID().uuidString, projectId: project.id)
@@ -334,6 +374,43 @@ final class AppStateSnapshotTests: XCTestCase {
             XCTAssertEqual(page.messages?.map(\.id), session.messages.suffix(AppState.mobileMessagePageSize).map(\.id))
             XCTAssertEqual(page.hasMore, session.messages.count > AppState.mobileMessagePageSize)
         }
+    }
+
+    func testOverlappingBranchSweepsShareTheNextReadAndSeeNewBranches() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("branch-sweep-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await GitHelper.readOutput(["init", "-q", "-b", "main"], at: root.path)
+        appState.projects = (0..<6).map { Project(name: "P\($0)", path: root.path) }
+
+        let first = Task { await appState.mobileProjectBranches() }
+        while appState.mobileBranchSweep == nil || appState.queuedMobileBranchSweep != nil { await Task.yield() }
+        // The first sweep has started, so later callers must not reuse its result.
+        let firstSweep = appState.mobileBranchSweep
+        _ = try await GitHelper.readOutput(["symbolic-ref", "HEAD", "refs/heads/feature"], at: root.path)
+        let second = Task { await appState.mobileProjectBranches() }
+        let third = Task { await appState.mobileProjectBranches() }
+        let secondResult = await second.value
+        let thirdResult = await third.value
+
+        let firstResult = await first.value
+        XCTAssertEqual(firstResult.count, 6)
+        XCTAssertEqual(Set(secondResult.map(\.currentBranch)), ["feature"])
+        XCTAssertEqual(secondResult.count, 6)
+        XCTAssertEqual(Set(thirdResult.map(\.currentBranch)), ["feature"])
+        XCTAssertNotEqual(firstSweep, appState.mobileBranchSweep)
+        XCTAssertNil(appState.queuedMobileBranchSweep)
+    }
+
+    func testSnapshotBroadcastRequestsDoNotRestartARunningBroadcast() async throws {
+        appState.scheduleMobileSnapshotBroadcast()
+        let task = try XCTUnwrap(appState.mobileSnapshotBroadcastTask)
+        appState.scheduleMobileSnapshotBroadcast()
+        XCTAssertEqual(appState.mobileSnapshotBroadcastTask, task)
+        XCTAssertFalse(task.isCancelled)
+        await task.value
+        XCTAssertNil(appState.mobileSnapshotBroadcastTask)
+        XCTAssertFalse(appState.mobileSnapshotBroadcastPending)
     }
 
     func testMobileSnapshotDistinguishesMissingHistoryFromAnEmptyThreadAndABroadcast() async {

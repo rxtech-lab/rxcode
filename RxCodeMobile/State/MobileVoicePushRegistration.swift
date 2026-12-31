@@ -115,7 +115,7 @@ final class MobileVoicePushRegistration {
         if desktop.id == app.activePairedDesktop?.id {
             await app.requestSnapshot(reason: "voip_pair_registration")
         } else if PairedDesktop.normalizeRelay(desktop.relayURL) == PairedDesktop.normalizeRelay(app.relayURL.absoluteString) {
-            let payload = RequestSnapshotPayload(voiceCalls: capabilities(for: desktop))
+            let payload = RequestSnapshotPayload(voiceCalls: capabilities(for: desktop), pagesThreads: true)
             try? await app.client.send(.requestSnapshot(payload), toHex: desktop.pubkeyHex)
         }
     }

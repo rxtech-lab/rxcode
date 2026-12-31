@@ -178,7 +178,7 @@ extension PetController {
         ) + CodexAppServer.toolRoleOverrides(toolRole)
         guard bridge != nil, let binary = await appState.codex.findCodexBinary() else {
             await appState.ideMCPServer.release(sessionKey: sessionKey)
-            throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex voice.")
+            throw VoiceError.unavailable("Could not start the Flowcy MCP bridge for Codex voice.")
         }
         do {
             if toolRole == .mainAgent {
@@ -243,7 +243,7 @@ extension PetController {
         boundAppState: AppState? = nil
     ) async throws -> PetCustomAgentResponder.ResolvedTurnSetup {
         guard let appState = boundAppState ?? appState else {
-            throw VoiceError.unavailable("No active RxCode workspace is available.")
+            throw VoiceError.unavailable("No active Flowcy workspace is available.")
         }
 
         let effectiveAgent = agentOverride ?? generalAgent(in: appState) ?? appState.defaultTaskAgent()
@@ -334,7 +334,7 @@ extension PetController {
         )
         let bridge = idePort.map { IDEMCPServer.bridgeCommand(forPort: $0) }
         if provider == .codex && bridge == nil {
-            throw VoiceError.unavailable("Could not start the RxCode MCP bridge for Codex.")
+            throw VoiceError.unavailable("Could not start the Flowcy MCP bridge for Codex.")
         }
         var sdkMCPs: [RxAgentCore.MCPServerSpec] = []
         if let bridge {
@@ -388,7 +388,7 @@ extension PetController {
 
     func checkPipelineReadiness(in boundApp: AppState? = nil, agent: TaskAgentConfig? = nil) async -> VoiceEngineReadiness {
         guard let appState = boundApp ?? appState else {
-            return .needsSetup("Open an RxCode workspace first.")
+            return .needsSetup("Open a Flowcy workspace first.")
         }
         let effective = agent ?? generalAgent(in: appState) ?? appState.defaultTaskAgent()
         let provider = effective.provider ?? appState.selectedAgentProvider

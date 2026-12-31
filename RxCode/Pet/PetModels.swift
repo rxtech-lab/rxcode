@@ -405,7 +405,7 @@ nonisolated extension AgentVoiceMode {
     var summary: String {
         switch self {
         case .codexRealtime:
-            "Low-latency bidirectional voice powered by Codex Realtime (WebRTC or WebSocket) with RxCode IDE tools."
+            "Low-latency bidirectional voice powered by Codex Realtime (WebRTC or WebSocket) with Flowcy IDE tools."
         case .localPipeline:
             "Speech recognition runs on this Mac. Your general agent answers using the selected speech voice."
         }

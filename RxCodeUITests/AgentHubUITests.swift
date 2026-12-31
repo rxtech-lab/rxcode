@@ -31,7 +31,7 @@ final class AgentHubUITests: XCTestCase {
             "-showMenuBarExtra", "NO", "-SUEnableAutomaticChecks", "NO", "-agentHubSidebarVisible", "YES"
         ]
         app.launch()
-        let releaseNotes = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+        let releaseNotes = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
         if releaseNotes.waitForExistence(timeout: 3) { releaseNotes.buttons["xmark"].click() }
         let agents = app.buttons["general-route-agents"]
         XCTAssertTrue(agents.waitForExistence(timeout: 30))
@@ -110,7 +110,7 @@ final class AgentHubUITests: XCTestCase {
         ]
         func openConversation() {
             app.launch()
-            let releaseNotes = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+            let releaseNotes = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
             if releaseNotes.waitForExistence(timeout: 3) { releaseNotes.buttons["xmark"].click() }
             let agents = app.buttons["general-route-agents"]
             XCTAssertTrue(agents.waitForExistence(timeout: 30))
@@ -303,7 +303,7 @@ final class AgentHubUITests: XCTestCase {
         ]
         func launch() {
             app.launch()
-            let releaseNotes = app.sheets.containing(.staticText, identifier: "New in RxCode").firstMatch
+            let releaseNotes = app.sheets.containing(.staticText, identifier: "New in Flowcy").firstMatch
             if releaseNotes.waitForExistence(timeout: 3) { releaseNotes.buttons["xmark"].click() }
         }
         launch()

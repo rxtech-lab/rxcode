@@ -12,14 +12,16 @@ extension Runtime {
         if let id = run.conversationID { conversations.update(id, run: run.id) }
     }
 
-    func submit(_ submission: RuntimeSubmission, device: String?, automation: AgentAutomation? = nil) throws -> RuntimeRun {
+    func submit(_ submission: RuntimeSubmission, device: String?, automation: AgentAutomation? = nil,
+                assignment: ProjectAssignment? = nil, reportPrompt: String? = nil) throws -> RuntimeRun {
         if let previous = runs.values.first(where: { $0.submission.id == submission.id }) {
             let original = previous.submission
             let assignedRetry = original.conversationID == nil && submission.conversationID == previous.conversationID
-            let retry = RuntimeSubmission(id: original.id, workspace: original.workspace, agent: original.agent,
+            var retry = RuntimeSubmission(id: original.id, workspace: original.workspace, agent: original.agent,
                 parent: original.parent, provider: original.provider, model: original.model, prompt: original.prompt,
                 taskID: original.taskID, delegatedBy: original.delegatedBy, conversationID: previous.conversationID,
                 permissionMode: original.permissionMode)
+            retry.agentTools = original.agentTools
             guard original == submission || (assignedRetry && retry == submission) else {
                 throw RuntimeFailure("Submission ID already in use")
             }
@@ -60,6 +62,9 @@ extension Runtime {
         }
         var run = RuntimeRun(submission: submission)
         run.conversationID = conversationID
+        run.assignmentID = assignment?.id
+        run.assignmentOwner = assignment?.owner
+        run.isAssignmentReport = reportPrompt == nil ? nil : true
         run.automationID = automation?.id
         run.trigger = automation?.trigger
         run.account = account
@@ -68,7 +73,7 @@ extension Runtime {
             followUps[waitingFor] = (id: run.id, device: device)
             return run
         }
-        try startJob(run, device: device, setup: setup, resume: resume)
+        try startJob(run, device: device, setup: setup, resume: resume, reportPrompt: reportPrompt)
         return runs[run.id] ?? run
     }
 
@@ -135,7 +140,8 @@ extension Runtime {
     }
 
     func startJob(
-        _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil
+        _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil,
+        reportPrompt: String? = nil
     ) throws {
         var run = accepted
         let (executable, directory, instructions) = setup
@@ -160,7 +166,11 @@ extension Runtime {
             available.append(bridge.resource(provider))
             programs += bridge.mounts
         }
-        let memoryTools = memoryBridge(for: run, resources: available)
+        let memoryTools = memoryBridge(for: run, resources: available, device: device)
+        if (run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)) && memoryTools == nil {
+            try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Check for an MCP name conflict.")
+            return
+        }
         if let memoryTools {
             available.append(memoryTools.resource(provider))
             // Docker refuses the same mount twice.
@@ -179,9 +189,9 @@ extension Runtime {
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
-                + (memoryTools == nil ? "" : ToolBridge.memoryInstructions)
+                + (memoryTools == nil ? "" : ideInstructions(run, device: device))
                 + (context == nil ? recentCall(before: run) : ""),
-            resume: resume ?? context?.session)
+            resume: resume ?? context?.session, reportPrompt: reportPrompt)
         process.priorMessages = context?.messages ?? ""
         process.call = offer.map { .init(offer: $0, history: recentMessages(before: run)) }
         processes[run.id] = process
@@ -287,8 +297,12 @@ extension Runtime {
                 guard run.markAgentRead() else { return }
                 tool = nil
             case .textDelta(let text):
-                run.markAgentRead()
-                run.add(.text, text)
+                if run.usesChatTools {
+                    guard run.markAgentRead() else { return }
+                } else {
+                    run.markAgentRead()
+                    run.add(.text, text)
+                }
                 tool = nil
             case .toolCallStarted(let key, let name):
                 run.markAgentRead()
@@ -404,7 +418,8 @@ extension Runtime {
             // Dispatch on the next actor turn so a chain of failures cannot recurse.
             Task { self.startFollowUp(after: run, id: next.id, device: next.device) }
         }
-        try enqueueHooks(for: run)
+        if run.assignmentID == nil && run.isAssignmentReport != true { try enqueueHooks(for: run) }
+        if state.assignments?.isEmpty == false { Task { try? self.processAssignments() } }
     }
 }
 

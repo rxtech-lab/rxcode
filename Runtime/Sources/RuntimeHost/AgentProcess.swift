@@ -20,12 +20,13 @@ final class AgentProcess {
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
     private(set) var container: Container?
-    /// The host asks for approval of these tools itself, or they only reach the agent's own memory.
+    /// The host validates these tools against the run's role and permissions.
     private(set) var approvedTools: Set<String> = []
     private(set) var permissionMode = PermissionMode.default
     let executable: URL
     let directory: URL
     private let submission: RuntimeSubmission
+    let prompt: String
     let instructions: String
     private(set) var resume: String?
     private var job = JobLauncher()
@@ -33,11 +34,12 @@ final class AgentProcess {
 
     init(
         executable: URL, directory: URL, submission: RuntimeSubmission, instructions: String,
-        resume: String?
+        resume: String?, reportPrompt: String? = nil
     ) {
         self.executable = executable
         self.directory = directory
         self.submission = submission
+        self.prompt = reportPrompt ?? submission.prompt
         self.instructions = instructions
         self.resume = resume
     }
@@ -54,15 +56,18 @@ final class AgentProcess {
         arguments.append("\(server).default_tools_approval_mode=\"approve\"")
     }
 
+    private var projectAuto: Bool { submission.workspace != nil && permissionMode == .auto }
+
     private func makeClient() -> any AgentClient {
         let launcher = job.launcher(container: container)
         switch submission.provider {
         case .codex:
-            // Container isolation replaces the Codex namespace sandbox. Keep
-            // untrusted command approvals even when that sandbox is unavailable.
+            // A host-managed Codex client always uses the supplied policy. Match
+            // the SDK's on-request + auto_review pairing for project Auto turns.
+            // The container still provides isolation in place of the CLI sandbox.
             var client = CodexClient(
                 binaryPath: executable.path,
-                approvalPolicy: container == nil ? .onRequest : .untrusted,
+                approvalPolicy: container == nil || projectAuto ? .onRequest : .untrusted,
                 sandbox: container == nil ? .workspaceWrite : .dangerFullAccess,
                 configOverrides: arguments, environment: environment)
             client.processLauncher = launcher
@@ -97,10 +102,18 @@ final class AgentProcess {
         }
         let client = makeClient()
         let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
+        var context = instructions
+        if projectAuto {
+            context += """
+
+            Proceed with routine project work, including edits, builds and tests. Request approval \
+            before destructive operations that would delete data or discard existing work.
+            """
+        }
         let request = AgentSendRequest(
             turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
-            resumeSessionID: resume, prompt: priorMessages + submission.prompt, workingDirectory: directory,
-            model: submission.model, permissionMode: permissionMode, contextText: instructions,
+            resumeSessionID: resume, prompt: priorMessages + prompt, workingDirectory: directory,
+            model: submission.model, permissionMode: permissionMode, contextText: context,
             permissions: permissions)
         let provider = submission.provider
         let savedSession = run.isPersonalAgentMessage ? resume : nil
@@ -265,6 +278,8 @@ private actor JobPermissions: PermissionResolving {
         }
         guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
         if approved.contains(request.toolName) { return .allow }
+        // Native Auto has already had the opportunity to decide. Honor any
+        // remaining escalation, including from ACP clients without Auto.
         let detail = request.command ?? request.toolInput["file_path"]?.stringValue
             ?? request.toolInput["reason"]?.stringValue
         return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))

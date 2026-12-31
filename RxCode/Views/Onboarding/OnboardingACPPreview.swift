@@ -30,7 +30,7 @@ struct ACPSetupPreview: View {
                 }
             }
 
-            Text("Install additional ACP-compatible agents — RxCode downloads the right binary for macOS and probes the model list.")
+            Text("Install additional ACP-compatible agents — Flowcy downloads the right binary for macOS and probes the model list.")
                 .font(.system(size: 12))
                 .foregroundStyle(ClaudeTheme.textSecondary)
 

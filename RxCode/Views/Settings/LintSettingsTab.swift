@@ -139,7 +139,7 @@ struct LintSettingsTab: View {
                 .padding(16)
                 .background(.quinary, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary) }
-                Label("RxCode verifies the signed GitHub release for this Mac. Track progress or cancel in Downloads.",
+                Label("Flowcy verifies the signed GitHub release for this Mac. Track progress or cancel in Downloads.",
                       systemImage: "checkmark.shield")
                     .font(.callout)
                     .foregroundStyle(.secondary)

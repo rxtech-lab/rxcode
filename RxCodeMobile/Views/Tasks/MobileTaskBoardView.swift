@@ -218,7 +218,7 @@ struct MobileTaskBoardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if hasLoaded && currentView.hasFilterScript && currentView.filterSnapshot?.source != currentView.filterScript {
             ContentUnavailableView("Waiting for Host Sync", systemImage: "desktopcomputer",
-                description: Text("Open RxCode on your Mac to sync this Swift filter view."))
+                description: Text("Open Flowcy on your Mac to sync this Swift filter view."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if hasLoaded && (mode == .tasks ? visibleTasks.isEmpty : visibleStories.isEmpty) {
             VStack(spacing: 0) {

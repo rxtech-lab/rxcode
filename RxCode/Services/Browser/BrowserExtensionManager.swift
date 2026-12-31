@@ -465,7 +465,7 @@ final class BrowserExtensionManager: NSObject, WKWebExtensionControllerDelegate 
         let warnings = webExtension.errors.map(\.localizedDescription)
         if !warnings.isEmpty {
             lines.append("")
-            lines.append(String(localized: "Some features may not work in RxCode:"))
+            lines.append(String(localized: "Some features may not work in Flowcy:"))
             lines += warnings.map { "• \($0)" }
         }
         return await confirm(
@@ -522,7 +522,7 @@ final class BrowserExtensionManager: NSObject, WKWebExtensionControllerDelegate 
 
     private static var noBrowserError: NSError {
         NSError(domain: WKWebExtension.errorDomain, code: WKWebExtension.Error.unknown.rawValue,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "Open the browser in RxCode first.")])
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Open the browser in Flowcy first.")])
     }
 }
 

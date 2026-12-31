@@ -179,7 +179,7 @@ final class DocsService {
 
     func createUploadToken(repoId: String, name: String? = nil) async throws -> DocsUploadToken {
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tokenName = (trimmed?.isEmpty == false) ? trimmed! : "RxCode CI token"
+        let tokenName = (trimmed?.isEmpty == false) ? trimmed! : "Flowcy CI token"
         return try await send(
             method: "POST",
             url: url("/api/v1/docs/repositories/\(seg(repoId))/upload-tokens"),

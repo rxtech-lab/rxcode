@@ -90,7 +90,7 @@ actor FlowcyLintInstallation {
 
     func executable() throws -> URL {
         guard let pair = activePair else {
-            throw LintRunnerError(message: "RxCode verifies the signed GitHub release and installs the runner and Swift helper for this Mac.")
+            throw LintRunnerError(message: "Flowcy verifies the signed GitHub release and installs the runner and Swift helper for this Mac.")
         }
         return pair.runner
     }
@@ -135,7 +135,7 @@ actor FlowcyLintInstallation {
                  progress: @escaping @Sendable (String) -> Void) async throws -> LintVersion {
         guard !installing else { throw LintRunnerError(message: "An installation is in progress.") }
         guard let publicKey, (try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)) != nil else {
-            throw LintRunnerError(message: "This copy of RxCode has no valid Flowcy Lint release key. Update RxCode and try again.")
+            throw LintRunnerError(message: "This copy of Flowcy has no valid Flowcy Lint release key. Update Flowcy and try again.")
         }
         installing = true
         defer { installing = false }

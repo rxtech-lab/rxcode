@@ -20,7 +20,7 @@ enum HelmPage: String, CaseIterable, Identifiable {
 struct KubernetesHelmBrowser: View {
     @Environment(KubernetesModel.self) private var model
     let page: HelmPage
-    var helm = Helm()
+    var customHelm: Helm?
     @State private var charts: [Helm.Chart] = []
     @State private var releases: [Helm.Release] = []
     @State private var repositories: [Helm.Repository] = []
@@ -33,6 +33,8 @@ struct KubernetesHelmBrowser: View {
     @State private var chartSheet: ChartSheet?
     @State private var selectedChart: Helm.Chart.ID?
     @State private var updating = false
+
+    private var helm: Helm { customHelm ?? model.helm }
 
     private enum ChartSheet: Identifiable {
         case details(Helm.Chart)
@@ -55,12 +57,14 @@ struct KubernetesHelmBrowser: View {
                 Spacer()
                 if page == .releases {
                     Button("Browse Charts", systemImage: "shippingbox") { model.page = .helm(.charts) }
-                } else if page == .plugins {
-                    Button("Install Plugin…", systemImage: "plus") { addingPlugin = true }
-                } else {
-                    Button("Update Indexes", systemImage: "arrow.triangle.2.circlepath") { updateIndexes() }
-                        .help("Download updated chart indexes for all Helm repositories")
-                    Button("Add Repository…", systemImage: "plus") { adding = true }
+                } else if !model.isRemote {
+                    if page == .plugins {
+                        Button("Install Plugin…", systemImage: "plus") { addingPlugin = true }
+                    } else {
+                        Button("Update Indexes", systemImage: "arrow.triangle.2.circlepath") { updateIndexes() }
+                            .help("Download updated chart indexes for all Helm repositories")
+                        Button("Add Repository…", systemImage: "plus") { adding = true }
+                    }
                 }
             }
             .padding(14)
@@ -90,7 +94,7 @@ struct KubernetesHelmBrowser: View {
     }
 
     @ViewBuilder private var content: some View {
-        if lastRequest?.page != .helm(page) || lastRequest?.context != model.context || lastRequest?.namespace != model.namespace {
+        if lastRequest?.target != model.target || lastRequest?.page != .helm(page) || lastRequest?.context != model.context || lastRequest?.namespace != model.namespace {
             ProgressView("Loading Helm \(page.title)…")
         } else if let error {
             ContentUnavailableView {
@@ -139,18 +143,26 @@ struct KubernetesHelmBrowser: View {
                 }
                 TableColumn("Version", value: \.version).width(min: 80, ideal: 110, max: 160)
                 TableColumn("") { chart in
-                    Button("Install…") { install(chart) }
-                    .buttonStyle(.bordered)
-                    .disabled(model.context == nil || !chart.isInstallable)
-                    .help(model.context == nil ? "Choose a cluster first" : "Install \(chart.name)")
+                    if model.isRemote {
+                        Button("Details") { chartSheet = .details(chart) }
+                            .buttonStyle(.bordered)
+                            .disabled(!chart.isInstallable)
+                    } else {
+                        Button("Install…") { install(chart) }
+                            .buttonStyle(.bordered)
+                            .disabled(model.context == nil || !chart.isInstallable)
+                            .help(model.context == nil ? "Choose a cluster first" : "Install \(chart.name)")
+                    }
                 }.width(90)
             }
             .scrollContentBackground(.hidden)
             .contextMenu(forSelectionType: Helm.Chart.ID.self) { ids in
                 if let chart = ids.first.flatMap({ id in items.first { $0.id == id } }) {
                     Button("Show Details", systemImage: "doc.text") { chartSheet = .details(chart) }
-                    Button("Install…", systemImage: "square.and.arrow.down") { install(chart) }
-                        .disabled(model.context == nil || !chart.isInstallable)
+                    if !model.isRemote {
+                        Button("Install…", systemImage: "square.and.arrow.down") { install(chart) }
+                            .disabled(model.context == nil || !chart.isInstallable)
+                    }
                 }
             } primaryAction: { ids in
                 // Double-click opens the chart's README and details.

@@ -18,7 +18,7 @@ The Commands tab manages slash commands and saved shortcuts. Use JSON import and
 
 ## GitHub and Autopilot
 
-Use the import button in the sidebar to sign in with rxlab and import GitHub repositories. After sign-in, RxCode can list repositories available through the GitHub App and clone them as projects.
+Use the import button in the sidebar to sign in with rxlab and import GitHub repositories. After sign-in, Flowcy can list repositories available through the GitHub App and clone them as projects.
 
 ## Mobile Sync
 

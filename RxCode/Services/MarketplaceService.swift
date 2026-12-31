@@ -353,7 +353,7 @@ actor MarketplaceService {
         } catch {
             logger.warning("Failed to build skill prompt context: \(error.localizedDescription)")
         }
-        return "# RxCode skills (use ide__skill_get before use)\n" + names.sorted().joined(separator: ", ")
+        return "# Flowcy skills (use ide__skill_get before use)\n" + names.sorted().joined(separator: ", ")
     }
 
     func skillContent(named name: String, for provider: AgentProvider) async throws -> String {
@@ -372,7 +372,7 @@ actor MarketplaceService {
                 let names = matches.map(\.id).sorted().joined(separator: ", ")
                 throw IDEToolError.invalidArguments("Several skills are named '\(name)'. Choose one of: \(names).")
             }
-            throw IDEToolError.invalidArguments("No enabled RxCode skill named '\(name)'.")
+            throw IDEToolError.invalidArguments("No enabled Flowcy skill named '\(name)'.")
         }
         if let instructions = record.instructions, !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return instructions

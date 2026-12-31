@@ -26,7 +26,7 @@ struct WidgetProjectQuery: EntityQuery {
 
 struct ProjectWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Project Tasks"
-    static var description = IntentDescription("Choose a project from the workspace most recently used in RxCode.")
+    static var description = IntentDescription("Choose a project from the workspace most recently used in Flowcy.")
     @Parameter(title: "Project") var project: WidgetProjectEntity?
 
     init() { project = .all }

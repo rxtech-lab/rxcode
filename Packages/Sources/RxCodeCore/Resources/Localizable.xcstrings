@@ -1,1117 +1,743 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    ".gitignore changed on disk. Reopen the editor to load the latest version." : {
-
-    },
-    ".gitignore must be a regular file." : {
-
-    },
-    ".gitignore must be UTF-8 to open in this editor." : {
-
-    },
-    "·" : {
-
-    },
-    "“%@” and “%@” have diverged. Check out the branch to merge or rebase." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” and “%2$@” have diverged. Check out the branch to merge or rebase."
+  "sourceLanguage": "en",
+  "strings": {
+    "%@\n\nAlready deleted\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@\n\nAlready deleted\n%2$@"
           }
         }
       }
     },
-    "%@\n\nAlready deleted\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@\n\nAlready deleted\n%2$@"
+    "%@ and %lld others": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 等 %2$lld 人"
           }
         }
       }
     },
-    "%@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$@"
+    "%@ is waiting for %@ in the %@ thread.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ is waiting for %2$@ in the %3$@ thread."
           }
         }
       }
     },
-    "%@ · ~%lld tasks left" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · 约剩 %2$lld 个任务"
+    "%@ is waiting for %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ is waiting for %2$@."
           }
         }
       }
     },
-    "%@ and %lld others" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 等 %2$lld 人"
+    "%@ of 5h per task": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个任务消耗 5 小时限额的 %@"
           }
         }
       }
     },
-    "%@ is waiting for %@ in the %@ thread." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is waiting for %2$@ in the %3$@ thread."
+    "%@ of 7d per task": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个任务消耗 7 天限额的 %@"
           }
         }
       }
     },
-    "%@ is waiting for %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is waiting for %2$@."
+    "%@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · %2$@"
           }
         }
       }
     },
-    "%@ of 5h per task" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个任务消耗 5 小时限额的 %@"
+    "%@ · ~%lld tasks left": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 约剩 %2$lld 个任务"
           }
         }
       }
     },
-    "%@ of 7d per task" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个任务消耗 7 天限额的 %@"
+    "%@%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@%2$@"
           }
         }
       }
     },
-    "%@: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@: %2$@"
+    "%@: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@: %2$@"
           }
         }
       }
     },
-    "%@%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@%2$@"
+    "+%lld more": {},
+    ".gitignore changed on disk. Reopen the editor to load the latest version.": {},
+    ".gitignore must be UTF-8 to open in this editor.": {},
+    ".gitignore must be a regular file.": {},
+    "5-hour at %@, 7-day at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时已用 %1$@，7 天已用 %2$@"
           }
         }
       }
     },
-    "+%lld more" : {
-
-    },
-    "│" : {
-
-    },
-    "5-hour at %@, 7-day at %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 小时已用 %1$@，7 天已用 %2$@"
+    "7-day at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天已用 %@"
           }
         }
       }
     },
-    "7-day at %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 天已用 %@"
+    "ACP": {},
+    "Accept Edits": {},
+    "Agent": {},
+    "Agent Request": {},
+    "Agents": {},
+    "All": {},
+    "Amber (Yellow)": {},
+    "Apply": {},
+    "Applying column options…": {},
+    "Ascending": {},
+    "Ask": {},
+    "Assign People": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指派成员"
           }
         }
       }
     },
-    "Accept Edits" : {
-
-    },
-    "ACP" : {
-
-    },
-    "Agent" : {
-
-    },
-    "Agent Request" : {
-
-    },
-    "Agents" : {
-
-    },
-    "All" : {
-
-    },
-    "Amber (Yellow)" : {
-
-    },
-    "Apply" : {
-
-    },
-    "Applying column options…" : {
-
-    },
-    "Ascending" : {
-
-    },
-    "Ask" : {
-
-    },
-    "Assign People" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指派成员"
+    "Assignees": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责人"
           }
         }
       }
     },
-    "Assignees" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "负责人"
+    "At this pace the 5-hour limit runs out about %@ before it resets.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按当前速度，5 小时限额会在重置前约 %@ 用完。"
           }
         }
       }
     },
-    "At this pace the 5-hour limit runs out about %@ before it resets." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按当前速度，5 小时限额会在重置前约 %@ 用完。"
+    "At this pace the 7-day limit runs out about %@ before it resets.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按当前速度，7 天限额会在重置前约 %@ 用完。"
           }
         }
       }
     },
-    "At this pace the 7-day limit runs out about %@ before it resets." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按当前速度，7 天限额会在重置前约 %@ 用完。"
+    "Attach a start image before generating with this image-to-video model.": {},
+    "Audio": {},
+    "Auto": {},
+    "Automatic": {},
+    "Available in all projects": {},
+    "Background Task": {},
+    "Backlog": {},
+    "Based on daily sessions and tokens, the 7-day limit may run out in about %@.": {},
+    "Board": {},
+    "Briefing": {},
+    "Browser": {},
+    "Bug": {},
+    "Bypass": {},
+    "Calling…": {},
+    "Cancel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
           }
         }
       }
     },
-    "Attach a start image before generating with this image-to-video model." : {
-
-    },
-    "Audio" : {
-
-    },
-    "Auto" : {
-
-    },
-    "Automatic" : {
-
-    },
-    "Available in all projects" : {
-
-    },
-    "Background Task" : {
-
-    },
-    "Backlog" : {
-
-    },
-    "Based on daily sessions and tokens, the 7-day limit may run out in about %@." : {
-
-    },
-    "Board" : {
-
-    },
-    "Briefing" : {
-
-    },
-    "Browser" : {
-
-    },
-    "Bug" : {
-
-    },
-    "Bypass" : {
-
-    },
-    "Calling…" : {
-
-    },
-    "Cancel" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消"
+    "Cancelled": {},
+    "Changes": {},
+    "Chat": {},
+    "Checking Later": {},
+    "Chore": {},
+    "Claude Code": {},
+    "Clear Filters": {},
+    "Codex": {},
+    "Codex Realtime": {},
+    "Concise": {},
+    "Confirm force deletion to discard local files.": {},
+    "Couldn’t delete “%@”.\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Couldn’t delete “%1$@”.\n%2$@"
           }
         }
       }
     },
-    "Cancelled" : {
-
-    },
-    "Changes" : {
-
-    },
-    "Chat" : {
-
-    },
-    "Checking Later" : {
-
-    },
-    "Chore" : {
-
-    },
-    "Claude Code" : {
-
-    },
-    "Clear Filters" : {
-
-    },
-    "Codex" : {
-
-    },
-    "Codex Realtime" : {
-
-    },
-    "Concise" : {
-
-    },
-    "Confirm force deletion to discard local files." : {
-
-    },
-    "Couldn’t delete “%@”.\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Couldn’t delete “%1$@”.\n%2$@"
+    "Couldn’t list ignored files.": {},
+    "Created date": {},
+    "Creating pull request…": {},
+    "Deadline: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截止时间：%@"
           }
         }
       }
     },
-    "Couldn’t list ignored files." : {
-
-    },
-    "Created date" : {
-
-    },
-    "Creating pull request…" : {
-
-    },
-    "Deadline: %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "截止时间：%@"
+    "Decision": {},
+    "Delayed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已延期"
           }
         }
       }
     },
-    "Decision" : {
-
-    },
-    "Delayed" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已延期"
+    "Delayed ×%lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已延期 ×%lld"
           }
         }
       }
     },
-    "Delayed ×%lld" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已延期 ×%lld"
+    "Deleted local branches\n%@": {},
+    "Delivery Unconfirmed": {},
+    "Descending": {},
+    "Direction": {},
+    "Done": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
           }
         }
       }
     },
-    "Deleted local branches\n%@" : {
-
-    },
-    "Delivery Unconfirmed" : {
-
-    },
-    "Descending" : {
-
-    },
-    "Direction" : {
-
-    },
-    "Done" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成"
+    "Due soon: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即将到期：%@"
           }
         }
       }
     },
-    "Due soon: %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即将到期：%@"
+    "Empty commit message": {},
+    "Ended": {},
+    "Enter a cron expression.": {},
+    "Every 15 minutes": {},
+    "Every Monday at 9:00": {},
+    "Every day at 9:00": {},
+    "Every hour": {},
+    "Expected 5 fields (minute hour day month weekday), found %lld.": {},
+    "Extensions": {},
+    "Extra Large": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特大"
           }
         }
       }
     },
-    "Empty commit message" : {
-
-    },
-    "Ended" : {
-
-    },
-    "Enter a cron expression." : {
-
-    },
-    "Every 15 minutes" : {
-
-    },
-    "Every day at 9:00" : {
-
-    },
-    "Every hour" : {
-
-    },
-    "Every Monday at 9:00" : {
-
-    },
-    "Expected 5 fields (minute hour day month weekday), found %lld." : {
-
-    },
-    "Extensions" : {
-
-    },
-    "Extra Large" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "特大"
+    "Extra Small": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特小"
           }
         }
       }
     },
-    "Extra Small" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "特小"
+    "Fact": {},
+    "Failed": {},
+    "Feature": {},
+    "Filters apply only to this column in this view on this device. Tasks must match every selected tag and any selection within each other property.": {},
+    "Filters on This Device": {},
+    "Find a project member": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找项目成员"
           }
         }
       }
     },
-    "Fact" : {
-
-    },
-    "Failed" : {
-
-    },
-    "Feature" : {
-
-    },
-    "Filters apply only to this column in this view on this device. Tasks must match every selected tag and any selection within each other property." : {
-
-    },
-    "Filters on This Device" : {
-
-    },
-    "Find a project member" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查找项目成员"
+    "Finish the current Git operation before amending the commit.": {},
+    "First day of the month at 9:00": {},
+    "Flowcy": {},
+    "Flowcy (Default)": {},
+    "Flowcy Agent": {},
+    "Flowcy quit before the helper confirmed this message. It may already have run.": {},
+    "Forest (Green)": {},
+    "Friendly": {},
+    "Git could not confirm that the branch is available for deletion.": {},
+    "HTTP": {},
+    "High": {},
+    "Highest priority first": {},
+    "Ideas and work not planned yet": {},
+    "Image": {},
+    "In Progress": {},
+    "Inherit": {},
+    "Inspector": {},
+    "Interrupted": {},
+    "Invalid %@ field \"%@\".": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Invalid %1$@ field \"%2$@\"."
           }
         }
       }
     },
-    "Finish the current Git operation before amending the commit." : {
-
-    },
-    "First day of the month at 9:00" : {
-
-    },
-    "Flowcy" : {
-
-    },
-    "Forest (Green)" : {
-
-    },
-    "Friendly" : {
-
-    },
-    "Git could not confirm that the branch is available for deletion." : {
-
-    },
-    "High" : {
-
-    },
-    "Highest priority first" : {
-
-    },
-    "HTTP" : {
-
-    },
-    "Ideas and work not planned yet" : {
-
-    },
-    "Image" : {
-
-    },
-    "In Progress" : {
-
-    },
-    "Inherit" : {
-
-    },
-    "Inspector" : {
-
-    },
-    "Interrupted" : {
-
-    },
-    "Invalid %@ field \"%@\"." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Invalid %1$@ field \"%2$@\"."
+    "Keep at least one commit in the rebase.": {},
+    "Large": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大"
           }
         }
       }
     },
-    "Keep at least one commit in the rebase." : {
-
-    },
-    "Large" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "大"
+    "Lavender (Purple)": {},
+    "Local": {},
+    "Local Speech": {},
+    "Low": {},
+    "Lower limit cost per token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个 token 的限额消耗更低"
           }
         }
       }
     },
-    "Lavender (Purple)" : {
-
-    },
-    "Local" : {
-
-    },
-    "Local Speech" : {
-
-    },
-    "Low" : {
-
-    },
-    "Lower limit cost per token" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个 token 的限额消耗更低"
+    "Lowest priority first": {},
+    "Manual": {},
+    "Manual order": {},
+    "Medium": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中"
           }
         }
       }
     },
-    "Lowest priority first" : {
-
-    },
-    "Manual" : {
-
-    },
-    "Manual order" : {
-
-    },
-    "Medium" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "中"
+    "Mentor": {},
+    "Midnight (Indigo)": {},
+    "Milestone": {},
+    "Model's Own Computer Use": {},
+    "Needs Your Answer": {},
+    "Needs Your Approval": {},
+    "New Tab": {},
+    "Next check at %@": {},
+    "Next check at %@: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Next check at %1$@: %2$@"
           }
         }
       }
     },
-    "Mentor" : {
-
-    },
-    "Midnight (Indigo)" : {
-
-    },
-    "Milestone" : {
-
-    },
-    "Model's Own Computer Use" : {
-
-    },
-    "Needs Your Answer" : {
-
-    },
-    "Needs Your Approval" : {
-
-    },
-    "New Tab" : {
-
-    },
-    "Next check at %@" : {
-
-    },
-    "Next check at %@: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Next check at %1$@: %2$@"
+    "No Matching Members": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的成员"
           }
         }
       }
     },
-    "No Matching Members" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有匹配的成员"
+    "No Options": {},
+    "No Project Members": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有项目成员"
           }
         }
       }
     },
-    "No Options" : {
-
-    },
-    "No Project Members" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有项目成员"
+    "No selected usage data for this period": {},
+    "No usage data": {},
+    "Note": {},
+    "OK": {},
+    "Ocean (Blue)": {},
+    "Off": {},
+    "On": {},
+    "On review fail": {},
+    "On review pass": {},
+    "On review start": {},
+    "On session stop": {},
+    "Only about %lld more %@ tasks fit in the 5-hour limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时限额内仅能再运行约 %1$lld 个 %2$@ 任务。"
           }
         }
       }
     },
-    "No selected usage data for this period" : {
-
-    },
-    "No usage data" : {
-
-    },
-    "Note" : {
-
-    },
-    "Ocean (Blue)" : {
-
-    },
-    "Off" : {
-
-    },
-    "OK" : {
-
-    },
-    "On" : {
-
-    },
-    "On review fail" : {
-
-    },
-    "On review pass" : {
-
-    },
-    "On review start" : {
-
-    },
-    "On session stop" : {
-
-    },
-    "Only about %lld more %@ tasks fit in the 5-hour limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 小时限额内仅能再运行约 %1$lld 个 %2$@ 任务。"
+    "Only about %lld more %@ tasks fit in the 7-day limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天限额内仅能再运行约 %1$lld 个 %2$@ 任务。"
           }
         }
       }
     },
-    "Only about %lld more %@ tasks fit in the 7-day limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 天限额内仅能再运行约 %1$lld 个 %2$@ 任务。"
+    "Only about 1 more %@ task fits in the 5-hour limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时限额内仅能再运行约 1 个 %@ 任务。"
           }
         }
       }
     },
-    "Only about 1 more %@ task fits in the 5-hour limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 小时限额内仅能再运行约 1 个 %@ 任务。"
+    "Only about 1 more %@ task fits in the 7-day limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天限额内仅能再运行约 1 个 %@ 任务。"
           }
         }
       }
     },
-    "Only about 1 more %@ task fits in the 7-day limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 天限额内仅能再运行约 1 个 %@ 任务。"
+    "Only commits on the current branch can be reworded.": {},
+    "Open-Source Agent (cua)": {},
+    "Overdue since %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自 %@ 起逾期"
           }
         }
       }
     },
-    "Only commits on the current branch can be reworded." : {
-
-    },
-    "Open-Source Agent (cua)" : {
-
-    },
-    "Overdue since %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自 %@ 起逾期"
+    "Pending": {},
+    "Pending Review": {},
+    "Plan": {},
+    "Playful": {},
+    "Preference": {},
+    "Preview": {},
+    "Priority": {},
+    "Processes": {},
+    "Professional": {},
+    "Project": {},
+    "Projects": {},
+    "Queued": {},
+    "Recent %@ tasks are light (median %@ tokens). A smaller model could handle them for less of the limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近的 %1$@ 任务都较轻量（中位数 %2$@ 个 token）。换用更小的模型即可胜任，并能节省限额。"
           }
         }
       }
     },
-    "Pending" : {
-
-    },
-    "Pending Review" : {
-
-    },
-    "Plan" : {
-
-    },
-    "Playful" : {
-
-    },
-    "Preference" : {
-
-    },
-    "Preview" : {
-
-    },
-    "Priority" : {
-
-    },
-    "Processes" : {
-
-    },
-    "Professional" : {
-
-    },
-    "Project" : {
-
-    },
-    "Projects" : {
-
-    },
-    "Queued" : {
-
-    },
-    "Recent %@ tasks are light (median %@ tokens). A smaller model could handle them for less of the limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近的 %1$@ 任务都较轻量（中位数 %2$@ 个 token）。换用更小的模型即可胜任，并能节省限额。"
+    "Refresh this integration to collect its metrics.": {},
+    "Refreshing usage": {},
+    "Refreshing…": {},
+    "Remote Runtime": {},
+    "Removed the worktree at “%@”.\n\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Removed the worktree at “%1$@”.\n\n%2$@"
           }
         }
       }
     },
-    "Refresh this integration to collect its metrics." : {
-
-    },
-    "Refreshing usage" : {
-
-    },
-    "Refreshing…" : {
-
-    },
-    "Remote Runtime" : {
-
-    },
-    "Removed the worktree at “%@”.\n\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Removed the worktree at “%1$@”.\n\n%2$@"
+    "Resets in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@后重置"
           }
         }
       }
     },
-    "Resets in %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@后重置"
+    "Response in progress in the background": {},
+    "Review": {},
+    "Review the worktree files before forcing deletion.": {},
+    "Reviewed by %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 审核"
           }
         }
       }
     },
-    "Response in progress in the background" : {
-
-    },
-    "Review" : {
-
-    },
-    "Review the worktree files before forcing deletion." : {
-
-    },
-    "Reviewed by %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "由 %@ 审核"
+    "Reworded commits need a message.": {},
+    "Run": {},
+    "Running": {},
+    "SSE": {},
+    "Scheduled": {},
+    "Scheduled Run": {},
+    "Scheduled task finished": {},
+    "Select a branch with a remote upstream that is not checked out.": {},
+    "Select a local branch to delete.": {},
+    "Send message": {},
+    "Set the frame rate to %lld–%lld fps before generating. The saved value is %lld fps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Set the frame rate to %1$lld–%2$lld fps before generating. The saved value is %3$lld fps."
           }
         }
       }
     },
-    "Reworded commits need a message." : {
-
-    },
-    "Run" : {
-
-    },
-    "Running" : {
-
-    },
-    "RxCode (Default)" : {
-
-    },
-    "RxCode Agent" : {
-
-    },
-    "RxCode quit before the helper confirmed this message. It may already have run." : {
-
-    },
-    "Scheduled" : {
-
-    },
-    "Scheduled Run" : {
-
-    },
-    "Scheduled task finished" : {
-
-    },
-    "Select a branch with a remote upstream that is not checked out." : {
-
-    },
-    "Select a local branch to delete." : {
-
-    },
-    "Send message" : {
-
-    },
-    "Set the frame rate to %lld–%lld fps before generating. The saved value is %lld fps." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Set the frame rate to %1$lld–%2$lld fps before generating. The saved value is %3$lld fps."
+    "Shared via .mcp.json": {},
+    "Show profile for %@": {},
+    "Side Chat": {},
+    "Sign in and refresh the project to load its team members.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录并刷新项目以加载团队成员。"
           }
         }
       }
     },
-    "Shared via .mcp.json" : {
-
-    },
-    "Show profile for %@" : {
-
-    },
-    "Side Chat" : {
-
-    },
-    "Sign in and refresh the project to load its team members." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录并刷新项目以加载团队成员。"
+    "Size: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规模：%@"
           }
         }
       }
     },
-    "Size: %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规模：%@"
+    "Small": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小"
           }
         }
       }
     },
-    "Small" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小"
+    "Sort and filter %@": {},
+    "Sort by": {},
+    "Sorting": {},
+    "Sorting syncs across devices for this column in this view. Manual order controls the run queue.": {},
+    "Stop generating": {},
+    "Subagent": {},
+    "Succeeded": {},
+    "Switch to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到 %@"
           }
         }
       }
     },
-    "Sort and filter %@" : {
-
-    },
-    "Sort by" : {
-
-    },
-    "Sorting" : {
-
-    },
-    "Sorting syncs across devices for this column in this view. Manual order controls the run queue." : {
-
-    },
-    "SSE" : {
-
-    },
-    "stdio" : {
-
-    },
-    "Stop generating" : {
-
-    },
-    "Subagent" : {
-
-    },
-    "Succeeded" : {
-
-    },
-    "Switch to %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换到 %@"
+    "Table": {},
+    "Terminal": {},
+    "Terracotta": {},
+    "The 5-hour limit is %@ used.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时限额已用 %@。"
           }
         }
       }
     },
-    "Table" : {
-
-    },
-    "Terminal" : {
-
-    },
-    "Terracotta" : {
-
-    },
-    "The 5-hour limit is %@ used." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 小时限额已用 %@。"
+    "The 5-hour limit is nearly used up — another %@ task will likely hit it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 小时限额即将用完——再运行一个 %@ 任务很可能就会触顶。"
           }
         }
       }
     },
-    "The 5-hour limit is nearly used up — another %@ task will likely hit it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 小时限额即将用完——再运行一个 %@ 任务很可能就会触顶。"
+    "The 7-day limit is %@ used.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天限额已用 %@。"
           }
         }
       }
     },
-    "The 7-day limit is %@ used." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 天限额已用 %@。"
+    "The 7-day limit is nearly used up — another %@ task will likely hit it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天限额即将用完——再运行一个 %@ 任务很可能就会触顶。"
           }
         }
       }
     },
-    "The 7-day limit is nearly used up — another %@ task will likely hit it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 天限额即将用完——再运行一个 %@ 任务很可能就会触顶。"
+    "The adapter supplied rules this engine cannot use. Update the adapter in Settings → Extensions, then try again.": {},
+    "The branch changed or was removed. Refresh and review it again.": {},
+    "The branch is checked out in a worktree. Review its checkout before deleting it.": {},
+    "The branch or its upstream changed, or the branch is checked out in a worktree. Refresh and try again.": {},
+    "The checkout changed. Open Amend Commit again.": {},
+    "The files in this worktree changed. Review the changes again before deleting it.": {},
+    "The first kept commit can’t be squashed or fixed up.": {},
+    "The local branch “%@” no longer exists.": {},
+    "The remote “%@” is unavailable.": {},
+    "The run finished without a final message.": {},
+    "The worktree at “%@” changed or cannot be removed from this checkout.": {},
+    "This has been completed": {},
+    "This is actively being worked on": {},
+    "This item hasn't been started": {},
+    "This item is in review": {},
+    "This project, this machine only": {},
+    "Thread": {},
+    "Title": {},
+    "Tools": {},
+    "Unable to Apply Column Options": {},
+    "Unassigned": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未分配"
           }
         }
       }
     },
-    "The adapter supplied rules this engine cannot use. Update the adapter in Settings → Extensions, then try again." : {
-
-    },
-    "The branch changed or was removed. Refresh and review it again." : {
-
-    },
-    "The branch is checked out in a worktree. Review its checkout before deleting it." : {
-
-    },
-    "The branch or its upstream changed, or the branch is checked out in a worktree. Refresh and try again." : {
-
-    },
-    "The checkout changed. Open Amend Commit again." : {
-
-    },
-    "The files in this worktree changed. Review the changes again before deleting it." : {
-
-    },
-    "The first kept commit can’t be squashed or fixed up." : {
-
-    },
-    "The local branch “%@” no longer exists." : {
-
-    },
-    "The remote “%@” is unavailable." : {
-
-    },
-    "The run finished without a final message." : {
-
-    },
-    "The worktree at “%@” changed or cannot be removed from this checkout." : {
-
-    },
-    "This has been completed" : {
-
-    },
-    "This is actively being worked on" : {
-
-    },
-    "This item hasn't been started" : {
-
-    },
-    "This item is in review" : {
-
-    },
-    "This project, this machine only" : {
-
-    },
-    "Thread" : {
-
-    },
-    "Title" : {
-
-    },
-    "Tools" : {
-
-    },
-    "Unable to Apply Column Options" : {
-
-    },
-    "Unassigned" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未分配"
+    "Unsupported macro %@.": {},
+    "Untitled Agent": {},
+    "Updated %@%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Updated %1$@%2$@"
           }
         }
       }
     },
-    "Unsupported macro %@." : {
-
-    },
-    "Untitled Agent" : {
-
-    },
-    "Updated %@%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Updated %1$@%2$@"
+    "Updated date": {},
+    "Urgent": {},
+    "User": {},
+    "Version": {},
+    "Video": {},
+    "Views": {},
+    "Wait for the 5-hour reset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待 5 小时限额重置"
           }
         }
       }
     },
-    "Updated date" : {
-
-    },
-    "Urgent" : {
-
-    },
-    "User" : {
-
-    },
-    "Version" : {
-
-    },
-    "Video" : {
-
-    },
-    "Views" : {
-
-    },
-    "Wait for the 5-hour reset" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待 5 小时限额重置"
+    "Waiting": {},
+    "Weekdays at 9:00": {},
+    "Working": {},
+    "Working…": {},
+    "stdio": {},
+    "·": {},
+    "“%@” and “%@” have diverged. Check out the branch to merge or rebase.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "“%1$@” and “%2$@” have diverged. Check out the branch to merge or rebase."
           }
         }
       }
     },
-    "Waiting" : {
-
-    },
-    "Weekdays at 9:00" : {
-
-    },
-    "Working" : {
-
-    },
-    "Working…" : {
-
-    }
+    "│": {}
   },
-  "version" : "1.1"
+  "version": "1.1"
 }

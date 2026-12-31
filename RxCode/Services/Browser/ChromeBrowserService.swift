@@ -146,6 +146,11 @@ actor ChromeBrowserService {
             "--window-size=1280,900",
         ]
 
+        let spkiHashes = await RunRouteTLSAuthority.shared.chromeSPKIList()
+        if !spkiHashes.isEmpty {
+            arguments.append("--ignore-certificate-errors-spki-list=\(spkiHashes.joined(separator: ","))")
+        }
+
         // Managed Chrome for Testing still supports loading unpacked extensions.
         if runtime.source == .managed {
             let extensionPaths: [String] = await MainActor.run {

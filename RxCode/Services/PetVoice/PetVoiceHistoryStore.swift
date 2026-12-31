@@ -86,7 +86,7 @@ actor PetVoiceHistoryStore {
             switch self {
             case .wrongConversation: "The requested voice history was cleared or belongs to another workspace/project."
             case .invalidCursor: "Invalid voice history cursor. Start reading without a cursor."
-            case .unsupportedVersion: "This voice history was saved by a newer version of RxCode."
+            case .unsupportedVersion: "This voice history was saved by a newer version of Flowcy."
             }
         }
     }

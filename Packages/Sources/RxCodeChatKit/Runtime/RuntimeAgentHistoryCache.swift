@@ -85,6 +85,7 @@ nonisolated final class RuntimeAgentHistoryCache: Sendable {
         // Preserve IDs for incremental history. A tool separates text bubbles,
         // and a structured tool or decision confirms a read on older hosts.
         copy.events = turn.events.map { event in
+            if event.delivery != nil { return event }
             let marker = event.kind == .tool && event.tool != nil ? RuntimeToolEvent(id: "", name: "") : nil
             return .init(id: event.id, kind: event.kind, text: event.kind == .text || event.fromUser == true ? event.text : "",
                          tool: marker, fromUser: event.fromUser)

@@ -179,7 +179,7 @@ struct PairingSheet: View {
                 .font(.title2.bold())
             VStack(spacing: 4) {
                 Text("Scan with Camera on your iPhone or iPad.")
-                Text("Or open Agents → \(Image(systemName: "desktopcomputer")) → Pair Runtime in RxCode.")
+                Text("Or open Agents → \(Image(systemName: "desktopcomputer")) → Pair Runtime in Flowcy.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

@@ -127,7 +127,7 @@ struct ProjectAutopilotMenuItems: View {
         if !status.hasDocs {
             Button {
                 setupChat = AutopilotSetupChat(
-                    prompt: "Set up documentation publishing for this repository so its docs are indexed into RxCode docs search."
+                    prompt: "Set up documentation publishing for this repository so its docs are indexed into Flowcy docs search."
                 )
             } label: {
                 Label("Set Up Docs", systemImage: "books.vertical.fill")

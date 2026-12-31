@@ -226,7 +226,7 @@ extension Runtime {
         catalogs = [:]
     }
 
-    private var dockerCommand: URL? {
+    var dockerCommand: URL? {
         guard let providerDirectory else { return Workspace.executable("docker") }
         let file = providerDirectory.appendingPathComponent("docker")
         return FileManager.default.isExecutableFile(atPath: file.path) ? file : nil

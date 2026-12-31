@@ -22,7 +22,7 @@ struct TemporaryFilesSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Text("Permanently delete temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in RxCode.")
+                Text("Permanently delete temporary files from one thread or all workspaces. Active threads are skipped. Chats and attachments stay in Flowcy.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

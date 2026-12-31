@@ -48,8 +48,10 @@ struct HelmChartDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { close() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    installButton
+                if !model.isRemote {
+                    ToolbarItem(placement: .confirmationAction) {
+                        installButton
+                    }
                 }
             }
             .navigationDestination(isPresented: $installing) {

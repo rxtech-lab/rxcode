@@ -510,7 +510,8 @@ public enum GitHelper {
     public static func listLocalBranches(at path: String) async -> [String] {
         guard let result = await run(
             ["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/heads/"],
-            at: path
+            at: path,
+            timeout: 30
         ) else {
             return []
         }

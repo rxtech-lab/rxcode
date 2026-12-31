@@ -370,7 +370,7 @@ final class PetVoiceDraftPreview {
             await controller.stopVoice()
             guard !Task.isCancelled else { return }
             controller.standaloneSpeaker.stop()
-            speaker.speak(text: "Hi there! I am RxBuddy, your RxCode voice companion.", synthesizer: synthesizer)
+            speaker.speak(text: "Hi there! I am RxBuddy, your Flowcy voice companion.", synthesizer: synthesizer)
         }
     }
 

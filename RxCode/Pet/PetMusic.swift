@@ -374,7 +374,7 @@ final class PetMusic {
             case .developerTokenRequestFailed:
                 return "Apple Music rejected this build's developer token. MusicKit must be enabled for the app.rxlab.flowcy.code App ID, and the app must be signed by that team."
             case .permissionDenied:
-                return "Apple Music access is denied. Allow RxCode in System Settings → Privacy & Security → Media & Apple Music."
+                return "Apple Music access is denied. Allow Flowcy in System Settings → Privacy & Security → Media & Apple Music."
             case .privacyAcknowledgementRequired:
                 return "Open Music once and accept Apple Music's privacy notice, then link again."
             case .userNotSignedIn:

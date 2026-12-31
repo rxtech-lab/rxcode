@@ -67,6 +67,7 @@ actor RunRouteRegistry {
 
     nonisolated let allocator = RunPortAllocator()
     private let file: URL
+    private let tlsAuthority: RunRouteTLSAuthority
     private var storage: Storage?
     private var active: [String: Active] = [:]
     private var hostWarnings = Set<UUID>()
@@ -75,7 +76,10 @@ actor RunRouteRegistry {
     private var stopping = false
     private var unsavedRemoval = false
 
-    init(file: URL) { self.file = file }
+    init(file: URL, tlsAuthority: RunRouteTLSAuthority = .shared) {
+        self.file = file
+        self.tlsAuthority = tlsAuthority
+    }
 
     private func load() throws -> Storage {
         if let storage {
@@ -133,7 +137,7 @@ actor RunRouteRegistry {
     private func bind(savedPort: Int?) async throws -> Int {
         // Never silently move an existing bookmark if another app holds its port.
         for port in savedPort.map({ [$0] }) ?? Array(17890...17910) {
-            let router = RunRouteProxy(lookup: { [weak self] host in
+            let router = RunRouteProxy(tlsAuthority: tlsAuthority, lookup: { [weak self] host in
                 await self?.lookup(host) ?? .inactive
             }, rejectedHost: { [weak self] id in
                 Task { await self?.warn(id) }
@@ -193,7 +197,7 @@ actor RunRouteRegistry {
             port = try await startRouter()
         } catch {
             let issue = error is CocoaError || error is DecodingError
-                ? "Couldn’t save local addresses. Check the RxCode data folder."
+                ? "Couldn’t save local addresses. Check the Flowcy data folder."
                 : "Router port \(routerPort) is unavailable. Free the port and retry."
             return services.map { RunEndpoint(id: $0.key, listener: $0.value, url: nil, issue: issue) }
         }
@@ -211,11 +215,12 @@ actor RunRouteRegistry {
                                                      generation: UUID(), rewriteHost: profile.routing.rewriteHost)
                     active[name] = Active(destination: destination, listener: listener, detector: detector, lifetime: lifetime)
                 }
-                let url = URL(string: "http://\(name):\(port)")
+                let scheme = profile.routing.useHTTPS ? "https" : "http"
+                let url = URL(string: "\(scheme)://\(name):\(port)")
                 result.append(RunEndpoint(id: service, listener: listener, url: url, issue: nil))
             } catch {
                 result.append(RunEndpoint(id: service, listener: listener, url: nil,
-                                          issue: "Couldn’t save this address. Check the RxCode data folder."))
+                                          issue: "Couldn’t save this address. Check the Flowcy data folder."))
             }
         }
         return result

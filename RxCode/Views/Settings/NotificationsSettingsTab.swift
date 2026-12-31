@@ -208,10 +208,10 @@ struct NotificationsSettingsTab: View {
                     Button("Pair a Device…", action: onOpenMobileSettings)
                         .accessibilityIdentifier("notification-pair-device")
                 case .desktopDenied:
-                    Text("macOS notifications are turned off for RxCode. Allow them in System Settings to see desktop banners.")
+                    Text("macOS notifications are turned off for Flowcy. Allow them in System Settings to see desktop banners.")
                     Button("Open System Settings…", action: openSystemNotificationSettings)
                 case .desktopNotRequested:
-                    Text("RxCode hasn't been allowed to show macOS notifications yet.")
+                    Text("Flowcy hasn't been allowed to show macOS notifications yet.")
                     Button("Allow Notifications…") {
                         Task {
                             _ = try? await UNUserNotificationCenter.current()

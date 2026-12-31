@@ -372,7 +372,7 @@ final class AgentMenuBarController: NSObject {
             menu.addItem(.separator())
         }
 
-        let openApp = NSMenuItem(title: String(localized: "Open in RxCode"), action: #selector(openInMainWindowAction), keyEquivalent: "")
+        let openApp = NSMenuItem(title: String(localized: "Open in Flowcy"), action: #selector(openInMainWindowAction), keyEquivalent: "")
         openApp.target = self
         menu.addItem(openApp)
 

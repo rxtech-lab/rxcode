@@ -12,11 +12,22 @@ struct RunLaunchPlanTests {
     func compatibility() throws {
         let value = profile("vite", routing: .init(
             mode: .environment, variable: "APP_PORT", preferredPort: 9876,
-            rewriteHost: true, serviceIDs: [8000: "API"]
+            rewriteHost: true, useHTTPS: true, serviceIDs: [8000: "API"]
         ))
         let data = try JSONEncoder().encode(value)
         let restored = try JSONDecoder().decode(RunProfile.self, from: data)
         #expect(restored.routing == value.routing)
+        #expect(restored.routing.useHTTPS)
+        var legacyRouting = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        if var routingDict = legacyRouting["routing"] as? [String: Any] {
+            routingDict.removeValue(forKey: "useHTTPS")
+            legacyRouting["routing"] = routingDict
+        }
+        let withoutHTTPS = try JSONDecoder().decode(
+            RunProfile.self,
+            from: JSONSerialization.data(withJSONObject: legacyRouting)
+        )
+        #expect(!withoutHTTPS.routing.useHTTPS)
         var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         old.removeValue(forKey: "routing")
         let legacy = try JSONDecoder().decode(RunProfile.self, from: JSONSerialization.data(withJSONObject: old))

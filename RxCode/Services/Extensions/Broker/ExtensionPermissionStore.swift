@@ -155,9 +155,9 @@ extension ExtensionPermission {
         case .credentialsUse: String(localized: "Use the listed credential slots for network requests.")
         case .usageLocalRead: String(localized: "Read local usage, rate limits and task costs.")
         case .diskRead: String(localized: "Read files outside the project and sensitive files.")
-        case .contactsRead: String(localized: "Read contacts through RxCode.")
-        case .vaultRead: String(localized: "Read RxCode Secrets after passkey verification.")
-        case .vaultCreate: String(localized: "Create RxCode Secrets environments and files.")
+        case .contactsRead: String(localized: "Read contacts through Flowcy.")
+        case .vaultRead: String(localized: "Read Flowcy Secrets after passkey verification.")
+        case .vaultCreate: String(localized: "Create Flowcy Secrets environments and files.")
         case .acpCredentialsUse: String(localized: "Use ACP account credentials for network requests.")
         }
     }

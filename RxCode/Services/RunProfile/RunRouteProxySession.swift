@@ -11,6 +11,9 @@ nonisolated final class RunProxySession: ChannelInboundHandler, @unchecked Senda
 
     private let client: Channel
     private let port: Int
+    private let scheme: RunProxyScheme
+    private let clientIPOverride: String?
+    private let tlsServerName: String?
     private let lookup: RunRouteProxy.Lookup
     private let rejectedHost: RunRouteProxy.HostRejection
 
@@ -28,10 +31,15 @@ nonisolated final class RunProxySession: ChannelInboundHandler, @unchecked Senda
     fileprivate var upgraded = false
     private var closing = false
 
-    init(client: Channel, port: Int, lookup: @escaping RunRouteProxy.Lookup,
+    init(client: Channel, port: Int, scheme: RunProxyScheme = .http,
+         clientIP: String? = nil, tlsServerName: String? = nil,
+         lookup: @escaping RunRouteProxy.Lookup,
          rejectedHost: @escaping RunRouteProxy.HostRejection) {
         self.client = client
         self.port = port
+        self.scheme = scheme
+        self.clientIPOverride = clientIP
+        self.tlsServerName = tlsServerName
         self.lookup = lookup
         self.rejectedHost = rejectedHost
     }
@@ -82,7 +90,8 @@ nonisolated final class RunProxySession: ChannelInboundHandler, @unchecked Senda
     private func drain() {
         while !pending.isEmpty && !closing {
             if request == nil {
-                guard case .head(let head) = pending.removeFirst(), let next = RunProxyRequest(head, port: port)
+                guard case .head(let head) = pending.removeFirst(),
+                      let next = RunProxyRequest(head, port: port, scheme: scheme, tlsServerName: tlsServerName)
                 else { return fail(.misdirectedRequest) }
                 request = next
                 destination = nil
@@ -150,7 +159,7 @@ nonisolated final class RunProxySession: ChannelInboundHandler, @unchecked Senda
                         guard !self.closing else { return }
                         guard case .active(target) = current else { return self.fail(.serviceUnavailable) }
                         self.connected = true
-                        let peer = self.client.remoteAddress?.ipAddress ?? "127.0.0.1"
+                        let peer = self.clientIPOverride ?? self.client.remoteAddress?.ipAddress ?? "127.0.0.1"
                         let head = next.forwarded(to: target, clientIP: peer)
                         channel.writeAndFlush(HTTPClientRequestPart.head(head), promise: nil)
                         self.drain()

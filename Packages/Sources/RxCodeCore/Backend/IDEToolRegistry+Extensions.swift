@@ -22,7 +22,7 @@ extension IDEToolRegistry {
                  "Create an editable native workspace service extension in this project chat's checkout. Edit its generated Swift implementation and README.md, optionally add a square PNG named icon.png next to them, then call ide__reload_extension.",
                  ["name": name], required: ["name"]),
             tool("ide__reload_extension",
-                 "Build and hot load the named workspace service extension, or reload it after editing its Swift source. README.md and icon.png in the extension folder are packaged with it and shown in Settings. RxCode asks the user to confirm signing and opens the macOS enablement sheet in chat if needed. After loading succeeds, call ide__test_extension.",
+                 "Build and hot load the named workspace service extension, or reload it after editing its Swift source. README.md and icon.png in the extension folder are packaged with it and shown in Settings. Flowcy asks the user to confirm signing and opens the macOS enablement sheet in chat if needed. After loading succeeds, call ide__test_extension.",
                  ["name": name, "signing_identity": .object([
                     "type": .string("string"),
                     "description": .string("Optional local signing identity for the development build."),

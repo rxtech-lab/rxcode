@@ -1,17 +1,6 @@
 import SwiftUI
 
 extension SessionsList {
-    // MARK: - Loading Indicator
-
-    var loadingIndicator: some View {
-        HStack {
-            Spacer()
-            ProgressView()
-                .padding(.vertical, 20)
-            Spacer()
-        }
-    }
-
     // MARK: - Empty State
 
     var emptyStateView: some View {

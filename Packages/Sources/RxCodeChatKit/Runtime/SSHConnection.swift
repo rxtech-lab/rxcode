@@ -6,7 +6,7 @@
         case password, key, automatic
     }
 
-    nonisolated enum SSHInstallProgress: Sendable, Equatable {
+    nonisolated enum SSHInstallProgress: Sendable, Hashable {
         case uploading(sent: Int, total: Int)
         case unpacking, installing, starting
     }
@@ -30,14 +30,6 @@
                 }
                 offset = end + 1
             }
-        }
-    }
-
-    /// Keeps the exit status, so a script can tell the app why it stopped.
-    nonisolated struct SSHCommandFailure: LocalizedError {
-        let status: Int32
-        var errorDescription: String? {
-            "SSH operation failed. Check the host key, authentication and user service."
         }
     }
 
@@ -146,70 +138,29 @@
         var authenticate: [String] {
             [
                 "-o", "BatchMode=no", "-o", "StrictHostKeyChecking=ask", "-o", "ControlMaster=yes", "-o",
-                "ControlPersist=1800", "-o", "ServerAliveInterval=30",
+                "ControlPersist=1800", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
             ]
                 + arguments + ["--", host, "true"]
         }
         func command(
             _ operation: String, input: Data? = nil, exit: Bool = false,
+            idleTimeout: TimeInterval? = nil,
             progress: @escaping @Sendable (SSHInstallProgress) -> Void = { _ in }
         ) async throws -> String {
-            try await Task.detached {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-                let strict = [
-                    "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ControlMaster=no",
-                ]
-                // Never reconnect with other credentials to upload an executable.
-                process.arguments = strict + (input == nil ? [] : ["-o", "ProxyCommand=false"])
-                    + arguments + (exit ? ["-O", "exit", "--", host] : ["--", host, operation])
-                let pipe = Pipe()
-                let upload = Pipe()
-                // The server may close its end while the archive is still being written.
-                if input != nil, fcntl(upload.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != 0 {
-                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                }
-                process.standardInput = upload
-                process.standardOutput = pipe
-                process.standardError = FileHandle.nullDevice
-                try process.run()
-                // Never interpret remote text as a command or display it as setup guidance.
-                if let input {
-                    DispatchQueue.global().async {
-                        try? Self.writeArchive(input, to: upload.fileHandleForWriting, progress: progress)
-                        try? upload.fileHandleForWriting.close()
-                    }
-                } else {
-                    try upload.fileHandleForWriting.close()
-                }
-                var output = Data()
-                var reader = SSHInstallProgressReader()
-                while let chunk = try pipe.fileHandleForReading.read(upToCount: 4096), !chunk.isEmpty {
-                    guard output.count + chunk.count < 16_384 else {
-                        process.terminate()
-                        throw RuntimeFailure("Unexpected SSH response")
-                    }
-                    output.append(chunk)
-                    if input != nil { reader.read(output, progress: progress) }
-                }
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else {
-                    throw SSHCommandFailure(status: process.terminationStatus)
-                }
-                return String(decoding: output, as: UTF8.self).trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-            }.value
-        }
-
-        static func writeArchive(_ data: Data, to handle: FileHandle, progress: (SSHInstallProgress) -> Void) throws {
-            progress(.uploading(sent: 0, total: data.count))
-            var start = data.startIndex
-            while start < data.endIndex {
-                let end = min(start + 512 * 1024, data.endIndex)
-                try handle.write(contentsOf: data[start..<end])
-                progress(.uploading(sent: end - data.startIndex, total: data.count))
-                start = end
-            }
+            let strict = [
+                "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ControlMaster=no",
+            ]
+            // Never reconnect with other credentials to upload an executable.
+            let commandArguments = strict + (input == nil ? [] : ["-o", "ProxyCommand=false"])
+                + arguments + (exit ? ["-O", "exit", "--", host] : ["--", host, operation])
+            let timeout = idleTimeout ?? (exit ? 10 : input == nil ? 60 : 120)
+            return try await Self.runProcess(
+                executable: URL(fileURLWithPath: "/usr/bin/ssh"),
+                arguments: commandArguments,
+                input: input,
+                idleTimeout: timeout,
+                progress: progress
+            )
         }
 
         /// Installs or updates the runtime. Running agents block an update, and a
@@ -257,6 +208,12 @@
                     throw RuntimeFailure("The uploaded runtime failed verification. Choose the archive again and retry.")
                 case 80:
                     throw RuntimeFailure("Start or repair the paired runtime before deploying a local build.")
+                case 81:
+                    throw RuntimeFailure(
+                        "Couldn’t save the uploaded runtime on the server. Check available disk space and try again.")
+                case 82:
+                    throw RuntimeFailure(
+                        "Installing the runtime on the server failed or timed out. Check the user service and try again.")
                 default: throw error
                 }
             }
@@ -290,7 +247,7 @@
             dir=$(mktemp -d "$HOME/.rxcode-install.XXXXXX")
             paused=
             finish() {
-                if [ -n "$paused" ]; then "$cli" resume >/dev/null 2>&1 || true; fi
+                if [ -n "$paused" ]; then timeout 10 "$cli" resume >/dev/null 2>&1 || true; fi
                 rm -rf "$dir"
             }
             trap finish EXIT
@@ -307,7 +264,7 @@
                 return 1
             }
             cd "$dir"
-            cat > runtime.tar.gz
+            cat > runtime.tar.gz || exit 81
             echo rxcode:unpacking || true
             printf '%s  runtime.tar.gz\\n' '\(digest)' | sha256sum -c - >/dev/null || exit 79
             tar -xzf runtime.tar.gz -- VERSION rxcode rxcode-service || exit 79
@@ -323,21 +280,21 @@
             old=$(readlink "$base/current" 2>/dev/null || true)
             if [ -n "$old" ] && id=$(timeout 10 "$cli" identity 2>/dev/null); then
                 [ -z "$expected_id" ] || [ "$id" = "$expected_id" ] || exit 78
-                "$cli" pause >/dev/null 2>&1 || exit 75
+                timeout 15 "$cli" pause >/dev/null 2>&1 || exit 75
                 paused=1
             elif [ -n "$local_version" ]; then
                 exit 80
             fi
             echo rxcode:installing || true
-            if ! ./rxcode install >/dev/null; then
-                [ "$(readlink "$base/current" 2>/dev/null || true)" != "$old" ] || exit 1
-            elif "$cli" restart >/dev/null && ready; then
+            if ! timeout 90 ./rxcode install >/dev/null; then
+                [ "$(readlink "$base/current" 2>/dev/null || true)" != "$old" ] || exit 82
+            elif timeout 90 "$cli" restart >/dev/null && ready; then
                 paused=
                 exit 0
             fi
             if [ -n "$old" ]; then
                 ln -sfn "$old" "$base/current"
-                "$cli" restart >/dev/null || true
+                timeout 60 "$cli" restart >/dev/null || true
                 exit 76
             fi
             exit 1

@@ -90,7 +90,7 @@ actor InspectorProcessMonitor {
 
     func sample(owners: [pid_t: InspectorProcess.Owner]) -> [InspectorProcess] {
         let tree = children()
-        let global = InspectorProcess.Owner(session: nil, title: "RxCode", source: "App helper")
+        let global = InspectorProcess.Owner(session: nil, title: "Flowcy", source: "App helper")
         var stack = [(getpid(), global)]
         var rows = [InspectorProcess]()
         var next = [InspectorProcess.ID: Counters]()

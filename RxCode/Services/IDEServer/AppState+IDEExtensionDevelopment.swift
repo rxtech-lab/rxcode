@@ -78,7 +78,7 @@ extension AppState {
             guard try extensionDevelopmentTurn(for: sessionKey).id == turn.id else { throw CancellationError() }
             let confirmed = await requestAgentConfirmation(.init(
                 title: "Sign and load \(name)?",
-                message: "RxCode will build the extension in \(workspace.path), sign it using \(identity), and load it for testing.",
+                message: "Flowcy will build the extension in \(workspace.path), sign it using \(identity), and load it for testing.",
                 confirmLabel: "Sign and Load"
             ), sessionKey: sessionKey)
             guard confirmed else { throw IDEToolError.handlerFailed("The user cancelled the extension reload.") }

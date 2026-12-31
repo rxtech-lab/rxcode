@@ -385,7 +385,7 @@ struct OnboardingView: View {
             }
         } catch {
             onboardingLogger.error("token parse failed: \(error.localizedDescription, privacy: .public)")
-            pairingError = String(localized: "Scan the pairing code shown in RxCode or by rxcode pair.")
+            pairingError = String(localized: "Scan the pairing code shown in Flowcy or by rxcode pair.")
         }
     }
 

@@ -225,8 +225,9 @@ extension MobileSyncService {
         case .requestSnapshot(let req):
             guard acceptPairedOnlyPayload(from: inbound.fromHex, type: "request_snapshot") else { return }
             if let index = pairedDevices.firstIndex(where: { $0.pubkeyHex == inbound.fromHex }),
-               pairedDevices[index].voiceCalls != req.voiceCalls {
+               pairedDevices[index].voiceCalls != req.voiceCalls || pairedDevices[index].pagesThreads != req.pagesThreads {
                 pairedDevices[index].voiceCalls = req.voiceCalls
+                pairedDevices[index].pagesThreads = req.pagesThreads
                 savePairedDevices()
             }
             logger.info("[MobileSync] snapshot requested by mobileKey=\(String(inbound.fromHex.prefix(12)), privacy: .public) activeSession=\(req.activeSessionID ?? "<nil>", privacy: .public)")

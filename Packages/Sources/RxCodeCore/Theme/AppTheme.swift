@@ -347,7 +347,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: LocalizedStringResource {
         switch self {
-        case .rxcode:   "RxCode (Default)"
+        case .rxcode:   "Flowcy (Default)"
         case .claude:   "Terracotta"
         case .ocean:    "Ocean (Blue)"
         case .forest:   "Forest (Green)"

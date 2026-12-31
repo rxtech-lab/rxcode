@@ -2275,7 +2275,7 @@
 				DEVELOPMENT_TEAM = T7GYB573Y6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RxCodeWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = RxCodeWidget;
+				INFOPLIST_KEY_CFBundleDisplayName = Flowcy;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2308,7 +2308,7 @@
 				DEVELOPMENT_TEAM = T7GYB573Y6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RxCodeWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = RxCodeWidget;
+				INFOPLIST_KEY_CFBundleDisplayName = Flowcy;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2344,7 +2344,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RxCodeMobile/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "RxCode Mobile";
+				INFOPLIST_KEY_CFBundleDisplayName = Flowcy;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -2383,7 +2383,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = RxCodeMobile/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "RxCode Mobile";
+				INFOPLIST_KEY_CFBundleDisplayName = Flowcy;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

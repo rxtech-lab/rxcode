@@ -87,7 +87,7 @@ nonisolated enum LocalGenerationEngine: String, CaseIterable, Identifiable, Send
         switch self {
         case .stableDiffusion:
             if model.studioKind == .video, !LocalVideoRecipe.supports(model) {
-                return "RxCode does not yet support this video architecture."
+                return "Flowcy does not yet support this video architecture."
             }
         case .llamaSpeech:
             if LocalAudioMode(model: model) != .speech { return "This model reads audio rather than speaking." }

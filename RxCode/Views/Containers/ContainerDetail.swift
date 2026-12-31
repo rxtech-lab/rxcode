@@ -66,25 +66,28 @@ struct ContainerDetail: View {
     var body: some View {
         Group {
             if let item = model.inventory.containers.first(where: { $0.id == id }) {
+                let panels = model.isRemote ? ContainerPanel.allCases.filter { $0 != .exec } : ContainerPanel.allCases
                 VStack(spacing: 0) {
-                    ContainerHeading(icon: "cube", title: id, subtitle: item.reference.id) {
+                    ContainerHeading(icon: "cube", title: id, subtitle: item.imageDisplayName) {
                         ContainerBadge(text: item.state.capitalized, color: item.running ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
-                        Group {
-                            if item.running {
-                                Button("Restart…", systemImage: "arrow.clockwise") { model.sheet = .action(.restart(item)) }
-                                    .help("Restart Container…")
-                                Button("Stop…", systemImage: "stop.fill") { model.sheet = .action(.stop(item)) }
-                                    .help("Stop Container…")
-                            } else if item.state == "stopped" {
-                                Button("Start…", systemImage: "play.fill") { model.sheet = .action(.start(item)) }
-                                    .buttonStyle(.borderedProminent).help("Start Container…")
-                                Button("Delete…", systemImage: "trash", role: .destructive) { model.sheet = .action(.delete(item)) }
-                                    .help("Delete Container…")
-                            }
-                        }.labelStyle(.iconOnly)
+                        if model.canMutate {
+                            Group {
+                                if item.running {
+                                    Button("Restart…", systemImage: "arrow.clockwise") { model.sheet = .action(.restart(item)) }
+                                        .help("Restart Container…")
+                                    Button("Stop…", systemImage: "stop.fill") { model.sheet = .action(.stop(item)) }
+                                        .help("Stop Container…")
+                                } else if item.isStopped {
+                                    Button("Start…", systemImage: "play.fill") { model.sheet = .action(.start(item)) }
+                                        .buttonStyle(.borderedProminent).help("Start Container…")
+                                    Button("Delete…", systemImage: "trash", role: .destructive) { model.sheet = .action(.delete(item)) }
+                                        .help("Delete Container…")
+                                }
+                            }.labelStyle(.iconOnly)
+                        }
                     }
                     Picker("Container", selection: $inspection.panel) {
-                        ForEach(ContainerPanel.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(panels) { Text($0.rawValue).tag($0) }
                     }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 410).padding([.horizontal, .bottom], 16)
                     ClaudeThemeDivider()
                     Group {
@@ -92,7 +95,7 @@ struct ContainerDetail: View {
                         case .overview: ContainerOverview(item: item)
                         case .logs: ContainerLogs(item: item, inspection: inspection)
                         case .resources where item.running: ContainerResources(item: item)
-                        case .exec where item.running: ContainerExec(id: item.id, connection: inspection.shell)
+                        case .exec where item.running && !model.isRemote: ContainerExec(id: item.id, connection: inspection.shell)
                         default:
                             ContentUnavailableView("Container Stopped", systemImage: "stop.circle",
                                 description: Text("Start this container to use \(inspection.panel.rawValue)."))
@@ -113,10 +116,10 @@ struct ContainerResources: View {
 
     var body: some View {
         Group {
-            if let sample = monitor.latest[item.id] {
+            if let sample = monitor.latest[item.statsKey] {
                 ScrollView {
                     VStack(spacing: 16) {
-                        ContainerUsageCharts(containerID: item.id)
+                        ContainerUsageCharts(containerID: item.statsKey)
                         Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 14) {
                             row("cpu", "CPUs", item.cpus.map(String.init) ?? "—")
                             row("memorychip", "Memory limit", containerBytes(sample.memoryLimitBytes))
@@ -125,7 +128,7 @@ struct ContainerResources: View {
                             row("network", "Received / sent", pair(sample.networkRxBytes, sample.networkTxBytes))
                             row("internaldrive", "Read / written", pair(sample.blockReadBytes, sample.blockWriteBytes))
                         }.padding(18).claudeCard()
-                        Label("Live · Last \(monitor.points(for: item.id).count) samples", systemImage: "waveform.path.ecg")
+                        Label("Live · Last \(monitor.points(for: item.statsKey).count) samples", systemImage: "waveform.path.ecg")
                             .font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
                     }.padding(20)
                 }

@@ -154,6 +154,9 @@ public enum AutopilotOp: String, Codable, Sendable {
     // docs matches for the same query, so mobile gets a single combined result
     // instead of stitching two responses together.
     case searchThreadsAndDocs
+
+    /// One page of a project's open or archived threads.
+    case threadPage
 }
 
 /// Mobile → desktop: a single autopilot operation. `body` is a JSON-encoded

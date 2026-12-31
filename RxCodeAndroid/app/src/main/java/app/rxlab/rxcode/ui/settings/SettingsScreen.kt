@@ -324,7 +324,7 @@ fun SettingsScreen(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "RxCode for Android",
+                                "Flowcy for Android",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -355,7 +355,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "This device will no longer sync with this Mac. " +
-                        "You can pair again from the Mac's RxCode Settings → Mobile menu.",
+                        "You can pair again from the Mac's Flowcy Settings → Mobile menu.",
                 )
             },
             confirmButton = {

@@ -159,7 +159,9 @@ nonisolated enum ComputerUseWindowCapture {
     /// Asks for Screen Recording access; opens System Settings when macOS
     /// no longer shows the prompt.
     @MainActor static func requestAccess() {
-        guard !CGRequestScreenCaptureAccess(),
+        let granted = CGRequestScreenCaptureAccess()
+        ComputerUsePreviewAccess.shared.didRequestAccess(granted: granted)
+        guard !granted,
               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         else { return }
         NSWorkspace.shared.open(url)
@@ -220,6 +222,58 @@ nonisolated enum ComputerUseWindowCapture {
     }
 }
 
+/// ScreenCaptureKit can report a denial even when Core Graphics preflight
+/// succeeds. Remember it across preview tasks, including paired viewers.
+@MainActor
+final class ComputerUsePreviewAccess {
+    static let shared = ComputerUsePreviewAccess()
+
+    private let preflight: () -> Bool
+    private let loadWindows: @MainActor () async throws -> [SCWindow]
+    private(set) var isPaused = false
+    @MainActor private struct WindowList {
+        let windows: [SCWindow]
+    }
+    private var pending: Task<WindowList, Error>?
+
+    init(preflight: @escaping () -> Bool = { ComputerUseWindowCapture.hasAccess },
+         loadWindows: @escaping @MainActor () async throws -> [SCWindow] = {
+             try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true).windows
+         }) {
+        self.preflight = preflight
+        self.loadWindows = loadWindows
+    }
+
+    func didRequestAccess(granted: Bool) {
+        isPaused = !granted
+    }
+
+    func pauseIfDenied(_ error: Error) {
+        let error = error as NSError
+        guard error.domain == SCStreamErrorDomain,
+              error.code == SCStreamError.Code.userDeclined.rawValue ||
+              error.code == SCStreamError.Code.userStopped.rawValue else { return }
+        isPaused = true
+    }
+
+    /// Share one permission-sensitive lookup when several windows appear together.
+    func windows() async throws -> [SCWindow]? {
+        guard !isPaused, preflight() else { return nil }
+        if let pending { return try await pending.value.windows }
+        let task = Task {
+            defer { pending = nil }
+            do {
+                return try await WindowList(windows: loadWindows())
+            } catch {
+                pauseIfDenied(error)
+                throw error
+            }
+        }
+        pending = task
+        return try await task.value.windows
+    }
+}
+
 /// Streams one computer-use app window live with ScreenCaptureKit while the
 /// owning view's task runs.
 @MainActor
@@ -247,9 +301,11 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
     let framesPerSecond: Int
     let maxDimension: Int
     private static let refreshInterval: Duration = .seconds(2)
+    private let access: ComputerUsePreviewAccess
 
     init(target: ComputerUseNativeWindowTarget, maxDimension: Int = ComputerUseWindowCapture.maxPreviewSize,
-         framesPerSecond: Int = 10) {
+         framesPerSecond: Int = 10, access: ComputerUsePreviewAccess? = nil) {
+        self.access = access ?? .shared
         self.maxDimension = maxDimension
         self.framesPerSecond = framesPerSecond
         self.target = target
@@ -261,7 +317,7 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
     func run() async {
         defer { stopStream() }
         while !Task.isCancelled {
-            await refresh(target: target)
+            await refresh()
             do {
                 try await Task.sleep(for: Self.refreshInterval)
             } catch {
@@ -270,23 +326,33 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         }
     }
 
-    private func refresh(target: ComputerUseNativeWindowTarget) async {
-        guard ComputerUseWindowCapture.hasAccess else {
-            stopStream()
-            status = .needsAccess
-            return
-        }
+    private func pauseCapture() {
+        stopStream()
+        frame = nil
+        status = .needsAccess
+    }
 
-        let content: SCShareableContent
+    private func handleCaptureError(_ error: Error) {
+        access.pauseIfDenied(error)
+        if access.isPaused { pauseCapture() }
+    }
+
+    func refresh() async {
+        let windows: [SCWindow]
         do {
-            content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            guard let available = try await access.windows(), !access.isPaused else {
+                pauseCapture()
+                return
+            }
+            windows = available
         } catch {
+            if access.isPaused { pauseCapture() }
             Self.logger.error("Shareable content unavailable: \(error.localizedDescription, privacy: .public)")
             return
         }
         guard !Task.isCancelled else { return }
 
-        guard let window = ComputerUseWindowCapture.resolveWindow(for: target, in: content.windows) else {
+        guard let window = ComputerUseWindowCapture.resolveWindow(for: target, in: windows) else {
             // Keep showing the last frame of a window that was just minimized or closed.
             stopStream()
             if frame == nil { status = .searching }
@@ -316,6 +382,7 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: Self.outputQueue)
         } catch {
+            handleCaptureError(error)
             Self.logger.error("Couldn’t add stream output: \(error.localizedDescription, privacy: .public)")
             return
         }
@@ -328,6 +395,7 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         do {
             try await stream.startCapture()
         } catch {
+            handleCaptureError(error)
             Self.logger.error("Live preview failed to start: \(error.localizedDescription, privacy: .public)")
             if self.stream === stream { stopStream() }
             return
@@ -345,7 +413,11 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         streamedSize = size
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let configuration = configuration(for: filter)
-        try? await stream.updateConfiguration(configuration)
+        do {
+            try await stream.updateConfiguration(configuration)
+        } catch {
+            handleCaptureError(error)
+        }
     }
 
     private func stopStream() {
@@ -360,10 +432,10 @@ final class ComputerUseLiveWindowStream: NSObject, SCStreamDelegate, SCStreamOut
         let streamID = ObjectIdentifier(stream)
         Task { @MainActor [weak self] in
             guard let self, self.stream.map(ObjectIdentifier.init) == streamID else { return }
-            // Drop the stream; the next refresh resolves the window again.
             self.stream = nil
             streamedWindowID = nil
             streamedSize = .zero
+            handleCaptureError(error)
         }
     }
 

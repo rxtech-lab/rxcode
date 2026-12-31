@@ -58,6 +58,90 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertEqual(configuration.height, 2400)
     }
 
+    func testComputerUseDenialPausesEveryPreviewUntilExplicitGrant() async {
+        var lookups = 0
+        let access = ComputerUsePreviewAccess(preflight: { true }) {
+            lookups += 1
+            if lookups == 1 {
+                throw NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
+            }
+            return []
+        }
+        let target = ComputerUseNativeWindowTarget(appID: "test", windowTitle: nil)
+        let preview = ComputerUseLiveWindowStream(target: target, access: access)
+        let viewer = ComputerUseLiveWindowStream(target: target, access: access)
+        let concurrent = Task { await viewer.refresh() }
+        await preview.refresh()
+        await concurrent.value
+        XCTAssertEqual(preview.status, .needsAccess)
+        XCTAssertEqual(viewer.status, .needsAccess)
+        await preview.refresh()
+        let reopened = ComputerUseLiveWindowStream(target: target, access: access)
+        await reopened.refresh()
+        access.didRequestAccess(granted: false)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.status, .needsAccess)
+        XCTAssertEqual(lookups, 1)
+
+        access.didRequestAccess(granted: true)
+        await reopened.refresh()
+        XCTAssertEqual(reopened.status, .searching)
+        XCTAssertEqual(lookups, 2)
+    }
+
+    func testComputerUsePreviewRetriesTransientErrorsButHonorsStop() async {
+        var lookups = 0
+        let access = ComputerUsePreviewAccess(preflight: { true }) {
+            lookups += 1
+            if lookups == 1 {
+                throw NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.failedToStart.rawValue)
+            }
+            return []
+        }
+        let preview = ComputerUseLiveWindowStream(target: .init(appID: "test", windowTitle: nil), access: access)
+        await preview.refresh()
+        await preview.refresh()
+        XCTAssertEqual(preview.status, .searching)
+        access.pauseIfDenied(NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userStopped.rawValue))
+        await preview.refresh()
+        XCTAssertEqual(preview.status, .needsAccess)
+        XCTAssertEqual(lookups, 2)
+    }
+
+    func testComputerUsePreviewKeepsSnapshotWithoutPermission() async throws {
+        let access = ComputerUsePreviewAccess(preflight: { false }) {
+            XCTFail("A failed preflight must skip window discovery")
+            return []
+        }
+        let preview = ComputerUseLiveWindowStream(target: .init(appID: "test", windowTitle: nil), access: access)
+        await preview.refresh()
+        let fixture = ImageRenderer(content: Label("Build succeeded", systemImage: "checkmark.circle.fill")
+            .font(.title).foregroundStyle(.green).frame(width: 640, height: 400).background(.black))
+        let snapshot = try XCTUnwrap(fixture.cgImage)
+        let item = ComputerUsePreviewItem(window: .init(id: .native(appID: "test"), title: "Build", preview: snapshot),
+                                          stream: preview)
+        XCTAssertTrue(item.needsAccess)
+        XCTAssertFalse(item.isLive)
+        XCTAssertTrue(item.frame === snapshot)
+        let view = NSHostingView(rootView: ComputerUsePreviewSurface(item: item, onChooseWindow: {})
+            .frame(width: 340, height: 212)
+            .overlay(alignment: .topTrailing) { ComputerUseLiveIndicator(item: item).padding(8) })
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 212),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        host.contentView = view
+        host.orderBack(nil)
+        defer { host.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "Paused window preview"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testComputerUseStreamSendsOnlyTheSelectedPreviewAndEndsWithTurn() async throws {
         @MainActor final class Transport: ScreenShareTransport {
             var states: [ScreenShareStatePayload] = []

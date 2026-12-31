@@ -19,19 +19,35 @@ private final class GitServer {
              "commit", "-q", "--allow-empty", "-m", "Start"],
             ["clone", "-q", "--bare", ".", "../demo.git"],
         ] { _ = try Workspace.git(source, arguments) }
-        _ = try Workspace.git(root.appendingPathComponent("demo.git"), ["update-server-info"])
         let script = """
-            import base64, functools, http.server, sys
-            class Handler(http.server.SimpleHTTPRequestHandler):
+            import base64, http.server, os, subprocess, sys, urllib.parse
+            class Handler(http.server.BaseHTTPRequestHandler):
                 def do_GET(self):
-                    good = "Basic " + base64.b64encode(b"me:good token's").decode()
-                    if self.headers.get("Authorization") == good: return super().do_GET()
-                    self.send_response(401)
-                    self.send_header("WWW-Authenticate", 'Basic realm="git"')
-                    self.send_header("Content-Length", "0")
+                    allowed = (b"me:good token's", b"x-access-token:project-token")
+                    good = ["Basic " + base64.b64encode(value).decode() for value in allowed]
+                    if self.headers.get("Authorization") not in good:
+                        self.send_response(401)
+                        self.send_header("WWW-Authenticate", 'Basic realm="git"')
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    url = urllib.parse.urlsplit(self.path)
+                    size = self.headers.get("Content-Length", "0")
+                    env = dict(os.environ, GIT_PROJECT_ROOT=sys.argv[1], GIT_HTTP_EXPORT_ALL="1",
+                               REMOTE_USER="me", PATH_INFO=url.path, QUERY_STRING=url.query,
+                               REQUEST_METHOD=self.command, CONTENT_LENGTH=size,
+                               CONTENT_TYPE=self.headers.get("Content-Type", ""))
+                    data = subprocess.check_output(["git", "http-backend"], env=env, input=self.rfile.read(int(size)))
+                    headers, body = data.split(b"\\r\\n\\r\\n", 1)
+                    self.send_response(200)
+                    for line in headers.decode().splitlines():
+                        key, value = line.split(":", 1)
+                        self.send_header(key, value.strip())
                     self.end_headers()
+                    self.wfile.write(body)
+                do_POST = do_GET
                 def log_message(self, *args): pass
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=sys.argv[1]))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             print(server.server_port, flush=True)
             server.serve_forever()
             """
@@ -86,6 +102,9 @@ func clonesWithSavedSignIn() throws {
     #expect(mode == 0o600)
     // Later commands in the clone, such as an agent's fetch, are signed in too.
     _ = try Workspace.git(folder, ["fetch", "origin"])
+    _ = try Workspace.git(folder, ["push", "origin", "HEAD:refs/heads/agent-work"])
+    #expect(try Workspace.git(server.root.appendingPathComponent("demo.git"), ["rev-parse", "agent-work"])
+        == Workspace.git(folder, ["rev-parse", "HEAD"]))
     let config = try String(contentsOf: folder.appendingPathComponent(".git/config"), encoding: .utf8)
     #expect(!config.contains("good token"))
 
@@ -200,4 +219,151 @@ func createsOneRuntimeKey() throws {
     let listing = try await restarted.execute(.workspaces)
     #expect(listing.workspaces?.first?.repositoryID == RuntimeWorkspace.repositoryID(for: "https://github.com/team/other"))
     #expect(listing.workspaces?.first?.flowcyProjectID == "board")
+}
+
+@Test func githubRepositoryRestriction() throws {
+    #expect(RuntimeGitHub.repository("https://GitHub.com:443/Team/Example.git/") == "team/example")
+    for address in ["https://github.com.evil.test/a/b", "http://github.com/a/b",
+                    "https://github.com:8000/a/b", "https://user@github.com/a/b",
+                    "https://github.com/a/b?x", "https://github.com/a/..", "https://github.com/a/b/c",
+                    "https://github.com/a/%2f", "ssh://git@github.com/a/b.git"] {
+        #expect(RuntimeGitHub.repository(address) == nil)
+    }
+    let old = try JSONDecoder().decode(RuntimeGitCredential.self, from: Data(#"{"username":"me","password":"secret"}"#.utf8))
+    #expect(old.appGrant == nil)
+    #expect(old.expiresAt == nil)
+}
+
+@Test(.enabled(if: Workspace.executable("python3") != nil && Workspace.executable("git") != nil))
+func gitHubCloneAndPushWithEitherSignIn() throws {
+    let server = try GitServer()
+    let store = server.root.appendingPathComponent("git-store")
+    let wrapper = server.root.appendingPathComponent("local-git")
+    // Substitute only the network destination and matching helper scope. The
+    // cloner, Git, HTTP challenges, and branch updates run as in a real job.
+    let script = """
+        #!/usr/bin/env python3
+        import os, sys
+        assert sys.argv[-2] == 'https://github.com/org/demo.git'
+        assert all('project-token' not in v and 'private-grant' not in v for v in sys.argv)
+        args = [v.replace('credential.https://github.com.', 'credential.\(server.remote.origin).') for v in sys.argv[1:]]
+        args[-2] = '\(server.remote.url)'
+        os.execvp('git', ['git'] + args)
+        """
+    try Data(script.utf8).write(to: wrapper)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wrapper.path)
+    let cloner = GitCloner(git: wrapper, store: store)
+    let remote = try #require(GitRemote("https://github.com/org/demo.git"))
+    for app in [false, true] {
+        let id = UUID()
+        let folder = try Workspace.folder(id.uuidString, under: server.root, create: true)
+        let access = ProjectGitHub(store: store, id: id, repository: "org/demo")
+        let credential = RuntimeGitCredential(username: "x-access-token", password: "project-token",
+            appGrant: app ? "private-grant" : nil, expiresAt: app ? Date().timeIntervalSince1970 + 3600 : nil)
+        #expect(try cloner.clone(remote, branch: nil, into: folder, id: id, credential: nil) == .denied)
+        #expect(try cloner.clone(remote, branch: nil, into: folder, id: id, credential: credential) == .cloned)
+        #expect(access.method == (app ? .flowcyApp : .personalToken))
+        let config = try String(contentsOf: folder.appendingPathComponent(".git/config"), encoding: .utf8)
+        #expect(!config.contains("project-token") && !config.contains("private-grant"))
+        let branch = app ? "app" : "pat"
+        _ = try Workspace.git(folder, ["push", "origin", "HEAD:refs/heads/" + branch])
+        #expect(try Workspace.git(server.root.appendingPathComponent("demo.git"), ["rev-parse", branch])
+            == Workspace.git(folder, ["rev-parse", "HEAD"]))
+    }
+}
+
+@Test func githubWorkspaceAccessAndLegacyMigration() async throws {
+    let f = try Fixture(terminalAdapter: "#!/bin/sh\nexit 1")
+    defer { f.cleanup() }
+    let id = UUID(), key = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(key.id, setup: UUID())
+    let folder = try Workspace.folder("demo", under: f.root.appendingPathComponent("workspaces"), create: true)
+    _ = try Workspace.git(folder, ["init", "-q"])
+    _ = try Workspace.git(folder, ["remote", "add", "origin", "https://github.com/Org/Demo.git"])
+    let store = f.root.appendingPathComponent("git")
+    let old = store.appendingPathComponent(Data("https://github.com".utf8).runtimeDigest)
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    let legacy = old.appendingPathComponent(id.uuidString)
+    try Data("username=me\npassword=old-token\n".utf8).write(to: legacy)
+    let linked = try await f.send(.link(id: id, folder: "demo"), from: key)
+    #expect(linked.workspaces?.first?.githubMethod == .personalToken)
+    let access = try #require(try await f.runtime.githubForJob(id, at: folder))
+    #expect(access.repository == "org/demo")
+    #expect(try Data(contentsOf: access.file) == Data(contentsOf: legacy))
+    let change = RuntimeCommand.setGitHubAccess(id, repository: "org/demo",
+        credential: .init(username: "x-access-token", password: "new-token", appGrant: "host-grant",
+                          expiresAt: Date().timeIntervalSince1970 + 3600))
+    let reply = try await f.send(change, from: key)
+    #expect(reply.workspaces?.first?.githubMethod == .flowcyApp)
+    #expect(!FileManager.default.fileExists(atPath: legacy.path))
+    let raw = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
+    #expect(!raw.contains("host-grant") && !raw.contains("new-token"))
+    for file in try FileManager.default.contentsOfDirectory(at: access.client, includingPropertiesForKeys: nil) {
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try !String(contentsOf: file, encoding: .utf8).contains("host-grant"))
+    }
+    _ = try Workspace.git(folder, ["remote", "set-url", "origin", "https://github.com/org/fork.git"])
+    #expect(try await f.runtime.githubForJob(id, at: folder) == nil)
+    #expect(try await f.send(change, from: key).error != nil)
+    _ = try Workspace.git(folder, ["remote", "set-url", "origin", "https://github.com/org/demo.git"])
+    let disconnect = RuntimeCommand.setGitHubAccess(id, repository: "org/demo", credential: nil)
+    #expect(try await f.send(disconnect, from: key).workspaces?.first?.githubMethod == .automatic)
+    #expect(try await f.runtime.githubForJob(id, at: folder) == nil)
+    _ = try await f.runtime.execute(.grant(key.id, [.projects, .execute]))
+    #expect(try await f.send(change, from: key).error == "Device lacks permission")
+}
+
+@Test(arguments: [false, true])
+func githubProjectAgentCredentials(isolated: Bool) async throws {
+    let expiry = Int(Date().timeIntervalSince1970 + 3600)
+    let f = try Fixture(isolated: isolated, terminalAdapter: """
+        #!/bin/sh
+        case "$1" in
+        github-token) grep -q host-grant || exit 1; echo '{"token":"renewed","expiresAt":\(expiry)}' ;;
+        github-pr) test "$2" = org/demo && test -f "$3/credential" && echo pr-ready ;;
+        *) exit 1 ;;
+        esac
+        """)
+    defer { f.cleanup() }
+    if isolated { try f.docker() }
+    let id = UUID()
+    let folder = try Workspace.folder("demo", under: f.root.appendingPathComponent("workspaces"), create: true)
+    _ = try Workspace.git(folder, ["init", "-q"])
+    _ = try Workspace.git(folder, ["remote", "add", "origin", "https://github.com/org/demo"])
+    _ = try await f.runtime.execute(.link(id: id, folder: "demo"))
+    _ = try f.client("opencode", """
+        \(Fixture.rpcReply)
+        read -r init
+        rpc_reply "$init" '{}'
+        read -r new
+        rpc_reply "$new" '{"sessionId":"s"}'
+        read -r prompt
+        test -f "$GH_CONFIG_DIR/hosts.yml" || exit 1
+        grep -q 'version: "1"' "$GH_CONFIG_DIR/config.yml" || exit 1
+        password=$(printf 'url=https://github.com/org/demo.git\\n\\n' | git credential fill | sed -n 's/^password=//p')
+        test -n "$password" && grep -q "$password" "$GH_CONFIG_DIR/hosts.yml" || exit 1
+        if command -v gh >/dev/null; then
+            test "$(gh auth token --hostname github.com)" = "$password" || exit 1
+        fi
+        test "$(git flowcy-pr)" = pr-ready || exit 1
+        case "$password" in renewed|personal) touch "$0.$password" ;; *) exit 1 ;; esac
+        rpc_reply "$prompt" '{"stopReason":"end_turn"}'
+        """)
+    for credential in [RuntimeGitCredential(username: "me", password: "personal"),
+                       .init(username: "x-access-token", password: "expiring", appGrant: "host-grant",
+                             expiresAt: Date().timeIntervalSince1970 + 90)] {
+        _ = try await f.runtime.execute(.setGitHubAccess(id, repository: "org/demo", credential: credential))
+        let submission = RuntimeSubmission(workspace: id, provider: .opencode, prompt: "Test project")
+        let reply = try await f.runtime.execute(.submit(submission))
+        let run = try await f.wait(#require(reply.runs?.first?.id), for: .completed)
+        let expected = credential.appGrant == nil ? "personal" : "renewed"
+        #expect(FileManager.default.fileExists(atPath: f.root.appendingPathComponent("opencode." + expected).path))
+        let record = String(decoding: try JSONEncoder().encode(run), as: UTF8.self)
+        #expect(!record.contains("host-grant") && !record.contains("expiring"))
+    }
+    if isolated {
+        let line = try #require(f.dockerLog().first { $0.hasPrefix("run ") })
+        #expect(line.contains("/client,readonly"))
+        #expect(!line.contains("host-grant") && !line.contains("binding.json") && !line.contains("personal"))
+    }
 }

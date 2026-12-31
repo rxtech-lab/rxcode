@@ -23,11 +23,10 @@ if [ -f "$DMG_NAME" ]; then
   rm "$DMG_NAME"
 fi
 
-# Create DMG. create-dmg exits non-zero when DMG signing fails (e.g. Apple's
-# timestamp service is temporarily unavailable) even though the DMG was
-# created, so retry a few times and fall back to the unsigned DMG.
+# Isolate the intermediate image from other downloads and Sparkle's input.
+stage=$(mktemp -d "${RUNNER_TEMP:-$PWD/output}/dmg.XXXXXX")
 for attempt in 1 2 3; do
-  if create-dmg --overwrite "$APP_NAME"; then
+  if create-dmg --overwrite "$APP_NAME" "$stage"; then
     break
   fi
   echo "create-dmg failed (attempt $attempt)"
@@ -37,13 +36,17 @@ for attempt in 1 2 3; do
 done
 
 shopt -s nullglob
-dmgs=(*.dmg)
+dmgs=("$stage"/*.dmg)
 shopt -u nullglob
-if [ ${#dmgs[@]} -eq 0 ]; then
-  echo "No DMG was created"
+if [ ${#dmgs[@]} -ne 1 ]; then
+  echo "Expected exactly one intermediate disk image"
   exit 1
 fi
-mv "${dmgs[0]}" "$DMG_NAME"
+# Keep the drag-to-Applications layout. Sign the final LZMA image after conversion.
+hdiutil convert "${dmgs[0]}" -format ULMO -o "$DMG_NAME"
+codesign --force --timestamp --sign "${SIGNING_CERTIFICATE_NAME:?}" "$DMG_NAME"
+codesign --verify --strict "$DMG_NAME"
+hdiutil verify "$DMG_NAME"
 
 echo "DMG created: $DMG_NAME"
 
@@ -51,6 +54,7 @@ echo "DMG created: $DMG_NAME"
 xcrun notarytool submit ./$DMG_NAME --verbose --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_ID_PWD" --wait
 
 # Staple the ticket
-xcrun stapler staple $DMG_NAME
+xcrun stapler staple "$DMG_NAME"
+xcrun stapler validate "$DMG_NAME"
 
 echo "All operations completed successfully!"

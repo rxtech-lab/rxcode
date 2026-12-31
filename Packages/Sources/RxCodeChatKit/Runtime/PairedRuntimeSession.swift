@@ -198,7 +198,7 @@ public struct PairedRuntimeChat: View {
             RuntimeChat(machine: host, agent: agents.first { $0.id == initial?.submission.agent },
                         workspace: folder, initial: initial, task: task, availableAgents: agents,
                         request: { command, _ in try await session.request(command) }, directory: session.directory,
-                        closeProject: onClose)
+                        projectPresentation: .init(close: onClose))
                 .id("\(host.id)/\(runID?.uuidString ?? folder.id.uuidString)")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)

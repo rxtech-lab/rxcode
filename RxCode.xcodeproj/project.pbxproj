@@ -161,6 +161,11 @@
 		BE7709000000000000000011 /* StudioDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7709000000000000000010 /* StudioDatabaseTests.swift */; };
 		BE7709000000000000000021 /* StudioCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7709000000000000000020 /* StudioCacheTests.swift */; };
 		BEC12E505C6B3EF5C950BEC9 /* LocalModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBCAA31501FDBEDDC060182B /* LocalModelTests.swift */; };
+		C0450000000000000000001E /* mobile-pet-cat.png in Resources */ = {isa = PBXBuildFile; fileRef = C04500000000000000000014 /* mobile-pet-cat.png */; };
+		C0450000000000000000001F /* mobile-pet-dog.png in Resources */ = {isa = PBXBuildFile; fileRef = C04500000000000000000015 /* mobile-pet-dog.png */; };
+		C04500000000000000000020 /* mobile-pet-puff.png in Resources */ = {isa = PBXBuildFile; fileRef = C04500000000000000000016 /* mobile-pet-puff.png */; };
+		C04500000000000000000021 /* mobile-pet-robot.png in Resources */ = {isa = PBXBuildFile; fileRef = C04500000000000000000017 /* mobile-pet-robot.png */; };
+		C04500000000000000000042 /* MLXWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04500000000000000000041 /* MLXWire.swift */; };
 		C0DE70C00000000000000002 /* CodexTokenUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE70C00000000000000001 /* CodexTokenUsageTests.swift */; };
 		C0DECA7A106FF2210100AA02 /* ContainerCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DECA7A106FF2210100AA01 /* ContainerCatalogTests.swift */; };
 		C1D58ACF3CA641EFAE4026B2 /* StreamingTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D58ACF3CA641EFAE4026B1 /* StreamingTextTests.swift */; };
@@ -318,13 +323,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = AE6271A42FBC9001008929A6;
 			remoteInfo = RxCodeMobileShare;
-		};
-		D3516000000000000000000C /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = E67335302F7356F600FD26C7 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = D35160000000000000000001;
-			remoteInfo = RxCodeDesignPlayer;
 		};
 		DF22D8352FBE025D00E3ABFD /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -518,6 +516,12 @@
 		BE7709000000000000000010 /* StudioDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDatabaseTests.swift; sourceTree = "<group>"; };
 		BE7709000000000000000020 /* StudioCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCacheTests.swift; sourceTree = "<group>"; };
 		C017999DD66844D88117F121 /* WorkspaceBrowserTests+BrowserExtensions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "WorkspaceBrowserTests+BrowserExtensions.swift"; sourceTree = "<group>"; };
+		C04500000000000000000002 /* FlowcyMLX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FlowcyMLX.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C04500000000000000000014 /* mobile-pet-cat.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "mobile-pet-cat.png"; path = "RxCodeMobile/Resources/mobile-pet-cat.png"; sourceTree = SOURCE_ROOT; };
+		C04500000000000000000015 /* mobile-pet-dog.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "mobile-pet-dog.png"; path = "RxCodeMobile/Resources/mobile-pet-dog.png"; sourceTree = SOURCE_ROOT; };
+		C04500000000000000000016 /* mobile-pet-puff.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "mobile-pet-puff.png"; path = "RxCodeMobile/Resources/mobile-pet-puff.png"; sourceTree = SOURCE_ROOT; };
+		C04500000000000000000017 /* mobile-pet-robot.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "mobile-pet-robot.png"; path = "RxCodeMobile/Resources/mobile-pet-robot.png"; sourceTree = SOURCE_ROOT; };
+		C04500000000000000000041 /* MLXWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MLXWire.swift; path = FlowcyMLX/MLXWire.swift; sourceTree = SOURCE_ROOT; };
 		C0DE70C00000000000000001 /* CodexTokenUsageTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CodexTokenUsageTests.swift; sourceTree = "<group>"; };
 		C0DECA7A106FF2210100AA01 /* ContainerCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCatalogTests.swift; sourceTree = "<group>"; };
 		C1D58ACF3CA641EFAE4026B1 /* StreamingTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingTextTests.swift; sourceTree = "<group>"; };
@@ -657,6 +661,75 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"Resources/Pet/pet-cat-1-closed.png",
+				"Resources/Pet/pet-cat-1-open.png",
+				"Resources/Pet/pet-cat-1.json",
+				"Resources/Pet/pet-cat-1.png",
+				"Resources/Pet/pet-cat-2-closed.png",
+				"Resources/Pet/pet-cat-2-open.png",
+				"Resources/Pet/pet-cat-2.json",
+				"Resources/Pet/pet-cat-2.png",
+				"Resources/Pet/pet-cat-3-closed.png",
+				"Resources/Pet/pet-cat-3-open.png",
+				"Resources/Pet/pet-cat-3.json",
+				"Resources/Pet/pet-cat-3.png",
+				"Resources/Pet/pet-cat-4-closed.png",
+				"Resources/Pet/pet-cat-4-open.png",
+				"Resources/Pet/pet-cat-4.json",
+				"Resources/Pet/pet-cat-4.png",
+				"Resources/Pet/pet-dog-1-closed.png",
+				"Resources/Pet/pet-dog-1-open.png",
+				"Resources/Pet/pet-dog-1.json",
+				"Resources/Pet/pet-dog-1.png",
+				"Resources/Pet/pet-dog-2-closed.png",
+				"Resources/Pet/pet-dog-2-open.png",
+				"Resources/Pet/pet-dog-2.json",
+				"Resources/Pet/pet-dog-2.png",
+				"Resources/Pet/pet-dog-3-closed.png",
+				"Resources/Pet/pet-dog-3-open.png",
+				"Resources/Pet/pet-dog-3.json",
+				"Resources/Pet/pet-dog-3.png",
+				"Resources/Pet/pet-dog-4-closed.png",
+				"Resources/Pet/pet-dog-4-open.png",
+				"Resources/Pet/pet-dog-4.json",
+				"Resources/Pet/pet-dog-4.png",
+				"Resources/Pet/pet-puff-1-closed.png",
+				"Resources/Pet/pet-puff-1-open.png",
+				"Resources/Pet/pet-puff-1.json",
+				"Resources/Pet/pet-puff-1.png",
+				"Resources/Pet/pet-puff-2-closed.png",
+				"Resources/Pet/pet-puff-2-open.png",
+				"Resources/Pet/pet-puff-2.json",
+				"Resources/Pet/pet-puff-2.png",
+				"Resources/Pet/pet-puff-3-closed.png",
+				"Resources/Pet/pet-puff-3-open.png",
+				"Resources/Pet/pet-puff-3.json",
+				"Resources/Pet/pet-puff-3.png",
+				"Resources/Pet/pet-puff-4-closed.png",
+				"Resources/Pet/pet-puff-4-open.png",
+				"Resources/Pet/pet-puff-4.json",
+				"Resources/Pet/pet-puff-4.png",
+				"Resources/Pet/pet-robot-1-closed.png",
+				"Resources/Pet/pet-robot-1-open.png",
+				"Resources/Pet/pet-robot-1.json",
+				"Resources/Pet/pet-robot-1.png",
+				"Resources/Pet/pet-robot-2-closed.png",
+				"Resources/Pet/pet-robot-2-open.png",
+				"Resources/Pet/pet-robot-2.json",
+				"Resources/Pet/pet-robot-2.png",
+				"Resources/Pet/pet-robot-3-closed.png",
+				"Resources/Pet/pet-robot-3-open.png",
+				"Resources/Pet/pet-robot-3.json",
+				"Resources/Pet/pet-robot-3.png",
+				"Resources/Pet/pet-robot-4-closed.png",
+				"Resources/Pet/pet-robot-4-open.png",
+				"Resources/Pet/pet-robot-4.json",
+				"Resources/Pet/pet-robot-4.png",
+				"Resources/Pet/rxcode-pet-animation.json",
+				"Resources/Pet/rxcode-pet-atlas.webp",
+				"Resources/Pet/rxcode-pet-expressions.webp",
+				"Resources/Pet/rxcode-pixel-robot-animation.json",
+				"Resources/Pet/rxcode-pixel-robot-atlas.png",
 			);
 			target = E67335372F7356F600FD26C7 /* RxCode */;
 		};
@@ -674,6 +747,11 @@
 		AE6271AF2FBC9001008929A6 /* AgentShareShared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = AgentShareShared;
+			sourceTree = "<group>";
+		};
+		C04500000000000000000003 /* FlowcyMLX */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FlowcyMLX;
 			sourceTree = "<group>";
 		};
 		D35160000000000000000003 /* RxCodeDesignPlayer */ = {
@@ -764,6 +842,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C04500000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A30000000000000000000000 /* MLXLLM in Frameworks */,
+				A30000000000000000000001 /* MLXLMCommon in Frameworks */,
+				A30000000000000000000002 /* Tokenizers in Frameworks */,
+				A30000000000000000000003 /* MLX in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		D35160000000000000000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -844,10 +933,6 @@
 				D35160000000000000000009 /* RxCodeDesignKit in Frameworks */,
 				E6D001032FA0000100000001 /* RxCodeCore in Frameworks */,
 				DF46526A2FCD34B3002D9562 /* JSONSchemaValidator in Frameworks */,
-				A30000000000000000000000 /* MLXLLM in Frameworks */,
-				A30000000000000000000001 /* MLXLMCommon in Frameworks */,
-				A30000000000000000000002 /* Tokenizers in Frameworks */,
-				A30000000000000000000003 /* MLX in Frameworks */,
 				DFADD4013068CF9F00A1E94D /* RxAgentSDK in Frameworks */,
 				DFAA00012FCD34B3002D9562 /* JSONSchema in Frameworks */,
 				DF462A622FC6EDCE002D9562 /* RxAuthSwiftUI in Frameworks */,
@@ -1132,6 +1217,8 @@
 				AC2300000000000000000000 /* RxCode/Services/MCPOAuthService.swift */,
 				AC2500000000000000000000 /* RxCode/Services/MCPOAuthRelay.swift */,
 				D35160000000000000000040 /* WebDesignStarter */,
+				C04500000000000000000003 /* FlowcyMLX */,
+				C04500000000000000000041 /* MLXWire.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -1146,6 +1233,10 @@
 				DF5B0DDE2FCB300100CE36F /* MobileUnitTestPlan.xctestplan */,
 				DF06DCC62FB8552B005991E1 /* UnitTestPlan.xctestplan */,
 				6E17B00D2FC8000100A10001 /* UITestplan.xctestplan */,
+				C04500000000000000000014 /* mobile-pet-cat.png */,
+				C04500000000000000000015 /* mobile-pet-dog.png */,
+				C04500000000000000000016 /* mobile-pet-puff.png */,
+				C04500000000000000000017 /* mobile-pet-robot.png */,
 				D35160000000000000000003 /* RxCodeDesignPlayer */,
 				E673353A2F7356F600FD26C7 /* RxCode */,
 				6E17B0042FC8000100A10001 /* RxCodeUITests */,
@@ -1167,6 +1258,7 @@
 		E67335392F7356F600FD26C7 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				C04500000000000000000002 /* FlowcyMLX.app */,
 				D35160000000000000000002 /* RxCodeDesignPlayer.app */,
 				E67335382F7356F600FD26C7 /* RxCode.app */,
 				7321B5E8B81AAB1A2DC0593B /* RxCodeTests.xctest */,
@@ -1272,6 +1364,32 @@
 			productReference = AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		C04500000000000000000001 /* FlowcyMLX */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C04500000000000000000007 /* Build configuration list for PBXNativeTarget "FlowcyMLX" */;
+			buildPhases = (
+				C04500000000000000000004 /* Sources */,
+				C04500000000000000000005 /* Frameworks */,
+				C04500000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C04500000000000000000003 /* FlowcyMLX */,
+			);
+			name = FlowcyMLX;
+			packageProductDependencies = (
+				A20000000000000000000000 /* MLXLLM */,
+				A20000000000000000000001 /* MLXLMCommon */,
+				A20000000000000000000002 /* Tokenizers */,
+				A20000000000000000000003 /* MLX */,
+			);
+			productName = FlowcyMLX;
+			productReference = C04500000000000000000002 /* FlowcyMLX.app */;
+			productType = "com.apple.product-type.application";
+		};
 		D35160000000000000000001 /* RxCodeDesignPlayer */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D3516000000000000000000D /* Build configuration list for PBXNativeTarget "RxCodeDesignPlayer" */;
@@ -1284,6 +1402,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				C04500000000000000000003 /* FlowcyMLX */,
+				C04500000000000000000041 /* MLXWire.swift */,
 				D35160000000000000000003 /* RxCodeDesignPlayer */,
 			);
 			name = RxCodeDesignPlayer;
@@ -1435,7 +1555,6 @@
 				E67335342F7356F600FD26C7 /* Sources */,
 				E67335352F7356F600FD26C7 /* Frameworks */,
 				E67335362F7356F600FD26C7 /* Resources */,
-				D3516000000000000000000A /* Bundle Design Player */,
 				ABF17E000000000000000003 /* Remove Legacy Bundled Compiler */,
 				ABF17E000000000000000004 /* Bundle Verified Extensions */,
 				2D079341FFDF244B1EB7C14C /* Embed Desktop Widgets */,
@@ -1443,7 +1562,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				D3516000000000000000000B /* PBXTargetDependency */,
 				E8CCDD9B5ACC2E6AF3E47003 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
@@ -1478,10 +1596,6 @@
 				DF4652692FCD34B3002D9562 /* JSONSchemaValidator */,
 				DFAA00022FCD34B3002D9562 /* JSONSchema */,
 				DF98F2363004F38B00BBB638 /* MCP */,
-				A20000000000000000000000 /* MLXLLM */,
-				A20000000000000000000001 /* MLXLMCommon */,
-				A20000000000000000000002 /* Tokenizers */,
-				A20000000000000000000003 /* MLX */,
 				DFADD4003068CF9F00A1E94D /* RxAgentSDK */,
 				DFADD4033068D1A500A1E94D /* RxAgentSDK */,
 				DF8888803070000100A1E94D /* WebRTC */,
@@ -1566,6 +1680,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				C04500000000000000000001 /* FlowcyMLX */,
 				D35160000000000000000001 /* RxCodeDesignPlayer */,
 				E67335372F7356F600FD26C7 /* RxCode */,
 				5D74FE7B782850D23F8D9BF7 /* RxCodeTests */,
@@ -1600,6 +1715,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AE6271A72FBC9001008929A6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C04500000000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1646,6 +1768,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C04500000000000000000021 /* mobile-pet-robot.png in Resources */,
+				C04500000000000000000020 /* mobile-pet-puff.png in Resources */,
+				C0450000000000000000001F /* mobile-pet-dog.png in Resources */,
+				C0450000000000000000001E /* mobile-pet-cat.png in Resources */,
 				DF06DCC72FB8552B005991E1 /* UnitTestPlan.xctestplan in Resources */,
 				DF23F7362FB8C3EC008929A6 /* icon.icon in Resources */,
 				D35160000000000000000041 /* WebDesignStarter in Resources */,
@@ -1691,23 +1817,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "/bin/bash \"$SRCROOT/scripts/ci/embed-extension-archives.sh\"";
-		};
-		D3516000000000000000000A /* Bundle Design Player */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"$(BUILD_DIR)/$(CONFIGURATION)-iphonesimulator/RxCodeDesignPlayer.app",
-			);
-			name = "Bundle Design Player";
-			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/RxCodeDesignPlayer.app",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -eu\n/usr/bin/rsync -a --delete \"$SCRIPT_INPUT_FILE_0/\" \"$SCRIPT_OUTPUT_FILE_0/\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1934,6 +2043,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C04500000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		D35160000000000000000004 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1990,6 +2106,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C04500000000000000000042 /* MLXWire.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2012,11 +2129,6 @@
 			name = RxCode;
 			target = E67335372F7356F600FD26C7 /* RxCode */;
 			targetProxy = 35C1B17CDEF83F212F648418 /* PBXContainerItemProxy */;
-		};
-		D3516000000000000000000B /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = D35160000000000000000001 /* RxCodeDesignPlayer */;
-			targetProxy = D3516000000000000000000C /* PBXContainerItemProxy */;
 		};
 		DF22D8362FBE025D00E3ABFD /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -2065,6 +2177,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
 				CODE_SIGN_ENTITLEMENTS = RxCodeDesktopWidget/RxCodeDesktopWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = T7GYB573Y6;
@@ -2092,9 +2205,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
 				CODE_SIGN_ENTITLEMENTS = RxCodeDesktopWidget/RxCodeDesktopWidget.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = T7GYB573Y6;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -2113,6 +2228,7 @@
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -2219,6 +2335,44 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C04500000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = T7GYB573Y6;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSBackgroundOnly = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.flowcy.mlx;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		C04500000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = T7GYB573Y6;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSBackgroundOnly = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.flowcy.mlx;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -2690,6 +2844,7 @@
 		E67335442F7356F700FD26C7 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = icon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = RxCode/RxCode.entitlements;
@@ -2727,11 +2882,13 @@
 		E67335452F7356F700FD26C7 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = icon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = RxCode/RxCode.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
+				DEAD_CODE_STRIPPING = YES;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = T7GYB573Y6;
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = T7GYB573Y6;
@@ -2761,6 +2918,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "RxCode/RxCode-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -2800,6 +2958,15 @@
 			buildConfigurations = (
 				AE6271AC2FBC9001008929A6 /* Debug */,
 				AE6271AD2FBC9001008929A6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C04500000000000000000007 /* Build configuration list for PBXNativeTarget "FlowcyMLX" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C04500000000000000000008 /* Debug */,
+				C04500000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

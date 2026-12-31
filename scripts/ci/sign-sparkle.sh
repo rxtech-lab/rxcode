@@ -68,4 +68,5 @@ if ! codesign -d --entitlements - --xml "$APP_PATH" 2>/dev/null | grep -q "com.a
   exit 1
 fi
 
+codesign --verify --deep --strict "$APP_PATH"
 echo "Signing completed successfully"

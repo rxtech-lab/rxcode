@@ -226,10 +226,31 @@ public enum GeneralRoute: String, Codable, Sendable, CaseIterable, Hashable {
     public var hostsChat: Bool { self == .agents }
 }
 
+/// A runtime conversation can appear under a linked Mac project or exist only on the host.
+/// Keep its sidebar identity separate from the host IDs used to load the transcript.
+public struct RuntimeThreadSelection: Equatable, Sendable {
+    public let sidebarID: String
+    public let projectID: UUID
+    public let title: String
+    public let machineID: String
+    public let workspaceID: UUID
+    public let conversationID: UUID
+
+    public init(sidebarID: String, projectID: UUID, title: String, machineID: String, workspaceID: UUID, conversationID: UUID) {
+        self.sidebarID = sidebarID
+        self.projectID = projectID
+        self.title = title
+        self.machineID = machineID
+        self.workspaceID = workspaceID
+        self.conversationID = conversationID
+    }
+}
+
 public enum ConversationRequest: Equatable, Sendable {
     case workspaceHistory
     case newWorkspaceChat(localModelID: String? = nil)
     case thread(id: String, projectID: UUID? = nil, inAgents: Bool = false)
+    case runtimeThread(RuntimeThreadSelection)
 }
 
 public enum ConversationOpening: Equatable, Sendable {
@@ -266,6 +287,7 @@ public final class WindowState {
         return unavailableProjectPath == selectedProject?.path
     }
     public var currentSessionId: String?
+    public var runtimeThread: RuntimeThreadSelection?
     public var agentHubEntryRequested = false
     public var showsWorkspaceConversation = false
     public var conversationOpening: ConversationOpening?
@@ -451,6 +473,8 @@ public final class WindowState {
     /// either to `false` returns the window to chat, exactly as before.
     public var generalRoute: GeneralRoute? = .tasks {
         didSet {
+            // Local chat navigation also assigns nil when leaving a runtime thread.
+            if runtimeThread != nil { runtimeThread = nil }
             if generalRoute != .agents { agentHubEntryRequested = false }
             // A pending thread load must not reopen chat after navigation.
             if let generalRoute, !generalRoute.hostsChat {

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
-    case general, notifications, agent, memory, media, message, commands, lint, skills, extensions, mcp, mobile, flowcy, tasks, developer
+    case general, notifications, components, agent, memory, media, message, commands, lint, skills, extensions, mcp, mobile, flowcy, tasks, developer
 
     var id: Self { self }
 
@@ -10,6 +10,7 @@ nonisolated enum SettingsPane: CaseIterable, Identifiable, Sendable {
         switch self {
         case .general: ("General", "slider.horizontal.3")
         case .notifications: ("Notifications", "bell.badge")
+        case .components: ("Components", "shippingbox")
         case .agent: ("Agent", "person.crop.rectangle.stack")
         case .memory: ("Memory", "brain")
         case .media: ("Media", "photo.on.rectangle")

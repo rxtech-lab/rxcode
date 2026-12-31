@@ -15,6 +15,8 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         captureScreenshots = true
         let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
         app.threadStore = .inMemory()
+        let backend = MockAgentBackend(provider: .claudeCode)
+        app.agentBackendOverrides[.claudeCode] = backend
         let agent = AgentProfile(name: "Nova", agent: .init(provider: .claudeCode, model: "sonnet"))
         app.agentProfiles = [agent]
         let chat = WindowState()
@@ -60,13 +62,17 @@ final class DesktopCloudAgentVisualTests: XCTestCase {
         }
         defer { decision.cancel() }
         let deadline = ContinuousClock.now + .seconds(4)
-        while window.attachedSheet == nil, ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            if window.attachedSheet != nil, await !backend.receivedRequests.isEmpty { break }
             try await Task.sleep(for: .milliseconds(30))
         }
         let main = try XCTUnwrap(app.agentConversationSummary(agent)?.id)
         XCTAssertEqual(chat.currentSessionId, main)
         let prompt = try XCTUnwrap(app.agentConfirmations(forSession: main).first)
         XCTAssertEqual(prompt.sessionKey, helper)
+        let requests = await backend.receivedRequests
+        XCTAssertEqual(requests.map(\.toolPolicy.role), [.mainAgent])
+        XCTAssertTrue(try XCTUnwrap(requests.first).prompt.contains("approval_id: \(prompt.id.uuidString)"))
         let sheet = try XCTUnwrap(window.attachedSheet)
         try await Task.sleep(for: .milliseconds(550))
         XCTAssertNotNil(accessibilityElement(in: sheet) { $0.accessibilityIdentifier?() == "subagent-prompt-source" })

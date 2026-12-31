@@ -15,6 +15,7 @@ struct RxCodeMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        RemoteAgents.authorizeGitHub = { try await AutopilotService(rxAuth: .shared).authorizeRuntimeGitHub($0) }
         try? Tips.configure([
             .displayFrequency(.immediate),
             .datastoreLocation(.applicationDefault),

@@ -141,7 +141,7 @@ jobs:
           # Keep DerivedData between checkouts on persistent runners.
           derived="$HOME/Library/Developer/Xcode/DerivedData/RxCode-$RUNNER_NAME-Release"
           echo "RELEASE_DERIVED_DATA=$derived" >> "$GITHUB_ENV"
-          # Release guards and linking still run. Only distribution needs a universal
+          # Release guards and linking still run. Only distribution needs an
           # archive, dSYMs, signing, notarization and Sparkle packaging.
           xcodebuild \
             -project RxCode.xcodeproj \
@@ -160,6 +160,8 @@ jobs:
         id: app
         run: |
           contents="$RELEASE_DERIVED_DATA/Build/Products/Release/RxCode.app/Contents"
+          ./scripts/ci/thin-frameworks.sh "${contents%/Contents}"
+          ./scripts/ci/verify-compact-app.sh "${contents%/Contents}"
           bundle_id=$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")
           archs=$(lipo -archs "$contents/MacOS/RxCode")
           echo "bundle-id=$bundle_id" >> "$GITHUB_OUTPUT"
@@ -179,7 +181,7 @@ jobs:
         run: |
           echo "Built $BUNDLE_ID for $ARCHS"
           test "$BUNDLE_ID" = app.rxlab.flowcy.code
-          [[ " $ARCHS " == *" arm64 "* ]]
+          test "$ARCHS" = arm64
 
   build-mobile:
     name: xcodebuild build (RxCodeMobile)

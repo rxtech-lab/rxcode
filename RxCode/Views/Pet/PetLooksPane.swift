@@ -17,6 +17,7 @@ struct PetLooksPane: View {
     @State private var error: String?
 
     var body: some View {
+        let _ = ComponentActivity.shared.revision
         VStack(spacing: 0) {
             HStack {
                 Text("Choose a look or design a Live2D avatar.")
@@ -37,7 +38,12 @@ struct PetLooksPane: View {
                     if controller.looks.selectedID == look.id {
                         Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
                     } else {
-                        Button("Use") { perform("Look applied") { try controller.looks.select(look.id) } }
+                        Button("Use") {
+                            perform("Look applied") { try controller.looks.select(look.id) }
+                            if let component = look.component {
+                                Task { _ = try? await ComponentStore.shared.install(component) }
+                            }
+                        }
                     }
                     Menu {
                         Button("Preview Poses…") { previewing = look }

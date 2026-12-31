@@ -143,7 +143,7 @@ extension Runtime {
         _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil,
         reportPrompt: String? = nil
     ) throws {
-        var run = accepted
+        let run = accepted
         let (executable, directory, instructions) = setup
         let submission = run.submission
         let (provider, account) = client(for: run)
@@ -185,9 +185,21 @@ extension Runtime {
         }
         let projects = personalProjects(for: run)
         let context = chatContext(for: run, resume: resume)
+        let github: ProjectGitHub?
+        do {
+            github = try githubForJob(submission.workspace, at: directory)
+        } catch {
+            try finish(run.id, phase: .failed, failure: "Could not prepare GitHub access. Reconnect this project.")
+            return
+        }
+        if let github {
+            programs.append(.init(github.client.path))
+            if let serviceAdapter { programs.append(.init(serviceAdapter.path)) }
+        }
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
             instructions: instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
+                + (serviceAdapter == nil ? "" : github?.instructions ?? "")
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
                 + (memoryTools == nil ? "" : ideInstructions(run, device: device))
                 + (context == nil ? recentCall(before: run) : ""),
@@ -197,6 +209,7 @@ extension Runtime {
         processes[run.id] = process
         do {
             process.environment = try environment(provider, account)
+            github?.configure(&process.environment, adapter: serviceAdapter)
             if case .acp = provider {
                 process.arguments = arguments(provider)
                 process.authenticationMethod = settings(provider).methods[account?.uuidString ?? "default"]
@@ -205,14 +218,55 @@ extension Runtime {
             // Codex otherwise stops waiting for the user after a minute.
             if let bridge { process.allow(bridge, provider: provider, timeout: 660) }
             if let memoryTools { process.allow(memoryTools, provider: provider) }
-            if isolation.enabled {
-                Task { await launch(process, run.id, device: device, directory: directory, programs: programs, projects: projects.mounts) }
+            let id = run.id
+            if let github, github.binding?.appGrant != nil, let serviceAdapter {
+                githubRenewals[id] = Task {
+                    do {
+                        var launched = false
+                        var warned = false
+                        while processes[id] != nil {
+                            let delay: TimeInterval
+                            do {
+                                delay = try await refreshGitHub(github, job: id, adapter: serviceAdapter)
+                                warned = false
+                            } catch {
+                                // A network outage or expired grant must not interrupt unrelated work.
+                                guard !Task.isCancelled, var current = runs[id], current.phase.active else { return }
+                                if !warned {
+                                    current.add(.status, "GitHub access couldn’t renew. If this continues, reconnect in GitHub Access.")
+                                    try persist(current)
+                                    warned = true
+                                }
+                                delay = 120
+                            }
+                            if !launched {
+                                try Task.checkCancellation()
+                                try authorize(.submit(submission), device: device)
+                                try launchPrepared(id, device: device, programs: programs, projects: projects.mounts)
+                                launched = true
+                            }
+                            try await Task.sleep(for: .seconds(delay))
+                        }
+                    } catch {
+                        guard !Task.isCancelled, processes[id] != nil else { return }
+                        try? finish(id, phase: .failed, failure: "Could not start this project run. Check runtime access.")
+                    }
+                }
             } else {
-                process.start(runtime: self, run: run, device: device, permissionMode: permissionMode(for: submission, device: device))
-                run.phase = .running
-                try persist(run)
+                try launchPrepared(id, device: device, programs: programs, projects: projects.mounts)
             }
         } catch { try finish(run.id, phase: .failed) }
+    }
+
+    private func launchPrepared(_ id: UUID, device: String?, programs: [Container.Mount], projects: [Container.Mount]) throws {
+        guard let process = processes[id], var run = runs[id] else { return }
+        if isolation.enabled {
+            Task { await launch(process, id, device: device, directory: process.directory, programs: programs, projects: projects) }
+        } else {
+            process.start(runtime: self, run: run, device: device, permissionMode: permissionMode(for: run.submission, device: device))
+            run.phase = .running
+            try persist(run)
+        }
     }
 
     /// Evaluate the submitting device's access at launch, including after an image download.
@@ -390,6 +444,7 @@ extension Runtime {
     }
 
     func finish(_ id: UUID, phase: RuntimeRun.Phase, failure: String? = nil) throws {
+        githubRenewals.removeValue(forKey: id)?.cancel()
         processes.removeValue(forKey: id)?.stop()
         closeTerminals(of: id)
         memoryBridges.removeValue(forKey: id)?.stop()

@@ -70,7 +70,8 @@ public enum AgentToolRoles {
     private static let conversationTools = mainAgentTools.union(IDEToolRegistry.browserTools.map(\.name)).union(AgentMessagingTool.names).union(IDEContainerTool.readOnlyNames).union(AgentTerminalTool.ideNames).union([
         IDEToolRegistry.agentMemoryTool.name, IDEToolRegistry.agentNotifyUserTool.name,
         IDEToolRegistry.callUserTool.name, IDEToolRegistry.sendAttachmentTool.name,
-        "ide__ask_user", "ide__show_ui", "ide__set_todos", "ide__get_projects", "ide__get_stories",
+        IDEToolRegistry.askUser.name, ConfirmationTool.ideName, JSONUITool.ideName,
+        "ide__set_todos", "ide__get_projects", "ide__get_stories",
         "ide__get_threads", "ide__get_thread_messages", "ide__get_thread_detail", "ide__get_tasks",
         "ide__get_task_status", "ide__get_running_jobs", "ide__get_job_output", "ide__get_usage",
         "ide__search_docs", "ide__memory_search", "ide__list_coding_plans", "ide__list_coding_plan_versions",

@@ -92,11 +92,23 @@ struct MobileRuntimeThreadMenu: View {
     let chat: MobileRuntimeChatSource
     @State private var files = false
     @State private var changes = false
+    @State private var github = false
+
+    private var githubProject: RuntimeWorkspace? {
+        guard chat.session.status?.allows(.githubAccess) == true else { return nil }
+        return chat.session.folders.first { $0.id == chat.workspaceID && $0.githubRepository != nil }
+    }
 
     var body: some View {
         MobileActionMenu {
             Button("Files", systemImage: "folder") { files = true }
             Button("Workspace Changes", systemImage: "plus.forwardslash.minus") { changes = true }
+            if githubProject != nil {
+                Button("GitHub Access", systemImage: "key") {
+                    MobileHaptics.buttonTap()
+                    github = true
+                }
+            }
             if chat.conversationID == nil, !chat.session.agents.isEmpty {
                 Picker("Run As", selection: Binding(get: { chat.selectedAgentID }, set: { id in
                     MobileHaptics.buttonTap()
@@ -114,6 +126,16 @@ struct MobileRuntimeThreadMenu: View {
         }
         .accessibilityLabel("Thread actions")
         .disabled(!chat.hasAccess)
+        .sheet(isPresented: $github) {
+            if let githubProject {
+                RuntimeGitHubAccessSheet(workspace: githubProject, machine: chat.session.machine.name) { command in
+                    let reply = try await chat.session.request(command)
+                    await chat.session.refresh(includeAgents: false)
+                    return reply
+                }
+                .mobileSheetPresentation([.large])
+            }
+        }
         .sheet(isPresented: $files) {
             NavigationStack {
                 chat.session.files(in: chat.workspaceID)

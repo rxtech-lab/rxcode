@@ -25,7 +25,7 @@ The two ad hoc probe versions built on macOS 27.2 arm64. Both universal archives
 
 Build a dedicated Release gate candidate for disposable machines using `OTHER_SWIFT_FLAGS='$(inherited) -DRXCODE_EXTENSION_RELEASE_GATE'` across the app and packages. Supply the candidate with preconfigured non-Debug public pins, the provisional Apple signing mode and an offline-signed baseline. Set the Xcode build setting `RXCODE_EXTENSION_PROBE_RESOURCES` to a directory containing the v1 archive named `app.rxlab.extensions.discovery-probe.zip`, its `app.rxlab.extensions.discovery-probe.sig.json` envelope, `revocations.json` and `revocations.json.sig`. The build verifies the sealed resources. Sign and notarize the candidate, staple it, and distribute it in the Release DMG. The dedicated candidate uses the production Flowcy catalog for v2. Run the nine-provider usage migration gate separately with all nine bundled providers.
 
-Use the notarized and stapled Release RxCode host installed from its DMG in /Applications. Restore clean macOS 26 snapshots on Apple Silicon and Intel. Run the bundled v1 seed and HTTPS v2 update through the catalog installer into the same install location. Capture the following observations for each of three runs per machine.
+Use the notarized and stapled Release RxCode host installed from its DMG in /Applications. Restore clean macOS 26 snapshots on Apple silicon. Run the bundled v1 seed and HTTPS v2 update through the catalog installer into the same install location. Capture the following observations for each of three runs per machine.
 
 | Observation | Evidence to record |
 | --- | --- |

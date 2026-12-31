@@ -141,7 +141,7 @@ RxCoding Agent is a planned UI-first coding agent built purely in Swift. It will
 
 ## Requirements
 
-- macOS 26.0 or later
+- Apple silicon and macOS 26.0 or later
 - At least one supported agent runtime:
   - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)
   - Codex CLI
@@ -153,6 +153,8 @@ RxCoding Agent is a planned UI-first coding agent built purely in Swift. It will
 1. Download the latest RxCode release from [GitHub Releases](https://github.com/rxtech-lab/rxcode/releases).
 2. Move `RxCode.app` to `Applications`.
 3. Launch RxCode and connect your agent runtimes from Settings.
+
+**Settings → Components** shows the download size and version of each optional component. The app includes compact avatars. You can install full pet animations, the iOS Simulator Design Player and the local MLX text and decision runtime on demand. Installed components work offline. Removing a component keeps your projects, custom pets and downloaded models.
 
 If macOS blocks the first launch, open **System Settings -> Privacy & Security** and choose **Open Anyway** for `RxCode.app`.
 

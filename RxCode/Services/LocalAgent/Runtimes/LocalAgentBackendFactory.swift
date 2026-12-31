@@ -16,6 +16,7 @@ enum LocalAgentBackendFactory {
         guard let modelID, let model = store.installed.first(where: { $0.id == modelID }), model.studioKind == .chat else {
             throw ResolveFailure(message: "The selected local text model is no longer installed.")
         }
+        if model.format == .mlx, store.mlxRuntime == nil, !store.settings.mlxDisabled { try await store.installRuntime(for: .mlx) }
         guard let runtime = store.runtime(for: model.format) else { throw ResolveError.noRuntime(model.format) }
         let context = min(store.effectiveContextSize, model.contextLength ?? store.effectiveContextSize)
         let inference: any HarnessModel
@@ -216,9 +217,13 @@ enum LocalAgentBackendFactory {
                 (store.model(id: requested), store.modelsRoot, store.effectiveContextSize)
             }
             guard let model else { throw ResolveError.noModel }
+            let needsWorker = model.format == .mlx && (model.studioKind == .chat || model.studioKind == .decision)
+            if needsWorker, await MainActor.run(body: { store.mlxRuntime == nil && !store.settings.mlxDisabled }) {
+                try await store.installRuntime(for: .mlx)
+            }
             if model.studioKind.isStudio {
                 if let problem = await studioProblem(for: model) { throw ResolveFailure(message: problem) }
-                if model.format == .mlx, await MainActor.run(body: { store.runtime(for: .mlx) }) == nil {
+                if needsWorker, await MainActor.run(body: { store.runtime(for: .mlx) }) == nil {
                     throw ResolveError.noRuntime(.mlx)
                 }
                 return .init(model: LocalStudioHarnessModel(modelID: model.id, kind: model.studioKind), name: model.id)

@@ -66,6 +66,18 @@ struct GitCloner: Sendable {
             }
             return outcome(failure)
         }
+        if let repository = RuntimeGitHub.repository(remote.url) {
+            // Never fall back to a different project's GitHub sign-in.
+            guard let credential else { return outcome(try attempt()) }
+            let access = ProjectGitHub(store: store, id: id, repository: repository)
+            var success = false
+            defer { if !success { try? access.remove() } }
+            try access.save(credential)
+            let result = outcome(try attempt(Self.configuration(for: remote.origin, file: access.file)))
+            success = result == .cloned
+            return result
+        }
+        guard credential?.appGrant == nil else { throw RuntimeFailure("Choose a GitHub HTTPS repository.") }
         let saved = store.appendingPathComponent(Data(remote.origin.utf8).runtimeDigest, isDirectory: true)
         let file = saved.appendingPathComponent(id.uuidString)
         if let credential {
@@ -82,15 +94,18 @@ struct GitCloner: Sendable {
 
     // MARK: - Sign-ins
 
-    private func save(_ credential: RuntimeGitCredential, to file: URL, for remote: GitRemote) throws -> [String] {
+    static func content(_ credential: RuntimeGitCredential) throws -> Data {
         let values = [credential.username, credential.password]
         // One line per value is Git's own credential format.
         guard values.allSatisfy({ value in
             !value.isEmpty && value.utf8.count <= 4096
                 && !value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
         }) else { throw RuntimeFailure("Enter a username and an access token.") }
-        return try save(
-            Data("username=\(values[0])\npassword=\(values[1])\n".utf8), to: file, for: remote)
+        return Data("username=\(values[0])\npassword=\(values[1])\n".utf8)
+    }
+
+    private func save(_ credential: RuntimeGitCredential, to file: URL, for remote: GitRemote) throws -> [String] {
+        try save(Self.content(credential), to: file, for: remote)
     }
 
     /// Returns the Git configuration that reads the saved file.
@@ -100,7 +115,11 @@ struct GitCloner: Sendable {
         guard FileManager.default.createFile(
             atPath: file.path, contents: content, attributes: [.posixPermissions: 0o600])
         else { throw RuntimeFailure("Could not save the Git sign-in on the runtime.") }
-        let helper = "credential.\(remote.origin).helper="
+        return Self.configuration(for: remote.origin, file: file)
+    }
+
+    static func configuration(for origin: String, file: URL) -> [String] {
+        let helper = "credential.\(origin).helper="
         // The empty entry keeps this sign-in out of any other credential helper on the server.
         return [helper, helper + "!f() { test \"$1\" = get && cat \(Self.quoted(file.path)); }; f"]
     }
@@ -146,7 +165,7 @@ struct GitCloner: Sendable {
             at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
-    private static func quoted(_ path: String) -> String {
+    static func quoted(_ path: String) -> String {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
@@ -217,7 +236,8 @@ extension Runtime {
         _ id: UUID, repository: String, folder name: String, branch: String?, credential: RuntimeGitCredential?
     ) async throws -> RuntimeReply? {
         guard let remote = GitRemote(repository), state.folders[id] == nil, !cloning.contains(id),
-            branch?.first != "-", credential == nil || !remote.usesSSH
+            branch?.first != "-", credential == nil || !remote.usesSSH,
+            credential?.appGrant == nil || (serviceAdapter != nil && RuntimeGitHub.repository(repository) != nil)
         else { throw RuntimeFailure("Invalid clone request") }
         guard let git = Workspace.executable("git") else { throw RuntimeFailure("Git is unavailable") }
         let folder = try Workspace.emptyFolder(name, under: workspaces)

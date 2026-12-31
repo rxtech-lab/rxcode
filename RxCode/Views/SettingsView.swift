@@ -92,6 +92,7 @@ struct SettingsView: View {
                 showWhatsNew: $showWhatsNew,
                 scrollRequest: scrollRequest
             )
+        case .components: ComponentsSettingsTab()
         case .notifications:
             NotificationsSettingsTab(onOpenMobileSettings: { selectedPane = .mobile })
         case .agent: RuntimeSettings(.agents) { AgentSettingsTab() }

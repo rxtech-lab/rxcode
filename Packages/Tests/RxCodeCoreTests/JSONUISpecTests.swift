@@ -111,6 +111,7 @@ struct JSONUISpecTests {
         #expect(throws: ConfirmationToolError.self) { try ConfirmationTool.request(from: ["message": "No title"]) }
         #expect(ConfirmationTool.result(confirmed: false)["confirmed"]?.boolValue == false)
         #expect(IDEToolRegistry.tools(for: []).contains { $0.name == ConfirmationTool.ideName })
+        #expect(AgentToolRoles.denial(of: ConfirmationTool.ideName, role: .mainAgent) == nil)
     }
 
     @Test("view_project and view_thread actions validate and parse host actions")

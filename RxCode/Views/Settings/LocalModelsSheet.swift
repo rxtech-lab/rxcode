@@ -477,7 +477,8 @@ struct LocalModelsSheet: View {
                         libraryName: full?.libraryName ?? summary.libraryName, tags: full?.tags ?? summary.tags
                     )
                 }
-                if store.runtime(for: summary.format) == nil { try await store.installRuntime(for: summary.format) }
+                // MLX text inference installs at first use. Media studios manage their own engines.
+                if summary.format == .gguf, store.runtime == nil { try await store.installRuntime(for: .gguf) }
                 try await store.download(summary: summary, variant: pending.variant)
                 showStatus("Downloaded \(summary.name) · \(pending.variant.displayName).")
             } catch is CancellationError {

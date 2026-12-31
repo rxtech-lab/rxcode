@@ -35,12 +35,13 @@ fi
 
 run_archive() {
   local status=0
-  xcodebuild -destination platform=macOS \
+  xcodebuild -destination platform=macOS,arch=arm64 \
     -project RxCode.xcodeproj \
     -scheme RxCode \
     -configuration Release \
     -archivePath output/output.xcarchive \
     -showBuildTimingSummary \
+    ARCHS=arm64 \
     COMPILER_INDEX_STORE_ENABLE=NO \
     -allowProvisioningUpdates \
     CODE_SIGN_IDENTITY="${SIGNING_CERTIFICATE_NAME}" \
@@ -64,6 +65,9 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
 
   if [ "$status" -eq 0 ]; then
     sed -n '/^Build Timing Summary/,$p' "$LOG_FILE"
+    app=output/output.xcarchive/Products/Applications/RxCode.app
+    ./scripts/ci/thin-frameworks.sh "$app"
+    ./scripts/ci/verify-compact-app.sh "$app"
     echo "Archive succeeded (attempt ${attempt}/${MAX_ATTEMPTS})"
     exit 0
   fi

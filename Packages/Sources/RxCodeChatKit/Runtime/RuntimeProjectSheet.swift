@@ -25,7 +25,7 @@ struct RuntimeProjectHeader<Actions: View>: View {
     let workspace: RuntimeWorkspace
     let machine: String
     let offline: Bool
-    let close: () -> Void
+    let close: (() -> Void)?
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -64,7 +64,7 @@ struct RuntimeProjectHeader<Actions: View>: View {
                 .buttonStyle(ClaudeSecondaryButtonStyle())
                 .labelStyle(.titleAndIcon)
                 .fixedSize()
-            RuntimeProjectCloseButton(close: close)
+            if let close { RuntimeProjectCloseButton(close: close) }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 13)

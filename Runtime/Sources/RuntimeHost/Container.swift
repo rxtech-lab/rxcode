@@ -349,7 +349,11 @@ extension Runtime {
     private func gitSignIn(_ workspace: UUID) -> [Container.Mount] {
         let store = root.appendingPathComponent("git", isDirectory: true)
         let hosts = (try? FileManager.default.contentsOfDirectory(at: store, includingPropertiesForKeys: nil)) ?? []
-        var files = hosts.map { $0.appendingPathComponent(workspace.uuidString) }
+        // GitHub jobs receive only their validated client directory, never the
+        // host grant or a legacy token left over from a different origin.
+        let github = Data("https://github.com".utf8).runtimeDigest
+        var files = hosts.filter { $0.lastPathComponent != github && !$0.lastPathComponent.hasPrefix("github-") }
+            .map { $0.appendingPathComponent(workspace.uuidString) }
         if FileManager.default.fileExists(atPath: GitCloner.marker(workspace, in: store).path) {
             files.append(store.appendingPathComponent("id_ed25519"))
         }

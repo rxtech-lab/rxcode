@@ -282,7 +282,12 @@ extension AppState {
         updateAgentJob(job.id, immediately: true) { job in
             job.approvals.append(AgentJob.Approval(id: promptID, title: title, isQuestion: isQuestion))
         }
-        if job.projectGroupID != nil { return false }
+        if job.projectGroupID != nil {
+            // Group reports stay in the group. Forward just the pending decision
+            // to its owner and keep the usual user notification.
+            relayHelperPrompt(promptID: promptID, sessionKey: sessionKey, title: title, isQuestion: isQuestion)
+            return false
+        }
         let pending = AgentJob.Report(
             kind: isQuestion ? .question : .approval,
             text: isQuestion ? "The helper asked the user a question." : "The helper wants to use \(title).",
@@ -295,8 +300,7 @@ extension AppState {
         return true
     }
 
-    /// Tells the main agent about a prompt from a subagent turn that isn't part
-    /// of an assignment, such as one the user started in the helper's thread.
+    /// Tells the main agent about a helper prompt without creating a job report.
     /// The user is still notified as usual, since no fallback alert follows.
     private func relayHelperPrompt(promptID: String, sessionKey: String, title: String, isQuestion: Bool) {
         guard let relay = helperPromptRelay(forSession: sessionKey),

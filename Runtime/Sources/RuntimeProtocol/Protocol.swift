@@ -46,6 +46,8 @@ public struct RuntimeWorkspace: Codable, Identifiable, Sendable, Equatable {
     /// Optional for older hosts. These identify a checkout for display only.
     public let repositoryID: String?
     public let flowcyProjectID: String?
+    public var githubRepository: String?
+    public var githubMethod: RuntimeGitHubMethod?
     public init(id: UUID, path: String, branch: String?, revision: String?, dirty: Bool,
                 repositoryID: String? = nil, flowcyProjectID: String? = nil) {
         self.id = id
@@ -349,6 +351,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case link(id: UUID, folder: String, flowcyProjectID: String? = nil)
     case clone(id: UUID, repository: String, folder: String, branch: String?, credential: RuntimeGitCredential? = nil,
                flowcyProjectID: String? = nil)
+    case setGitHubAccess(UUID, repository: String, credential: RuntimeGitCredential?)
     case list(UUID, path: String)
     case read(UUID, path: String)
     case fileMetadata(UUID, path: String)

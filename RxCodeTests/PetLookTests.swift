@@ -8,6 +8,12 @@ import Testing
 @testable import RxCode
 import RxCodeCore
 
+/// Unsigned test hosts can read a staged copy when macOS protects the checkout.
+var componentTestRoot: URL {
+    if let root = ProcessInfo.processInfo.environment["FLOWCY_TEST_FIXTURES"] { return URL(filePath: root) }
+    return URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+}
+
 struct PetLookTests {
     @Test("Copied agents keep separate avatar drafts and animation keys on each runtime")
     @MainActor
@@ -116,6 +122,19 @@ struct PetLookTests {
             try? FileManager.default.removeItem(at: folder)
         }
         let store = PetLookStore(defaults: defaults, storageDirectory: folder.appendingPathComponent("installed"))
+        // Simulate a previously installed preset without contacting GitHub.
+        let preset = FlowcyComponent.dog.folder
+        let source = componentTestRoot.appending(path: "RxCode/Resources/Pet")
+        try #require(AppSupport.isUnitTesting)
+        try #require(!FileManager.default.fileExists(atPath: preset.path))
+        try FileManager.default.createDirectory(at: preset, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: preset) }
+        for page in 1...4 {
+            for ext in [".png", ".json", "-open.png"] {
+                let filename = "pet-dog-\(page)" + ext
+                try FileManager.default.copyItem(at: source.appending(path: filename), to: preset.appending(path: filename))
+            }
+        }
         let exported = try await store.exportPack(id: "dog-buddy", to: folder)
         var duplicate = try await store.preparePack(at: exported)
         duplicate.name = "Detailed Dog"
@@ -339,12 +358,19 @@ struct PetPresetTests {
         }
     }
 
-    @Test("Every preset bundles four distinct sheets and 24 frames per pose")
+    @Test("Every compact preset has a full pack with 24 frames per pose")
     @MainActor
     func presetAssets() throws {
         #expect(PetLook.builtins.map(\.preset) == ["robot", "dog", "cat", "puff"])
         for look in PetLook.builtins {
-            let character = look.character
+            let kind = try #require(look.preset)
+            let preview = PetCharacter.preset(kind, folder: nil)
+            #expect(preview.spriteSheetURL != nil)
+            #expect(Bundle.main.url(forResource: "pet-\(kind)-1", withExtension: "png") == nil)
+            let compact = try #require(PetSpriteCache.shared.atlas(for: preview))
+            #expect(compact.frames.allSatisfy { $0.count == 6 })
+            let folder = componentTestRoot.appending(path: "RxCode/Resources/Pet")
+            let character = PetCharacter.preset(kind, folder: folder)
             #expect(character.additionalSpriteSheetURLs.count == 3)
             let urls = [try #require(character.spriteSheetURL)] + character.additionalSpriteSheetURLs
             let data = try urls.map { try Data(contentsOf: $0) }

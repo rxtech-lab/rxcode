@@ -32,76 +32,48 @@ struct RuntimeChat: View {
     var directoryContact: RemoteAgentContact?
     var request: (@MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply)?
     var directory = RuntimeDirectory.shared
-    var closeProject: (() -> Void)?
+    /// Project chats use the same controls in the window detail and in a sheet.
+    struct ProjectPresentation {
+        let close: (() -> Void)?
+    }
+    var projectPresentation: ProjectPresentation?
     @State private var selectedAgent: UUID?
-    private var actingAgent: RuntimeAgent? {
+    var actingAgent: RuntimeAgent? {
         agent ?? availableAgents.first { $0.id == selectedAgent }
     }
     @State private var receivedFiles = [UUID: URL]()
-    @State private var timeline: [RuntimeRun] = []
+    @State var timeline: [RuntimeRun] = []
     // While reconnecting, the transcript can render without giving the
     // composer, voice call or approval controls a session to act on.
-    @State private var cachedTimeline: [RuntimeRun] = []
-    @State private var loadedPersonalCache = false
-    @State private var startingNewConversation = false
-    @State private var personalChatID = UUID()
-    @State private var draft = ""
-    @State private var model = ""
-    @State private var provider = RuntimeProvider.codex
-    @State private var submitting: RuntimeSubmission?
-    @State private var sendingAt: Date?
-    @State private var busy = false
-    @State private var errorMessage: String?
+    @State var cachedTimeline: [RuntimeRun] = []
+    @State var loadedPersonalCache = false
+    @State var startingNewConversation = false
+    @State var personalChatID = UUID()
+    @State var draft = ""
+    @State var model = ""
+    @State var provider = RuntimeProvider.codex
+    @State var submitting: RuntimeSubmission?
+    @State var sendingAt: Date?
+    @State var busy = false
+    @State var errorMessage: String?
     @State private var changes: String?
     @State private var showingProjectFiles = false
-    @State private var offline = false
+    @State private var showingGitHubAccess = false
+    @State private var updatedGitHubMethod: RuntimeGitHubMethod?
+    @State var offline = false
     @State private var page: AgentPage?
     @State private var selection = AgentCapacity.chat
     @State private var calling = false
     @State private var confirmingStop = false
-    @State private var initialized = false
-    @State private var connectionFailure: String?
+    @State var initialized = false
+    @State var connectionFailure: String?
     @State private var retry = 0
     @State private var helperApproval: RuntimeChatApproval?
-    private var current: RuntimeRun? { timeline.last }
-    private var activeTurn: RuntimeRun? { timeline.first { $0.phase.active } }
-    private var status: RuntimeStatus? { directory.statuses[machine.id] }
-    private var personalAgent: RuntimeAgent? {
-        requestScope == .agentChat ? agent : nil
-    }
 
-    /// A saved model belongs to the next message. Earlier turns retain the model
-    /// they actually used, including when the new choice is the client's default.
-    private var nextModel: RemoteAgentSelection {
-        if let personalAgent, current == nil || current?.isPersonalAgentMessage == true {
-            let profile = directory.agents[machine.id]?.first { $0.id == personalAgent.id } ?? personalAgent
-            return .init(machineID: machine.id, client: profile.provider, model: profile.model)
-        }
-        return .init(machineID: machine.id, client: provider, model: model.isEmpty ? nil : model)
-    }
-
-    private var requiresClientUpdate: Bool {
-        guard let current, current.isPersonalAgentMessage, current.submission.provider != nextModel.client else {
-            return false
-        }
-        return status?.allows(.agentModelSwitching) != true
-    }
-
-    private var canRecoverInPlace: Bool {
-        guard let current, current.needsAgentChatRecovery, status?.allows(.conversationHistory) == true else { return false }
-        return status?.allows(.agentChatRecovery) == true
-            || (status?.allows(.agentModelSwitching) == true && current.canRetryPersonalLaunch(model: nextModel.model))
-    }
-
-    var requestScope: RuntimeRequestScope {
-        guard workspace == nil, initial?.submission.workspace == nil,
-              agent != nil || initial?.submission.agent != nil else { return .standard }
-        return .agentChat
-    }
-
-    func chatRequest(_ command: RuntimeCommand) async throws -> RuntimeReply {
-        if let request { return try await request(command, machine) }
-        return try await directory.request(command, on: machine, scope: requestScope)
+    private var githubProject: RuntimeWorkspace? {
+        guard var workspace, workspace.githubRepository != nil, status?.allows(.githubAccess) == true else { return nil }
+        if let updatedGitHubMethod { workspace.githubMethod = updatedGitHubMethod }
+        return workspace
     }
 
     private var usesMobileAgentUI: Bool {
@@ -112,20 +84,6 @@ struct RuntimeChat: View {
         #endif
     }
 
-    private var canStart: Bool {
-        initialized && directoryContact?.canChat != false && !busy && !offline && activeTurn == nil && submitting == nil
-            && initial?.submission.delegatedBy == nil
-    }
-
-    /// Older hosts reject a parent with no provider session. Leave the original
-    /// conversation in Activity until the host accepts the new message.
-    private var needsFreshChat: Bool {
-        guard let personalAgent, let current, current.isPersonalAgentMessage, !current.isVoiceCall,
-              current.submission.agent == personalAgent.id, current.submission.provider == nextModel.client,
-              activeTurn == nil else { return false }
-        return current.session?.isEmpty != false && !canRecoverInPlace
-    }
-
     private var agentNotice: String? {
         if let connectionNotice { return connectionNotice }
         if requiresClientUpdate {
@@ -133,26 +91,6 @@ struct RuntimeChat: View {
         }
         guard needsFreshChat, canSubmit, submitting == nil else { return nil }
         return String(localized: "This session can’t resume. Your next message will start a new conversation.", bundle: .module)
-    }
-
-    private var canSubmit: Bool {
-        if initial?.submission.delegatedBy != nil {
-            guard status?.allows(.subagents) == true, let current, current.session != nil,
-                  let agent, agent.id == current.submission.agent,
-                  workspace?.id == current.submission.workspace else { return false }
-        }
-        let choice = nextModel
-        guard initialized, directoryContact?.canChat != false, !busy, !offline, !requiresClientUpdate,
-              status?.allows(.conversations) == true, status?.installed.contains(choice.client) == true else { return false }
-        guard let current else { return true }
-        if activeTurn != nil {
-            return current.isPersonalAgentMessage && current.phase.active && current.conversationID != nil
-                && choice.client == current.submission.provider
-                && (choice.model == current.submission.model || status?.allows(.agentModelSwitching) == true)
-                && status?.allows(.conversationHistory) == true && status?.allows(.agentFollowUps) == true
-        }
-        return current.session?.isEmpty == false || current.isVoiceCall || needsFreshChat || canRecoverInPlace
-            || (current.isPersonalAgentMessage && choice.client != current.submission.provider)
     }
 
     private func actions(for agent: RuntimeAgent) -> RemoteAgentChatActions {
@@ -254,7 +192,7 @@ struct RuntimeChat: View {
 
     private func agentMenu(_ controls: RemoteAgentChatActions) -> some View {
         Menu {
-            if closeProject != nil {
+            if projectPresentation != nil {
                 Button("Voice Chat", systemImage: "phone", action: controls.call)
                     .disabled(!controls.canCall)
             }
@@ -272,7 +210,7 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private var presentedConversation: some View {
-        if closeProject != nil {
+        if projectPresentation != nil {
             conversation
         } else {
             conversation
@@ -336,16 +274,7 @@ struct RuntimeChat: View {
             }
             .task(id: [String(directoryContact?.canChat ?? true), String(directoryContact?.isConnected ?? true),
                        String(machine.relay != nil), String(retry)]) {
-                guard await prepareConversation() else { return }
-                var loaded = directoryContact != nil || requestScope == .agentChat
-                while !Task.isCancelled {
-                    if loaded || current == nil {
-                        try? await Task.sleep(for: .seconds(activeTurn == nil ? 3 : 1))
-                    }
-                    guard !Task.isCancelled, let turn = current else { continue }
-                    loaded = await refresh(turn, incremental: loaded)
-                    if !loaded { try? await Task.sleep(for: .seconds(1)) }
-                }
+                await followConversation()
             }
             .alert(
                 "Request failed on \(machine.name)",
@@ -355,6 +284,16 @@ struct RuntimeChat: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .sheet(isPresented: $showingGitHubAccess) {
+                if let workspace = githubProject {
+                    RuntimeGitHubAccessSheet(workspace: workspace, machine: machine.name) { command in
+                        let reply = try await chatRequest(command)
+                        updatedGitHubMethod = reply.workspaces?.first?.githubMethod
+                        return reply
+                    }
+                }
+            }
+            .onChange(of: workspace?.githubMethod) { updatedGitHubMethod = nil }
             .sheet(isPresented: $showingProjectFiles) {
                 if let workspace {
                     NavigationStack {
@@ -377,92 +316,6 @@ struct RuntimeChat: View {
                     .toolbar { Button("Done") { changes = nil } }
                 }.runtimeSize()
             }
-    }
-
-    /// Keep the same transcript and draft mounted as a cached contact comes online.
-    private func prepareConversation() async -> Bool {
-        if let contact = directoryContact {
-            if contact.status?.allows(.conversations) == false {
-                timeline = []
-                cachedTimeline = []
-                submitting = nil
-                initialized = false
-                return false
-            }
-            if !contact.canChat {
-                if !timeline.isEmpty { cachedTimeline = timeline }
-                timeline = []
-                initialized = false
-            }
-            if !initialized, !startingNewConversation, cachedTimeline.isEmpty {
-                let saved = await directory.agentHistory.load(machine: machine.id, agent: contact.agent)
-                guard !Task.isCancelled else { return false }
-                cachedTimeline = saved
-                loadedPersonalCache = true
-            }
-            guard contact.canChat else { return false }
-        }
-        if request == nil, requestScope == .agentChat, machine.relay == nil {
-            connectionFailure = RuntimeRequestScope.missingRelay.message
-            initialized = false
-            return false
-        }
-        guard !initialized else { return true }
-        connectionFailure = nil
-        if startingNewConversation {
-            // Reconnecting must not send the new draft to the last conversation.
-            offline = false
-        } else if let contact = directoryContact {
-            do {
-                let paged = contact.status?.allows(.conversationHistory) == true
-                let snapshot = try await RuntimeHistory().refreshed(paged: paged, request: chatRequest)
-                try Task.checkCancellation()
-                let history = try await snapshot.personalHistory(for: contact.agent, cached: cachedTimeline,
-                                                                paged: paged, request: chatRequest)
-                guard !Task.isCancelled, status?.allows(.conversations) == true else { return false }
-                timeline = history
-                cachedTimeline = []
-                offline = false
-                if let latest = history.last {
-                    directory.markRead(latest, on: machine.id)
-                    savePersonalHistory()
-                    if let submitting, history.contains(where: { $0.submission == submitting }) { self.submitting = nil }
-                } else {
-                    directory.agentHistory.remove(machine: machine.id, agent: contact.agent.id)
-                }
-            } catch {
-                if !Task.isCancelled { connectionFailure = error.localizedDescription }
-                return false
-            }
-        } else if let initial, requestScope == .agentChat {
-            // A workspace summary can come from a direct connection. Use it
-            // only as a reference and retrieve the actual chat over the relay.
-            do {
-                let history = try await RuntimeHistory.history(for: initial.conversationID ?? initial.id,
-                    updating: [], paged: status?.allows(.conversationHistory) == true, request: chatRequest)
-                try Task.checkCancellation()
-                guard status?.allows(.conversations) == true else { return false }
-                timeline = history
-            } catch {
-                if !Task.isCancelled { connectionFailure = error.localizedDescription }
-                return false
-            }
-        } else if let initial {
-            timeline = [initial]
-        }
-        provider = current?.submission.provider ?? agent?.provider ?? status?.installed.first ?? .codex
-        model = current?.submission.model ?? agent?.model ?? ""
-        if let task, timeline.isEmpty, draft.isEmpty {
-            draft = [task.title, task.details].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        }
-        initialized = true
-        return true
-    }
-
-    private func savePersonalHistory() {
-        guard let contact = directoryContact, status?.allows(.conversations) == true,
-              directory.agents[machine.id]?.contains(where: { $0.id == contact.agent.id }) == true else { return }
-        directory.agentHistory.save(timeline, machine: machine.id, agent: contact.agent)
     }
 
     private var connectionNotice: String? {
@@ -488,45 +341,6 @@ struct RuntimeChat: View {
         }
     }
 
-    private func refresh(_ turn: RuntimeRun, incremental: Bool) async -> Bool {
-        do {
-            let history = try await RuntimeHistory.history(for: turn.conversationID ?? turn.id,
-                updating: incremental ? timeline : [], paged: status?.allows(.conversationHistory) == true,
-                request: chatRequest)
-            guard !Task.isCancelled, current?.id == turn.id,
-                  status?.allows(.conversations) == true, let latest = history.last else { return false }
-            let changed = history.count != timeline.count || zip(history, timeline).contains { fresh, old in
-                fresh.id != old.id || fresh.phase != old.phase || fresh.agentReadAt != old.agentReadAt
-                    || fresh.events.last?.id != old.events.last?.id
-            }
-            timeline = history
-            if changed { savePersonalHistory() }
-            if latest.id != turn.id {
-                provider = latest.submission.provider
-                model = latest.submission.model ?? ""
-            }
-            if let submitting, history.contains(where: { $0.submission == submitting }) {
-                self.submitting = nil
-                if draft == submitting.prompt { draft = "" }
-            }
-            offline = false
-            directory.markRead(latest, on: machine.id)
-            return true
-        } catch {
-            if !Task.isCancelled {
-                offline = true
-                if status?.allows(.conversations) != true {
-                    personalChatID = UUID()
-                    draft = ""
-                    timeline = []
-                    cachedTimeline = []
-                    submitting = nil
-                }
-            }
-            return incremental
-        }
-    }
-
     private var approvalScope: RuntimeChatApproval.Scope? {
         guard initialized, !offline, directoryContact?.canChat != false, let personalAgent,
               initial?.submission.delegatedBy == nil, initial?.automationID == nil else { return nil }
@@ -548,8 +362,8 @@ struct RuntimeChat: View {
         VStack(spacing: 0) {
             if let agentHeader, let agent {
                 agentHeader(directoryContact?.canChat == false ? nil : actions(for: agent))
-            } else if let closeProject, let workspace {
-                RuntimeProjectHeader(workspace: workspace, machine: machine.name, offline: offline, close: closeProject) {
+            } else if let projectPresentation, let workspace {
+                RuntimeProjectHeader(workspace: workspace, machine: machine.name, offline: offline, close: projectPresentation.close) {
                     if let agent { agentMenu(actions(for: agent)).labelStyle(.iconOnly) }
                     projectActions(workspace)
                 }
@@ -631,7 +445,13 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private func projectActions(_ workspace: RuntimeWorkspace) -> some View {
-        if closeProject != nil {
+        if githubProject != nil {
+            Button("GitHub Access", systemImage: "key") { showingGitHubAccess = true }
+                .labelStyle(.iconOnly)
+                .help("GitHub Access")
+                .disabled(offline)
+        }
+        if projectPresentation != nil {
             Button("Files", systemImage: "folder") { showingProjectFiles = true }
         } else {
             NavigationLink {
@@ -683,7 +503,7 @@ struct RuntimeChat: View {
     private var projectConversation: some View {
         VStack(spacing: 0) {
             projectTranscript
-            if closeProject != nil {
+            if projectPresentation != nil {
                 if let approval = pendingApproval {
                     RuntimeProjectApproval(approval: approval.prompt, decide: approvalAction)
                         .id(approval.prompt.id)
@@ -725,7 +545,7 @@ struct RuntimeChat: View {
                 }
                 projectInput
             }
-            .padding(.horizontal, closeProject == nil ? 16 : 18)
+            .padding(.horizontal, projectPresentation == nil ? 16 : 18)
             .padding(.top, 12)
             .padding(.bottom, 16)
             .disabled(busy || offline)
@@ -738,14 +558,14 @@ struct RuntimeChat: View {
             machineID: machine.id,
             workspace: workspace,
             emptyDescription: actingAgent?.name ?? workspace?.path ?? machine.name,
-            showsDecisions: closeProject != nil,
-            horizontalPadding: closeProject == nil ? 16 : 20
+            showsDecisions: projectPresentation != nil,
+            horizontalPadding: projectPresentation == nil ? 16 : 20
         )
     }
 
     @ViewBuilder
     private var projectInput: some View {
-        if closeProject != nil {
+        if projectPresentation != nil {
             RuntimeProjectComposer(recipient: actingAgent?.name ?? machine.name, draft: $draft,
                 retry: submitting != nil, canSubmit: canSubmit,
                 interrupt: current?.phase.active == true ? { interrupt() } : nil, send: sendDraft)
@@ -790,60 +610,5 @@ struct RuntimeChat: View {
     private func stopRun() {
         guard !busy, !offline, let turn = activeTurn else { return }
         run { _ = try await chatRequest(.interrupt(turn.id)) }
-    }
-
-    private func send(_ text: String, id: UUID = UUID()) async -> Bool {
-        guard canSubmit, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        // A retry must keep the original submission ID and prompt together.
-        if let submitting, submitting.prompt != text { return false }
-        let previousID = current?.id
-        let parent = needsFreshChat ? nil : current
-        let choice = nextModel
-        var message = submitting ?? RuntimeSubmission(
-            id: id, workspace: workspace?.id, agent: actingAgent?.id, parent: parent?.id,
-            provider: choice.client, model: choice.model, prompt: text,
-            taskID: task?.id ?? parent?.submission.taskID, delegatedBy: parent?.submission.delegatedBy,
-            conversationID: status?.allows(.conversationHistory) == true ? parent?.conversationID : nil,
-            permissionMode: status?.allows(.permissionModes) == true
-                ? current?.submission.permissionMode ?? task?.agent.permissionMode?.runtimeOverride : nil)
-        if submitting == nil, personalAgent != nil, status?.allows(.agentTools) == true {
-            message.agentTools = true
-        }
-        submitting = message
-        sendingAt = .now
-        busy = true
-        defer {
-            sendingAt = nil
-            busy = false
-        }
-        do {
-            let response = try await chatRequest(.submit(message))
-            guard let turn = response.runs?.first, turn.submission == message else {
-                // Keep the original ID for retries when delivery is ambiguous.
-                throw URLError(.badServerResponse)
-            }
-            guard status?.allows(.conversations) == true, initialized else { return false }
-            startingNewConversation = false
-            if !timeline.contains(where: { $0.id == turn.id }) {
-                // Leave the old transcript and draft recoverable until the host accepts the new chat.
-                if message.parent == nil, current?.id == previousID, needsFreshChat {
-                    timeline = []
-                }
-                guard current?.id == message.parent else { throw URLError(.badServerResponse) }
-                timeline.append(turn)
-                savePersonalHistory()
-            }
-            submitting = nil
-            return true
-        } catch {
-            // The history poll may already have confirmed this exact delivery.
-            if timeline.contains(where: { $0.submission == message }) { return true }
-            if error is RuntimeFailure {
-                submitting = nil
-                if let current { _ = await refresh(current, incremental: false) }
-            }
-            errorMessage = error.localizedDescription
-            return false
-        }
     }
 }

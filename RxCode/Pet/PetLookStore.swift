@@ -59,8 +59,13 @@ nonisolated struct PetLook: Codable, Identifiable, Equatable, Sendable {
         return self
     }
 
+    var component: FlowcyComponent? {
+        guard atlasPath == nil, let preset, let value = FlowcyComponent(rawValue: preset), value.isPet else { return nil }
+        return value
+    }
+
     var character: PetCharacter {
-        var result = preset.map(PetCharacter.preset) ?? PetCharacter.rxcodeBuddy
+        var result: PetCharacter
         if let atlasPath {
             result = PetCharacter(id: id, displayName: name,
                 spriteSheetURL: URL(fileURLWithPath: atlasPath), expressionsURL: nil,
@@ -71,10 +76,11 @@ nonisolated struct PetLook: Codable, Identifiable, Equatable, Sendable {
                 result.closedMouthSheetURLs = sheets.map { URL(fileURLWithPath: String($0.dropLast(4)) + "-closed.png") }
                 result.openMouthSheetURLs = sheets.map { URL(fileURLWithPath: String($0.dropLast(4)) + "-open.png") }
             }
+            result.additionalSpriteSheetURLs = (atlasPaths ?? []).dropFirst().map { URL(fileURLWithPath: $0) }
+            if (sheetCount ?? 1) > 1 { result.spriteFrameDuration = 0.08 }
+        } else {
+            result = PetCharacter.preset(preset ?? "robot")
         }
-        result.additionalSpriteSheetURLs = (atlasPaths ?? []).dropFirst().map { URL(fileURLWithPath: $0) }
-            + (atlasPath == nil ? result.additionalSpriteSheetURLs : [])
-        if (sheetCount ?? 1) > 1 { result.spriteFrameDuration = 0.08 }
         result.speechMouth = mouth
         result.displayName = name
         result.lookHue = hue
@@ -158,7 +164,7 @@ final class PetLookStore {
         Task { [weak self] in await self?.consolidateDetailedDog() }
     }
 
-    /// The original detailed pack became the bundled Dog. Keep its selection
+    /// The original detailed pack became the Dog preset. Keep its selection
     /// while removing an identical imported library entry; retain source files.
     func consolidateDetailedDog() async {
         guard let dog = PetLook.builtins.first(where: { $0.id == "dog-buddy" }) else { return }
@@ -302,6 +308,9 @@ final class PetLookStore {
 
     /// Write a portable pack to a fresh folder; never overwrite user files.
     func exportPack(id: String, to parent: URL? = nil) async throws -> URL {
+        if let component = looks.first(where: { $0.id == id })?.component {
+            _ = try await ComponentStore.shared.install(component)
+        }
         guard var look = looks.first(where: { $0.id == id }), let atlas = look.character.spriteSheetURL else {
             throw IDEToolError.invalidArguments("The look or its sprite atlas is unavailable.")
         }
@@ -357,6 +366,7 @@ final class PetLookStore {
         case "set":
             guard let id = args["id"]?.stringValue else { throw IDEToolError.invalidArguments("id is required.") }
             try select(id)
+            if let component = selected.component { _ = try await ComponentStore.shared.install(component) }
         case "save":
             let source = args["id"]?.stringValue ?? selectedID
             guard var look = looks.first(where: { $0.id == source }), let name = args["name"]?.stringValue else {

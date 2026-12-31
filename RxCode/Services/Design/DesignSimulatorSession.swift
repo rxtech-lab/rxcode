@@ -36,7 +36,7 @@ actor DesignSimulatorSession {
     private let player: URL?
     private let acknowledgmentTimeout: Duration
 
-    init(player: URL? = Bundle.main.url(forResource: "RxCodeDesignPlayer", withExtension: "app"),
+    init(player: URL? = nil,
          acknowledgmentTimeout: Duration = .seconds(60),
          run: @escaping Run = { args, timeout in try await DesignCommand.run("/usr/bin/xcrun", ["simctl"] + args, timeout: timeout) }) {
         self.player = player
@@ -114,7 +114,12 @@ actor DesignSimulatorSession {
     func load(_ version: DesignVersion, on device: DesignSimulatorDevice,
               status: @Sendable (DesignSimulatorStatus) async -> Void) async throws -> Connection {
         guard device.supported, device.booted else { throw DesignFormatError("Boot a supported iOS Simulator to load this version.") }
-        guard let player else { throw DesignFormatError("The bundled Design Player could not be found.") }
+        let player: URL
+        if let supplied = self.player { player = supplied }
+        else {
+            await status(.installingPlayer)
+            player = try await ComponentStore.shared.install(.player)
+        }
         let installed = try? await container(device.id, "app")
         if installed.map({ sameBuild($0, player) }) != true {
             try Task.checkCancellation()

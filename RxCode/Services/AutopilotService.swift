@@ -1,4 +1,5 @@
 import Foundation
+import RuntimeProtocol
 import RxCodeCore
 import os
 
@@ -43,6 +44,31 @@ final class AutopilotService {
             return url
         }
         return URL(string: "https://www.flowcy.dev")!
+    }
+
+    func authorizeRuntimeGitHub(_ repository: String) async throws -> RuntimeGitCredential {
+        struct Access: Decodable {
+            let token: String
+            let expiresAt: TimeInterval
+            let appGrant: String
+        }
+        #if DEBUG
+        let server = URL(string: "http://localhost:3000")!
+        #else
+        let server = baseURL
+        #endif
+        do {
+            let access: Access = try await post(url: server.appendingPathComponent("api/v1/rxcode/github-access"),
+                                                body: ["repository": repository])
+            return RuntimeGitCredential(username: "x-access-token", password: access.token,
+                                        appGrant: access.appGrant, expiresAt: access.expiresAt)
+        } catch ServiceError.apiError(403, _) {
+            throw RuntimeFailure("Check that the Flowcy GitHub App is installed for this repository with write access to Contents and Pull requests.")
+        } catch ServiceError.notAuthenticated {
+            throw RuntimeFailure("Sign in to Flowcy to use the GitHub App.")
+        } catch is ServiceError {
+            throw RuntimeFailure("Flowcy couldn’t authorize this repository. Try again or choose a personal access token.")
+        }
     }
 
     /// `GET /api/v1/repos` — live, paginated list of GitHub repos accessible

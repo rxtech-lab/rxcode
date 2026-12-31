@@ -77,7 +77,7 @@ final class LocalModelStore {
         self.manager = manager
         load()
         runtime = LlamaRuntimeInstaller.locate(appSupport: base)
-        mlxRuntime = settings.mlxDisabled ? nil : MLXRuntimeInstaller.locate(appSupport: base)
+        mlxRuntime = settings.mlxDisabled ? nil : MLXRuntimeInstaller.locate()
         stableDiffusionRuntime = StableDiffusionRuntimeInstaller.locate(appSupport: base)
         let idle = settings.idleMinutes
         Task { [weak self] in
@@ -100,7 +100,7 @@ final class LocalModelStore {
     // MARK: - Queries
 
     var isAvailable: Bool {
-        installed.contains { self.runtime(for: $0.format) != nil }
+        installed.contains { self.runtime(for: $0.format) != nil || ($0.format == .mlx && !settings.mlxDisabled) }
     }
 
     func runtime(for format: LocalModelWeightFormat) -> LlamaRuntimeInstaller.Runtime? {
@@ -139,7 +139,7 @@ final class LocalModelStore {
     /// into the same folder.
     func installRuntime(for format: LocalModelWeightFormat = .gguf) async throws {
         if format == .mlx {
-            mlxRuntime = try await MLXRuntimeInstaller.install(appSupport: appSupport, onProgress: { _, _ in })
+            mlxRuntime = try await MLXRuntimeInstaller.install()
             settings.mlxDisabled = false
             return
         }
@@ -201,10 +201,10 @@ final class LocalModelStore {
         llamaUpdate = .unknown
     }
 
-    /// Switches the MLX engine off and releases a loaded MLX model. MLX models
-    /// stay on disk; installing the engine again turns it back on.
-    func removeMLXRuntime() async {
+    /// Remove the worker independently of downloaded models.
+    func removeMLXRuntime() async throws {
         await unloadServer(format: .mlx)
+        try await ComponentStore.shared.remove(.mlx)
         settings.mlxDisabled = true
         mlxRuntime = nil
     }
@@ -467,7 +467,7 @@ final class LocalModelStore {
             }
             return switch format {
             case .gguf: try await LlamaRuntimeInstaller.install(appSupport: root, onProgress: progress)
-            case .mlx: try await MLXRuntimeInstaller.install(appSupport: root, onProgress: progress)
+            case .mlx: try await MLXRuntimeInstaller.install()
             }
         }
         switch format {

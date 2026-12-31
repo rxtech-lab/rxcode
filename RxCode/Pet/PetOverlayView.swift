@@ -568,6 +568,12 @@ private struct PetVoiceSprite: View {
                 )
             }
         }
+        .task(id: look.id) {
+            guard controller.configuration.isEnabled, let component = look.component,
+                  !component.manualOnly, !AppSupport.isTestProcess else { return }
+            // Keep the compact animation visible offline and after explicit removal.
+            _ = try? await ComponentStore.shared.install(component)
+        }
         .task(id: "\(look.id)/\(pose)") {
             guard let folder = look.live2DFolder else {
                 preview = nil

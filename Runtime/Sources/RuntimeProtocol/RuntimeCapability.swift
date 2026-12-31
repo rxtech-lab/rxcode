@@ -8,13 +8,13 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, agentMemoryDatabase, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
     case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
-    case docker, kubernetes
+    case docker, kubernetes, githubAccess
 
     package var permissions: Set<RuntimePermission> {
         switch self {
         case .agents, .agentArtwork, .projects, .taskBoards, .fileRanges: [.projects]
         case .agentSharedFiles: [.projects, .execute, .modify]
-        case .modifyProjects, .modifyTaskBoards: [.projects, .modify]
+        case .modifyProjects, .modifyTaskBoards, .githubAccess: [.projects, .modify]
         case .agentTools, .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
              .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
         // Typing into a terminal can run anything, like approving a command.
@@ -40,7 +40,7 @@ extension RuntimeStatus {
         switch feature {
         case .agentTools, .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps,
              .agentModelSwitching, .agentChatRecovery, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls,
-             .docker, .kubernetes: return false
+             .docker, .kubernetes, .githubAccess: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true
         case .subagents: return subagents == true
         case .isolation: return isolation != nil

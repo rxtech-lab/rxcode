@@ -51,6 +51,7 @@ extension AppState {
             IDEToolRegistry.agentMenuBarTool.name,
         ]
         var tools = agentMemoryDatabaseTools(forSession: sessionKey) + IDEContainerTool.tools + IDEToolRegistry.browserTools
+        tools.append(IDEToolRegistry.showConfirmationTool)
         if role != .mainAgent {
             tools += [IDEToolRegistry.listThreadTempFiles, IDEToolRegistry.cleanThreadTempFiles]
         }

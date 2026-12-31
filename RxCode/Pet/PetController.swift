@@ -42,6 +42,7 @@ final class PetController {
     let looks: PetLookStore
     @ObservationIgnored private let configurationDefaults: UserDefaults
     var character: PetCharacter {
+        _ = ComponentActivity.shared.revision
         let agent = agentProfile
         var result = look(for: agent).character
         if let agent { result.displayName = agent.displayName }

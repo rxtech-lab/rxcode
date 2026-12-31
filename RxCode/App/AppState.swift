@@ -528,16 +528,6 @@ final class AppState: IDEToolHandling {
 
     // MARK: - Streaming Message Delivery
 
-    /// What sending a message does while a response is still running.
-    enum StreamingMessageDelivery: String, CaseIterable, Identifiable {
-        /// Wait in the queue until the response finishes (the default).
-        case queue
-        /// Steer into the running response right away, when the agent can.
-        case steer
-
-        var id: Self { self }
-    }
-
     var streamingMessageDelivery: StreamingMessageDelivery = .queue {
         didSet { workspaceDefaults.set(streamingMessageDelivery.rawValue, for: "streamingMessageDelivery") }
     }

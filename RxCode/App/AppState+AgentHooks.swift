@@ -127,6 +127,9 @@ extension AppState {
         if let job = event.job { return job.agentId == agentID }
         if event.hook == .approvalRequested || event.hook == .questionAsked {
             guard event.projectID != nil, event.threadID?.hasPrefix("pet-") != true else { return false }
+            // The owner already receives this request with its decision ID.
+            if relayedHelperPromptIDs.contains(event.occurrenceID),
+               helperPromptRelay(forSession: event.threadID)?.agentID == agentID { return false }
         }
         if let threadID = event.threadID, threadIsHiddenFromAgentHooks(threadID) { return false }
         return event.projectID.map { agent(agentID, canHearProject: $0) } ?? true

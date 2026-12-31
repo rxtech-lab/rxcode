@@ -24,6 +24,7 @@ final class MobileVoiceInputUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-voice-input"]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["Agent"].firstMatch.waitForExistence(timeout: 20))
         app.buttons["Agent"].firstMatch.tap()

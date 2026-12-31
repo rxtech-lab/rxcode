@@ -61,7 +61,9 @@ nonisolated final class MobileAgentDraftStore: Sendable {
     }
 
     @MainActor static let flights = Flights()
-    static let shared = MobileAgentDraftStore(root: URL.applicationSupportDirectory.appending(path: "AgentDrafts"))
+    static let shared = MobileAgentDraftStore(
+        root: (UITestSupport.cloudCacheDirectory ?? URL.applicationSupportDirectory).appending(path: "AgentDrafts")
+    )
     private let root: URL
     private let io = DispatchQueue(label: "app.rxlab.mobile.agent-drafts", qos: .utility)
     private let logger = Logger(subsystem: "app.rxlab.mobile", category: "AgentDrafts")

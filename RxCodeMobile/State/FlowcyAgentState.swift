@@ -81,9 +81,8 @@ final class FlowcyAgentState {
         self.storageDirectory = storageDirectory
         self.makeCloudTransport = cloudTransport
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-uitest-cloud"),
-           let cacheID = ProcessInfo.processInfo.environment["RXCODE_CLOUD_UI_TEST_CACHE_ID"].flatMap(UUID.init(uuidString:)) {
-            cloudCache = CloudAgentCache(rootURL: FileManager.default.temporaryDirectory.appending(path: cacheID.uuidString))
+        if let directory = UITestSupport.cloudCacheDirectory {
+            cloudCache = CloudAgentCache(rootURL: directory)
         }
         #endif
     }

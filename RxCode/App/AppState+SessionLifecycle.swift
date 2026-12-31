@@ -21,12 +21,16 @@ extension AppState {
     /// Leaves the current thread for an empty composer, without the agent
     /// redirect of `startNewChat`.
     func beginNewChat(in window: WindowState) {
+        leaveCurrentSession(in: window)
+        resetToNewChat(in: window)
+    }
+
+    func leaveCurrentSession(in window: WindowState) {
         window.cancelSessionSwitchTask()
         if isStreaming(in: window) { detachCurrentStream(in: window) }
         saveDraft(in: window)
         saveQueue(in: window)
         releaseOutgoingSession(window.currentSessionId, in: window)
-        resetToNewChat(in: window)
     }
 
     func resetToNewChat(in window: WindowState) {

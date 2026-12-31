@@ -3,7 +3,7 @@ import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
-/// Keep only the destination in the sheet. The session resolves the latest
+/// Keep only the destination. The session resolves the latest
 /// authorized run when it opens, including after a handoff to another device.
 struct RuntimeSidebarDestination: Identifiable {
     let session: PairedRuntimeSession
@@ -18,17 +18,43 @@ extension DesktopRuntimeThread {
     }
 }
 
+struct RuntimeThreadDetail: View {
+    @Environment(AppState.self) private var appState
+    let thread: RuntimeThreadSelection
+
+    var body: some View {
+        if let session = appState.core.runtimeHistory.sessions.first(where: { $0.machine.id == thread.machineID }) {
+            let destination = RuntimeSidebarDestination(session: session, workspace: thread.workspaceID,
+                                                        conversation: thread.conversationID)
+            RuntimeThreadContent(destination: destination, onClose: nil)
+                .id(destination.id)
+        } else {
+            ContentUnavailableView("Thread Unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 struct RuntimeSidebarChat: View {
     let destination: RuntimeSidebarDestination
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        RuntimeThreadContent(destination: destination, onClose: { dismiss() })
+            .frame(minWidth: 560, idealWidth: 740, minHeight: 480, idealHeight: 660)
+            .presentationSizing(.fitted)
+    }
+}
+
+private struct RuntimeThreadContent: View {
+    let destination: RuntimeSidebarDestination
+    let onClose: (() -> Void)?
     @State private var loading = true
 
     var body: some View {
         PairedRuntimeChat(session: destination.session, workspaceID: destination.workspace,
-                          runID: destination.conversation, loading: loading, onClose: { dismiss() })
-            .frame(minWidth: 560, idealWidth: 740, maxWidth: .infinity,
-                   minHeight: 480, idealHeight: 660, maxHeight: .infinity)
-            .presentationSizing(.fitted)
+                          runID: destination.conversation, loading: loading, onClose: onClose)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ClaudeTheme.background)
             .appThemeForeground()
             .task {
@@ -124,12 +150,14 @@ struct RuntimeSidebarProjects: View {
 }
 
 struct RuntimeSidebarThreadRow: View {
+    @Environment(WindowState.self) private var windowState
     let thread: DesktopRuntimeThread
     let showMachine: Bool
     let open: () -> Void
     @State private var hovered = false
 
     var body: some View {
+        let selected = windowState.sidebarTreeSelection == .thread(thread.id)
         let machine = thread.session.machine.name
         let title = ChatSession.stripAttachmentMarkers(from: thread.conversation.title)
         Button(action: open) {
@@ -157,11 +185,12 @@ struct RuntimeSidebarThreadRow: View {
             .padding(.leading, 18)
             .padding(.trailing, 10)
             .padding(.vertical, 7)
-            .background(hovered ? ClaudeTheme.surfaceSecondary.opacity(0.45) : .clear,
+            .background(selected ? ClaudeTheme.accentSubtle : (hovered ? ClaudeTheme.surfaceSecondary.opacity(0.45) : .clear),
                         in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .padding(.horizontal, 8)
         .padding(.vertical, 1)
         .help("\(title) · \(machine)")

@@ -31,6 +31,15 @@ struct SidebarRun: Identifiable {
     let runtime: RuntimeSidebarDestination?
     let status: Status
     let progress: ChatTodoProgress?
+
+    var conversationRequest: ConversationRequest {
+        if let runtime, let conversation = runtime.conversation {
+            return .runtimeThread(.init(sidebarID: id, projectID: projectID, title: title,
+                                        machineID: runtime.session.machine.id, workspaceID: runtime.workspace,
+                                        conversationID: conversation))
+        }
+        return .thread(id: id, inAgents: projectID == Project.globalChatID)
+    }
 }
 
 extension AppState {
@@ -124,9 +133,7 @@ struct SidebarActivitySection: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     let runtimeProjects: [DesktopRuntimeProject]
-    let onOpenRuntime: (RuntimeSidebarDestination) -> Void
     @State private var showAll = false
-    @State private var pendingRuntime: RuntimeSidebarDestination?
     @State private var isExpanded = true
     private let previewLimit = 3
 
@@ -160,6 +167,7 @@ struct SidebarActivitySection: View {
                             Button("Show all") { showAll = true }
                                 .buttonStyle(.link)
                                 .font(.caption)
+                                .accessibilityIdentifier("sidebar-show-all-runs")
                         }
                     }
                     .padding(.horizontal, 8)
@@ -176,12 +184,7 @@ struct SidebarActivitySection: View {
                 ClaudeThemeDivider()
             }
         }
-        .sheet(isPresented: $showAll, onDismiss: {
-            if let pendingRuntime {
-                self.pendingRuntime = nil
-                onOpenRuntime(pendingRuntime)
-            }
-        }) {
+        .sheet(isPresented: $showAll) {
             NavigationStack {
                 Group {
                     if runs.isEmpty {
@@ -210,16 +213,10 @@ struct SidebarActivitySection: View {
 
     private func runButton(_ run: SidebarRun, showsSelection: Bool = false) -> some View {
         let isCurrent = showsSelection && (windowState.generalRoute?.hostsChat ?? true)
-            && windowState.currentSessionId == run.id
+            && (windowState.runtimeThread?.sidebarID ?? windowState.currentSessionId) == run.id
         return SidebarRunButton(run: run, isCurrent: isCurrent) {
             showAll = false
-            if let runtime = run.runtime {
-                appState.markCompletionRead(for: run.id)
-                if showsSelection { pendingRuntime = runtime }
-                else { onOpenRuntime(runtime) }
-            } else {
-                appState.selectSession(id: run.id, inAgents: run.projectID == Project.globalChatID, in: windowState)
-            }
+            appState.openConversation(run.conversationRequest, in: windowState)
         }
     }
 }

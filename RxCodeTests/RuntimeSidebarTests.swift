@@ -142,6 +142,27 @@ extension RemoteRuntimeChatTests {
         try await captureRuntimeView(chat, name: "macOS Merged Runtime Chat")
         XCTAssertTrue(host.fetched.contains(phone.id))
         XCTAssertEqual(app.allSessionSummaries.map(\.id), [local.id, mirror.id])
+
+        state.isInitialized = true
+        state.currentSessionId = local.id
+        state.inputText = "Unsent local draft"
+        app.updateState(local.id) { $0.isStreaming = true }
+        app.selectSession(id: mirror.id, in: state)
+        XCTAssertNotNil(state.conversationOpening)
+        app.openConversation(try XCTUnwrap(activity.first).conversationRequest, in: state)
+        XCTAssertNil(state.conversationOpening)
+        XCTAssertEqual(state.selectedProject?.id, project.id)
+        XCTAssertEqual(state.runtimeThread?.workspaceID, workspace.id)
+        XCTAssertEqual(state.runtimeThread?.conversationID, phone.id)
+        XCTAssertEqual(state.draftTexts[local.id], "Unsent local draft")
+        XCTAssertNil(state.generalRoute)
+        XCTAssertNil(state.currentSessionId)
+
+        let localRun = try XCTUnwrap(app.sidebarRuns(in: state).first { $0.id == local.id })
+        app.openConversation(localRun.conversationRequest, in: state)
+        XCTAssertNil(state.runtimeThread)
+        XCTAssertEqual(state.currentSessionId, local.id)
+        XCTAssertEqual(state.inputText, "Unsent local draft")
     }
 
     func testRuntimeSidebarPreservesMacMappingsWithoutCombiningPhoneOrTaskRoots() async throws {
@@ -250,6 +271,94 @@ extension RemoteRuntimeChatTests {
         XCTAssertTrue(host.fetched.contains(phone.id))
         XCTAssertEqual(app.projects.map(\.id), [linked.id])
         XCTAssertEqual(app.allSessionSummaries.map(\.id), ["local"])
+    }
+
+    func testActiveNowOpensRemoteRunsInMainWindowFromPreviewAndShowAll() async throws {
+        let suite = "runtime.sidebar.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = try SidebarHost(id: "linux", defaults: defaults)
+        let workspace = RuntimeWorkspace(id: UUID(), path: "Atlas", branch: "main", revision: nil, dirty: false)
+        host.workspaces = [workspace]
+        let prompts = ["Check the release build", "Review the patch", "Run the smoke tests", "Update the documentation"]
+        host.runs = prompts.map { prompt in
+            RuntimeRun(submission: .init(workspace: workspace.id, provider: .codex, prompt: prompt))
+        }
+        host.runs[0].phase = .waiting
+        host.runs[0].pending = .init(detail: "Run the release build on Linux?", expires: .now.addingTimeInterval(600))
+        host.runs[0].events = [.init(id: 1, kind: .text, text: "The tests passed. The release build is ready to run.")]
+        await host.session.refresh()
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        app.onboardingCompleted = true
+        app.core.runtimeHistory.reconcile([host.session.machine]) { _ in host.session }
+        let state = WindowState()
+        state.isInitialized = true
+        state.generalRoute = nil
+        let runs = app.sidebarRuns(in: state)
+        XCTAssertEqual(runs.map(\.title), prompts)
+        let first = try XCTUnwrap(runs.first)
+        let last = try XCTUnwrap(runs.last)
+        let root = MainView().environment(app).environment(state).environment(ChatBridge())
+            .environment(WorkspaceBrowser()).environment(WorkspaceDesignSession())
+            .frame(width: 1160, height: 740)
+        let controller = NSHostingController(rootView: root)
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.close() }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
+
+        func press(_ identifier: String, in panel: NSWindow) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                var nodes: [AnyObject] = [panel]
+                while let node = nodes.popLast() {
+                    if node.accessibilityIdentifier?() == identifier {
+                        XCTAssertEqual(node.accessibilityPerformPress?(), true)
+                        return
+                    }
+                    nodes.append(contentsOf: (node.accessibilityChildren?() ?? []).map { $0 as AnyObject })
+                }
+                try await Task.sleep(for: .milliseconds(30))
+            } while ContinuousClock.now < deadline
+            throw RuntimeFailure("Missing button: \(identifier)")
+        }
+
+        func verifyDetail(_ run: SidebarRun) async throws {
+            let id = try XCTUnwrap(run.runtime?.conversation)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while (!host.fetched.contains(id) || window.attachedSheet != nil), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            XCTAssertTrue(host.fetched.contains(id))
+            XCTAssertNil(window.attachedSheet)
+            XCTAssertEqual(state.runtimeThread?.conversationID, id)
+            XCTAssertEqual(state.sidebarTreeSelection, .thread(run.id))
+            XCTAssertNil(state.currentSessionId)
+            XCTAssertNil(state.selectedProject)
+        }
+
+        try await press("sidebar-run-\(first.id)", in: window)
+        try await verifyDetail(first)
+        // The test host can start at AppKit's minimum sidebar width.
+        func splitView(in view: NSView) -> NSSplitView? {
+            if let split = view as? NSSplitView, split.isVertical { return split }
+            return view.subviews.lazy.compactMap { splitView(in: $0) }.first
+        }
+        splitView(in: controller.view)?.setPosition(290, ofDividerAt: 0)
+        try await Task.sleep(for: .milliseconds(350))
+        try captureRuntimeScreenshot(controller.view.superview ?? controller.view, name: "Active now remote thread in main window")
+        try await press("sidebar-show-all-runs", in: window)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while window.attachedSheet == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try await press("sidebar-run-\(last.id)", in: XCTUnwrap(window.attachedSheet))
+        try await verifyDetail(last)
+        state.generalRoute = .tasks
+        XCTAssertNil(state.runtimeThread)
+        XCTAssertTrue(app.allSessionSummaries.isEmpty)
     }
 
     func testRuntimeSidebarSheetKeepsLongApprovalActionsVisible() async throws {

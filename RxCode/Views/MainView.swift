@@ -59,6 +59,7 @@ struct MainView: View {
     }
 
     private var navigationTitleText: String {
+        if let thread = windowState.runtimeThread { return thread.title }
         if let route = windowState.generalRoute {
             return route.displayNameText
         }
@@ -343,6 +344,8 @@ struct MainView: View {
                 AgentHubView()
             } else if windowState.conversationOpening?.isWithinBenchmark == false {
                 ConversationOpeningView()
+            } else if let thread = windowState.runtimeThread {
+                RuntimeThreadDetail(thread: thread)
             } else if windowState.showingTasks {
                 TaskBoardView()
             } else if windowState.showingBriefing {

@@ -32,7 +32,11 @@ struct RuntimeChat: View {
     var directoryContact: RemoteAgentContact?
     var request: (@MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply)?
     var directory = RuntimeDirectory.shared
-    var closeProject: (() -> Void)?
+    /// Project chats use the same controls in the window detail and in a sheet.
+    struct ProjectPresentation {
+        let close: (() -> Void)?
+    }
+    var projectPresentation: ProjectPresentation?
     @State private var selectedAgent: UUID?
     private var actingAgent: RuntimeAgent? {
         agent ?? availableAgents.first { $0.id == selectedAgent }
@@ -254,7 +258,7 @@ struct RuntimeChat: View {
 
     private func agentMenu(_ controls: RemoteAgentChatActions) -> some View {
         Menu {
-            if closeProject != nil {
+            if projectPresentation != nil {
                 Button("Voice Chat", systemImage: "phone", action: controls.call)
                     .disabled(!controls.canCall)
             }
@@ -272,7 +276,7 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private var presentedConversation: some View {
-        if closeProject != nil {
+        if projectPresentation != nil {
             conversation
         } else {
             conversation
@@ -548,8 +552,8 @@ struct RuntimeChat: View {
         VStack(spacing: 0) {
             if let agentHeader, let agent {
                 agentHeader(directoryContact?.canChat == false ? nil : actions(for: agent))
-            } else if let closeProject, let workspace {
-                RuntimeProjectHeader(workspace: workspace, machine: machine.name, offline: offline, close: closeProject) {
+            } else if let projectPresentation, let workspace {
+                RuntimeProjectHeader(workspace: workspace, machine: machine.name, offline: offline, close: projectPresentation.close) {
                     if let agent { agentMenu(actions(for: agent)).labelStyle(.iconOnly) }
                     projectActions(workspace)
                 }
@@ -631,7 +635,7 @@ struct RuntimeChat: View {
 
     @ViewBuilder
     private func projectActions(_ workspace: RuntimeWorkspace) -> some View {
-        if closeProject != nil {
+        if projectPresentation != nil {
             Button("Files", systemImage: "folder") { showingProjectFiles = true }
         } else {
             NavigationLink {
@@ -683,7 +687,7 @@ struct RuntimeChat: View {
     private var projectConversation: some View {
         VStack(spacing: 0) {
             projectTranscript
-            if closeProject != nil {
+            if projectPresentation != nil {
                 if let approval = pendingApproval {
                     RuntimeProjectApproval(approval: approval.prompt, decide: approvalAction)
                         .id(approval.prompt.id)
@@ -725,7 +729,7 @@ struct RuntimeChat: View {
                 }
                 projectInput
             }
-            .padding(.horizontal, closeProject == nil ? 16 : 18)
+            .padding(.horizontal, projectPresentation == nil ? 16 : 18)
             .padding(.top, 12)
             .padding(.bottom, 16)
             .disabled(busy || offline)
@@ -738,14 +742,14 @@ struct RuntimeChat: View {
             machineID: machine.id,
             workspace: workspace,
             emptyDescription: actingAgent?.name ?? workspace?.path ?? machine.name,
-            showsDecisions: closeProject != nil,
-            horizontalPadding: closeProject == nil ? 16 : 20
+            showsDecisions: projectPresentation != nil,
+            horizontalPadding: projectPresentation == nil ? 16 : 20
         )
     }
 
     @ViewBuilder
     private var projectInput: some View {
-        if closeProject != nil {
+        if projectPresentation != nil {
             RuntimeProjectComposer(recipient: actingAgent?.name ?? machine.name, draft: $draft,
                 retry: submitting != nil, canSubmit: canSubmit,
                 interrupt: current?.phase.active == true ? { interrupt() } : nil, send: sendDraft)

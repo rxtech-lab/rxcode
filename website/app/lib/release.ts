@@ -59,7 +59,7 @@ export async function getLatestRelease(): Promise<ReleaseInfo> {
       publishedAt: data.published_at ?? null,
       dmgUrl:
         dmg?.browser_download_url ??
-        `https://github.com/rxtech-lab/rxcode/releases/download/${data.tag_name}/RxCode.dmg`,
+        `https://github.com/rxtech-lab/rxcode/releases/download/${data.tag_name}/Flowcy.dmg`,
       releasePageUrl: data.html_url,
       sizeBytes: dmg?.size ?? null,
     };

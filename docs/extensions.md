@@ -43,8 +43,8 @@ Repeat one run with quarantine present as the negative control. Record system be
 Run the read-only `scripts/extensions-upgrade-check.sh` assertions on the clean test machine. Each command checks its named artifacts. Record the fixture HTTP server's request log, macOS approval state, open-scene transitions, reboot behavior and passkey prompts separately.
 
 ```sh
-scripts/extensions-upgrade-check.sh host /Applications/RxCode.app arm64
-scripts/extensions-upgrade-check.sh bundles /Applications/RxCode.app Extensions/bundled.lock.json keys.json revocation-public-key.txt /path/to/rxcode-extension
+scripts/extensions-upgrade-check.sh host /Applications/Flowcy.app arm64
+scripts/extensions-upgrade-check.sh bundles /Applications/Flowcy.app Extensions/bundled.lock.json keys.json revocation-public-key.txt /path/to/rxcode-extension
 scripts/extensions-upgrade-check.sh installed "$fixtureSupport" verified-release.sig.json --source bundled
 scripts/extensions-upgrade-check.sh uninstalled "$fixtureSupport" app.rxlab.extensions.vercel
 scripts/extensions-upgrade-check.sh policy "$fixtureSupport" test-key-a 2 revocation-public-key.txt /path/to/rxcode-extension

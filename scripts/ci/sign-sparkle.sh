@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-APP_PATH="output/output.xcarchive/Products/Applications/RxCode.app"
+APP_PATH="output/output.xcarchive/Products/Applications/Flowcy.app"
 
 if [ -z "${SIGNING_CERTIFICATE_NAME}" ]; then
   echo "Error: SIGNING_CERTIFICATE_NAME is not set"
@@ -57,7 +57,7 @@ echo "Preserving archived entitlements:"
 /usr/bin/plutil -p "$ENTITLEMENTS_PLIST" || true
 
 # Re-sign the main app binary, re-applying the archived entitlements
-retry_codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS_PLIST" --sign "${SIGNING_CERTIFICATE_NAME}" "$APP_PATH/Contents/MacOS/RxCode"
+retry_codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS_PLIST" --sign "${SIGNING_CERTIFICATE_NAME}" "$APP_PATH/Contents/MacOS/Flowcy"
 
 # Re-sign the main app to ensure everything is properly signed, keeping entitlements
 retry_codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS_PLIST" --sign "${SIGNING_CERTIFICATE_NAME}" "$APP_PATH"

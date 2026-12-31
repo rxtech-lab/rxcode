@@ -155,7 +155,7 @@ jobs:
       - name: Upload DMG to Release
         uses: softprops/action-gh-release@v3
         with:
-          files: RxCode.dmg
+          files: Flowcy.dmg
           token: ${{ secrets.GITHUB_TOKEN }}
 
       # Upload appcast as an artifact for the deploy job

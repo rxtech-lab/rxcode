@@ -36,7 +36,7 @@ if grep -Fq "rxtech-lab/Clarc" appcast.xml; then
 fi
 
 if ! grep -Fq "$DOWNLOAD_URL_PREFIX" appcast.xml; then
-  echo "Error: generated appcast does not contain the expected RxCode download URL prefix"
+  echo "Error: generated appcast does not contain the expected Flowcy download URL prefix"
   exit 1
 fi
 
@@ -51,7 +51,7 @@ if ! grep -Fq "<sparkle:minimumSystemVersion>${EXPECTED_MINIMUM_SYSTEM_VERSION}<
 fi
 
 # Older generate_appcast versions do not infer the required CPU architecture.
-python3 scripts/ci/update-xml.py appcast.xml release_notes.html "$BUILD_NUMBER" "${DOWNLOAD_URL_PREFIX}RxCode.dmg"
+python3 scripts/ci/update-xml.py appcast.xml release_notes.html "$BUILD_NUMBER" "${DOWNLOAD_URL_PREFIX}Flowcy.dmg"
 grep -Fq '<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>' appcast.xml
 
 if ! grep -Fq "sparkle:edSignature=" appcast.xml; then

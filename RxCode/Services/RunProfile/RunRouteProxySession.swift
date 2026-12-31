@@ -258,7 +258,7 @@ nonisolated final class RunProxySession: ChannelInboundHandler, @unchecked Senda
             ? """
             <!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="3">
             <title>Service inactive</title><style>body{font:16px system-ui;margin:10vw;color-scheme:light dark}</style>
-            <h1>Service inactive</h1><p>Rerun this profile in RxCode. Retrying in 3 seconds…</p>
+            <h1>Service inactive</h1><p>Rerun this profile in Flowcy. Retrying in 3 seconds…</p>
             """
             : status.reasonPhrase
         let headers = HTTPHeaders([

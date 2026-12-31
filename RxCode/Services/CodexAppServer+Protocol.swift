@@ -7,7 +7,7 @@ extension CodexAppServer {
         [
             "clientInfo": .object([
                 "name": .string("RxCode"),
-                "title": .string("RxCode"),
+                "title": .string("Flowcy"),
                 "version": .string(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
             ]),
             "capabilities": .object([:])

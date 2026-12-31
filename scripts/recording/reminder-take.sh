@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "${0:A:h:h:h}"
 derived="${REMINDER_DERIVED_DATA:-${TMPDIR:-/tmp}/FlowcyReminderBuild}"
-app="$derived/Build/Products/Debug/RxCode.app"
+app="$derived/Build/Products/Debug/Flowcy.app"
 bundle=app.rxlab.flowcy.code.recording
 
 case "${1:-open}" in

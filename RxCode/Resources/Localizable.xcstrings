@@ -2972,7 +2972,7 @@
         }
       }
     },
-    "Add a local checkout of %@ to FlowcyCode, then open the link again." : {
+    "Add a local checkout of %@ to Flowcy, then open the link again." : {
 
     },
     "Add a preset (e.g. \"dev\", \"prod\") to configure environment variables." : {

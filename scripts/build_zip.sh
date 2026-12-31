@@ -32,10 +32,10 @@ VERSION=${1:-"1.0.0"}
 
 ARCHIVE_PATH="$BUILD_DIR/RxCode.xcarchive"
 EXPORT_PATH="$BUILD_DIR/export"
-APP_PATH="$EXPORT_PATH/RxCode.app"
-ZIP_NAME="RxCode-${VERSION}.zip"
+APP_PATH="$EXPORT_PATH/Flowcy.app"
+ZIP_NAME="Flowcy-${VERSION}.zip"
 
-echo "▶ RxCode v${VERSION} 빌드 시작"
+echo "▶ Building Flowcy v${VERSION}"
 echo ""
 
 # 이전 빌드 정리

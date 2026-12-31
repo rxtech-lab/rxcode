@@ -14,8 +14,8 @@ for credential in APPLE_ID APPLE_TEAM_ID APPLE_ID_PWD; do
   printf -v "$credential" '%s' "$value"
 done
 
-APP_NAME="./output/output.xcarchive/Products/Applications/RxCode.app"
-DMG_NAME="RxCode.dmg"
+APP_NAME="./output/output.xcarchive/Products/Applications/Flowcy.app"
+DMG_NAME="Flowcy.dmg"
 
 # Remove existing DMG if it exists
 if [ -f "$DMG_NAME" ]; then

@@ -41,7 +41,7 @@ nonisolated enum BrowserEngineKind: String, Codable, CaseIterable, Identifiable,
 }
 
 /// Finds, downloads, updates, and removes an optional Chrome for Testing runtime
-/// in Application Support so Chromium is never bundled inside RxCode.app.
+/// in Application Support so Chromium is never bundled inside Flowcy.app.
 nonisolated enum ChromeBrowserRuntimeInstaller {
     enum Source: String, Codable, Equatable, Sendable {
         case managed

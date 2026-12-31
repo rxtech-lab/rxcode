@@ -589,7 +589,7 @@
 		E220C5427FC34A8E7DDEADD9 /* RxCodeDesktopWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RxCodeDesktopWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2620DAEEC6D4B768C9AD092 /* SDKExecutionMigrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SDKExecutionMigrationTests.swift; sourceTree = "<group>"; };
 		E62000002FCB000100000001 /* MemoryIntentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MemoryIntentTests.swift; sourceTree = "<group>"; };
-		E67335382F7356F600FD26C7 /* RxCode.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RxCode.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E67335382F7356F600FD26C7 /* Flowcy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Flowcy.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E8C010000000000000000001 /* MCPConnectionRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPConnectionRoutingTests.swift; sourceTree = "<group>"; };
 		E92A867810EB489390421B01 /* GlobalChatTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GlobalChatTests.swift; sourceTree = "<group>"; };
 		EACDB8B99C8C47718D9AB3D1 /* FlowcyLintRunnerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FlowcyLintRunnerTests.swift; sourceTree = "<group>"; };
@@ -1260,7 +1260,7 @@
 			children = (
 				C04500000000000000000002 /* FlowcyMLX.app */,
 				D35160000000000000000002 /* RxCodeDesignPlayer.app */,
-				E67335382F7356F600FD26C7 /* RxCode.app */,
+				E67335382F7356F600FD26C7 /* Flowcy.app */,
 				7321B5E8B81AAB1A2DC0593B /* RxCodeTests.xctest */,
 				6E17B0032FC8000100A10001 /* RxCodeUITests.xctest */,
 				DF230B4F2FBC7367008929A6 /* RxCodeMobile.app */,
@@ -1601,8 +1601,8 @@
 				DF8888803070000100A1E94D /* WebRTC */,
 				BB2200000000000000000001 /* RxMobileBridge */,
 			);
-			productName = RxCode;
-			productReference = E67335382F7356F600FD26C7 /* RxCode.app */;
+			productName = Flowcy;
+			productReference = E67335382F7356F600FD26C7 /* Flowcy.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -2169,7 +2169,7 @@
 				PRODUCT_NAME = RxCodeTests;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RxCode.app/Contents/MacOS/RxCode";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Flowcy.app/Contents/MacOS/Flowcy";
 			};
 			name = Debug;
 		};
@@ -2271,7 +2271,7 @@
 				PRODUCT_NAME = RxCodeTests;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RxCode.app/Contents/MacOS/RxCode";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Flowcy.app/Contents/MacOS/Flowcy";
 			};
 			name = Release;
 		};
@@ -2867,7 +2867,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.flowcy.code;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = RxCode;
+				PRODUCT_NAME = Flowcy;
 				REGISTER_APP_GROUPS = NO;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2908,7 +2909,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.rxlab.flowcy.code;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = RxCode;
+				PRODUCT_NAME = Flowcy;
 				PROVISIONING_PROFILE_SPECIFIER = "RxCode Developer ID";
 				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "RxCode Developer ID";
 				REGISTER_APP_GROUPS = NO;

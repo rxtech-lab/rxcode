@@ -65,7 +65,7 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
 
   if [ "$status" -eq 0 ]; then
     sed -n '/^Build Timing Summary/,$p' "$LOG_FILE"
-    app=output/output.xcarchive/Products/Applications/RxCode.app
+    app=output/output.xcarchive/Products/Applications/Flowcy.app
     ./scripts/ci/thin-frameworks.sh "$app"
     ./scripts/ci/verify-compact-app.sh "$app"
     echo "Archive succeeded (attempt ${attempt}/${MAX_ATTEMPTS})"

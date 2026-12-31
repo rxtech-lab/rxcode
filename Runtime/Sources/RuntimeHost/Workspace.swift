@@ -85,11 +85,13 @@ enum Workspace {
 
     static func info(id: UUID, root: URL, flowcyProjectID: String? = nil) -> RuntimeWorkspace {
         let origin = try? git(root, ["config", "--local", "--get", "remote.origin.url"])
-        return .init(
+        var info = RuntimeWorkspace(
             id: id, path: root.path, branch: try? git(root, ["branch", "--show-current"]),
             revision: try? git(root, ["rev-parse", "HEAD"]),
             dirty: (try? inspect(root, [["status", "--porcelain"]]).first?.isEmpty) == false,
             repositoryID: origin.flatMap(RuntimeWorkspace.repositoryID(for:)), flowcyProjectID: flowcyProjectID)
+        info.githubRepository = origin.flatMap(RuntimeGitHub.repository)
+        return info
     }
 
     static func folder(_ name: String, under base: URL, create: Bool) throws -> URL {

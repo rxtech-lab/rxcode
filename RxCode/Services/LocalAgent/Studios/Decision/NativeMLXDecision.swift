@@ -1,6 +1,4 @@
 import Foundation
-import MLX
-import MLXLMCommon
 import struct RxCodeCore.DecisionRequest
 
 extension NativeMLXInference {
@@ -10,28 +8,17 @@ extension NativeMLXInference {
                                readout: DecisionReadout, contextSize: Int) async throws -> [Double] {
         let container = try await load(directory: directory)
         var scorer = DecisionScorer(baseURL: directory, readout: readout, contextSize: contextSize)
+        defer { container.stop() }
         scorer.nativeTokenize = { text in
-            await container.perform { context in
-                context.tokenizer.encode(text: text, addSpecialTokens: false)
+            guard case .tokens(let tokens) = try await container.exchange(.tokenize(text)) else {
+                throw DecisionScorer.ScoreError.malformed
             }
+            return tokens
         }
         scorer.nativeLogits = { tokens in
-            try Task.checkCancellation()
-            return try await container.perform { context in
-                let yes = context.tokenizer.encode(text: readout.yesText, addSpecialTokens: false)
-                let no = context.tokenizer.encode(text: readout.noText, addSpecialTokens: false)
-                guard yes.count == 1, no.count == 1 else { throw DecisionScorer.ScoreError.malformed }
-                let output = context.model(MLXArray(tokens).reshaped(1, tokens.count), cache: nil)
-                let logits = output[0, tokens.count - 1]
-                guard yes[0] >= 0, no[0] >= 0, yes[0] < logits.size, no[0] < logits.size else {
-                    throw DecisionScorer.ScoreError.malformed
-                }
-                let a = logits[yes[0]].item(Float.self)
-                let b = logits[no[0]].item(Float.self)
-                guard a.isFinite, b.isFinite else { throw DecisionScorer.ScoreError.malformed }
-                try Task.checkCancellation()
-                return [yes[0]: Double(a), no[0]: Double(b)]
-            }
+            guard case .scores(let scores) = try await container.exchange(.logits(tokens, yes: readout.yesText, no: readout.noText))
+            else { throw DecisionScorer.ScoreError.malformed }
+            return scores
         }
         return try await scorer.scores(state: state, request: request)
     }

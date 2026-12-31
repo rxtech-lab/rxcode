@@ -17,6 +17,7 @@ struct ProjectWindowView: View {
     }
 
     private var navigationTitleText: String {
+        if let thread = windowState.runtimeThread { return thread.title }
         if let route = windowState.generalRoute {
             return route.displayNameText
         }
@@ -143,7 +144,9 @@ struct ProjectWindowView: View {
 
     private var detailContent: some View {
         Group {
-            if windowState.showingTasks {
+            if let thread = windowState.runtimeThread {
+                RuntimeThreadDetail(thread: thread)
+            } else if windowState.showingTasks {
                 TaskBoardView()
             } else if windowState.showingBriefing {
                 BriefingView()

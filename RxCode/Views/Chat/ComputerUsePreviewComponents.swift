@@ -190,6 +190,19 @@ struct ComputerUseLiveIndicator: View {
     let item: ComputerUsePreviewItem
 
     var body: some View {
-        if item.isLive { ComputerUseLiveBadge() }
+        if item.isLive {
+            ComputerUseLiveBadge()
+        } else if item.needsAccess, item.frame != nil {
+            // A tool snapshot replaces the placeholder and its permission button.
+            Button("Allow Screen Recording…", systemImage: "lock.shield") {
+                ComputerUseWindowCapture.requestAccess()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.white)
+            .padding(5)
+            .background(.black.opacity(0.75), in: Circle())
+            .help("Allow Screen Recording to watch Codex work live.")
+        }
     }
 }

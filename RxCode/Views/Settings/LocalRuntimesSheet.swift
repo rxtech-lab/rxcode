@@ -3,8 +3,7 @@ import RxCodeCore
 import SwiftUI
 
 /// Lists the engines the RxCode Agent runs local models with, and installs,
-/// updates or removes them. llama.cpp and stable-diffusion.cpp are downloaded; MLX is linked into
-/// RxCode, so installing or uninstalling it switches it on or off.
+/// updates or removes them independently of the model weights.
 struct LocalRuntimesSheet: View {
     /// Off when hosted in its own window, which closes from its title bar.
     var showsDoneButton = true
@@ -29,7 +28,7 @@ struct LocalRuntimesSheet: View {
                 } header: {
                     Text("Engines")
                 } footer: {
-                    Text("llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when Flowcy has not installed one. MLX ships with Flowcy and updates with it. Uninstalling an engine keeps its models on disk.")
+                    Text("llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when Flowcy has not installed one. The MLX worker downloads on first use. Uninstalling an engine keeps its models on disk.")
                 }
                 Section {
                     autoReviewRow
@@ -74,7 +73,7 @@ struct LocalRuntimesSheet: View {
             case .stableDiffusion:
                 Text("Flowcy's copy of stable-diffusion.cpp will be deleted. Diffusion models stay on disk and need the engine reinstalled before they run.")
             case .mlx:
-                Text("The MLX engine will be turned off and any loaded MLX model unloaded. MLX models stay on disk and run again after you reinstall the engine.")
+                Text("The MLX worker will be removed and any loaded MLX model unloaded. MLX models stay on disk and run again after you reinstall the engine.")
             }
         }
         .alert("Remove the Auto Review Model?", isPresented: $confirmsAutoReviewRemoval) {
@@ -145,7 +144,7 @@ struct LocalRuntimesSheet: View {
             if !LlamaRuntimeInstaller.isAppleSilicon {
                 stateText("Requires a Mac with Apple silicon", systemImage: "xmark.circle", color: ClaudeTheme.statusError)
             } else if store.mlxRuntime != nil {
-                stateText("Latest version · updates with Flowcy", systemImage: "checkmark.circle.fill", color: ClaudeTheme.statusSuccess)
+                stateText("Installed", systemImage: "checkmark.circle.fill", color: ClaudeTheme.statusSuccess)
             } else {
                 stateText("Not installed", systemImage: "arrow.down.circle", color: .secondary)
             }
@@ -444,7 +443,7 @@ struct LocalRuntimesSheet: View {
                         ? "stable-diffusion.cpp uninstalled."
                         : "Flowcy's stable-diffusion.cpp uninstalled. Using the Homebrew copy.")
                 case .mlx:
-                    await store.removeMLXRuntime()
+                    try await store.removeMLXRuntime()
                     showStatus("MLX uninstalled.")
                 }
             } catch {

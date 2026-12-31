@@ -387,6 +387,15 @@ func main() {
 		must(errors.New("Missing command"))
 	}
 	switch os.Args[1] {
+	case "github-token":
+		if renewGitHub(os.Stdin, os.Stdout, http.DefaultTransport) != nil {
+			log.Fatal("Could not renew GitHub access")
+		}
+	case "github-pr":
+		if len(os.Args) != 4 {
+			log.Fatal("Missing GitHub repository or sign-in")
+		}
+		must(githubPR(os.Args[2], os.Args[3], os.Stdin, os.Stdout, http.DefaultTransport))
 	case "download-attachment":
 		if len(os.Args) != 3 || downloadAttachment(os.Stdin, os.Stdout, os.Args[2], http.DefaultTransport) != nil {
 			// HTTP errors can include the signed storage URL.

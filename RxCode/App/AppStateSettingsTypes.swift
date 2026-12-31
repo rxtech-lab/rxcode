@@ -75,3 +75,15 @@ enum GeneralAIModel: Hashable {
     /// Stored in place of a provider raw value to mark Apple Intelligence.
     static let appleIntelligenceKey = "appleIntelligence"
 }
+
+extension AppState {
+    /// What sending a message does while a response is still running.
+    enum StreamingMessageDelivery: String, CaseIterable, Identifiable {
+        /// Wait in the queue until the response finishes (the default).
+        case queue
+        /// Steer into the running response right away, when the agent can.
+        case steer
+
+        var id: Self { self }
+    }
+}

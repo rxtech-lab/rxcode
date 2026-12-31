@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import AppKit
 import ImageIO
 import AVFoundation
 import os
@@ -6,6 +8,7 @@ import RxAgentCore
 import RxAgentHarness
 import enum RxCodeCore.IDEToolRegistry
 import struct RxCodeCore.VideoGenerationSettings
+import enum RxCodeCore.AppSupport
 @testable import RxCode
 
 final class LocalModelTests: XCTestCase {
@@ -271,14 +274,120 @@ final class LocalModelTests: XCTestCase {
         XCTAssertEqual(splitter.finish(), [.textDelta("<")])
     }
 
-    func testNativeMLXRuntimeDoesNotRequireAnInstalledExecutable() async throws {
-        guard LlamaRuntimeInstaller.isAppleSilicon else { return }
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let runtime = try await MLXRuntimeInstaller.install(appSupport: root, onProgress: { _, _ in
-            XCTFail("Native MLX must not download a runtime")
-        })
-        XCTAssertEqual(runtime.version, "Native Swift")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    func testComponentPinsAndRejectedArchive() throws {
+        XCTAssertEqual(FlowcyComponent.catalog.count, FlowcyComponent.allCases.count)
+        for component in FlowcyComponent.allCases {
+            let pin = try XCTUnwrap(component.pin)
+            XCTAssertEqual(pin.sha256.count, 64)
+            XCTAssertGreaterThan(pin.bytes, 0)
+            XCTAssertEqual(pin.files.isEmpty, component.isPet)
+        }
+        XCTAssertNil(Bundle.main.url(forResource: "RxCodeDesignPlayer", withExtension: "app"))
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let archive = base.appending(path: "corrupt.zip")
+        try Data("tamper".utf8).write(to: archive)
+        let destination = base.appending(path: "installed")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("previous".utf8).write(to: destination.appending(path: "sentinel"))
+        let pin = FlowcyComponent.Pin(tag: "v1", version: "1", sha256: String(repeating: "0", count: 64), bytes: 6, files: [:])
+        XCTAssertThrowsError(try ComponentStore.activate(.cat, pin: pin, archive: archive, destination: destination))
+        XCTAssertEqual(try Data(contentsOf: destination.appending(path: "sentinel")), Data("previous".utf8))
+    }
+
+    func testInstallBuiltComponents() throws {
+        guard let path = ProcessInfo.processInfo.environment["FLOWCY_TEST_PACKS"] else {
+            throw XCTSkip("Set TEST_RUNNER_FLOWCY_TEST_PACKS to a local component release directory.")
+        }
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        for component in FlowcyComponent.allCases {
+            let pin = try XCTUnwrap(component.pin)
+            let file = URL(filePath: path).appending(path: "Flowcy-\(component.rawValue)-\(pin.version).zip")
+            let folder = base.appending(path: component.rawValue)
+            _ = try ComponentStore.activate(component, pin: pin, archive: file, destination: folder)
+            XCTAssertTrue(component.complete(at: folder))
+            if component.isPet {
+                let character = PetCharacter.preset(component.rawValue, folder: folder)
+                XCTAssertEqual(character.openMouthSheetURLs.count, 4)
+                XCTAssertEqual(character.closedMouthSheetURLs.count, 4)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: character.openMouthSheetURLs[3].path))
+            } else {
+                try Data().write(to: folder.appending(path: "unexpected"))
+                XCTAssertThrowsError(try ComponentStore.verifyFiles(in: folder, pin: pin))
+            }
+        }
+    }
+
+    func testLivePlayerInstallAndRepair() async throws {
+        guard ProcessInfo.processInfo.environment["FLOWCY_TEST_LIVE_COMPONENTS"] == "1" else {
+            throw XCTSkip("Enable live component downloads to verify the public release.")
+        }
+        let player = FlowcyComponent.player
+        try requireIsolatedComponent(player)
+        defer { try? FileManager.default.removeItem(at: player.root) }
+        async let first = ComponentStore.shared.install(player)
+        async let second = ComponentStore.shared.install(player)
+        let copies = try await [first, second]
+        XCTAssertEqual(copies[0], copies[1])
+        XCTAssertTrue(player.complete(at: player.folder))
+        let extra = player.folder.appending(path: "tampered")
+        try Data().write(to: extra)
+        _ = try await ComponentStore.shared.install(player)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: extra.path))
+        try await ComponentStore.shared.remove(player)
+        XCTAssertFalse(player.complete(at: player.folder))
+    }
+
+    func testPackagedWorkerRoundTrip() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let packs = environment["FLOWCY_TEST_PACKS"], let model = environment["FLOWCY_TEST_MODEL"] else {
+            throw XCTSkip("Supply the component archives and a local MLX model for the worker integration test.")
+        }
+        let mlx = FlowcyComponent.mlx
+        try requireIsolatedComponent(mlx)
+        let pin = try XCTUnwrap(mlx.pin)
+        let archive = URL(filePath: packs).appending(path: "Flowcy-mlx-\(pin.version).zip")
+        defer { try? FileManager.default.removeItem(at: mlx.root) }
+        _ = try ComponentStore.activate(mlx, pin: pin, archive: archive, destination: mlx.folder)
+        let worker = try await MLXWorker.start(directory: URL(filePath: model))
+        defer { worker.stop() }
+        guard case .tokens(let tokens) = try await worker.exchange(.tokenize("Hello")) else {
+            return XCTFail("Expected token IDs from the worker")
+        }
+        XCTAssertFalse(tokens.isEmpty)
+        let request = MLXRequest.generate(messages: Data(#"[{"role":"user","content":"Hello"}]"#.utf8),
+            tools: Data("[]".utf8), context: 1024, threshold: nil, output: 4, temperature: 0, streaming: true)
+        guard case .finished = try await worker.exchange(request) else { return XCTFail("Generation did not finish") }
+    }
+
+    private func requireIsolatedComponent(_ component: FlowcyComponent) throws {
+        guard AppSupport.isUnitTesting, AppSupport.bundleScopedURL.lastPathComponent.hasPrefix("RxCodeUnitTests-"),
+              !FileManager.default.fileExists(atPath: component.root.path) else {
+            throw XCTSkip("Requires an empty, isolated unit-test components directory.")
+        }
+    }
+
+    @MainActor func testComponentsSettings() async throws {
+        let app = AppState(persistence: MockAppStatePersistence(), startBackgroundServices: false)
+        let view = NSHostingView(rootView: ComponentsSettingsTab().environment(app).frame(width: 680, height: 650))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 650), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(500))
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        XCTAssertGreaterThan(png.count, 6000)
+        if let path = ProcessInfo.processInfo.environment["FLOWCY_COMPONENTS_SCREENSHOT"] {
+            try png.write(to: URL(filePath: path))
+        }
     }
 
     func testLlamaRuntimeVersionComparison() {
@@ -342,7 +451,7 @@ final class LocalModelTests: XCTestCase {
 
     /// The runtime list shows linked package versions; keep them in step with the lockfile.
     func testBuiltInRuntimeVersionsMatchPackageResolved() throws {
-        let resolved = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let resolved = componentTestRoot
             .appending(path: "RxCode.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
         guard let data = try? Data(contentsOf: resolved) else { throw XCTSkip("Package.resolved is not readable from the test host.") }
         let pins = try XCTUnwrap((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["pins"] as? [[String: Any]])

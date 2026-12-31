@@ -91,6 +91,36 @@ jobs:
           echo "RELEASE_VERSION=${RELEASE_VERSION}" >> "$GITHUB_ENV"
           ./scripts/ci/update-version.sh "${RELEASE_VERSION}"
 
+      # Give each worker a unique immutable pin, including on a release retry.
+      - name: Build the standalone MLX worker
+        run: |
+          xcodebuild -quiet -project RxCode.xcodeproj -scheme FlowcyMLX \
+            -configuration Release -destination platform=macOS,arch=arm64 \
+            -derivedDataPath "$RUNNER_TEMP/MLX" ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build
+
+      - name: Sign, notarize and pin the MLX worker
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PWD: ${{ secrets.APPLE_ID_PWD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          version="1.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          mkdir -p output/packs
+          ./scripts/components/package-mlx.sh \
+            "$RUNNER_TEMP/MLX/Build/Products/Release/FlowcyMLX.app" output/packs "$version"
+          python3 scripts/components/catalog.py output/packs --tag "$GITHUB_REF_NAME" --only mlx
+
+      - name: Attach the MLX worker to this release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: output/packs/Flowcy-mlx-*.zip
+          fail_on_unmatched_files: true
+          overwrite_files: false
+
+      - name: Verify public component downloads before archiving
+        run: python3 scripts/components/verify-downloads.py
+
       - name: Build archive
         run: |
           gem install xcpretty
@@ -108,6 +138,7 @@ jobs:
       - name: Notarize
         run: ./scripts/ci/notary.sh
         env:
+          SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PWD: ${{ secrets.APPLE_ID_PWD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -124,7 +155,7 @@ jobs:
       - name: Upload DMG to Release
         uses: softprops/action-gh-release@v3
         with:
-          files: RxCode.dmg
+          files: Flowcy.dmg
           token: ${{ secrets.GITHUB_TOKEN }}
 
       # Upload appcast as an artifact for the deploy job

@@ -283,7 +283,7 @@ struct PetVoiceCatalogView: View {
 
     private func startDownload(summary: HFModelSummary, variant: HFModelVariant) async {
         do {
-            if store.runtime(for: summary.format) == nil {
+            if summary.format == .gguf, store.runtime == nil {
                 actionOverlayMessage = "Installing \(summary.format.runtimeName) runtime…"
                 try await store.installRuntime(for: summary.format)
                 actionOverlayMessage = nil

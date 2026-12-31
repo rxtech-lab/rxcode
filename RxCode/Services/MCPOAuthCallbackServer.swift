@@ -171,7 +171,7 @@ final class MCPOAuthCallbackServer {
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <meta name="color-scheme" content="light dark">
-          <title>\(title) · RxCode</title>
+          <title>\(title) · Flowcy</title>
           <style>
             :root { color-scheme: light dark; --bg: #f5f6fa; --card: #ffffff;
               --text: #202332; --muted: #62697a; --line: #e5e7ef; --accent: #5652d9;
@@ -212,7 +212,7 @@ final class MCPOAuthCallbackServer {
         </head>
         <body>
           <div class="shell">
-            <div class="brand"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>RxCode</div>
+            <div class="brand"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>Flowcy</div>
             <main class="\(isSuccess ? "received" : "attention")">
               <div class="icon" aria-hidden="true">
                 <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor"
@@ -222,7 +222,7 @@ final class MCPOAuthCallbackServer {
               <h1>\(title)</h1>
               <p class="description">\(message)</p>
               <a class="button" href="rxcode://">Return to Flowcy <span aria-hidden="true">↗</span></a>
-              <p class="hint">If the app doesn’t open, switch to RxCode from your Dock.</p>
+              <p class="hint">If the app doesn’t open, switch to Flowcy from your Dock.</p>
             </main>
             <footer>You can safely close this tab.</footer>
           </div>

@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "E67335372F7356F600FD26C7"
-               BuildableName = "RxCode.app"
+               BuildableName = "Flowcy.app"
                BlueprintName = "RxCode"
                ReferencedContainer = "container:RxCode.xcodeproj">
             </BuildableReference>
@@ -80,7 +80,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E67335372F7356F600FD26C7"
-            BuildableName = "RxCode.app"
+            BuildableName = "Flowcy.app"
             BlueprintName = "RxCode"
             ReferencedContainer = "container:RxCode.xcodeproj">
          </BuildableReference>
@@ -97,7 +97,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E67335372F7356F600FD26C7"
-            BuildableName = "RxCode.app"
+            BuildableName = "Flowcy.app"
             BlueprintName = "RxCode"
             ReferencedContainer = "container:RxCode.xcodeproj">
          </BuildableReference>

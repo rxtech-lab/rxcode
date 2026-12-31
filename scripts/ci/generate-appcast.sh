@@ -9,8 +9,9 @@ RELEASES_URL="https://github.com/rxtech-lab/rxcode/releases"
 DOWNLOAD_URL_PREFIX="${RELEASES_URL}/download/${VERSION}/"
 EXPECTED_MINIMUM_SYSTEM_VERSION="${EXPECTED_MINIMUM_SYSTEM_VERSION:-26.0}"
 
-# Write SPARKLE_KEY to sparkle.key
-echo "$SPARKLE_KEY" > sparkle.key
+key_file=$(mktemp "${RUNNER_TEMP:-$PWD}/sparkle-key.XXXXXX")
+trap 'rm -f "$key_file"' EXIT
+printf '%s\n' "$SPARKLE_KEY" > "$key_file"
 
 echo "Generating appcast for version: $VERSION"
 
@@ -25,7 +26,7 @@ fi
 
 # Generate appcast.xml with optional release notes
 ./bin/generate_appcast ./ \
-  --ed-key-file sparkle.key \
+  --ed-key-file "$key_file" \
   --link "$RELEASES_URL" \
   --download-url-prefix "$DOWNLOAD_URL_PREFIX"
 
@@ -35,7 +36,7 @@ if grep -Fq "rxtech-lab/Clarc" appcast.xml; then
 fi
 
 if ! grep -Fq "$DOWNLOAD_URL_PREFIX" appcast.xml; then
-  echo "Error: generated appcast does not contain the expected RxCode download URL prefix"
+  echo "Error: generated appcast does not contain the expected Flowcy download URL prefix"
   exit 1
 fi
 
@@ -49,9 +50,9 @@ if ! grep -Fq "<sparkle:minimumSystemVersion>${EXPECTED_MINIMUM_SYSTEM_VERSION}<
   exit 1
 fi
 
-if [ -f "release_notes.html" ]; then
-  python3 scripts/ci/update-xml.py appcast.xml release_notes.html "$BUILD_NUMBER"
-fi
+# Older generate_appcast versions do not infer the required CPU architecture.
+python3 scripts/ci/update-xml.py appcast.xml release_notes.html "$BUILD_NUMBER" "${DOWNLOAD_URL_PREFIX}Flowcy.dmg"
+grep -Fq '<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>' appcast.xml
 
 if ! grep -Fq "sparkle:edSignature=" appcast.xml; then
   echo "Error: appcast post-processing removed sparkle:edSignature"

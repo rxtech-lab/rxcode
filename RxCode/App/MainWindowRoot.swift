@@ -44,7 +44,7 @@ struct MainWindowRoot: View {
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Add a local checkout of \(missingRepository ?? "") to FlowcyCode, then open the link again.")
+            Text("Add a local checkout of \(missingRepository ?? "") to Flowcy, then open the link again.")
         }
         .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

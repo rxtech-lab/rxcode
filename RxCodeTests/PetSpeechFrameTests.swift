@@ -13,13 +13,14 @@ struct PetSpeechFrameTests {
     @MainActor
     func everyPetSpeechPairs() throws {
         for look in PetLook.builtins {
-            let character = look.character
+            let kind = try #require(look.preset)
+            let character = fullPetPreset(kind)
             #expect(character.closedMouthSheetURLs.count == 4)
             #expect(character.openMouthSheetURLs.count == 4)
             let atlas = try #require(PetSpriteCache.shared.atlas(for: character))
             for row in 0..<8 {
-                #expect(atlas.closedFrames[row].count == 24)
-                #expect(atlas.openFrames[row].count == 24)
+                try #require(atlas.closedFrames[row].count == 24)
+                try #require(atlas.openFrames[row].count == 24)
                 for col in 0..<24 {
                     let closed = try pixels(atlas.closedFrames[row][col])
                     let open = try pixels(atlas.openFrames[row][col])
@@ -48,6 +49,8 @@ struct PetSpeechFrameTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
         let store = PetLookStore(defaults: defaults, storageDirectory: root.appendingPathComponent("installed"))
+        let preset = try stagePetPreset(.robot)
+        defer { try? FileManager.default.removeItem(at: preset) }
         let exported = try await store.exportPack(id: "rxcode-buddy", to: root)
         let draft = try await store.preparePack(at: exported)
         #expect(draft.hasSpeechFrames == true)

@@ -71,6 +71,7 @@ struct RxCodeApp: App {
     private static var storageLock: WorkspaceStorageLock?
 
     init() {
+        RemoteAgents.authorizeGitHub = { try await AutopilotService(rxAuth: .shared).authorizeRuntimeGitHub($0) }
         ProcessResourceLimits.raiseOpenFileLimit()
         if Self.storageLock == nil {
             do {

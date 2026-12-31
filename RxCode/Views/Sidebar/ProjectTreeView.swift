@@ -14,6 +14,7 @@ extension WindowState {
         case .tasks:
             return taskDetailProjectId.map(SidebarTreeSelection.project)
         case nil:
+            if let runtimeThread { return .thread(runtimeThread.sidebarID) }
             if let currentSessionId { return .thread(currentSessionId) }
             return selectedProject.map { .project($0.id) }
         default:
@@ -62,7 +63,7 @@ struct ProjectTreeView: View {
             ClaudeThemeDivider()
 
             // Keep live runs visible while scrolling through project history.
-            SidebarActivitySection(runtimeProjects: remote) { runtimeChat = $0 }
+            SidebarActivitySection(runtimeProjects: remote)
 
             if appState.projects.isEmpty && remote.isEmpty {
                 emptyState

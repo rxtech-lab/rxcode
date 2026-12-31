@@ -746,6 +746,16 @@
     "%@ couldn't generate a commit message. Try again or choose another model." : {
 
     },
+    "%@ download · v%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ download · v%2$@"
+          }
+        }
+      }
+    },
     "%@ Failed" : {
 
     },
@@ -2574,6 +2584,9 @@
     "16:9" : {
 
     },
+    "24 frames per pose and animated speech" : {
+
+    },
     "30 minutes" : {
 
     },
@@ -2972,7 +2985,7 @@
         }
       }
     },
-    "Add a local checkout of %@ to FlowcyCode, then open the link again." : {
+    "Add a local checkout of %@ to Flowcy, then open the link again." : {
 
     },
     "Add a preset (e.g. \"dev\", \"prod\") to configure environment variables." : {
@@ -9052,6 +9065,9 @@
 
     },
     "Communicate with native apps" : {
+
+    },
+    "Compact avatars are always available. Full animations download when you choose a pet and work offline after installation." : {
 
     },
     "Companion files" : {
@@ -18368,6 +18384,9 @@
         }
       }
     },
+    "Installed · v%@" : {
+
+    },
     "Installed %@ %@." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19586,7 +19605,7 @@
     "llama.cpp %@" : {
 
     },
-    "llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when Flowcy has not installed one. MLX ships with Flowcy and updates with it. Uninstalling an engine keeps its models on disk." : {
+    "llama.cpp and stable-diffusion.cpp are downloaded from their official GitHub releases; a Homebrew copy is used when Flowcy has not installed one. The MLX worker downloads on first use. Uninstalling an engine keeps its models on disk." : {
 
     },
     "Load from .env file" : {
@@ -21215,7 +21234,7 @@
     "MLX %@" : {
 
     },
-    "MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift runtime included with Flowcy. No Python installation is needed." : {
+    "MLX repositories hold one quantization and download whole. Text models run natively on Apple silicon using the MLX Swift worker downloaded on first use. No Python installation is needed." : {
 
     },
     "Mobile" : {
@@ -25393,6 +25412,9 @@
     "Opening v%lld…" : {
 
     },
+    "Opens Design Studio previews in iOS Simulator." : {
+
+    },
     "Opens on GitHub" : {
 
     },
@@ -25413,6 +25435,9 @@
       }
     },
     "Optional description" : {
+
+    },
+    "Optional tools" : {
 
     },
     "Optional: e.g. expose on airflow.example.com, 3 workers" : {
@@ -26150,6 +26175,9 @@
 
     },
     "Pet & Voice Settings…" : {
+
+    },
+    "Pet animations" : {
 
     },
     "Pet Companion" : {
@@ -28614,6 +28642,9 @@
     "Remove Column" : {
 
     },
+    "Remove component?" : {
+
+    },
     "Remove Copy" : {
 
     },
@@ -30391,6 +30422,9 @@
     "Runs containers. Needs administrator access" : {
 
     },
+    "Runs local text and decision models on Apple silicon." : {
+
+    },
     "Runs on this Mac with Apple Intelligence." : {
       "localizations" : {
         "ko" : {
@@ -30750,6 +30784,9 @@
           }
         }
       }
+    },
+    "Saved models, projects, and custom pets stay on this Mac." : {
+
     },
     "Saved Previews" : {
 
@@ -36245,7 +36282,7 @@
         }
       }
     },
-    "The MLX engine will be turned off and any loaded MLX model unloaded. MLX models stay on disk and run again after you reinstall the engine." : {
+    "The MLX worker will be removed and any loaded MLX model unloaded. MLX models stay on disk and run again after you reinstall the engine." : {
 
     },
     "The model each run of this task uses" : {
@@ -37551,6 +37588,9 @@
         }
       }
     },
+    "Thread Unavailable" : {
+
+    },
     "Thread usage" : {
 
     },
@@ -38042,6 +38082,9 @@
       }
     },
     "Unable to apply changes" : {
+
+    },
+    "Unable to Change Component" : {
 
     },
     "Unable to Change Look" : {

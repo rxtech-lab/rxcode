@@ -173,6 +173,53 @@ extension AgentHookTests {
         XCTAssertNil(state.mobilePendingRequests["own-edit"]?.relaySessionId)
     }
 
+    func testMainAgentCanRequestAndReceiveNativeConfirmation() async throws {
+        let owner = try addAgent("Nova")
+        let name = ConfirmationTool.ideName
+        let tools = await state.ideAvailableTools(forSession: owner.session)
+        XCTAssertEqual(tools.filter { $0.name == name }.count, 1)
+        try state.checkToolRole(name, sessionKey: owner.session)
+
+        let call = Task {
+            try await self.state.ideHandleToolCall(
+                name: name, arguments: ["title": "Continue?"], sessionKey: owner.session
+            )
+        }
+        defer { call.cancel() }
+        try await waitUntil("main agent confirmation") { !self.state.agentPrompts.confirmations.isEmpty }
+        let prompt = try XCTUnwrap(state.agentConfirmations(forSession: owner.session).first)
+        XCTAssertNil(prompt.relaySessionKey)
+        state.resolveAgentConfirmation(id: prompt.id, confirmed: false)
+        let result = try await call.value
+        XCTAssertEqual(result, state.jsonTextResult(ConfirmationTool.result(confirmed: false)))
+        XCTAssertTrue(queued(owner.session).isEmpty)
+    }
+
+    func testLocalHelperConfirmationReachesMainAgentAndReturnsToHelper() async throws {
+        let owner = try addAgent("Nova")
+        let helper = addConversation(to: project.id)
+        let turn = try XCTUnwrap(state.sessionStates[helper]?.activeStreamId)
+        var job = AgentJob(agentId: owner.id, kind: .subagent, title: "Release", prompt: "Check the release",
+                           status: .running, sessionKey: helper, parentSessionId: owner.session)
+        job.record(.init(id: turn, kind: .assignment, text: job.prompt))
+        state.agentJobs.append(job)
+
+        let local = await state.inProcessAgentTools(sessionKey: helper, role: .helper)
+        let tool = try XCTUnwrap(local.tools.first { $0.name == ConfirmationTool.ideName })
+        let call = Task { try await local.call(tool.name, ["title": "Publish release?"]) }
+        defer { call.cancel() }
+        try await waitUntil("helper confirmation in main chat") { !self.queued(owner.session).isEmpty }
+        let prompt = try XCTUnwrap(state.agentConfirmations(forSession: owner.session).first)
+        XCTAssertEqual(prompt.sessionKey, helper)
+        XCTAssertEqual(state.agentConfirmations(forSession: helper).first?.id, prompt.id)
+        XCTAssertTrue(try XCTUnwrap(queued(owner.session).first).contains("approval_id: \(prompt.id.uuidString)"))
+        state.resolveAgentConfirmation(id: prompt.id, confirmed: true)
+        let result = try await call.value
+        XCTAssertEqual(result, state.jsonTextResult(ConfirmationTool.result(confirmed: true)))
+        XCTAssertNil(state.agentJob(id: job.id)?.pendingApproval)
+        XCTAssertTrue(state.agentPrompts.confirmations.isEmpty)
+    }
+
     func testSubagentMobilePromptsUseTheMainConversationAndKeepOriginalDecisions() async throws {
         let owner = try addAgent("Nova")
         let helper = addConversation(to: try XCTUnwrap(state.agentProfile(id: owner.id)).subagentProjectId)
@@ -212,8 +259,10 @@ extension AgentHookTests {
         XCTAssertNil(state.mobileAttentionKind(forSessionId: helper))
     }
 
-    func testApprovalWaitPausesOnlyTheRequestingWatchdogAndSurvivesPromotion() throws {
-        let owner = try addAgent("Nova")
+    func testApprovalWaitPausesOnlyTheRequestingWatchdogAndSurvivesPromotion() async throws {
+        let approvals = [AgentHookDefinition.approvalRequested.name]
+        let owner = try addAgent("Nova", hooks: approvals)
+        let watcher = try addAgent("Watcher", hooks: approvals)
         let worker = addConversation(to: project.id)
         let window = WindowState()
         window.currentSessionId = owner.session
@@ -232,6 +281,11 @@ extension AgentHookTests {
         let request = PermissionRequest(id: "run", toolName: "Bash", toolInput: [:], runToken: "token", sessionId: worker)
         state.queuePermissionRequest(request)
         XCTAssertEqual(state.projectAttention(projectId: owner.id, in: window).permissions, 1)
+        try await waitUntil("group approval forwarded to the agent") { !self.queued(owner.session).isEmpty }
+        XCTAssertTrue(try XCTUnwrap(queued(owner.session).first).contains("approval_id: run"))
+        XCTAssertTrue(try XCTUnwrap(state.agentJob(id: job.id)).reports.isEmpty)
+        try await waitUntil("ordinary approval event") { !self.state.agentHookCenter.waitingEvents(for: watcher.id).isEmpty }
+        XCTAssertTrue(state.agentHookCenter.waitingEvents(for: owner.id).isEmpty)
         XCTAssertTrue(state.refreshWatchdogForPendingDecision(sessionID: worker, now: now))
         XCTAssertFalse(state.refreshWatchdogForPendingDecision(sessionID: owner.session, now: now))
         state.sessionIdRedirect[owner.session] = "promoted"

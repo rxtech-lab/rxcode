@@ -29,9 +29,6 @@ struct SessionsList: View {
     }
     @State private var showingDeleteProjectConfirm = false
     @State private var showingSearch = false
-    @State private var isCreatingPR = false
-    @State private var isCreatingReview = false
-    @State private var isCommittingProject = false
 
     // Autopilot actions (1:1 with the desktop project menu), moved here from the
     // project list card so they live in the project detail toolbar.
@@ -188,21 +185,6 @@ struct SessionsList: View {
                 Text("This removes “\(project?.name ?? "this project")” and all its threads from Flowcy. Your files on the Mac are not deleted.")
             }
             .mobileAutopilotLoadingDialog(
-                isCreatingPR,
-                title: "Creating Pull Request…",
-                message: "The Mac is pushing the branch and opening the PR."
-            )
-            .mobileAutopilotLoadingDialog(
-                isCreatingReview,
-                title: "Starting Code Review…",
-                message: "The Mac is starting a Code Review thread for this branch."
-            )
-            .mobileAutopilotLoadingDialog(
-                isCommittingProject,
-                title: "Committing Changes…",
-                message: "The Mac is starting a commit thread for this project."
-            )
-            .mobileAutopilotLoadingDialog(
                 isRunningMenuCommand,
                 title: "Working…",
                 message: "The Mac is performing the requested action."
@@ -289,90 +271,6 @@ struct SessionsList: View {
             autopilotSetupChat = AutopilotSetupChat(prompt: prompt)
         case nil:
             break
-        }
-    }
-
-    /// Ask the Mac to open a PR for the project's current branch, then open it
-    /// in the browser (mirrors the desktop briefing "Create PR" button).
-    private func createPullRequest(project: Project, branch: String) {
-        guard !isCreatingPR else { return }
-        isCreatingPR = true
-        Task {
-            defer { isCreatingPR = false }
-            do {
-                let url = try await state.requestProjectCreatePullRequest(
-                    projectId: project.id,
-                    branch: branch
-                )
-                await state.refreshSnapshot()
-                openURL(url)
-            } catch {
-                autopilotInfo = AutopilotMenuInfo(text: error.localizedDescription, isError: true)
-            }
-        }
-    }
-
-    /// Ask the Mac to start a `[Code Review]` thread reviewing the project's
-    /// current branch (grounded in its briefing), then open it once it syncs.
-    private func createBranchCodeReview(project: Project, branch: String) {
-        guard !isCreatingReview else { return }
-        isCreatingReview = true
-        Task {
-            defer { isCreatingReview = false }
-            do {
-                let threadId = try await state.requestProjectCreateCodeReview(
-                    projectId: project.id,
-                    branch: branch
-                )
-                await state.refreshSnapshot()
-                selected = threadId
-            } catch {
-                autopilotInfo = AutopilotMenuInfo(text: error.localizedDescription, isError: true)
-            }
-        }
-    }
-
-    /// Ask the Mac to start a `[Code Review]` thread reviewing a single thread's
-    /// changes (the manual equivalent of the built-in Code Review hook).
-    private func createThreadCodeReview(sessionID: String) {
-        Task {
-            do {
-                let threadId = try await state.requestThreadCreateCodeReview(sessionId: sessionID)
-                await state.refreshSnapshot()
-                selected = threadId
-            } catch {
-                autopilotInfo = AutopilotMenuInfo(text: error.localizedDescription, isError: true)
-            }
-        }
-    }
-
-    /// Ask the Mac to start a commit-only thread for all project changes, then
-    /// open it once it syncs.
-    private func commitProjectChanges(project: Project) {
-        guard !isCommittingProject else { return }
-        isCommittingProject = true
-        Task {
-            defer { isCommittingProject = false }
-            do {
-                let threadId = try await state.requestProjectCommitAll(projectId: project.id)
-                await state.refreshSnapshot()
-                selected = threadId
-            } catch {
-                autopilotInfo = AutopilotMenuInfo(text: error.localizedDescription, isError: true)
-            }
-        }
-    }
-
-    /// Ask the Mac to commit only the files recorded for a single thread.
-    private func commitThreadFiles(sessionID: String) {
-        Task {
-            do {
-                let threadId = try await state.requestThreadCommitFiles(sessionId: sessionID)
-                await state.refreshSnapshot()
-                selected = threadId
-            } catch {
-                autopilotInfo = AutopilotMenuInfo(text: error.localizedDescription, isError: true)
-            }
         }
     }
 

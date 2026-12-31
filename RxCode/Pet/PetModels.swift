@@ -336,48 +336,30 @@ nonisolated struct PetCharacter: Identifiable, Equatable, Sendable {
     var lookSaturation: Double = 1
     var lookAccessory: String = "none"
 
-    static let rxcodeBuddy: PetCharacter = {
-        var character = PetCharacter(id: "rxcode-buddy", displayName: "RxBuddy",
-            spriteSheetURL: resolveResource(name: "pet-robot-1", ext: "png"), expressionsURL: nil,
-            animationManifestURL: resolveResource(name: "pet-robot-1", ext: "json"),
-            frameColumns: 6, frameRows: 8, overlaysExpressions: false)
-        character.additionalSpriteSheetURLs = (2...4).compactMap { resolveResource(name: "pet-robot-\($0)", ext: "png") }
-        character.closedMouthSheetURLs = (1...4).compactMap { resolveResource(name: "pet-robot-\($0)-closed", ext: "png") }
-        character.openMouthSheetURLs = (1...4).compactMap { resolveResource(name: "pet-robot-\($0)-open", ext: "png") }
-        character.spriteFrameDuration = 0.08
-        return character
-    }()
+    static var rxcodeBuddy: PetCharacter { preset("robot") }
 
     static func preset(_ kind: String) -> PetCharacter {
-        if kind == "robot" { return .rxcodeBuddy }
-        let urls = (1...4).compactMap { resolveResource(name: "pet-\(kind)-\($0)", ext: "png") }
-        guard urls.count == 4 else { return .rxcodeBuddy }
-        var character = PetCharacter(id: "preset-\(kind)", displayName: kind.capitalized,
-            spriteSheetURL: urls[0], expressionsURL: nil, animationManifestURL: resolveResource(name: "pet-\(kind)-1", ext: "json"),
-            frameColumns: 6, frameRows: 8, overlaysExpressions: false)
-        character.additionalSpriteSheetURLs = Array(urls.dropFirst())
-        character.closedMouthSheetURLs = (1...4).compactMap { resolveResource(name: "pet-\(kind)-\($0)-closed", ext: "png") }
-        character.openMouthSheetURLs = (1...4).compactMap { resolveResource(name: "pet-\(kind)-\($0)-open", ext: "png") }
-        character.spriteFrameDuration = 0.08
-        return character
+        guard let component = FlowcyComponent(rawValue: kind), component.isPet else { return rxcodeBuddy }
+        let folder = component.folder
+        return preset(kind, folder: component.complete(at: folder) ? folder : nil)
     }
 
-    private static func resolveResource(name: String, ext: String) -> URL? {
-        if let flat = Bundle.main.url(forResource: name, withExtension: ext) {
-            return flat
+    static func preset(_ kind: String, folder: URL?) -> PetCharacter {
+        let robot = kind == "robot"
+        let id = robot ? "rxcode-buddy" : "preset-\(kind)"
+        let name = robot ? "RxBuddy" : kind.capitalized
+        guard let folder else {
+            return PetCharacter(id: id, displayName: name,
+                spriteSheetURL: Bundle.main.url(forResource: "mobile-pet-\(kind)", withExtension: "png"),
+                expressionsURL: nil, animationManifestURL: nil, frameColumns: 6, frameRows: 8,
+                overlaysExpressions: false, spriteFrameDuration: 0.16)
         }
-        if let nested = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Pet") {
-            return nested
-        }
-        // Fallback for unit test targets where source tree resources may sit next to the project root.
-        let sourceCandidate = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appending(path: "Resources/Pet/\(name).\(ext)")
-        if FileManager.default.fileExists(atPath: sourceCandidate.path) {
-            return sourceCandidate
-        }
-        return nil
+        let sheets = (1...4).map { folder.appending(path: "pet-\(kind)-\($0).png") }
+        return PetCharacter(id: id, displayName: name, spriteSheetURL: sheets[0], expressionsURL: nil,
+            animationManifestURL: folder.appending(path: "pet-\(kind)-1.json"), frameColumns: 6, frameRows: 8,
+            overlaysExpressions: false, additionalSpriteSheetURLs: Array(sheets.dropFirst()), spriteFrameDuration: 0.08,
+            closedMouthSheetURLs: sheets,
+            openMouthSheetURLs: (1...4).map { folder.appending(path: "pet-\(kind)-\($0)-open.png") })
     }
 }
 

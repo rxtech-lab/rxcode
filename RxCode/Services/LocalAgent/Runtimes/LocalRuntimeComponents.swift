@@ -3,7 +3,7 @@ import Foundation
 /// The engines the RxCode Agent runs local models with, as listed in
 /// Settings → Agent → RxCode Agent → Manage → Runtimes.
 nonisolated enum LocalRuntimeComponent: String, CaseIterable, Identifiable, Sendable {
-    /// Apple MLX through MLX Swift — runs MLX safetensors in-process.
+    /// Apple MLX through MLX Swift — runs MLX safetensors in a separate worker.
     case mlx
     /// llama.cpp's `llama-server`, Metal accelerated — runs GGUF files.
     case llamaCpp
@@ -13,7 +13,7 @@ nonisolated enum LocalRuntimeComponent: String, CaseIterable, Identifiable, Send
 
     var id: String { rawValue }
 
-    /// MLX is linked into RxCode, so its version mirrors `Package.resolved`;
+    /// The worker is built with the same project pins as `Package.resolved`;
     /// `LocalModelTests` fails when the two drift apart.
     static let mlxSwiftVersion = "0.32.3"
     static let mlxSwiftLMVersion = "3.32.3"
@@ -28,7 +28,7 @@ nonisolated enum LocalRuntimeComponent: String, CaseIterable, Identifiable, Send
 
     var summary: String {
         switch self {
-        case .mlx: "Bundled Swift MLX for text and decision models. Image, audio and video studios use separate MLX media packages installed on first use."
+        case .mlx: "Downloadable Swift MLX for text and decision models. Image, audio and video studios use separate MLX media packages installed on first use."
         case .llamaCpp: "Apple Metal accelerated llama.cpp engine. Runs GGUF models."
         case .stableDiffusion: "Apple Metal accelerated image and video generation engine. Runs diffusion GGUF models such as MiniMax-H3, not chat models."
         }

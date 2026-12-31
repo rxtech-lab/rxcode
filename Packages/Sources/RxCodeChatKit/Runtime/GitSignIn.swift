@@ -51,7 +51,11 @@ struct GitSignIn: View {
                 Link("Create a Token…", destination: page)
             }
         } footer: {
-            Text("Use a token that can read this repository. To let agents push, it also needs write access. Most hosts don’t accept your account password here.")
+            if access.host == "github.com" {
+                Text("To push and open pull requests, grant write access to Contents and Pull requests. Update the runtime to choose the Flowcy GitHub App.")
+            } else {
+                Text("Use a token that can read this repository. To let agents push, it also needs write access. Most hosts don’t accept your account password here.")
+            }
         }
         Section {
             Text("The token is sent encrypted and saved on \(machineName) in a file only its Linux user can read. Agents on that runtime can use it.")

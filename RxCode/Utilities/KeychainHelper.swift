@@ -132,25 +132,31 @@ nonisolated enum KeychainHelper {
         let updateAttributes: [String: Any] = [kSecValueData as String: data]
         let clock = ContinuousClock()
         let start = clock.now
-        var status = SecItemUpdate(query as CFDictionary, updateAttributes as CFDictionary)
-        var op = "save(update)"
-
-        if status == errSecItemNotFound {
+        let status = upsert {
+            SecItemUpdate(query as CFDictionary, updateAttributes as CFDictionary)
+        } add: {
             var addQuery = query
             addQuery[kSecValueData as String] = data
-            status = SecItemAdd(addQuery as CFDictionary, nil)
-            op = "save(add)"
+            return SecItemAdd(addQuery as CFDictionary, nil)
         }
         let elapsed = clock.now - start
 
         logTiming(
-            op: op, service: service, account: account, status: status,
+            op: "save", service: service, account: account, status: status,
             elapsed: elapsed, caller: caller, file: file, line: line
         )
 
         guard status == errSecSuccess else {
             throw KeychainError.operationFailed(status)
         }
+    }
+
+    static func upsert(update: () -> OSStatus, add: () -> OSStatus) -> OSStatus {
+        let status = update()
+        guard status == errSecItemNotFound else { return status }
+        let added = add()
+        // Another writer can create the item between the update and the add.
+        return added == errSecDuplicateItem ? update() : added
     }
 
     nonisolated static func delete(

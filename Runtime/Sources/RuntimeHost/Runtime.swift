@@ -30,6 +30,7 @@ public actor Runtime {
     var runs = [UUID: RuntimeRun]()
     var conversations = ConversationIndex()
     var processes = [UUID: AgentProcess]()
+    var githubRenewals = [UUID: Task<Void, Never>]()
     /// One successor per active turn. The journal retains each accepted message,
     /// but restarting interrupts outstanding jobs and drops their dispatch authority.
     var followUps = [UUID: (id: UUID, device: String?)]()
@@ -357,7 +358,7 @@ public actor Runtime {
             features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
                                 .toolDetails, .skillBundles, .permissionModes, .voiceCalls, .docker, .kubernetes])
             if canUpdate { features.insert(.maintenance) }
-            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles, .agentTools]) }
+            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles, .agentTools, .githubAccess]) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -492,8 +493,11 @@ public actor Runtime {
             reply.memory = try await answerMemory(request, agent: id)
         case .workspaces:
             reply.workspaces = try state.folders.map {
-                Workspace.info(id: $0.key, root: try folder($0.key), flowcyProjectID: state.flowcyProjectIDs?[$0.key])
+                workspaceInfo($0.key, try folder($0.key))
             }
+        case .setGitHubAccess(let id, let repository, let credential):
+            try setGitHubAccess(id, repository: repository, credential: credential)
+            reply.workspaces = [workspaceInfo(id, try folder(id))]
         case .taskBoard(let id), .saveTaskBoard(let id, _, _):
             // Keep the board outside Git and the directory mounted into agent jobs.
             _ = try folder(id)
@@ -501,7 +505,7 @@ public actor Runtime {
         case .link(let id, let name, let flowcyProjectID):
             let url = try Workspace.folder(name, under: workspaces, create: false)
             try register(id, name, flowcyProjectID: flowcyProjectID)
-            reply.workspaces = [Workspace.info(id: id, root: url, flowcyProjectID: state.flowcyProjectIDs?[id])]
+            reply.workspaces = [workspaceInfo(id, url)]
         case .clone(let id, let repo, let name, let branch, let credential, let flowcyProjectID):
             if let denied = try await clone(
                 id, repository: repo, folder: name, branch: branch, credential: credential)
@@ -510,7 +514,7 @@ public actor Runtime {
             }
             try authorize(command, device: device)
             try register(id, name, flowcyProjectID: flowcyProjectID)
-            reply.workspaces = [Workspace.info(id: id, root: try folder(id), flowcyProjectID: state.flowcyProjectIDs?[id])]
+            reply.workspaces = [workspaceInfo(id, try folder(id))]
         case .fileMetadata(let id, let path), .readRange(let id, let path, _, _, _):
             reply = try await Workspace.transfer(folder(id), path: path, command: command)
             try authorize(command, device: device)
@@ -630,7 +634,7 @@ extension RuntimeCommand {
         case .fetch, .runs, .conversations, .history: [.projects, .execute]
         case .decide: [.approve]
         case .resources, .rollbackSkill, .configure, .editResource, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
-        case .save, .saveTaskBoard, .rename, .delete, .link, .clone: [.projects, .modify]
+        case .save, .saveTaskBoard, .rename, .delete, .link, .clone, .setGitHubAccess: [.projects, .modify]
         case .devices, .revoke, .grant, .join, .invite: [.devices]
         }
     }

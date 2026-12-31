@@ -46,6 +46,21 @@ extension AppState {
             showWorkspaceConversation(in: window)
         case .thread(let id, let projectID, let inAgents):
             openSavedConversation(id: resolveCurrentSessionId(id), projectID: projectID, inAgents: inAgents, in: window)
+        case .runtimeThread(let thread):
+            window.cancelSessionSwitchTask()
+            window.inspectorExpanded = false
+            markCompletionRead(for: thread.sidebarID)
+            guard window.runtimeThread != thread else { return }
+            let project = projects.first { $0.id == thread.projectID }
+            if let project, window.selectedProject?.id != project.id {
+                selectProject(project, in: window)
+            } else {
+                leaveCurrentSession(in: window)
+                window.selectedProject = project
+                resetToNewChat(in: window)
+            }
+            window.requestInputFocus = false
+            window.runtimeThread = thread
         }
     }
 

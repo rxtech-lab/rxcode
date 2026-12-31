@@ -123,9 +123,30 @@ public struct RuntimeModelCatalog: Codable, Sendable, Equatable {
 public struct RuntimeGitCredential: Codable, Sendable, Equatable {
   public let username: String
   public let password: String
-  public init(username: String, password: String) {
+  /// Only a Flowcy GitHub App sign-in has a repository grant. Never include it in a run or a reply.
+  public let appGrant: String?
+  public let expiresAt: TimeInterval?
+  public init(username: String, password: String, appGrant: String? = nil, expiresAt: TimeInterval? = nil) {
     self.username = username
     self.password = password
+    self.appGrant = appGrant
+    self.expiresAt = expiresAt
+  }
+}
+
+public enum RuntimeGitHubMethod: String, Codable, Sendable {
+  case automatic, personalToken, flowcyApp
+}
+
+public enum RuntimeGitHub {
+  /// Only accept an unambiguous github.com HTTPS URL when handing out a credential.
+  public static func repository(_ address: String) -> String? {
+    let address = address.lowercased()
+    guard let match = address.wholeMatch(of: /https:\/\/github\.com(?::443)?\/([a-z0-9-]{1,100})\/([a-z0-9_.-]{1,104})\/?/) else { return nil }
+    var name = String(match.2)
+    if name.hasSuffix(".git") { name.removeLast(4) }
+    guard !["", ".", ".."].contains(name), name.count <= 100 else { return nil }
+    return "\(match.1)/\(name)"
   }
 }
 

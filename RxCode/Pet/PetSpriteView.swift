@@ -22,9 +22,16 @@ nonisolated final class PetSpriteCache: @unchecked Sendable {
     private let lock = NSLock()
     private var cache: [String: DecodedAtlas] = [:]
 
+    func invalidatePresets() {
+        lock.withLock {
+            cache = cache.filter { !$0.key.hasPrefix("rxcode-buddy") && !$0.key.hasPrefix("preset-") }
+        }
+    }
+
     func atlas(for character: PetCharacter) -> DecodedAtlas? {
+        let key = character.id + "|" + (character.spriteSheetURL?.path ?? "")
         lock.lock()
-        if let existing = cache[character.id] {
+        if let existing = cache[key] {
             lock.unlock()
             return existing
         }
@@ -57,7 +64,7 @@ nonisolated final class PetSpriteCache: @unchecked Sendable {
                 openFrames: (0..<character.frameRows).map { row in pages.flatMap { $0.openFrames[row] } },
                 expressions: [])
             lock.lock()
-            cache[character.id] = decoded
+            cache[key] = decoded
             lock.unlock()
             return decoded
         }
@@ -98,7 +105,8 @@ nonisolated final class PetSpriteCache: @unchecked Sendable {
         var grid: [[CGImage]] = Array(repeating: [], count: rows)
         var closedGrid = grid
         var openGrid = grid
-        let closedSheet = character.closedMouthSheetURLs.first.flatMap(Self.loadCGImage)
+        let closedSheet = character.closedMouthSheetURLs.first == sheetURL ? sheetImage
+            : character.closedMouthSheetURLs.first.flatMap(Self.loadCGImage)
         let openSheet = character.openMouthSheetURLs.first.flatMap(Self.loadCGImage)
 
         for row in 0..<rows {
@@ -144,7 +152,7 @@ nonisolated final class PetSpriteCache: @unchecked Sendable {
 
         let decoded = DecodedAtlas(manifest: manifest, frames: grid, closedFrames: closedGrid, openFrames: openGrid, expressions: expressions)
         lock.lock()
-        cache[character.id] = decoded
+        cache[key] = decoded
         lock.unlock()
         return decoded
     }

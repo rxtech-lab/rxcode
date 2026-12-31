@@ -6,6 +6,10 @@ struct RuntimeLink: View {
     @Environment(\.dismiss) private var dismiss
     let machine: ExecutionMachine
     let project: Project?
+    var githubEnabled: Bool?
+    private var supportsGitHub: Bool {
+        githubEnabled ?? (RuntimeDirectory.shared.statuses[machine.id]?.allows(.githubAccess) == true)
+    }
     /// Replaced in tests.
     var request: @MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply = {
         try await RuntimeDirectory.shared.request($0, on: $1)
@@ -15,12 +19,18 @@ struct RuntimeLink: View {
     @State private var prepared = false
     @Environment(\.runtimeFlowcyProjects) private var cloud
     private var clone: Bool { draft.source != .folder }
+    private var githubRepository: String? { draft.githubRepository }
+    private var github: Binding<RuntimeGitHubChoice> { $draft.github }
     #else
     @State private var clone = true
     @State private var repository = ""
     @State private var name = ""
     @State private var branch = ""
+    @State private var choice = RuntimeGitHubChoice()
+    private var githubRepository: String? { clone ? RuntimeGitHub.repository(Self.address(repository)) : nil }
+    private var github: Binding<RuntimeGitHubChoice> { $choice }
     #endif
+    private var ready: Bool { !supportsGitHub || githubRepository == nil || github.wrappedValue.ready }
     @State private var busy = false
     @State private var error: String?
     @State private var workspaceID = UUID()
@@ -29,7 +39,7 @@ struct RuntimeLink: View {
     var body: some View {
         NavigationStack {
             #if os(iOS)
-            RuntimeAddProject(draft: $draft, project: project, machineName: machine.name)
+            RuntimeAddProject(draft: $draft, project: project, machineName: machine.name, supportsGitHub: supportsGitHub)
                 .onAppear {
                     guard !prepared else { return }
                     prepared = true
@@ -46,7 +56,7 @@ struct RuntimeLink: View {
                     if draft.source != .flowcy || draft.selected != nil {
                         ToolbarItem(placement: .confirmationAction) {
                             Button(draft.source == .flowcy ? "Add" : clone ? "Clone" : "Link") { submit() }
-                                .disabled(draft.command(id: workspaceID) == nil)
+                                .disabled(!ready || draft.command(id: workspaceID) == nil)
                         }
                     }
                 }
@@ -64,12 +74,15 @@ struct RuntimeLink: View {
                     }
                     TextField("Folder name", text: $name)
                 }
+                if supportsGitHub, githubRepository != nil {
+                    RuntimeGitHubFields(choice: github, machine: machine.name)
+                }
                 Section {
                     Text("~/.local/share/rxcode/workspaces/\(name)").font(.body.monospaced())
                     Text(
                         "Only committed changes travel through Git. Files on your other devices will stay where they are."
                     )
-                    if clone {
+                    if clone && (!supportsGitHub || githubRepository == nil) {
                         Text("If the repository is private and \(machine.name) can’t open it, you can sign in to Git in the next step.")
                     }
                 }
@@ -90,13 +103,14 @@ struct RuntimeLink: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(clone ? "Clone" : "Link") { submit() }
-                        .disabled(busy || name.isEmpty || (clone && repository.isEmpty))
+                        .disabled(busy || !ready || name.isEmpty || (clone && repository.isEmpty))
                 }
             }
             .navigationDestination(item: $access) { signIn($0) }
             #endif
         }
         .disabled(busy)
+        .onChange(of: githubRepository) { github.wrappedValue = .init() }
         .interactiveDismissDisabled(busy)
         .sensoryFeedback(.impact, trigger: busy) { $1 }
         .overlay {
@@ -120,26 +134,45 @@ struct RuntimeLink: View {
         GitSignIn(access: access, machineName: machine.name, busy: busy) { submit($0) }
     }
 
-    private func submit(_ credential: RuntimeGitCredential? = nil) {
-        guard !busy else { return }
+    private func command(_ credential: RuntimeGitCredential?) -> RuntimeCommand? {
         let id = project?.id ?? workspaceID
         #if os(iOS)
-        guard let command = draft.command(id: id, credential: credential, flowcyProjectID: project?.cloudId) else { return }
+        return draft.command(id: id, credential: credential, flowcyProjectID: project?.cloudId)
         #else
-        let command: RuntimeCommand =
-            clone
+        return clone
             ? .clone(
                 id: id, repository: Self.address(repository), folder: name, branch: branch.isEmpty ? nil : branch,
                 credential: credential, flowcyProjectID: project?.cloudId)
             : .link(id: id, folder: name, flowcyProjectID: project?.cloudId)
         #endif
+    }
+
+    private func submit(_ credential: RuntimeGitCredential? = nil) {
+        guard !busy, ready else { return }
+        let repository = supportsGitHub ? githubRepository : nil
+        let selection = github.wrappedValue
         busy = true
         Task {
             defer { busy = false }
             do {
+                var signIn = credential
+                if let repository {
+                    signIn = try await selection.credential(for: repository)
+                    guard githubRepository == repository, supportsGitHub else { throw CancellationError() }
+                }
+                guard let command = command(signIn) else { return }
                 _ = try await request(command, machine)
                 dismiss()
             } catch let failure as GitAccessRequired {
+                if repository != nil {
+                    if selection.method == .automatic {
+                        github.wrappedValue.method = .flowcyApp
+                        error = "GitHub requires access to this repository. Choose the Flowcy GitHub App or a personal access token."
+                    } else {
+                        error = "GitHub refused this sign-in. Check that it has access to this repository."
+                    }
+                    return
+                }
                 if access != nil {
                     // Still refused after signing in.
                     error =

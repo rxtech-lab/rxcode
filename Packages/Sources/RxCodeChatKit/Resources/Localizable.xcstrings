@@ -1214,6 +1214,9 @@
     "Agents" : {
 
     },
+    "Agents on %@ can push and open pull requests as the app for this repository. Reconnect after 30 days." : {
+
+    },
     "Agents will be able to use every file and program of the Linux account." : {
 
     },
@@ -2861,6 +2864,9 @@
     "Couldn't show image" : {
 
     },
+    "Couldn’t Update GitHub Access" : {
+
+    },
     "Couldn’t Update Tools" : {
 
     },
@@ -2943,6 +2949,9 @@
 
     },
     "Cubism model · 11 layers · 8 motions" : {
+
+    },
+    "Current access" : {
 
     },
     "Current host" : {
@@ -4414,6 +4423,9 @@
     "Flowcy Email Address" : {
 
     },
+    "Flowcy GitHub App" : {
+
+    },
     "Flowcy shortcut export file." : {
       "localizations" : {
         "en" : {
@@ -4515,6 +4527,9 @@
     "Full silhouette with clear margins" : {
 
     },
+    "Future jobs will use the runtime’s Git settings. This won’t revoke the token or uninstall the app on GitHub." : {
+
+    },
     "Generate a one-line session summary" : {
       "localizations" : {
         "en" : {
@@ -4604,10 +4619,16 @@
     "Get credentials" : {
 
     },
+    "GitHub Access" : {
+
+    },
     "Google" : {
 
     },
     "Google usage limits" : {
+
+    },
+    "Grant write access to Contents and Pull requests. The token is stored on %@ and available to agents working on this project." : {
 
     },
     "Graph DB" : {
@@ -6975,6 +6996,12 @@
     "Permissions" : {
 
     },
+    "Personal access token" : {
+
+    },
+    "Personal Access Token" : {
+
+    },
     "Photos" : {
 
     },
@@ -7359,6 +7386,9 @@
     "Reassign" : {
 
     },
+    "Reconnect" : {
+
+    },
     "Reconnecting" : {
 
     },
@@ -7656,6 +7686,12 @@
 
     },
     "Remove Selection" : {
+
+    },
+    "Remove Sign-In" : {
+
+    },
+    "Remove this project’s GitHub sign-in?" : {
 
     },
     "Remove…" : {
@@ -8258,6 +8294,9 @@
 
     },
     "Runtime archive" : {
+
+    },
+    "Runtime Default" : {
 
     },
     "Runtime MCP Server" : {
@@ -9182,6 +9221,9 @@
     "Sign in to Flowcy to manage email" : {
 
     },
+    "Sign in with" : {
+
+    },
     "Sign in with %@" : {
 
     },
@@ -9198,6 +9240,9 @@
 
     },
     "Sign-in method" : {
+
+    },
+    "Sign-In Method" : {
 
     },
     "Signing in on %@ over your paired connection." : {
@@ -10137,6 +10182,9 @@
     "To keep agents running after you sign out of Linux, run this on the server:" : {
 
     },
+    "To push and open pull requests, grant write access to Contents and Pull requests. Update the runtime to choose the Flowcy GitHub App." : {
+
+    },
     "Today %@" : {
 
     },
@@ -10656,6 +10704,9 @@
     "Updating %@…" : {
 
     },
+    "Updating access…" : {
+
+    },
     "Updating account…" : {
 
     },
@@ -10785,6 +10836,9 @@
       }
     },
     "Use the address and username from your server provider." : {
+
+    },
+    "Use the runtime’s Git settings. Choose a sign-in to let agents push branches and open pull requests." : {
 
     },
     "Use your saved SSH configuration or agent in Terminal." : {
@@ -11039,6 +11093,9 @@
 
     },
     "Waiting for logs" : {
+
+    },
+    "Waiting for server…" : {
 
     },
     "Waiting for the runtime…" : {

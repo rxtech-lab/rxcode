@@ -2,7 +2,7 @@
 set -e
 
 # ─────────────────────────────────────────────
-# RxCode release script
+# Flowcy release script
 #
 # Usage:   ./scripts/release.sh <version> [notes-file]
 # Example: ./scripts/release.sh 1.0.1
@@ -40,7 +40,7 @@ if [[ "$VERSION" == runtime-* ]]; then
 fi
 
 TAG="v${VERSION}"
-ZIP="build/RxCode-${VERSION}.zip"
+ZIP="build/Flowcy-${VERSION}.zip"
 META_FILE="build/.sparkle_meta"
 
 NOTES_FILE_ARG=${2:-""}
@@ -58,7 +58,7 @@ else
     HAS_NOTES=0
 fi
 
-echo "▶ Starting RxCode ${TAG} release"
+echo "▶ Starting Flowcy ${TAG} release"
 echo ""
 
 # ── 1. Bump version in pbxproj ───────────────
@@ -164,7 +164,7 @@ ${DESC_HTML}
     fi
 
     NEW_ITEM="    <item>
-      <title>RxCode ${TAG}</title>
+      <title>Flowcy ${TAG}</title>
       <sparkle:version>${BUILD_NUMBER}</sparkle:version>
       <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
@@ -218,16 +218,16 @@ echo ""
 echo "🚀 Creating GitHub Release..."
 if [ "$HAS_NOTES" = "1" ]; then
     gh release create "$TAG" "$ZIP" \
-        --title "RxCode ${TAG}" \
+        --title "Flowcy ${TAG}" \
         --notes-file "$NOTES_FILE"
 else
     gh release create "$TAG" "$ZIP" \
-        --title "RxCode ${TAG}" \
-        --notes "## RxCode ${TAG}
+        --title "Flowcy ${TAG}" \
+        --notes "## Flowcy ${TAG}
 
 ### Installation
-1. Download \`RxCode-${VERSION}.zip\`
-2. Unzip and move \`RxCode.app\` to \`/Applications\`
+1. Download \`Flowcy-${VERSION}.zip\`
+2. Unzip and move \`Flowcy.app\` to \`/Applications\`
 3. On first launch, right-click → Open
 
 > Existing users will receive this via the in-app auto-updater."

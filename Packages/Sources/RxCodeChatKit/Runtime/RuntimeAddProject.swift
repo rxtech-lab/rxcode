@@ -45,6 +45,15 @@ struct RuntimeProjectDraft {
     var repository = ""
     var folder = ""
     var branch = ""
+    var github = RuntimeGitHubChoice()
+
+    var githubRepository: String? {
+        switch source {
+        case .flowcy: selected.flatMap { RuntimeGitHub.repository($0.address) }
+        case .clone: RuntimeGitHub.repository(RuntimeLink.address(repository))
+        case .folder: nil
+        }
+    }
 
     mutating func select(_ repo: RuntimeRepository) {
         selected = repo
@@ -69,6 +78,7 @@ struct RuntimeAddProject: View {
     @Binding var draft: RuntimeProjectDraft
     let project: Project?
     let machineName: String
+    var supportsGitHub = false
     @State private var loaded = false
     @State private var query = ""
     @State private var failure: String?
@@ -114,6 +124,9 @@ struct RuntimeAddProject: View {
                         } footer: {
                             Text("~/.local/share/rxcode/workspaces/").font(.caption.monospaced())
                         }
+                    }
+                    if supportsGitHub, draft.githubRepository != nil {
+                        RuntimeGitHubFields(choice: $draft.github, machine: machineName)
                     }
                 }
             }

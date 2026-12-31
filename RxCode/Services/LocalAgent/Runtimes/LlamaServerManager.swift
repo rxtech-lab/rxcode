@@ -1,8 +1,6 @@
 import Foundation
 import Darwin
 import CryptoKit
-import MLX
-import class MLXLMCommon.ModelContainer
 import os
 import RxAgentHarness
 import RxAgentCore
@@ -53,8 +51,7 @@ actor LlamaServerManager {
     }
 
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.rxlab.RxCode", category: "LlamaServer")
-    private var nativePromptCache = NativeMLXPromptCache()
-    private var nativeContainer: ModelContainer?
+    private var nativeContainer: MLXWorker?
     private var nativeTask: Task<Void, Error>?
     private var nativeOperation: UUID?
     private var process: Process?
@@ -103,23 +100,19 @@ actor LlamaServerManager {
         return true
     }
 
-    /// MLX allocator memory or resident RAM used by the GGUF server.
+    /// Resident memory of the current worker.
     func loadedModelMemoryBytes() -> UInt64? {
         guard let loadedModelID else { return nil }
         return resourceUsage(modelID: loadedModelID).memory
     }
 
-    /// Samples native MLX allocations or the managed GGUF process. Buffers share unified memory.
+    /// Samples the native MLX worker or the managed GGUF process. Buffers share unified memory.
     func resourceUsage(modelID: String) -> (memory: UInt64?, gpu: UInt64?, context: Int?) {
-        if loadedModelID == modelID, nativeContainer != nil {
-            return (UInt64(Memory.activeMemory + Memory.cacheMemory), UInt64(Memory.activeMemory), contextSize)
-        }
-        guard loadedModelID == modelID, let process, process.isRunning else {
-            return (nil, nil, nil)
-        }
+        let pid = nativeContainer?.running == true ? nativeContainer?.pid : (process?.isRunning == true ? process?.processIdentifier : nil)
+        guard loadedModelID == modelID, let pid else { return (nil, nil, nil) }
         var info = proc_taskinfo()
         let size = MemoryLayout<proc_taskinfo>.size
-        let result = proc_pidinfo(process.processIdentifier, PROC_PIDTASKINFO, 0, &info, Int32(size))
+        let result = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, Int32(size))
         var gpu: UInt64?
         if let resourceLogURL, let file = try? FileHandle(forReadingFrom: resourceLogURL) {
             defer { try? file.close() }
@@ -276,7 +269,7 @@ actor LlamaServerManager {
         let task = Task {
             do {
                 try Task.checkCancellation()
-                if nativeContainer == nil {
+                if nativeContainer?.running != true {
                     loadedModelID = model.id
                     contextSize = context
                     publish(.loading(modelID: model.id))
@@ -289,17 +282,15 @@ actor LlamaServerManager {
                 guard let container = nativeContainer else { throw CancellationError() }
                 try await NativeMLXInference.generate(container: container, request: request,
                     contextSize: context,
-                    // The SDK sends checkpoint summaries in generation mode.
-                    // Keep those one-off prompts out of the streaming chat cache.
-                    promptCache: request.mode == .streaming ? nativePromptCache : NativeMLXPromptCache(),
                     continuation: continuation,
                     onCacheRead: { [weak manager = self] tokens in await manager?.recordCacheRead(tokens) })
             } catch {
                 if request.mode == .streaming {
-                    nativePromptCache = NativeMLXPromptCache()
                     cacheReadTokens = 0
                 }
-                if !Task.isCancelled, nativeContainer == nil { publish(.failed(error.localizedDescription)) }
+                nativeContainer?.stop()
+                nativeContainer = nil
+                if !Task.isCancelled { publish(.failed(error.localizedDescription)) }
                 throw error
             }
         }
@@ -308,7 +299,6 @@ actor LlamaServerManager {
             nativeTask = nil
             nativeOperation = nil
             endRequest()
-            Memory.clearCache()
         }
         try await withTaskCancellationHandler {
             try await task.value
@@ -328,11 +318,10 @@ actor LlamaServerManager {
     /// Ends the server and frees the model's memory.
     func stop() {
         cacheReadTokens = 0
-        nativePromptCache = NativeMLXPromptCache()
         if nativeContainer != nil || nativeTask != nil {
             nativeTask?.cancel()
+            nativeContainer?.stop()
             nativeContainer = nil
-            Memory.clearCache()
         }
         loading?.cancel()
         loading = nil

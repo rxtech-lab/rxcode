@@ -1,0 +1,72 @@
+{
+  "cat": {
+    "bytes": 14202005,
+    "files": {},
+    "sha256": "03eb8fcffe93ffde26e463a509cb30be5c182459bbbb1b5adfd17e913855276b",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  },
+  "dog": {
+    "bytes": 13566294,
+    "files": {},
+    "sha256": "b5f12ad911fcd3cfbe93fee4be569de35dfb445bcb8852531021e40180e7a2d8",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  },
+  "mlx": {
+    "bytes": 7498197,
+    "files": {
+      "FlowcyMLX.app/Contents/Info.plist": "17947e71727533b3f291dcb048a887416b788037edabae08599f970da6b1903c",
+      "FlowcyMLX.app/Contents/MacOS/FlowcyMLX": "5c2eb236b6ceeea8a07d21a4aa40bddceed81ef4a602a9eff5bcdaf2cc520092",
+      "FlowcyMLX.app/Contents/PkgInfo": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0",
+      "FlowcyMLX.app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Info.plist": "386c5221c42d4d1988d04227dffa3ae58c18cf8c9a05850c082e847b79b75e35",
+      "FlowcyMLX.app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib": "cc3fc4850eb72caa36e9db2640b421f1ac2bfda2174dd58f8c15b52233ec154c",
+      "FlowcyMLX.app/Contents/Resources/swift-crypto_Crypto.bundle/Contents/Info.plist": "55af3485b25e4553fc10db6dc7bc7c86d31c6c56c11940f1835fdaedafa84be8",
+      "FlowcyMLX.app/Contents/Resources/swift-crypto_Crypto.bundle/Contents/Resources/PrivacyInfo.xcprivacy": "42fb8a30dd8d7ba0900e1bf17fe64ed8c12cfdb8a9c791ab6b4e1eceb0f299c0",
+      "FlowcyMLX.app/Contents/Resources/swift-transformers_Hub.bundle/Contents/Info.plist": "8edcb3d28842b1e1b3e85a0e5b8e91e2aa16ce782e941f915be6317ffedbe638",
+      "FlowcyMLX.app/Contents/Resources/swift-transformers_Hub.bundle/Contents/Resources/gpt2_tokenizer_config.json": "551e26ec611d8d0c8edc3ef72e518a38418cb71f40de1347dd486a595e1557d7",
+      "FlowcyMLX.app/Contents/Resources/swift-transformers_Hub.bundle/Contents/Resources/t5_tokenizer_config.json": "e0aff0b1de9071e30d9a60a199303b6abe916a64a19932bd1c46992279b41a1f",
+      "FlowcyMLX.app/Contents/_CodeSignature/CodeResources": "8f0f8474536e858a5bf28324aa08b2ecf61f09e870b52bc7b3c49bd051d14413"
+    },
+    "sha256": "66d511c403a6f96c9e13f437dd9c95de8a9f0d4a402b96ed26a83e0779424aa4",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  },
+  "player": {
+    "bytes": 4176543,
+    "files": {
+      "RxCodeDesignPlayer.app/Info.plist": "7c15e765bf3dadde34d1e6bdafb605e598f649f049886794bf226cc32fb2aa72",
+      "RxCodeDesignPlayer.app/PkgInfo": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0",
+      "RxCodeDesignPlayer.app/RxCodeDesignPlayer": "998b959324e0e82bd134f5da9ac9c202a081c45611b0e5e4d69cc539f2dcda66",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeCore.bundle/AgentConnected.wav": "d9b98887ffd440f9fb6d1c51f2146012631799606ea98eaf19382353b6a981a6",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeCore.bundle/AgentConnecting.wav": "c163435ee1e82c7fcda414714cf6a34ddc7ae06e63fcbef457a1e360a595cd4c",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeCore.bundle/Info.plist": "13d7ea85428e4c0da34cd1c20c7cd99f32cd503317e0d16ac49fc7793cdbf064",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeCore.bundle/zh-Hans.lproj/Localizable.strings": "3cc966a4c850b6ad44aaa58e4cd26db81aead651ef4270410c1ba44f53a74ecb",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionDistribution.bundle/Info.plist": "f0aba6b8d7641c94a99fee6b5ea43cbb6ae58ba21896fb1e4c834e39c8dba7b7",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionDistribution.bundle/production-trust.json": "8591cbf47d0b459366b1acaa395325dae87b1cc198ab02a9c2777ac12441c3ac",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionSDK.bundle/Info.plist": "842befff90af6435b91b2e0a9ff6f504700164fd90ff9fa0ab1d6f16b4c2d0d5",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionSDK.bundle/en.lproj/Localizable.strings": "385087b04d12ffa6461f191d406d1d7e080eaff753ce0d18e31b553af4d78d91",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionSDK.bundle/ko.lproj/Localizable.strings": "7dabfa1b308d66daa71afa43a0caba972961b64061ef8343d4aa7216ba16b960",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionSDK.bundle/zh-Hans.lproj/Localizable.strings": "386f95a090d68e5d1ffd8e351a01295fec2ad74be83018ce45614a53e43cbda4",
+      "RxCodeDesignPlayer.app/RxCodePackages_RxCodeExtensionSDK.bundle/zh-Hant.lproj/Localizable.strings": "bd83af24e7a5816a7eb30b1f7af70b6139bc75d7e375e7f0dd8e08cade3379d9",
+      "RxCodeDesignPlayer.app/_CodeSignature/CodeResources": "0f1d4c1b405ba881ae43447efc8b7da62599676ec79cc0be026831677233fc4d"
+    },
+    "sha256": "2fa295cf601a03cc4734ab057e23cc5e8977ee182b21aaf2816287e31401abea",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  },
+  "puff": {
+    "bytes": 14252800,
+    "files": {},
+    "sha256": "9f1627df6554173753281b5e6a0619c257925695c7afd5e6c5d9e824877ded7d",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  },
+  "robot": {
+    "bytes": 12157355,
+    "files": {},
+    "sha256": "33ab529ee7ac66c9e3f0f3e308a8902923ddfd4337c03103150a6119b217f15e",
+    "tag": "v2.7.0",
+    "version": "1.0.0"
+  }
+}

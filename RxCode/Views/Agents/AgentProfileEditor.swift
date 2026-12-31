@@ -325,6 +325,9 @@ struct AgentProfileEditor: View {
                     } action: {
                         selectedLocalLook = look.id
                         profile.petLookId = look.id
+                        if let component = look.component {
+                            Task { _ = try? await ComponentStore.shared.install(component) }
+                        }
                     }
                 }
                 appearanceTile(selected: profile.petLookId == nil, title: String(localized: "Symbol")) {

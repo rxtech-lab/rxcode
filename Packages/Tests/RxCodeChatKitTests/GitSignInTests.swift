@@ -10,6 +10,40 @@ import Testing
 struct GitSignInTests {
     private let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
 
+    @Test func githubOptions() async throws {
+        let project = Project(name: "Atlas", path: "/tmp/Atlas", gitHubRepo: "studio/atlas")
+        let view = RuntimeLink(machine: machine, project: project, githubEnabled: true)
+        try await present(view, name: "github-clone") { _ in }
+        var workspace = RuntimeWorkspace(id: UUID(), path: "/workspaces/Atlas", branch: "main", revision: nil, dirty: false)
+        workspace.githubRepository = "studio/atlas"
+        workspace.githubMethod = .personalToken
+        let access = RuntimeGitHubAccessSheet(workspace: workspace, machine: machine.name) { _ in RuntimeReply() }
+        try await present(access, name: "github-token") { _ in }
+        workspace.githubMethod = .automatic
+        let app = RuntimeGitHubAccessSheet(workspace: workspace, machine: machine.name) { _ in RuntimeReply() }
+        try await present(app, name: "github-app") { _ in }
+    }
+
+    @Test func githubChoiceResolvesOnlySelectedSignIn() async throws {
+        let previous = RemoteAgents.authorizeGitHub
+        defer { RemoteAgents.authorizeGitHub = previous }
+        var requests: [String] = []
+        RemoteAgents.authorizeGitHub = { repository in
+            requests.append(repository)
+            return .init(username: "x-access-token", password: "temporary", appGrant: "test", expiresAt: 100)
+        }
+        var choice = RuntimeGitHubChoice()
+        #expect(try await choice.credential(for: "org/demo") == nil)
+        choice.method = .personalToken
+        #expect(!choice.ready)
+        choice.token = " personal\n"
+        #expect(try await choice.credential(for: "org/demo")?.password == "personal")
+        #expect(requests.isEmpty)
+        choice.method = .flowcyApp
+        #expect(try await choice.credential(for: "org/demo")?.appGrant == "test")
+        #expect(requests == ["org/demo"])
+    }
+
     @Test func refusedCloneOpensSignIn() async throws {
         var commands: [RuntimeCommand] = []
         let project = Project(name: "demo", path: "/tmp/demo", gitHubRepo: "owner/demo", cloudId: "demo-board")

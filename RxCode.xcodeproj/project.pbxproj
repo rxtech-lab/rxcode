@@ -151,6 +151,7 @@
 		B81EF0012FD0000000000014 /* BriefingTimeFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81EF0012FD0000000000013 /* BriefingTimeFilterTests.swift */; };
 		B8B1DF41290C4F20951DAC31 /* IDETaskMutationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B1DF41290C4F20951DAC32 /* IDETaskMutationTests.swift */; };
 		BA0E00012FCB400000000002 /* BriefingNotificationStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0E00012FCB400000000001 /* BriefingNotificationStateTests.swift */; };
+		30B5CF48842A4597833F1522 /* RxAuthKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */; };
 		BB1100000000000000000001 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = BB1100000000000000000002 /* WebRTC */; };
 		BB1100000000000000000005 /* PairedVoiceAudioDeviceTests.m in Sources */ = {isa = PBXBuildFile; fileRef = BB1100000000000000000006 /* PairedVoiceAudioDeviceTests.m */; };
 		BB2200000000000000000002 /* RxMobileBridge in Frameworks */ = {isa = PBXBuildFile; productRef = BB2200000000000000000001 /* RxMobileBridge */; };
@@ -510,6 +511,7 @@
 		B81EF0012FD0000000000013 /* BriefingTimeFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingTimeFilterTests.swift; sourceTree = "<group>"; };
 		B8B1DF41290C4F20951DAC32 /* IDETaskMutationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IDETaskMutationTests.swift; sourceTree = "<group>"; };
 		BA0E00012FCB400000000001 /* BriefingNotificationStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingNotificationStateTests.swift; sourceTree = "<group>"; };
+		30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RxAuthKeychainTests.swift; sourceTree = "<group>"; };
 		BB1100000000000000000006 /* PairedVoiceAudioDeviceTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PairedVoiceAudioDeviceTests.m; sourceTree = "<group>"; };
 		BBEE6EA593A74DFB90CC1F67 /* ThreadCompressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadCompressionTests.swift; sourceTree = "<group>"; };
 		BE7709000000000000000000 /* StudioServicesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioServicesTests.swift; sourceTree = "<group>"; };
@@ -1115,6 +1117,7 @@
 				B81EF0012FD0000000000013 /* BriefingTimeFilterTests.swift */,
 				B81EF0012FD0000000000001 /* ThreadStoreBriefingDeletionTests.swift */,
 				BA0E00012FCB400000000001 /* BriefingNotificationStateTests.swift */,
+				30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */,
 				5C3333332FCB400000000003 /* ThreadStoreHookCardTests.swift */,
 				5C3333332FCB400000000005 /* ThreadStoreSidebarIndexTests.swift */,
 				DFA9E5040000000000000001 /* AgentEventBridgeTests.swift */,
@@ -2015,6 +2018,7 @@
 				B81EF0012FD0000000000014 /* BriefingTimeFilterTests.swift in Sources */,
 				B81EF0012FD0000000000002 /* ThreadStoreBriefingDeletionTests.swift in Sources */,
 				BA0E00012FCB400000000002 /* BriefingNotificationStateTests.swift in Sources */,
+				30B5CF48842A4597833F1522 /* RxAuthKeychainTests.swift in Sources */,
 				5C3333332FCB400000000004 /* ThreadStoreHookCardTests.swift in Sources */,
 				5C3333332FCB400000000006 /* ThreadStoreSidebarIndexTests.swift in Sources */,
 				DFA9E5050000000000000001 /* AgentEventBridgeTests.swift in Sources */,

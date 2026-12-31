@@ -19,9 +19,7 @@ final class RxAuthService {
     static let redirectURI = "rxcode://oauth-callback"
     static let issuer = "https://auth.rxlab.app"
 
-    /// Keychain service shared with RxAuthSwift's `KeychainTokenStorage`. The
-    /// SDK stores `access_token`, `refresh_token`, and `expires_at` under this
-    /// service; we read those items directly for the fast-path token check.
+    /// Keep the original service name so existing desktop sessions still load.
     nonisolated static let defaultKeychainService = "com.rxtech.rxcode.rxauth"
 
     /// Scopes requested at sign-in. Must stay within the rxlab-auth client's
@@ -32,7 +30,7 @@ final class RxAuthService {
     nonisolated static let requestedScopes = ["openid", "read:profile", "read:email"]
 
     let manager: OAuthManager
-    let keychainService: String
+    private let tokenStorage: any TokenStorageProtocol
     private let logger = Logger(subsystem: "com.claudework", category: "RxAuthService")
 
     /// In-flight token refresh shared by every concurrent `accessToken()`
@@ -52,13 +50,14 @@ final class RxAuthService {
     /// `accessToken()` callers (repo list, installation list, CI poller, mobile
     /// sync) each hit that read, turning one stale-signature prompt into a
     /// storm. Caching here serves every caller from memory, so at most one
-    /// keychain read happens per launch until the token nears expiry. A refresh
-    /// rewrites the keychain items under the *current* signature, so the seed
-    /// read after a refresh no longer prompts either.
+    /// keychain read happens per launch until the token nears expiry.
     private var cachedToken: (value: String, expiresAt: Date)?
 
     init(keychainService: String = RxAuthService.defaultKeychainService) {
-        self.keychainService = keychainService
+        let storage: any TokenStorageProtocol = AppSupport.isTestProcess
+            ? InMemoryTokenStorage()
+            : RxAuthKeychainStorage(service: keychainService)
+        self.tokenStorage = storage
         let configuration = RxAuthConfiguration(
             issuer: Self.issuer,
             clientID: Self.clientID,
@@ -79,7 +78,7 @@ final class RxAuthService {
         )
         self.manager = OAuthManager(
             configuration: configuration,
-            tokenStorage: AppSupport.isTestProcess ? InMemoryTokenStorage() : nil
+            tokenStorage: storage
         )
     }
 
@@ -142,8 +141,8 @@ final class RxAuthService {
         // stored item was written by a build with a different signature; we seed
         // the in-memory cache from it so the next caller skips the keychain.
         if !forceRefresh,
-           let token = KeychainBackedTokenReader.readAccessToken(service: keychainService),
-           let expiresAt = Self.readExpiry(service: keychainService),
+           let token = tokenStorage.getAccessToken(),
+           let expiresAt = tokenStorage.getExpiresAt(),
            !Self.isExpiring(expiresAt) {
             cachedToken = (token, expiresAt)
             return token
@@ -159,15 +158,13 @@ final class RxAuthService {
     }
 
     /// Read the freshly-refreshed token + expiry from the keychain once and
-    /// store them in memory. Called after a successful refresh, which rewrites
-    /// the keychain items under the current binary's signature — so this read
-    /// matches the ACL and does not prompt.
+    /// store them in memory.
     private func seedCacheFromKeychain() -> String? {
-        guard let token = KeychainBackedTokenReader.readAccessToken(service: keychainService) else {
+        guard let token = tokenStorage.getAccessToken() else {
             cachedToken = nil
             return nil
         }
-        cachedToken = (token, Self.readExpiry(service: keychainService) ?? .distantPast)
+        cachedToken = (token, tokenStorage.getExpiresAt() ?? .distantPast)
         return token
     }
 
@@ -194,16 +191,6 @@ final class RxAuthService {
         logger.debug("accessToken: refreshTokenIfNeeded returned in \(ms, privacy: .public)ms")
     }
 
-    /// Read the stored access-token expiry from the keychain, or `nil` when
-    /// none is recorded.
-    private static func readExpiry(service: String) -> Date? {
-        guard
-            let timestamp = KeychainHelper.readString(service: service, account: "expires_at"),
-            let seconds = Double(timestamp)
-        else { return nil }
-        return Date(timeIntervalSince1970: seconds)
-    }
-
     /// Mirror RxAuthSwift's `KeychainTokenStorage.isTokenExpired()`: treat the
     /// token as expiring within 10 minutes of its stored expiry.
     private static func isExpiring(_ expiresAt: Date) -> Bool {
@@ -226,11 +213,42 @@ final class RxAuthService {
     }
 }
 
-/// Synchronous access to whatever access token RxAuthSwift currently has in
-/// its keychain. RxAuthSwift doesn't expose `tokenStorage` publicly, so we
-/// read the same keychain entry it wrote.
-enum KeychainBackedTokenReader {
-    static func readAccessToken(service: String) -> String? {
-        KeychainHelper.readString(service: service, account: "access_token")
+/// RxAuthSwift 1.3.3 deletes before adding, which can leave a duplicate item
+/// on sign-in. Update in place and keep the SDK's read and logout behavior.
+nonisolated struct RxAuthKeychainStorage: TokenStorageProtocol {
+    private let service: String
+    private let storage: KeychainTokenStorage
+
+    init(service: String) {
+        self.service = service
+        storage = KeychainTokenStorage(serviceName: service)
     }
+
+    func saveAccessToken(_ token: String) throws {
+        try save(token, account: "access_token")
+    }
+
+    func saveRefreshToken(_ token: String) throws {
+        try save(token, account: "refresh_token")
+    }
+
+    func saveExpiresAt(_ date: Date) throws {
+        try save(String(date.timeIntervalSince1970), account: "expires_at")
+    }
+
+    private func save(_ value: String, account: String) throws {
+        do {
+            try KeychainHelper.save(Data(value.utf8), service: service, account: account)
+        } catch KeychainHelper.KeychainError.operationFailed(let status) {
+            throw RxAuthSwift.KeychainError.saveFailed(status)
+        }
+    }
+
+    func getAccessToken() -> String? { storage.getAccessToken() }
+    func getRefreshToken() -> String? { storage.getRefreshToken() }
+    func getExpiresAt() -> Date? { storage.getExpiresAt() }
+    func isTokenExpired() -> Bool { storage.isTokenExpired() }
+    func deleteAccessToken() throws { try storage.deleteAccessToken() }
+    func deleteRefreshToken() throws { try storage.deleteRefreshToken() }
+    func clearAll() throws { try storage.clearAll() }
 }

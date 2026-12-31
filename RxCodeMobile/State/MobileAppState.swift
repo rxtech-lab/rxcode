@@ -132,6 +132,16 @@ final class MobileAppState: ObservableObject {
         }
     }
     private(set) var sessionListIndex = MobileSessionListIndex()
+    /// Threads per project that the latest snapshot left out. Empty for Macs
+    /// that send their whole list.
+    var threadPages: [UUID: ProjectThreadPages] = [:]
+    var loadedThreadPages = LoadedThreadPages()
+    var loadingThreadPages: Set<UUID> = []
+    var failedThreadPages: Set<UUID> = []
+    #if DEBUG
+    /// Stands in for the Mac in tests.
+    @ObservationIgnored var threadPageFixture: ((ThreadPageRequest) async throws -> ThreadPageResult)?
+    #endif
     var branchBriefings: [MobileBranchBriefing] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }

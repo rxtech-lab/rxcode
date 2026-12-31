@@ -18,6 +18,9 @@ struct ProjectsSidebar: View {
     var onOpenProject: ((UUID) -> Void)?
     var onAddRuntimeProject: () -> Void = {}
     @State private var searchText = ""
+    /// Project rows shown so far. The list grows by a page at its end.
+    @State private var displayLimit = ProjectsSidebar.pageSize
+    private static let pageSize = 20
     @State private var showingRemoteFolderPicker = false
     @State private var showingGitHubRepoPicker = false
 
@@ -158,7 +161,7 @@ struct ProjectsSidebar: View {
                 // Projects Section
                 if !state.projects.isEmpty {
                     Group {
-                        ForEach(state.projects) { project in
+                        ForEach(state.projects.prefix(displayLimit)) { project in
                             ProjectCard(
                                 project: project,
                                 threadCount: threadCount(for: project.id),
@@ -168,6 +171,9 @@ struct ProjectsSidebar: View {
                                 onSelect: { open(project) }
                             )
                         }
+                    }
+                    if displayLimit < state.projects.count {
+                        PageLoadingFooter(position: displayLimit) { displayLimit += Self.pageSize }
                     }
                 }
             }
@@ -373,7 +379,7 @@ struct ProjectsSidebar: View {
     }
 
     private func threadCount(for projectID: UUID) -> Int {
-        state.sessionListIndex.projects[projectID]?.threadCount ?? 0
+        state.threadCount(in: projectID)
     }
 
     private func activeJobCount(for projectID: UUID) -> Int {
@@ -381,7 +387,7 @@ struct ProjectsSidebar: View {
     }
 
     private func lastActivity(for projectID: UUID) -> Date? {
-        state.sessionListIndex.projects[projectID]?.lastActivity
+        state.lastActivity(in: projectID)
     }
 
     private static func truncatedPath(_ path: String) -> String {

@@ -18,7 +18,8 @@ extension MobileAppState {
         let resolved = resolveSessionID(sessionID)
         let payload = RequestSnapshotPayload(
             activeSessionID: resolved,
-            voiceCalls: voicePush.capabilities(for: activePairedDesktop)
+            voiceCalls: voicePush.capabilities(for: activePairedDesktop),
+            pagesThreads: true
         )
         try? await client.send(.requestSnapshot(payload), toHex: pairedDesktopPubkey)
     }
@@ -546,6 +547,7 @@ extension MobileAppState {
         lastSnapshotRequestAt = nil
         projects = []
         sessions = []
+        resetThreadPages()
         branchBriefings = []
         briefingPlans = []
         briefingDocuments = []

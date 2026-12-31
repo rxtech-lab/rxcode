@@ -94,7 +94,7 @@ extension AppState {
         let knownProjectIDs = Set(projects.map(\.id))
         let deletions = active.id.flatMap { threadStore.fetch(id: $0)?.agentMessageDeletionsData }
             .map(ThreadStore.decodeAgentMessageDeletions)
-        let payload = SnapshotPayload(
+        let fullPayload = SnapshotPayload(
             projects: projects,
             sessions: sessions,
             branchBriefings: mobileBranchBriefings(),
@@ -121,6 +121,15 @@ extension AppState {
             agentRelayRevision: agentRelayFloor,
             activeSessionAgentMessageDeletions: deletions
         )
+        if let activeID = active.id {
+            var opened = mobileOpenedThreads[hex, default: []]
+            opened.removeAll { $0 == activeID }
+            mobileOpenedThreads[hex] = opened.suffix(19) + [activeID]
+        }
+        let pagesThreads = MobileSyncService.shared.pairedDevices.first { $0.pubkeyHex == hex }?.pagesThreads == true
+        let payload = pagesThreads
+            ? fullPayload.pagingThreads(opened: Set(mobileOpenedThreads[hex] ?? []))
+            : fullPayload
         // The relay closes the socket on an oversized message. The phone then
         // reconnects and asks again, so sending one repeats this work forever.
         let fitted: SnapshotPayload?
@@ -154,24 +163,37 @@ extension AppState {
         )
     }
 
+    /// One page of a project's thread history for a phone that scrolled past the
+    /// threads in its snapshot.
+    func mobileThreadPage(_ request: ThreadPageRequest) async -> ThreadPageResult {
+        let page = ThreadPaging.page(of: allSessionSummaries, for: request)
+        return ThreadPageResult(
+            sessions: await mobileSessionSummaries(for: page.items),
+            cursor: page.cursor, remainingCount: page.remainingCount
+        )
+    }
+
     func mobileSessionSummaries() async -> [RxCodeSync.SessionSummary] {
-        let persisted = await threadStoreReader.loadMobileSessionData(excluding: threadStore.legacyShellEditFilters)
         // Agent conversations and subagent threads show in the phone's Chat tab.
         let knownProjectIds = Set(sessionProjects.map(\.id))
-        return allSessionSummaries
+        return await mobileSessionSummaries(for: allSessionSummaries
             .filter { knownProjectIds.contains($0.projectId) }
             .sorted { lhs, rhs in
                 if lhs.isPinned != rhs.isPinned { return lhs.isPinned && !rhs.isPinned }
                 return lhs.updatedAt > rhs.updatedAt
-            }
-            .map { summary in
-                mobileSessionSummary(
-                    from: summary,
-                    todos: mobileTodoItems(forSessionId: summary.id, recorded: persisted.todos[summary.id]),
-                    queued: persisted.queues[summary.id] ?? [],
-                    changedFileCount: persisted.fileEditCounts[summary.id] ?? 0
-                )
-            }
+            })
+    }
+
+    private func mobileSessionSummaries(for summaries: [ChatSession.Summary]) async -> [RxCodeSync.SessionSummary] {
+        let persisted = await threadStoreReader.loadMobileSessionData(excluding: threadStore.legacyShellEditFilters)
+        return summaries.map { summary in
+            mobileSessionSummary(
+                from: summary,
+                todos: mobileTodoItems(forSessionId: summary.id, recorded: persisted.todos[summary.id]),
+                queued: persisted.queues[summary.id] ?? [],
+                changedFileCount: persisted.fileEditCounts[summary.id] ?? 0
+            )
+        }
     }
 
     func mobileSessionSummary(for sessionID: String, savedCount: Int? = nil) -> RxCodeSync.SessionSummary? {

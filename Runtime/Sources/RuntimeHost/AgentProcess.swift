@@ -56,15 +56,18 @@ final class AgentProcess {
         arguments.append("\(server).default_tools_approval_mode=\"approve\"")
     }
 
+    private var projectAuto: Bool { submission.workspace != nil && permissionMode == .auto }
+
     private func makeClient() -> any AgentClient {
         let launcher = job.launcher(container: container)
         switch submission.provider {
         case .codex:
-            // Container isolation replaces the Codex namespace sandbox. Keep
-            // untrusted command approvals even when that sandbox is unavailable.
+            // A host-managed Codex client always uses the supplied policy. Match
+            // the SDK's on-request + auto_review pairing for project Auto turns.
+            // The container still provides isolation in place of the CLI sandbox.
             var client = CodexClient(
                 binaryPath: executable.path,
-                approvalPolicy: container == nil ? .onRequest : .untrusted,
+                approvalPolicy: container == nil || projectAuto ? .onRequest : .untrusted,
                 sandbox: container == nil ? .workspaceWrite : .dangerFullAccess,
                 configOverrides: arguments, environment: environment)
             client.processLauncher = launcher
@@ -98,11 +101,19 @@ final class AgentProcess {
             return
         }
         let client = makeClient()
-        let permissions = JobPermissions(runtime: runtime, id: id, device: device, approved: approvedTools)
+        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
+        var context = instructions
+        if projectAuto {
+            context += """
+
+            Proceed with routine project work, including edits, builds and tests. Request approval \
+            before destructive operations that would delete data or discard existing work.
+            """
+        }
         let request = AgentSendRequest(
             turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
             resumeSessionID: resume, prompt: priorMessages + prompt, workingDirectory: directory,
-            model: submission.model, permissionMode: permissionMode, contextText: instructions,
+            model: submission.model, permissionMode: permissionMode, contextText: context,
             permissions: permissions)
         let provider = submission.provider
         let savedSession = run.isPersonalAgentMessage ? resume : nil
@@ -236,7 +247,6 @@ private final class JobLauncher: Sendable {
 private actor JobPermissions: PermissionResolving {
     let runtime: Runtime
     let id: UUID
-    let device: String?
 
     private var ready = Set<String>()
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
@@ -244,11 +254,10 @@ private actor JobPermissions: PermissionResolving {
 
     private let approved: Set<String>
 
-    init(runtime: Runtime, id: UUID, device: String?, approved: Set<String>) {
+    init(runtime: Runtime, id: UUID, approved: Set<String>) {
         self.approved = approved
         self.runtime = runtime
         self.id = id
-        self.device = device
     }
 
     func delivered(_ key: String) {
@@ -269,25 +278,10 @@ private actor JobPermissions: PermissionResolving {
         }
         guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
         if approved.contains(request.toolName) { return .allow }
-        return await runtime.resolvePermission(request, for: id, device: device)
-    }
-}
-
-extension Runtime {
-    func resolvePermission(_ request: PermissionRequest, for id: UUID, device: String?) async -> PermissionDecision {
-        guard let run = runs[id], let process = processes[id], run.phase.active, run.pending == nil,
-              !Task.isCancelled else { return .deny }
-        // Host-managed Codex reports .default on every escalation. Use the mode
-        // the runtime actually launched and recheck access in case it changed.
-        if run.isAssignment, let workspace = run.submission.workspace,
-           process.permissionMode == .auto, canDelegate(device),
-           permissionMode(for: run.submission, device: device) == .auto,
-           (try? folder(workspace)) == process.directory,
-           ProjectAutoApproval(root: process.directory).allows(request, in: run) {
-            return .allow
-        }
+        // Native Auto has already had the opportunity to decide. Honor any
+        // remaining escalation, including from ACP clients without Auto.
         let detail = request.command ?? request.toolInput["file_path"]?.stringValue
             ?? request.toolInput["reason"]?.stringValue
-        return await requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
+        return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
     }
 }

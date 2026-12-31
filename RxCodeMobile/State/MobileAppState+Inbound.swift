@@ -150,7 +150,8 @@ extension MobileAppState {
                 changedFields.append(name)
             }
             apply(\.projects, snap.projects, "projects")
-            apply(\.sessions, snap.sessions, "sessions")
+            apply(\.sessions, mergedSessions(from: snap), "sessions")
+            refreshStaleThreadPages()
             apply(\.branchBriefings, snap.branchBriefings ?? [], "branchBriefings")
             apply(\.briefingPlans, snap.briefingPlans ?? [], "briefingPlans")
             apply(\.briefingDocuments, snap.briefingDocuments ?? [], "briefingDocuments")
@@ -533,7 +534,7 @@ extension MobileAppState {
         }
         lastSnapshotRequestAt = Date()
         let snapshotSession = hasActiveAgentRelayReplay ? nil : activeSessionID
-        let payload = RequestSnapshotPayload(activeSessionID: snapshotSession, voiceCalls: voicePush.capabilities(for: activePairedDesktop))
+        let payload = RequestSnapshotPayload(activeSessionID: snapshotSession, voiceCalls: voicePush.capabilities(for: activePairedDesktop), pagesThreads: true)
         do {
             try await client.send(.requestSnapshot(payload), toHex: pairedDesktopPubkey)
             logger.info("[MobileSync] requested snapshot reason=\(reason, privacy: .public) activeSession=\(snapshotSession ?? "<nil>", privacy: .public) desktopKey=\(String(self.pairedDesktopPubkey.prefix(12)), privacy: .public)")

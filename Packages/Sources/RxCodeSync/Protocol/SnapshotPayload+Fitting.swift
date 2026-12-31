@@ -52,7 +52,9 @@ extension SnapshotPayload {
         )
     }
 
-    private func replacing(sessions: [SessionSummary], threadSummaries: [MobileThreadSummary]?) -> SnapshotPayload {
+    func replacing(
+        sessions: [SessionSummary], threadSummaries: [MobileThreadSummary]?, threadPages: [ProjectThreadPages]? = nil
+    ) -> SnapshotPayload {
         SnapshotPayload(
             projects: projects,
             sessions: sessions,
@@ -75,7 +77,8 @@ extension SnapshotPayload {
             seq: seq,
             voiceCalls: voiceCalls,
             agentRelayRevision: agentRelayRevision,
-            activeSessionAgentMessageDeletions: activeSessionAgentMessageDeletions
+            activeSessionAgentMessageDeletions: activeSessionAgentMessageDeletions,
+            threadPages: threadPages ?? self.threadPages
         )
     }
 }

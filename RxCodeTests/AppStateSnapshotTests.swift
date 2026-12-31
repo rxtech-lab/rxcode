@@ -164,6 +164,46 @@ final class AppStateSnapshotTests: XCTestCase {
         XCTAssertFalse(window.isComputerUsePreviewMinimized)
     }
 
+    func testMobileThreadPagesCoverOpenAndArchivedHistory() async throws {
+        let project = makeProject("Paged")
+        let other = makeProject("Other")
+        appState.projects = [project, other]
+        appState.allSessionSummaries = (0..<100).map { index in
+            var summary = ChatSession(id: "thread-\(index)", projectId: index == 99 ? other.id : project.id).summary
+            summary.updatedAt = Date(timeIntervalSince1970: Double(index))
+            summary.isArchived = index < 40
+            return summary
+        }
+        let snapshot = SnapshotPayload(projects: appState.projects, sessions: await appState.mobileSessionSummaries()).pagingThreads()
+        XCTAssertEqual(snapshot.sessions.count, ThreadPaging.pageSize + 1)
+        let info = try XCTUnwrap(snapshot.threadPages?.first { $0.projectId == project.id })
+        XCTAssertEqual(info.threadCount, 59)
+        XCTAssertEqual(info.archivedCount, 40)
+
+        // Same path a phone request takes, including decoding and encoding.
+        func pages(archived: Bool, after start: ThreadPageCursor?) async throws -> [String] {
+            var cursor = start
+            var ids: [String] = []
+            for _ in 0..<10 {
+                let body = try JSONEncoder().encode(ThreadPageRequest(
+                    projectId: project.id, archived: archived, after: cursor, limit: 12
+                ))
+                let data = try await appState.performAutopilotOperation(.threadPage, request: AutopilotRequestPayload(
+                    domain: .project, operation: .threadPage, body: body
+                ))
+                let page = try JSONDecoder().decode(ThreadPageResult.self, from: XCTUnwrap(data))
+                ids += page.sessions.map(\.id)
+                cursor = page.cursor
+                if page.remainingCount == 0 { break }
+            }
+            return ids
+        }
+        let open = try await pages(archived: false, after: info.cursor)
+        XCTAssertEqual(open, (40..<69).reversed().map { "thread-\($0)" })
+        let archived = try await pages(archived: true, after: nil)
+        XCTAssertEqual(archived, (0..<40).reversed().map { "thread-\($0)" })
+    }
+
     func testMobileComputerUseFollowsTheActiveTurnOnly() throws {
         let project = makeProject("Preview")
         let session = ChatSession(id: UUID().uuidString, projectId: project.id)

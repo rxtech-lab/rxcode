@@ -250,9 +250,13 @@ public struct LiveActivityTokenPayload: Codable, Sendable {
 public struct RequestSnapshotPayload: Codable, Sendable {
     public let activeSessionID: String?
     public let voiceCalls: VoiceCallCapabilities?
-    public init(activeSessionID: String? = nil, voiceCalls: VoiceCallCapabilities? = nil) {
+    /// True when the phone can load older threads page by page. Older phones
+    /// omit it and receive as many threads as fit in one snapshot.
+    public let pagesThreads: Bool?
+    public init(activeSessionID: String? = nil, voiceCalls: VoiceCallCapabilities? = nil, pagesThreads: Bool? = nil) {
         self.activeSessionID = activeSessionID
         self.voiceCalls = voiceCalls
+        self.pagesThreads = pagesThreads
     }
 }
 
@@ -388,6 +392,9 @@ public struct SnapshotPayload: Codable, Sendable {
     /// text. `nil` when the desktop predates snapshot sequencing — mobile
     /// applies those as before.
     public let seq: UInt64?
+    /// What this snapshot left out per project. Nil when it carries every thread
+    /// the desktop could send, as older desktops do.
+    public let threadPages: [ProjectThreadPages]?
     public init(
         projects: [Project],
         sessions: [SessionSummary],
@@ -410,7 +417,8 @@ public struct SnapshotPayload: Codable, Sendable {
         seq: UInt64? = nil,
         voiceCalls: VoiceCallCapabilities? = nil,
         agentRelayRevision: UInt64? = nil,
-        activeSessionAgentMessageDeletions: [UUID: Set<String>]? = nil
+        activeSessionAgentMessageDeletions: [UUID: Set<String>]? = nil,
+        threadPages: [ProjectThreadPages]? = nil
     ) {
         self.voiceCalls = voiceCalls
         self.projects = projects
@@ -434,12 +442,13 @@ public struct SnapshotPayload: Codable, Sendable {
         self.runTasks = runTasks
         self.webProxy = webProxy
         self.seq = seq
+        self.threadPages = threadPages
     }
 
     private enum CodingKeys: String, CodingKey {
         case projects, sessions, branchBriefings, briefingPlans, briefingDocuments, usageDashboard, threadSummaries, ciStatuses, settings
         case activeSessionID, activeSessionMessages, activeSessionHasMore, agentRelayRevision, activeSessionAgentMessageDeletions, projectBranches
-        case usage, hostMetrics, runProfiles, runTasks, webProxy, seq, voiceCalls
+        case usage, hostMetrics, runProfiles, runTasks, webProxy, seq, voiceCalls, threadPages
     }
 
     public init(from decoder: Decoder) throws {
@@ -466,6 +475,7 @@ public struct SnapshotPayload: Codable, Sendable {
         webProxy = try c.decodeIfPresent(MobileWebProxyInfo.self, forKey: .webProxy)
         seq = try c.decodeIfPresent(UInt64.self, forKey: .seq)
         voiceCalls = try? c.decode(VoiceCallCapabilities.self, forKey: .voiceCalls)
+        threadPages = try c.decodeIfPresent([ProjectThreadPages].self, forKey: .threadPages)
     }
 }
 

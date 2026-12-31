@@ -21,6 +21,8 @@ struct SessionsList: View {
     @State private var createGroup = false
     @State var showingNewThread = false
     @State private var showingTasks = false
+    @State private var showingArchived = false
+    @State private var openedArchivedThread: String?
 
     private var threadSheets: ThreadSheets {
         ThreadSheets(projectID: projectID, showingNewThread: $showingNewThread, showingTasks: $showingTasks)
@@ -132,6 +134,15 @@ struct SessionsList: View {
                         .environment(\.closeRemoteWorkspace, nil)
                         .mobileSheetPresentation([.medium, .large])
                 }
+            }
+            .sheet(isPresented: $showingArchived, onDismiss: {
+                guard let id = openedArchivedThread else { return }
+                openedArchivedThread = nil
+                openThread(id)
+            }) {
+                ArchivedThreadsSheet(projectID: projectID) { openedArchivedThread = $0 }
+                    .environmentObject(state)
+                    .mobileSheetPresentation([.large])
             }
             .sheet(isPresented: $showGroups) {
                 MobileProjectGroups(projectID: projectID, creating: createGroup)
@@ -390,6 +401,13 @@ struct SessionsList: View {
                         selectProjectAction { createGroup = false; showGroups = true }
                     }
                 }
+                if archivedCount > 0 {
+                    Section {
+                        Button("Archived Threads", systemImage: "archivebox") {
+                            selectProjectAction { showingArchived = true }
+                        }
+                    }
+                }
                 if let menuItems {
                     Section { projectActionRows(menuItems) }
                 } else {
@@ -510,7 +528,17 @@ struct SessionsList: View {
                     }
 
                     if displayLimit < topLevelFiltered.count {
-                        loadingIndicator
+                        PageLoadingFooter(position: displayLimit, load: loadMore)
+                    } else if state.hasOlderThreads(in: projectID) {
+                        PageLoadingFooter(
+                            position: state.loadedThreadPages.positions[projectID],
+                            isLoading: state.loadingThreadPages.contains(projectID),
+                            hasFailed: state.failedThreadPages.contains(projectID)
+                        ) {
+                            Task { await state.loadOlderThreads(in: projectID) }
+                        }
+                    } else if archivedCount > 0 {
+                        archivedThreadsRow
                     }
                 }
             }
@@ -617,11 +645,7 @@ struct SessionsList: View {
             session: session,
             isSelected: usesSelection && selected == session.id,
             onSelect: {
-                if usesSelection {
-                    selected = session.id
-                } else {
-                    onOpenThread?(session.id)
-                }
+                openThread(session.id)
             },
             indentLevel: indentLevel,
             titleOverride: titleOverride,
@@ -656,6 +680,39 @@ struct SessionsList: View {
         .contextMenu {
             if state.runtimeSession == nil { threadContextMenu(for: session) }
         }
+    }
+
+    private func openThread(_ sessionID: String) {
+        if usesSelection {
+            selected = sessionID
+        } else {
+            onOpenThread?(sessionID)
+        }
+    }
+
+    private var archivedCount: Int {
+        state.threadPages[projectID]?.archivedCount ?? 0
+    }
+
+    private var archivedThreadsRow: some View {
+        Button {
+            MobileHaptics.buttonTap()
+            showingArchived = true
+        } label: {
+            HStack {
+                Label("Archived Threads", systemImage: "archivebox")
+                Spacer()
+                Text(archivedCount, format: .number)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("archived-threads")
     }
 
     private func toggleReviews(for parentID: String) {

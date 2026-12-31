@@ -12,10 +12,9 @@ struct PetSpeechFrameTests {
     @Test("Every pet pose has aligned transparent open and closed artwork")
     @MainActor
     func everyPetSpeechPairs() throws {
-        let folder = componentTestRoot.appending(path: "RxCode/Resources/Pet")
         for look in PetLook.builtins {
             let kind = try #require(look.preset)
-            let character = PetCharacter.preset(kind, folder: folder)
+            let character = fullPetPreset(kind)
             #expect(character.closedMouthSheetURLs.count == 4)
             #expect(character.openMouthSheetURLs.count == 4)
             let atlas = try #require(PetSpriteCache.shared.atlas(for: character))

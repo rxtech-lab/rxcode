@@ -14,6 +14,11 @@ var componentTestRoot: URL {
     return URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 }
 
+/// Full artwork tests must work even when only the compact preview is installed.
+func fullPetPreset(_ kind: String) -> PetCharacter {
+    PetCharacter.preset(kind, folder: componentTestRoot.appending(path: "RxCode/Resources/Pet"))
+}
+
 /// Make export exercise the installed pack without downloading a release.
 func stagePetPreset(_ component: FlowcyComponent) throws -> URL {
     let folder = component.folder
@@ -381,8 +386,7 @@ struct PetPresetTests {
             #expect(Bundle.main.url(forResource: "pet-\(kind)-1", withExtension: "png") == nil)
             let compact = try #require(PetSpriteCache.shared.atlas(for: preview))
             #expect(compact.frames.allSatisfy { $0.count == 6 })
-            let folder = componentTestRoot.appending(path: "RxCode/Resources/Pet")
-            let character = PetCharacter.preset(kind, folder: folder)
+            let character = fullPetPreset(kind)
             #expect(character.additionalSpriteSheetURLs.count == 3)
             let urls = [try #require(character.spriteSheetURL)] + character.additionalSpriteSheetURLs
             let data = try urls.map { try Data(contentsOf: $0) }

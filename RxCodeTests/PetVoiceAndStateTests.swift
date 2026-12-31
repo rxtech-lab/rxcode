@@ -263,7 +263,7 @@ struct PetVoiceAndStateTests {
     @Test("PetSpriteCache decodes all four RxBuddy sheets and settles after one playback")
     @MainActor
     func spriteAtlasDecodingAndFrameTiming() throws {
-        let character = PetCharacter.rxcodeBuddy
+        let character = fullPetPreset("robot")
         let atlas = try #require(PetSpriteCache.shared.atlas(for: character))
 
         #expect(atlas.frames.count == 8)

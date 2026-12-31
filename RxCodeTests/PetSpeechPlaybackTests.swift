@@ -97,7 +97,7 @@ struct PetSpeechPlaybackTests {
     @Test("Each robot pose has a mouth within its original sprite bounds")
     @MainActor
     func speechMouthArtwork() throws {
-        let atlas = try #require(PetSpriteCache.shared.atlas(for: .rxcodeBuddy))
+        let atlas = try #require(PetSpriteCache.shared.atlas(for: fullPetPreset("robot")))
         #expect(atlas.manifest.frames.count == 192)
         for frame in atlas.manifest.frames {
             let mouth = try #require(frame.mouth)

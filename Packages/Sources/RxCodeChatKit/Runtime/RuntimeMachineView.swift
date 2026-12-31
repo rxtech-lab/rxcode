@@ -12,7 +12,7 @@ struct MachineView: View {
     @Environment(\.canRepairRuntime) private var canRepair
     @State private var repair: RuntimeRepairTarget?
     let initialMachine: ExecutionMachine
-    var terminal: (([String]) -> AnyView)?
+    var openTerminal: OpenRuntimeTerminal?
     var profile: AgentProfile?
     var artwork: (@MainActor () async throws -> Data?)?
     var config: TaskAgentConfig?
@@ -29,21 +29,14 @@ struct MachineView: View {
     @State private var linking = false
     @State private var renaming = false
     @State private var inviting = false
-    @State private var shellSession: ShellSession?
     @State private var shellAuthFailed = false
     @State private var hasSavedSSHPassword = false
     #if os(macOS)
-        @State private var activeShellConnection: SSHConnection?
         @State private var shellTask: Task<Void, Never>?
     #endif
     @State private var activity: LocalizedStringKey?
     @State private var notice: LocalizedStringKey?
     @State private var successes = 0
-
-    private struct ShellSession: Identifiable {
-        let id = UUID()
-        let arguments: [String]
-    }
 
     private var machine: ExecutionMachine {
         directory.machines.first { $0.id == initialMachine.id } ?? initialMachine
@@ -85,9 +78,6 @@ struct MachineView: View {
         .onChange(of: status?.allows(.modifyProjects)) { _, allowed in
             if allowed != true { linking = false }
         }
-        .sheet(item: $shellSession, onDismiss: { closeShellConnection() }) { session in
-            terminal?(session.arguments)
-        }
         .runtimeFeedback(activity: activity, notice: $notice, successes: successes)
         .sensoryFeedback(.error, trigger: error) { $1 != nil }
         .alert(
@@ -123,7 +113,6 @@ struct MachineView: View {
                 shellTask?.cancel()
                 shellTask = nil
             #endif
-            closeShellConnection()
         }
         .task {
             refreshSavedSSHPassword()
@@ -143,7 +132,7 @@ struct MachineView: View {
             rename: { renaming = true },
             send: { Task { await copyAgent() } },
             test: { Task { await load(announce: true) } },
-            openTerminal: terminal != nil && machine.sshHost != nil ? { openSSHTerminal() } : nil,
+            openTerminal: openTerminal != nil && machine.sshHost != nil ? { openSSHTerminal() } : nil,
             canUseTouchID: canUseTouchID,
             forgetSavedPassword: hasSavedSSHPassword ? { forgetSavedSSHPassword() } : nil,
             repair: canRepair ? { repair = .init(machine: machine, failure: error) } : nil,
@@ -260,19 +249,18 @@ struct MachineView: View {
             ["-o", "StrictHostKeyChecking=yes"]
             + (machine.sshPort.map { ["-p", String($0)] } ?? [])
             + (machine.sshUser.map { ["-l", $0] } ?? []) + ["--", host]
-        shellSession = ShellSession(arguments: arguments)
+        openTerminal?(machine.name, arguments, {})
     }
 
     private func openSSHTerminal() {
         #if os(macOS)
-            guard let host = machine.sshHost else { return }
+            guard let openTerminal, let host = machine.sshHost else { return }
             let store = KeychainSSHPasswordStore.shared
             guard let account = machine.sshPasswordAccount, store.hasPassword(for: account) else {
                 openDirectSSHTerminal()
                 return
             }
             guard shellTask == nil else { return }
-            closeShellConnection()
             notice = nil
             activity = "Connecting to \(machine.name)…"
             shellTask = Task {
@@ -322,6 +310,7 @@ struct MachineView: View {
                         }
                     } catch is CancellationError {
                         _ = try? await connection.command("", exit: true)
+                        guard !Task.isCancelled else { return }
                         if needsInteractivePrompt {
                             openDirectSSHTerminal()
                         } else if let keychainError {
@@ -343,22 +332,15 @@ struct MachineView: View {
                         _ = try? await connection.command("", exit: true)
                         return
                     }
-                    activeShellConnection = connection
-                    shellSession = ShellSession(arguments: connection.terminalArguments)
+                    openTerminal(machine.name, connection.terminalArguments) {
+                        Task { _ = try? await connection.command("", exit: true) }
+                    }
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
                 }
             }
         #else
             openDirectSSHTerminal()
-        #endif
-    }
-
-    private func closeShellConnection() {
-        #if os(macOS)
-            guard let connection = activeShellConnection else { return }
-            activeShellConnection = nil
-            Task { _ = try? await connection.command("", exit: true) }
         #endif
     }
 

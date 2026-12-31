@@ -140,6 +140,9 @@
         }
       }
     },
+    "%@ · Not signed in" : {
+
+    },
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -182,6 +185,9 @@
 
     },
     "%@ doesn’t accept the key yet. Check that you added it to an account that can open this repository." : {
+
+    },
+    "%@ downloaded" : {
 
     },
     "%@ groups updates into a digest in your direct chat." : {
@@ -434,6 +440,9 @@
         }
       }
     },
+    "%lld packages fetched" : {
+
+    },
     "%lld paired devices" : {
 
     },
@@ -560,6 +569,9 @@
     "+%lld" : {
 
     },
+    "~/.local/share/rxcode/workspaces/" : {
+
+    },
     "~/.local/share/rxcode/workspaces/%@" : {
 
     },
@@ -603,6 +615,9 @@
 
     },
     "1 file changed" : {
+
+    },
+    "1 package fetched" : {
 
     },
     "1 paired device" : {
@@ -1607,6 +1622,9 @@
     "Both eyes open, mouth closed" : {
 
     },
+    "Branch" : {
+
+    },
     "Branch (default if empty)" : {
 
     },
@@ -1766,6 +1784,9 @@
     "Captured %@" : {
 
     },
+    "Change" : {
+
+    },
     "Change color theme" : {
       "localizations" : {
         "en" : {
@@ -1828,6 +1849,12 @@
 
     },
     "Checking Docker…" : {
+
+    },
+    "Checking executable…" : {
+
+    },
+    "Checking release…" : {
 
     },
     "Checking the runtime archive…" : {
@@ -2781,6 +2808,9 @@
     "Couldn’t Load Marketplace" : {
 
     },
+    "Couldn’t Load Projects" : {
+
+    },
     "Couldn't Make Audio" : {
 
     },
@@ -3470,6 +3500,9 @@
     "Download %@" : {
 
     },
+    "Download complete" : {
+
+    },
     "Downloading from %@" : {
 
     },
@@ -4091,6 +4124,9 @@
         }
       }
     },
+    "Existing folder" : {
+
+    },
     "Exit CLI" : {
       "localizations" : {
         "en" : {
@@ -4366,6 +4402,9 @@
     "Flowcy Tools" : {
 
     },
+    "Folder" : {
+
+    },
     "Folder name" : {
 
     },
@@ -4574,6 +4613,9 @@
 
     },
     "HTTPS or SSH repository URL" : {
+
+    },
+    "HTTPS or SSH URL" : {
 
     },
     "HTTPS server URL" : {
@@ -5050,7 +5092,13 @@
     "Installed version" : {
 
     },
+    "Installing %@" : {
+
+    },
     "Installing %@…" : {
+
+    },
+    "Installing files…" : {
 
     },
     "Installing…" : {
@@ -5344,6 +5392,9 @@
 
     },
     "Link" : {
+
+    },
+    "Link a repository in Flowcy or choose Clone." : {
 
     },
     "Link Existing Folder" : {
@@ -5876,6 +5927,9 @@
         }
       }
     },
+    "Message sent." : {
+
+    },
     "message: text sent to Claude, or command run in the terminal." : {
       "localizations" : {
         "en" : {
@@ -6241,6 +6295,9 @@
     "No exported files" : {
 
     },
+    "No Git Repositories" : {
+
+    },
     "No groups yet" : {
 
     },
@@ -6424,6 +6481,9 @@
       }
     },
     "Not running, or closed to this Linux user. New jobs won’t start while isolation is on." : {
+
+    },
+    "Not signed in" : {
 
     },
     "Note" : {
@@ -7297,6 +7357,9 @@
 
     },
     "Refresh Settings" : {
+
+    },
+    "Refreshing agents…" : {
 
     },
     "Refreshing catalog…" : {
@@ -8363,6 +8426,9 @@
     "Search MCP servers" : {
 
     },
+    "Search projects" : {
+
+    },
     "Search skills…" : {
 
     },
@@ -8524,6 +8590,9 @@
       }
     },
     "Send Message" : {
+
+    },
+    "Send message?" : {
 
     },
     "Send now" : {
@@ -9190,6 +9259,9 @@
       }
     },
     "Some messages were deleted. The remaining messages are still selected." : {
+
+    },
+    "Source" : {
 
     },
     "Speaking…" : {
@@ -10466,6 +10538,9 @@
     "Unmute" : {
 
     },
+    "Unpacking files…" : {
+
+    },
     "Unpair" : {
 
     },
@@ -10934,6 +11009,9 @@
 
     },
     "Waiting for logs" : {
+
+    },
+    "Waiting for the runtime…" : {
 
     },
     "Waiting for you" : {

@@ -18,19 +18,6 @@ nonisolated struct ThreadStartupSnapshot: Sendable {
     var queues: [String: [QueuedMessage]] = [:]
 }
 
-// MARK: - EmbeddingChunkSnapshot
-
-/// A persisted embedding chunk as plain values, so the search index can be
-/// hydrated without model objects (and their blob columns) crossing the main
-/// actor.
-nonisolated struct EmbeddingChunkSnapshot: Sendable {
-    let threadId: String
-    let projectId: UUID
-    let chunkIndex: Int
-    let text: String
-    let vector: [Float]
-}
-
 // MARK: - ThreadStoreReader
 
 /// Background reader over the thread store.
@@ -59,17 +46,12 @@ nonisolated struct ThreadStoreReader: Sendable {
         self.container = container
     }
 
-    func unfinishedMessages(sessionID: String) async -> [ChatMessage]? {
+    func unfinishedTranscript(sessionID: String) async -> Data? {
         await read { context in
             var query = FetchDescriptor<ChatThread>(predicate: #Predicate { $0.id == sessionID })
             query.fetchLimit = 1
-            guard let row = try? context.fetch(query).first, row.hasUnfinishedTurn == true,
-                  let data = row.readableUnfinishedTranscript,
-                  var messages = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return nil }
-            for index in messages.indices where messages[index].role == .assistant {
-                messages[index].markStreamInterrupted()
-            }
-            return messages
+            guard let row = try? context.fetch(query).first, row.hasUnfinishedTurn == true else { return nil }
+            return row.readableUnfinishedTranscript
         }
     }
 
@@ -182,12 +164,6 @@ nonisolated struct ThreadStoreReader: Sendable {
         }
     }
 
-    /// Every persisted embedding chunk, as values. This is the largest read in
-    /// the app — one vector blob per chunk — so it belongs off the main thread.
-    func loadEmbeddingChunkSnapshots() async -> [EmbeddingChunkSnapshot] {
-        await read { Self.embeddingChunks(in: $0) }
-    }
-
     /// Runs `body` on the cooperative pool against a context of this reader's
     /// own, and hands back the (`Sendable`) result.
     ///
@@ -270,17 +246,50 @@ nonisolated struct ThreadStoreReader: Sendable {
         }
     }
 
-    private static func embeddingChunks(in context: ModelContext) -> [EmbeddingChunkSnapshot] {
-        let descriptor = FetchDescriptor<ThreadEmbeddingChunk>()
-        let rows = (try? context.fetch(descriptor)) ?? []
-        return rows.map {
-            EmbeddingChunkSnapshot(
-                threadId: $0.threadId,
-                projectId: $0.projectId,
-                chunkIndex: $0.chunkIndex,
-                text: $0.text,
-                vector: $0.floatVector()
-            )
+    private static func threadIDs(in context: ModelContext) throws -> [String] {
+        var threads = FetchDescriptor<ChatThread>()
+        threads.propertiesToFetch = [\.id]
+        return try context.fetch(threads).map(\.id)
+    }
+
+    @concurrent
+    func embeddingCounts() async throws -> [String: Int] {
+        let context = ModelContext(container)
+        var counts: [String: Int] = [:]
+        for id in try Self.threadIDs(in: context) {
+            try Task.checkCancellation()
+            let count = try autoreleasepool { try context.fetchCount(ThreadEmbeddingChunk.forThread(id)) }
+            if count > 0 { counts[id] = count }
         }
+        return counts
+    }
+
+    /// Only fetch chunks with an existing owner. Old provider IDs must not
+    /// consume memory or displace live hits. Drain temporary blobs each page.
+    @concurrent
+    func scanEmbeddings<Result: Sendable>(
+        initial: Result, visit: @Sendable (inout Result, ThreadEmbeddingChunk) -> Void
+    ) async throws -> Result {
+        try Task.checkCancellation()
+        let context = ModelContext(container)
+        var result = initial
+        let pageSize = 512
+        for id in try Self.threadIDs(in: context) {
+            var request = ThreadEmbeddingChunk.forThread(id)
+            request.fetchLimit = pageSize
+            var offset = 0
+            while true {
+                try Task.checkCancellation()
+                request.fetchOffset = offset
+                let count = try autoreleasepool {
+                    let rows = try context.fetch(request)
+                    for row in rows { visit(&result, row) }
+                    return rows.count
+                }
+                if count < pageSize { break }
+                offset += count
+            }
+        }
+        return result
     }
 }

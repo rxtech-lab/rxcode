@@ -150,9 +150,54 @@ func createsOneRuntimeKey() throws {
     }
     let old = Legacy.clone(id: UUID(), repository: "https://example.org/a", folder: "a", branch: nil)
     let decoded = try JSONDecoder().decode(RuntimeCommand.self, from: JSONEncoder().encode(old))
-    guard case .clone(_, _, _, _, nil) = decoded else {
-        Issue.record("Expected no credential")
+    guard case .clone(_, _, _, _, nil, nil) = decoded else {
+        Issue.record("Expected no credential or Flowcy project")
         return
     }
     #expect(try JSONDecoder().decode(Legacy.self, from: JSONEncoder().encode(decoded)) == old)
+    let command = RuntimeCommand.clone(id: UUID(), repository: "https://example.org/a", folder: "a",
+                                       branch: nil, flowcyProjectID: "board")
+    let data = try JSONEncoder().encode(command)
+    _ = try JSONDecoder().decode(Legacy.self, from: data)
+    guard case .clone(_, _, _, _, nil, "board") = try JSONDecoder().decode(RuntimeCommand.self, from: data)
+    else { Issue.record("Lost the selected Flowcy project"); return }
+}
+
+@Test func workspaceRepositoryIdentity() throws {
+    let id = try #require(RuntimeWorkspace.repositoryID(for: "https://github.com/Team/App.git"))
+    for origin in ["git@GitHub.com:team/app", "ssh://git@ssh.github.com:443/team/App.git/",
+                   "https://user:password@github.com:443/team/app?token=hidden"] {
+        #expect(RuntimeWorkspace.repositoryID(for: origin) == id)
+    }
+    for origin in ["https://github.com/fork/app", "https://git.example/team/app",
+                   "https://github.com:8443/team/app", "https://github.com/team/other"] {
+        #expect(RuntimeWorkspace.repositoryID(for: origin) != id)
+    }
+    #expect(RuntimeWorkspace.repositoryID(for: "git@git.example:team/sub/app.git")
+        == RuntimeWorkspace.repositoryID(for: "https://git.example/team/sub/app"))
+    #expect(RuntimeWorkspace.repositoryID(for: "/local/team/app") == nil)
+    #expect(RuntimeWorkspace.repositoryID(for: "team/app") == nil)
+    let legacy = RuntimeWorkspace(id: UUID(), path: "app", branch: nil, revision: nil, dirty: false)
+    let data = try JSONEncoder().encode(legacy)
+    #expect(try JSONDecoder().decode(RuntimeWorkspace.self, from: data) == legacy)
+}
+
+@Test func workspaceReportsCurrentOriginAndRetainsFlowcyLink() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanup() }
+    let folder = fixture.root.appendingPathComponent("workspaces/app")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = try Workspace.git(folder, ["init", "-q"])
+    _ = try Workspace.git(folder, ["remote", "add", "origin", "https://user:secret@github.com/team/app.git"])
+    let project = UUID()
+    let reply = try await fixture.runtime.execute(.link(id: project, folder: "app", flowcyProjectID: "board"))
+    let workspace = try #require(reply.workspaces?.first)
+    #expect(workspace.repositoryID == RuntimeWorkspace.repositoryID(for: "git@github.com:TEAM/app"))
+    #expect(workspace.flowcyProjectID == "board")
+    #expect(!String(decoding: try JSONEncoder().encode(workspace), as: UTF8.self).contains("secret"))
+    _ = try Workspace.git(folder, ["remote", "set-url", "origin", "git@github.com:team/other"])
+    let restarted = try Runtime(root: fixture.root)
+    let listing = try await restarted.execute(.workspaces)
+    #expect(listing.workspaces?.first?.repositoryID == RuntimeWorkspace.repositoryID(for: "https://github.com/team/other"))
+    #expect(listing.workspaces?.first?.flowcyProjectID == "board")
 }

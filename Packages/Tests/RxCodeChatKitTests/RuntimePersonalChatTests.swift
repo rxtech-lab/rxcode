@@ -105,15 +105,16 @@ struct RuntimePersonalChatTests {
     }
 
     // The AppKit windows exercise the same application input system.
-    enum LastTurn: Sendable {
+    enum LastTurn: Sendable, CaseIterable {
         case completed, active, failedWithSession, failedWithoutSession, changedModel, changedClient, changedAfterFailure
+        case interrupted, legacyInterrupted, legacyFailed, completedWithoutSession
     }
 
-    @Test(.serialized, arguments: [false, true], [LastTurn.completed, .active, .failedWithSession, .failedWithoutSession,
-                                                  .changedModel, .changedClient, .changedAfterFailure])
+    @Test(.serialized, arguments: [false, true], LastTurn.allCases)
     func composerSendsAFollowUpToTheSelectedAgent(startOffline: Bool, lastTurn: LastTurn) async throws {
         let active = lastTurn == .active
-        let startsNew = lastTurn == .failedWithoutSession
+        let startsNew = lastTurn == .legacyInterrupted || lastTurn == .legacyFailed
+        let interrupted = lastTurn == .interrupted || lastTurn == .legacyInterrupted
         let suite = "RuntimePersonalChat.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -122,9 +123,11 @@ struct RuntimePersonalChatTests {
         let directory = RuntimeDirectory(defaults: defaults, agentHistory: .init(root: root))
         let host = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
         let agent = RuntimeAgent(id: UUID(), name: "Scout", instructions: "", provider: .acp("gemini"), model: "pro")
+        var features = Set(RuntimeCapability.allCases)
+        if startsNew || lastTurn == .changedAfterFailure { features.remove(.agentChatRecovery) }
         let status = RuntimeStatus(name: host.name, system: "Linux", architecture: "arm64", version: "test",
             cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0, installed: [agent.provider, .claude],
-            permissions: Set(RuntimePermission.allCases), lingers: nil, capabilities: Set(RuntimeCapability.allCases))
+            permissions: Set(RuntimePermission.allCases), lingers: nil, capabilities: features)
         try directory.recordContact(with: host, hostName: host.name)
         directory.updateStatus(status, on: host, route: "Direct")
         directory.updateAgents([agent], on: host)
@@ -132,12 +135,14 @@ struct RuntimePersonalChatTests {
         let cached = try #require(RuntimeDirectory(defaults: defaults).contacts.first)
         var first = RuntimeRun(submission: .init(agent: agent.id, provider: agent.provider, model: agent.model, prompt: "Hi"))
         first.conversationID = first.id
-        let missingSession = startsNew || lastTurn == .changedAfterFailure
-        first.phase = active ? .running : missingSession || lastTurn == .failedWithSession ? .failed : .completed
-        first.session = active || missingSession ? nil : "chat"
+        let failed = [.failedWithSession, .failedWithoutSession, .legacyFailed, .changedAfterFailure].contains(lastTurn)
+        first.phase = active ? .running : interrupted ? .interrupted : failed ? .failed : .completed
+        if !active && !interrupted && (!failed || lastTurn == .failedWithSession) && lastTurn != .completedWithoutSession {
+            first.session = "chat"
+        }
         if first.phase == .failed {
             first.failure = "Docker isn't running, or this Linux user can't use it."
-        } else if !active {
+        } else if !active && !interrupted {
             first.events = [.init(id: 1, kind: .text, text: "What should I review?")]
         }
         var sent: [RuntimeSubmission] = []
@@ -228,7 +233,7 @@ struct RuntimePersonalChatTests {
         #expect(editor(in: controller.view)?.string == "Review @main")
         let ready = try #require(editor(in: controller.view))
         capture.view = controller.view
-        if startsNew, !startOffline, let path = environment["RXCODE_AGENT_RECOVERY_CAPTURE"] {
+        if lastTurn == .interrupted, !startOffline, let path = environment["RXCODE_AGENT_RECOVERY_CAPTURE"] {
             try capture.save(to: path)
         }
         ready.doCommand(by: #selector(NSResponder.insertNewline(_:)))
@@ -313,6 +318,21 @@ struct RuntimePersonalChatTests {
         follow.automationID = UUID()
         #expect(follow.agentMessages.first?.agentHasRead == nil)
         #expect(first.projectMessages.first?.agentHasRead == nil)
+    }
+
+    @Test func personalChatKeepsJSONUIInputAndOutcomeButHidesOtherTools() throws {
+        var run = turn()
+        let json = #"{"spec":{"root":"b","elements":{"b":{"type":"Button","props":{"label":"Go","action":{"type":"send_message","text":"Continue"}}}}}}"#
+        run.events = [
+            .init(id: 1, kind: .tool, text: "shell", tool: .init(id: "a", name: "shell")),
+            .init(id: 2, kind: .tool, text: "card", tool: .init(id: "b", name: "show_ui", inputJSON: json)),
+            .init(id: 3, kind: .tool, text: "card", tool: .init(id: "b", name: "show_ui", output: "Done", failed: false))
+        ]
+        let tools = run.agentMessages.flatMap(\.toolCalls)
+        #expect(tools.count == 1)
+        let card = try #require(tools.first)
+        #expect(card.result == "Done")
+        #expect(JSONUITool.payload(from: card.input).spec?.issues == [])
     }
 
     @Test func chatKeepsStableBubblesWhileStreamingPublicText() {

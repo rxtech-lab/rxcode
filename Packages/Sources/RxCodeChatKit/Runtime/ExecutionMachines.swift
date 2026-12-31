@@ -2,17 +2,22 @@ import RuntimeProtocol
 import RxCodeCore
 import SwiftUI
 
+/// The terminal window owns the connection until the shell exits or the window closes.
+public typealias OpenRuntimeTerminal = @MainActor (
+    _ machine: String, _ arguments: [String], _ disconnect: @escaping @MainActor () -> Void
+) -> Void
+
 #if os(macOS)
 public struct ExecutionMachines: View {
     private let directory = RuntimeDirectory.shared
     @State private var selected: ExecutionMachine?
     @State private var adding = false
     let setup: ((@escaping () -> Void) -> AnyView)?
-    let terminal: (([String]) -> AnyView)?
+    let openTerminal: OpenRuntimeTerminal?
 
-    public init(setup: ((@escaping () -> Void) -> AnyView)? = nil, terminal: (([String]) -> AnyView)? = nil) {
+    public init(setup: ((@escaping () -> Void) -> AnyView)? = nil, openTerminal: OpenRuntimeTerminal? = nil) {
         self.setup = setup
-        self.terminal = terminal
+        self.openTerminal = openTerminal
     }
 
     public var body: some View {
@@ -56,7 +61,7 @@ public struct ExecutionMachines: View {
             }
         }
         .sheet(item: $selected) { machine in
-            MachineView(initialMachine: machine, terminal: terminal)
+            MachineView(initialMachine: machine, openTerminal: openTerminal)
         }
         .sheet(isPresented: $adding) {
             NavigationStack {

@@ -600,21 +600,30 @@ final class RuntimeVisualTests: XCTestCase {
     }
 
     func testAgentCanSendAfterFailedLaunch() async throws {
+        try await verifyChatRecovery(after: .failed)
+    }
+
+    func testAgentCanSendAfterInterruption() async throws {
+        try await verifyChatRecovery(after: .interrupted)
+    }
+
+    private func verifyChatRecovery(after phase: RuntimeRun.Phase) async throws {
         let contact = reviewer(on: agentHost)
         let suite = "RuntimeAgentRecovery.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let directory = RuntimeDirectory(defaults: defaults)
         directory.updateStatus(agentHost, on: contact.machine, route: "Encrypted relay")
-        var failed = RuntimeRun(submission: .init(agent: contact.agent.id, provider: contact.agent.provider,
-                                                 model: contact.agent.model, prompt: "Check the build"))
-        failed.conversationID = failed.id
-        failed.phase = .failed
-        failed.failure = "Docker isn't running, or this Linux user can't use it."
-        let chat = RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: failed,
-                               request: { [failed] _, _ in
+        var previous = RuntimeRun(submission: .init(agent: contact.agent.id, provider: contact.agent.provider,
+                                                   model: contact.agent.model, prompt: "Check the build"))
+        previous.conversationID = UUID()
+        previous.phase = phase
+        if phase == .failed { previous.failure = "Docker isn't running, or this Linux user can't use it." }
+        let chat = RuntimeChat(machine: contact.machine, agent: contact.agent, workspace: nil, initial: previous,
+                               request: { [previous] command, _ in
+            guard case .history = command else { throw RuntimeFailure("Unexpected request before sending") }
             var reply = RuntimeReply()
-            reply.runs = [failed]
+            reply.runs = [previous]
             return reply
         }, directory: directory)
         var ready = false
@@ -623,12 +632,14 @@ final class RuntimeVisualTests: XCTestCase {
                 .onChange(of: input.canSend, initial: true) { _, canSend in
                     ready = canSend
                     if canSend {
-                        XCTAssertNotNil(input.composerNotice)
+                        XCTAssertNil(input.composerNotice)
+                        XCTAssertEqual(input.messages, previous.agentMessages)
                         input.text.wrappedValue = "Check the build again"
                     }
                 }
         }
-        _ = try await captureAgent("Remote agent recovery", chat: preview, messageCount: 2)
+        _ = try await captureAgent("Remote agent recovery - \(phase.rawValue)", chat: preview,
+                                   messageCount: previous.agentMessages.count)
         XCTAssertTrue(ready)
     }
 

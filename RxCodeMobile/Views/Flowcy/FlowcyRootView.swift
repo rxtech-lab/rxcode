@@ -4,6 +4,8 @@ import RxCodeCore
 import RxCodeSync
 import SwiftUI
 
+extension MobileCloudState: RuntimeFlowcyProjects {}
+
 private enum FlowcyTab: Hashable { case tasks, projects, settings, agent }
 
 struct RootView: View {
@@ -142,6 +144,7 @@ struct RootView: View {
         }
         .macScreenViewer(isPresented: $state.showingAgentScreen, state: state)
         .mobileRuntimeAgentViews()
+        .environment(\.runtimeFlowcyProjects, cloud)
         .modifier(AgentShareDelivery(agent: agent))
         .environment(agent)
     }

@@ -85,7 +85,9 @@ extension AppState {
     }
 
     func cloudLastSyncedAt(for projectId: UUID) -> Date? {
-        taskBoards[projectId]?.cloudSync?.lastSyncedAt
+        guard let stored = taskBoards[projectId]?.cloudSync?.lastSyncedAt else { return nil }
+        let latest = workspaceDefaults.double(for: "board.lastSync.\(projectId)", default: 0)
+        return max(stored, Date(timeIntervalSince1970: latest))
     }
 
     // MARK: - Polling
@@ -367,7 +369,8 @@ extension AppState {
         else { return }
         await ensureTaskBoardLoaded(for: projectId)
 
-        var sync = taskBoard(for: projectId).cloudSync ?? CloudBoardSyncState()
+        let previous = taskBoard(for: projectId)
+        var sync = previous.cloudSync ?? CloudBoardSyncState()
         var remoteStarts: [UUID] = []
         do {
             let remote: CloudRemoteBoard
@@ -412,7 +415,7 @@ extension AppState {
         guard isCloudLinked(projectId, to: cloudId) else { return }
         var board = taskBoard(for: projectId)
         board.cloudSync = sync
-        setTaskBoard(board, for: projectId, fromCloud: true)
+        finishBoardSync(board, previous: previous, projectId: projectId)
         startRemotelyMovedTasks(remoteStarts)
     }
 

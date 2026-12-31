@@ -110,8 +110,14 @@ extension RuntimeSubmission {
 }
 
 extension RuntimeRun {
-    /// A failed launch can leave an existing chat without a native session, especially
-    /// on the first turn after a client change. Keep the explicit host conversation.
+    /// Only a finished personal turn with an explicit host conversation can
+    /// continue from public history instead of a provider's native session.
+    public var needsAgentChatRecovery: Bool {
+        isPersonalAgentMessage && !isVoiceCall && !phase.active && conversationID != nil
+            && session?.isEmpty != false
+    }
+
+    /// Older hosts with model switching only accept this subset of recoveries.
     public func canRetryPersonalLaunch(model: String?) -> Bool {
         isPersonalAgentMessage && conversationID != nil && phase == .failed && !isVoiceCall
             && session == nil && agentReadAt == nil && (submission.parent != nil || submission.model != model)

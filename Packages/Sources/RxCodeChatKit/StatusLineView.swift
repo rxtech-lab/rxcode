@@ -19,12 +19,9 @@ struct StatusLineView: View {
     @State private var showACPUsage = false
     @State private var isRefreshingACPUsage = false
 
-    private var totalResponseDuration: Double {
-        chatBridge.messages
-            .filter { $0.role == .assistant }
-            .compactMap { $0.duration }
-            .reduce(0, +)
-    }
+    /// Published by `ResponseDurationReader`. Reading `messages` here would rebuild
+    /// the whole footer for every streamed chunk.
+    @State private var totalResponseDuration: Double = 0
 
     private var contextPercentage: Double? {
         guard let pct = chatBridge.lastTurnContextUsedPercentage else { return nil }
@@ -32,46 +29,11 @@ struct StatusLineView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Outranks the other segments, so the footer gives up the version, the
-            // duration and the accessory's text before it simplifies usage.
-            ViewThatFits(in: .horizontal) {
-                leadingSegments(.full)
-                leadingSegments(.condensed)
-                leadingSegments(.chart)
-                leadingSegments(.minimal)
-            }
-            .layoutPriority(2)
-
-            // Kept outside ViewThatFits: it loads its own data, and a second copy
-            // changing width could make the footer flip between layouts.
-            accessory
-                .layoutPriority(1)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    durationSegment()
-                    if currentRuntimeVersion != nil {
-                        ClaudeThemeDivider().frame(height: 12)
-                        versionSegment()
-                    }
-                }
-                sessionInfoSegment { durationSegment() }
-                sessionInfoSegment {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: ClaudeTheme.size(11)))
-                        .foregroundStyle(ClaudeTheme.textTertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .lineLimit(1)
-        .font(.system(size: ClaudeTheme.size(12), weight: .medium, design: .monospaced))
-        .padding(.leading, 12)
-        .padding(.trailing, 20)
+        StatusLineLayout { segments }
         .frame(height: 28)
         .padding(.bottom, 4)
         .background(ClaudeTheme.surfacePrimary)
+        .background { ResponseDurationReader(total: $totalResponseDuration) }
         .overlay(alignment: .top) {
             ClaudeTheme.divider.frame(height: 0.5)
         }
@@ -177,6 +139,47 @@ struct StatusLineView: View {
             }
             .frame(minWidth: 480, idealWidth: 520, minHeight: 420, idealHeight: 520, maxHeight: .infinity)
         }
+    }
+
+
+    private var segments: some View {
+        HStack(spacing: 10) {
+            // Outranks the other segments, so the footer gives up the version, the
+            // duration and the accessory's text before it simplifies usage.
+            ViewThatFits(in: .horizontal) {
+                leadingSegments(.full)
+                leadingSegments(.condensed)
+                leadingSegments(.chart)
+                leadingSegments(.minimal)
+            }
+            .layoutPriority(2)
+
+            // Kept outside ViewThatFits: it loads its own data, and a second copy
+            // changing width could make the footer flip between layouts.
+            accessory
+                .layoutPriority(1)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    durationSegment()
+                    if currentRuntimeVersion != nil {
+                        ClaudeThemeDivider().frame(height: 12)
+                        versionSegment()
+                    }
+                }
+                sessionInfoSegment { durationSegment() }
+                sessionInfoSegment {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: ClaudeTheme.size(11)))
+                        .foregroundStyle(ClaudeTheme.textTertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .lineLimit(1)
+        .font(.system(size: ClaudeTheme.size(12), weight: .medium, design: .monospaced))
+        .padding(.leading, 12)
+        .padding(.trailing, 20)
     }
 
     // MARK: - Leading Segments

@@ -52,9 +52,17 @@ struct RuntimeToolRow: View {
     }
 
     var body: some View {
+        if JSONUITool.matches(tool) {
+            JSONUIToolCard(toolCall: tool, isStreaming: isStreaming)
+        } else {
+            activity
+        }
+    }
+
+    private var activity: some View {
         let unknown = tool.result == String(localized: "Tool outcome unavailable on this runtime.", bundle: .module)
             || (tool.result == nil && !isStreaming)
-        VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 4) {
             Button { showingDetails = true } label: {
                 HStack(spacing: 8) {
                     ToolActivityIcon(symbol: ToolCategory(toolName: tool.name).sfSymbol,

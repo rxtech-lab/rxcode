@@ -43,12 +43,41 @@ public struct RuntimeWorkspace: Codable, Identifiable, Sendable, Equatable {
     public let branch: String?
     public let revision: String?
     public let dirty: Bool
-    public init(id: UUID, path: String, branch: String?, revision: String?, dirty: Bool) {
+    /// Optional for older hosts. These identify a checkout for display only.
+    public let repositoryID: String?
+    public let flowcyProjectID: String?
+    public init(id: UUID, path: String, branch: String?, revision: String?, dirty: Bool,
+                repositoryID: String? = nil, flowcyProjectID: String? = nil) {
         self.id = id
         self.path = path
         self.branch = branch
         self.revision = revision
         self.dirty = dirty
+        self.repositoryID = repositoryID
+        self.flowcyProjectID = flowcyProjectID
+    }
+
+    /// Compare SSH and HTTPS origins without transmitting a remote URL or its credentials.
+    public static func repositoryID(for origin: String) -> String? {
+        var address = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let match = address.wholeMatch(of: /(?:[\w.-]+@)?([\w.-]+):\/?([^\/].*)/) {
+            address = "ssh://\(match.1)/\(match.2)"
+        }
+        guard let url = URLComponents(string: address), let scheme = url.scheme?.lowercased(),
+              let defaultPort = ["https": 443, "http": 80, "ssh": 22, "git": 9418][scheme],
+              var host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        var path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if host == "ssh.github.com", scheme == "ssh", url.port == 443 || url.port == nil {
+            host = "github.com"
+        } else if let port = url.port, port != defaultPort {
+            host += ":\(port)"
+        }
+        if host == "github.com" { path = path.lowercased() }
+        if path.hasSuffix(".git") { path.removeLast(4) }
+        let parts = path.components(separatedBy: "/")
+        guard !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
+              host != "github.com" || parts.count == 2 else { return nil }
+        return Data("\(host)/\(path)".utf8).runtimeDigest
     }
 }
 
@@ -155,9 +184,25 @@ public struct RuntimeRun: Identifiable, Codable, Sendable {
 
 /// The latest provider installation. It outlives the request that started it.
 public struct RuntimeInstallation: Codable, Identifiable, Sendable, Equatable {
+    /// A snapshot of the current step. Package managers do not expose an aggregate download size.
+    public struct Progress: Codable, Sendable, Equatable {
+        public enum Phase: String, Codable, Sendable {
+            case resolving, downloading, extracting, installing, verifying
+        }
+        public var phase: Phase
+        public var downloadedBytes: Int64?
+        public var totalBytes: Int64?
+        public var bytesPerSecond: Int64?
+        public var packagesFetched: Int?
+
+        public init(_ phase: Phase) { self.phase = phase }
+    }
+
     public let id: UUID
     public let provider: RuntimeProvider
     public var uninstalling: Bool?
+    /// Absent for older runtimes, removals and completed jobs.
+    public var progress: Progress?
     public var finished = false
     public var error: String?
     public init(id: UUID = UUID(), provider: RuntimeProvider, finished: Bool = false, error: String? = nil) {
@@ -292,8 +337,9 @@ public enum RuntimeCommand: Codable, Sendable {
     case installRegistry(RuntimeProvider, version: String)
     case account(RuntimeProvider, RuntimeAccountAction)
     case login(RuntimeLogin)
-    case link(id: UUID, folder: String)
-    case clone(id: UUID, repository: String, folder: String, branch: String?, credential: RuntimeGitCredential? = nil)
+    case link(id: UUID, folder: String, flowcyProjectID: String? = nil)
+    case clone(id: UUID, repository: String, folder: String, branch: String?, credential: RuntimeGitCredential? = nil,
+               flowcyProjectID: String? = nil)
     case list(UUID, path: String)
     case read(UUID, path: String)
     case fileMetadata(UUID, path: String)

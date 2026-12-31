@@ -163,6 +163,36 @@ import ViewInspector
     }
 }
 
+@MainActor @Test func signedOutRuntimeModelPicker() async throws {
+    let suite = "RuntimeModelPicker.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let directory = RuntimeDirectory(defaults: defaults)
+    let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+    let client = RuntimeProvider.acp("antigravity-acp")
+    let status = RuntimeStatus(
+        name: machine.name, system: "Linux", architecture: "x86_64", version: "1",
+        cores: 4, memory: 0, uptime: 0, availableDisk: nil, active: 0, pending: 0,
+        installed: [.codex, .claude, client, .acp("opencode")], permissions: Set(RuntimePermission.allCases),
+        lingers: true, models: [.init(provider: client, models: [], requiresSignIn: true)],
+        capabilities: Set(RuntimeCapability.allCases))
+    try directory.recordContact(with: machine, hostName: machine.name)
+    directory.updateStatus(status, on: machine, route: "Direct")
+    let selection = AgentRuntimeSelection(directory: directory, machineID: machine.id)
+    selection.provider = client
+    let picker = RuntimeAgentModelPicker(selection: selection, sections: [])
+    #expect(try picker.inspect().find(text: "Not signed in").string() == "Not signed in")
+    let view = NavigationStack {
+        Form {
+            AgentRuntimePicker(selection: selection, localName: "This Mac")
+            Section { picker }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Agent model")
+    }
+    try await capture(view, size: CGSize(width: 540, height: 270), name: "macOS")
+}
+
 @MainActor @Test func runtimeSSHSetupViews() async throws {
     let progress = SSHSetupProgress(.setup, checkTools: true)
     func show(_ name: String, result: String? = nil) async throws {

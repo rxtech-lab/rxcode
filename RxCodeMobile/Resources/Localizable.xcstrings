@@ -1236,9 +1236,6 @@
         }
       }
     },
-    "Agent Memory" : {
-
-    },
     "Agent Model" : {
 
     },
@@ -2408,6 +2405,9 @@
     "Choose a Cloud Agent" : {
 
     },
+    "Choose a Flowcy project, clone a repository, or link a folder." : {
+
+    },
     "Choose a model" : {
 
     },
@@ -2647,9 +2647,6 @@
 
     },
     "Click Pair device on your Mac." : {
-
-    },
-    "Clone a repository or link an existing folder on %@." : {
 
     },
     "Close" : {
@@ -3155,9 +3152,6 @@
         }
       }
     },
-    "Connect to Mac" : {
-
-    },
     "Connect to this runtime?" : {
 
     },
@@ -3376,9 +3370,6 @@
     "Conversation unavailable." : {
 
     },
-    "Copied" : {
-
-    },
     "Copied %@." : {
 
     },
@@ -3416,9 +3407,6 @@
 
     },
     "Could Not Load Cloud Agents" : {
-
-    },
-    "Could Not Load Documents" : {
 
     },
     "Could Not Load Folders" : {
@@ -5137,9 +5125,6 @@
         }
       }
     },
-    "Documents saved by this agent in this scope will appear here." : {
-
-    },
     "Dog" : {
 
     },
@@ -6673,9 +6658,6 @@
         }
       }
     },
-    "Graph DB" : {
-
-    },
     "Graph Memory" : {
 
     },
@@ -7516,9 +7498,6 @@
     "Loading image…" : {
 
     },
-    "Loading Memory…" : {
-
-    },
     "Loading messages" : {
       "localizations" : {
         "ko" : {
@@ -8119,9 +8098,6 @@
           }
         }
       }
-    },
-    "Memory Type" : {
-
     },
     "Merge Settings" : {
       "localizations" : {
@@ -8866,9 +8842,6 @@
         }
       }
     },
-    "No Documents Yet" : {
-
-    },
     "No Entities Yet" : {
 
     },
@@ -9005,9 +8978,6 @@
           }
         }
       }
-    },
-    "No Memory Yet" : {
-
     },
     "No Messages" : {
 
@@ -9670,9 +9640,6 @@
         }
       }
     },
-    "NoSQL" : {
-
-    },
     "Not configured" : {
 
     },
@@ -9739,9 +9706,6 @@
           }
         }
       }
-    },
-    "Notes remembered by this agent will appear here." : {
-
     },
     "Nothing Here Yet" : {
 
@@ -10266,12 +10230,6 @@
       }
     },
     "Pair Runtime" : {
-
-    },
-    "Pair with RxCode on your Mac to browse NoSQL agent memory." : {
-
-    },
-    "Pair with RxCode on your Mac to view and edit Graph DB memory." : {
 
     },
     "Pair with the Mac that runs this task, then let it sync encrypted history to the cloud." : {

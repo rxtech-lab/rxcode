@@ -77,6 +77,28 @@ extension RuntimeVisualTests {
         ], architecture: "arm64", installing: false, reload: {}, account: { _, _ in }, install: { _, _ in },
            uninstall: { _ in }, fetchCatalog: { _ in RuntimeCatalog() })
         try await capture("Remote client management", view: view)
+        var transfer = RuntimeInstallation.Progress(.downloading)
+        transfer.downloadedBytes = 75_600_000
+        transfer.totalBytes = 120_000_000
+        transfer.bytesPerSecond = 8_200_000
+        try await capture("Remote install progress", view: view.disabled(true)
+            .runtimeFeedback(activity: "Installing Google Antigravity", notice: .constant(nil), successes: 0,
+                             installation: .init(progress: transfer)).tint(ClaudeTheme.accent))
+    }
+
+    func testRemoteInstallCatalog() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let release = ACPRegistryAgent(id: "opencode", name: "OpenCode", version: "2.7.0", description: "",
+            distribution: .init(binary: ["linux-aarch64": .init(archive: "https://example.org/arm.tar.gz", cmd: "./opencode")]))
+        var catalog = RuntimeCatalog(versions: [.codex: "0.180.0", .claude: "2.1.358"])
+        catalog.load(.init(version: "1", agents: [release]), architecture: "arm64")
+        let sheet = RuntimeCatalogSheet(machine: machine, catalog: catalog, checking: false, installed: [.codex],
+            retry: {}, install: { _, _ in })
+        XCTAssertEqual(RuntimeCatalog.npmProviders + catalog.entries.map { .acp($0.id) },
+                       [.codex, .claude, .acp("opencode")])
+        try await capture("Remote install catalog", delay: .seconds(1),
+            view: Color.clear.sheet(isPresented: .constant(true)) { sheet },
+            verify: { window in XCTAssertNotNil(window.rootViewController?.presentedViewController) })
     }
 
     func testSignInTerminal() async throws {

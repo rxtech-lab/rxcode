@@ -43,6 +43,7 @@ struct ProjectTreeView: View {
 
     @State private var showAllChatsSheet = false
     @State private var runtimeChat: RuntimeSidebarDestination?
+    @State private var runtimeOrigins: [String: String] = [:]
 
     /// Identity for the dirty-flag refresh task — changes whenever a project is
     /// added/removed or its path changes, re-running `refreshProjectGitDirty`.
@@ -52,7 +53,9 @@ struct ProjectTreeView: View {
 
     var body: some View {
         let machines = RemoteAgents.machines
-        let remote = appState.core.runtimeHistory.projects
+        let remote = appState.core.runtimeHistory.projects(matching: appState.projects, origins: runtimeOrigins)
+        let missingOrigins = remote.contains { $0.workspace.repositoryID != nil }
+            ? appState.projects.filter { $0.gitHubRepo == nil && !$0.path.isEmpty }.map(\.path) : []
         VStack(alignment: .leading, spacing: 0) {
             SidebarNavigationSection()
 
@@ -77,6 +80,10 @@ struct ProjectTreeView: View {
         // turn finishes (a commit/agent run may have cleaned the tree).
         .task(id: gitDirtyRefreshKey) {
             await appState.refreshProjectGitDirty()
+        }
+        .task(id: missingOrigins) {
+            let origins = await RuntimeProjectIndex.origins(at: missingOrigins)
+            if !Task.isCancelled { runtimeOrigins = origins }
         }
         .task(id: machines.map(\.id)) {
             guard !AppSupport.isTestProcess else { return }
@@ -239,7 +246,7 @@ struct ProjectTreeView: View {
 
     private func projectList(remote: [DesktopRuntimeProject]) -> some View {
         let local = Set(appState.projects.map(\.id))
-        let linked = Dictionary(grouping: remote, by: \.workspace.id)
+        let linked = Dictionary(grouping: remote, by: \.projectID)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !local.isEmpty {
@@ -252,6 +259,8 @@ struct ProjectTreeView: View {
                 ForEach(appState.projects) { project in
                     ProjectTreeRow(
                         project: project,
+                        remoteProjects: linked[project.id, default: []],
+                        onOpenRuntime: { runtimeChat = $0 },
                         isExpanded: Binding(
                             get: { expandedProjectIds.contains(project.id) },
                             set: { newValue in
@@ -303,7 +312,7 @@ struct ProjectTreeView: View {
                         ))
                     }
                 }
-                RuntimeSidebarProjects(projects: remote.filter { !local.contains($0.workspace.id) }) {
+                RuntimeSidebarProjects(projects: remote.filter { !local.contains($0.projectID) }) {
                     runtimeChat = $0
                 }
             }
@@ -323,6 +332,8 @@ private struct ProjectTreeRow: View {
     @Environment(WindowState.self) private var windowState
 
     let project: Project
+    let remoteProjects: [DesktopRuntimeProject]
+    let onOpenRuntime: (RuntimeSidebarDestination) -> Void
     @Binding var isExpanded: Bool
     let isSelected: Bool
     let onOpenInNewWindow: () -> Void
@@ -477,6 +488,17 @@ private struct ProjectTreeRow: View {
     private var projectMenuItems: some View {
         Button { onNewChat() } label: {
             Label("New Chat", systemImage: "square.and.pencil")
+        }
+        if !remoteProjects.isEmpty {
+            Menu("New Remote Chat", systemImage: "server.rack") {
+                ForEach(remoteProjects) { remote in
+                    let folder = URL(fileURLWithPath: remote.workspace.path).lastPathComponent
+                    Button("\(remote.session.machine.name) · \(folder)") {
+                        onOpenRuntime(.init(session: remote.session, workspace: remote.workspace.id, conversation: nil))
+                    }
+                    .disabled(!remote.session.canStartThread)
+                }
+            }
         }
         Button { onOpenInNewWindow() } label: {
             Label("Open in New Window", systemImage: "macwindow.badge.plus")

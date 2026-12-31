@@ -99,12 +99,15 @@ extension View {
         buttonStyle(.glass).buttonBorderShape(.capsule).tint(nil)
     }
 
-    /// Shows progress, then a short confirmation, on glass above the page.
+    /// Shows progress above the page, followed by a brief confirmation.
     func runtimeFeedback(
-        activity: LocalizedStringKey?, notice: Binding<LocalizedStringKey?>, successes: Int
+        activity: LocalizedStringKey?, notice: Binding<LocalizedStringKey?>, successes: Int,
+        installation: RuntimeInstallActivity? = nil
     ) -> some View {
         overlay {
-            if let activity {
+            if let activity, let installation {
+                RuntimeInstallOverlay(title: activity, installation: installation)
+            } else if let activity {
                 ProgressView(activity).padding(20).glassEffect(.regular, in: .rect(cornerRadius: 20))
             } else if let message = notice.wrappedValue {
                 Label(message, systemImage: "checkmark.circle.fill").padding(.horizontal, 18).padding(.vertical, 12)

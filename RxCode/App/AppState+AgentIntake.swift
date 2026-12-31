@@ -16,7 +16,7 @@ extension AppState {
     @discardableResult
     func receiveAgentMessage(
         _ agentID: UUID, text: String, displayText: String? = nil, messageID: UUID = UUID(),
-        referencedProjectIDs: [UUID]? = nil,
+        referencedProjectIDs: [UUID]? = nil, expectedSessionID: String? = nil,
         attachments: @escaping @MainActor () async throws -> [Attachment] = { [] }
     ) async throws -> String {
         guard !agentsClearingMessages.contains(agentID) else { throw AgentHubError.clearingMessages }
@@ -38,7 +38,7 @@ extension AppState {
             }
             return try await takeAgentMessage(
                 agentID, text: text, displayText: displayText, messageID: messageID, receivedAt: receivedAt,
-                referencedProjectIDs: referencedProjectIDs, attachments: attachments
+                referencedProjectIDs: referencedProjectIDs, expectedSessionID: expectedSessionID, attachments: attachments
             )
         }
         agentIntakeTail[agentID] = task
@@ -47,7 +47,7 @@ extension AppState {
 
     private func takeAgentMessage(
         _ agentID: UUID, text: String, displayText: String?, messageID: UUID, receivedAt: Date,
-        referencedProjectIDs: [UUID]? = nil,
+        referencedProjectIDs: [UUID]? = nil, expectedSessionID: String?,
         attachments: @MainActor () async throws -> [Attachment]
     ) async throws -> String {
         guard let agent = agentProfile(id: agentID), !agentsBeingDeleted.contains(agentID) else { throw AgentHubError.unknownAgent }
@@ -71,7 +71,10 @@ extension AppState {
         try await ensureAgentWorkingDirectory(agent)
 
         guard let agent = agentProfile(id: agentID), !agentsBeingDeleted.contains(agentID) else { throw AgentHubError.unknownAgent }
-        let sessionID = agentConversationSummary(agent).map { resolveCurrentSessionId($0.id) } ?? openAgentConversationThread(agent, messageID: messageID)
+        let current = agentConversationSummary(agent).map { resolveCurrentSessionId($0.id) }
+        // A card can wait behind an earlier upload. It must never start or follow a replacement chat.
+        if let expectedSessionID, current != resolveCurrentSessionId(expectedSessionID) { throw JSONUIChatError.stale }
+        let sessionID = current ?? openAgentConversationThread(agent, messageID: messageID)
         let message = AgentMessageBatch.Message(
             id: messageID, prompt: prompt, text: displayText ?? trimmed, attachments: files, receivedAt: receivedAt,
             referencedProjectIDs: referencedProjectIDs

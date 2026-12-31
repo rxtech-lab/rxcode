@@ -62,6 +62,28 @@ public final class JSONUIInteraction {
         nativeApp = (document, submit)
     }
 
+    private(set) var chatSending = false
+    private var chatRetries: [String: (JSONUIChatMessage, UUID)] = [:]
+
+    func sendChat(_ message: JSONUIChatMessage, id: String, to delivery: JSONUIChatDelivery) {
+        guard !chatSending, nativeApp == nil else { return }
+        let retry = chatRetries[id]
+        let requestID = retry?.0 == message ? retry?.1 ?? UUID() : UUID()
+        chatRetries[id] = (message, requestID)
+        chatSending = true
+        notice = String(localized: "Sending…", bundle: .module)
+        Task {
+            defer { chatSending = false; feedback += 1 }
+            do {
+                try await delivery.send(requestID)
+                chatRetries[id] = nil
+                notice = String(localized: "Message sent.", bundle: .module)
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
+
     func perform(_ raw: JSONValue?, formID: String? = nil, elementID: String? = nil) {
         guard let action = raw?.objectValue, let type = action["type"]?.stringValue else { return }
         if let elementID, operations[elementID] != nil { return }
@@ -304,6 +326,10 @@ struct JSONUIControl: View {
 
     @ViewBuilder private var control: some View {
         switch element.type {
+        case "Button" where element.props["action"]?["type"] == "send_message":
+            if let raw = element.props["action"]?.objectValue, let message = JSONUIChatMessage(raw) {
+                JSONUIChatButton(label: label, message: message, interaction: interaction, id: id)
+            }
         case "Button":
             Button(label, role: element.string("role") == "destructive" ? .destructive : nil) {
                 interaction.perform(element.props["action"], formID: formID, elementID: id)

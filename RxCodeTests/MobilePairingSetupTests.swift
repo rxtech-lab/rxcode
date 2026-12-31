@@ -81,6 +81,46 @@ final class MobilePairingSetupTests: XCTestCase {
         try await capture(host, "Runtime SSH setup")
     }
 
+    func testRuntimeSSHTerminalFitsInsideItsWindowWhenResized() async throws {
+        var disconnects = 0
+        // Keep a local PTY open with a predictable prompt, without contacting a server.
+        let window = RuntimeTerminalWindow.open(
+            machine: "Build Server", executable: "/bin/sh",
+            arguments: ["-c", "printf 'dev@build-server:~$ '; read -r line"]
+        ) { disconnects += 1 }
+        defer { if window.isVisible { window.close() } }
+        XCTAssertFalse(window.isSheet)
+        XCTAssertFalse(window.isRestorable)
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertTrue(window.title.contains("Build Server"))
+        let content = try XCTUnwrap(window.contentView)
+        let frame = try XCTUnwrap(content.superview)
+        XCTAssertEqual(content.bounds.size, NSSize(width: 900, height: 600))
+        for size in [content.bounds.size, NSSize(width: 600, height: 400)] {
+            window.setContentSize(size)
+            try await capture(frame, "SSH terminal \(Int(size.width))")
+            XCTAssertEqual(window.contentMinSize, NSSize(width: 600, height: 400))
+            XCTAssertEqual(content.bounds.size, size)
+            let terminal = try XCTUnwrap(window.firstResponder as? NSView)
+            XCTAssertEqual(terminal.convert(terminal.bounds, to: content), content.bounds.insetBy(dx: 16, dy: 16))
+            XCTAssertEqual(disconnects, 0)
+        }
+        window.close()
+        XCTAssertEqual(disconnects, 1)
+    }
+
+    func testRuntimeSSHTerminalDisconnectsOnceWhenSSHExitsBeforeClose() async throws {
+        var disconnects = 0
+        let window = RuntimeTerminalWindow.open(machine: "Local", arguments: ["-V"]) { disconnects += 1 }
+        defer { if window.isVisible { window.close() } }
+        for _ in 0..<100 where disconnects == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(disconnects, 1)
+        window.close()
+        XCTAssertEqual(disconnects, 1)
+    }
+
     func testSettingsBeforeAndAfterPairing() async throws {
         let sync = fixture()
         let host = NSHostingView(rootView: MobileSettingsTab(sync: sync, catalog: RelayPresetCatalog())

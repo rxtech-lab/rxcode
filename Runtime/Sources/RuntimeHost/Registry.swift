@@ -24,12 +24,14 @@ struct ClientRegistry: Decodable {
   }
   let agents: [Entry]
 
-  static func install(_ id: String, version: String, in folder: URL, tools: URL? = nil) throws
+  static func install(_ id: String, version: String, in folder: URL, tools: URL? = nil,
+                      progress: (RuntimeInstallation.Progress) -> Void = { _ in }) throws
     -> ClientRelease
   {
     let files = FileManager.default
     try files.createDirectory(at: folder, withIntermediateDirectories: true)
-    func run(_ tool: String, _ arguments: [String], path: URL? = nil, environment: [String: String] = [:]) throws {
+    func run(_ tool: String, _ arguments: [String], path: URL? = nil, environment: [String: String] = [:],
+             download: URL? = nil) throws {
       guard let executable = path ?? tools?.appendingPathComponent(tool) ?? Workspace.executable(tool)
       else { throw RuntimeFailure("Install \(tool) on the runtime first.") }
       let process = Process()
@@ -42,7 +44,11 @@ struct ClientRegistry: Decodable {
       process.standardInput = FileHandle.nullDevice
       process.standardOutput = FileHandle.nullDevice
       process.standardError = FileHandle.nullDevice
+      let monitor = download != nil || tool == "npm" || tool == "uv"
+        ? InstallMonitor(process, download: download) : nil
       try process.run()
+      defer { Runtime.release(process) }
+      if let monitor { progress(monitor.progress) }
       let deadline = Date().addingTimeInterval(240)
       var result = Runtime.succeeded(process)
       while result == nil {
@@ -51,25 +57,32 @@ struct ClientRegistry: Decodable {
           throw RuntimeFailure("\(tool) timed out on the runtime.")
         }
         Thread.sleep(forTimeInterval: 0.15)
+        if let monitor {
+          let previous = monitor.progress
+          let current = monitor.poll()
+          if current != previous { progress(current) }
+        }
         result = Runtime.succeeded(process)
       }
       guard result == true else { throw RuntimeFailure("\(tool) failed while installing \(id).") }
     }
-    func download(_ url: String, _ file: String) throws {
+    func download(_ url: String, _ file: URL, track: Bool = false) throws {
       // The adapter ships alongside the Swift worker. Standalone builds may only have curl.
       let bin = tools ?? Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
       if let adapter = bin?.appendingPathComponent("rxcode-service"),
         files.isExecutableFile(atPath: adapter.path)
       {
-        try run("Registry download", ["download-client", url, file], path: adapter)
+        try run("Registry download", ["download-client", url, file.path], path: adapter,
+                download: track ? file : nil)
       } else {
         try run(
-          "curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "210", "-o", file, "--", url])
+          "curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "210", "--dump-header", "-",
+                   "-o", file.path, "--", url], download: track ? file : nil)
       }
     }
     let catalog = folder.appendingPathComponent("registry.json")
     try download(
-      "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json", catalog.path)
+      "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json", catalog)
     let registry = try JSONDecoder().decode(Self.self, from: Data(contentsOf: catalog))
     try files.removeItem(at: catalog)
     // The legacy OpenCode ID shares the current binary. Keep the saved account ID.
@@ -96,12 +109,15 @@ struct ClientRegistry: Decodable {
       }
       executable = folder.appendingPathComponent(command).standardizedFileURL
       let file = folder.appendingPathComponent("download")
-      try download(archive, file.path)
+      try download(archive, file, track: true)
       if archive.hasSuffix(".zip") {
+        progress(.init(.extracting))
         try run("unzip", ["-q", file.path])
       } else if archive.contains(".tar.") || archive.hasSuffix(".tgz") {
+        progress(.init(.extracting))
         try run("tar", ["--no-same-owner", "-xf", file.path])
       } else {
+        progress(.init(.installing))
         try files.moveItem(at: file, to: executable)
       }
       if files.fileExists(atPath: file.path) { try files.removeItem(at: file) }
@@ -116,7 +132,7 @@ struct ClientRegistry: Decodable {
       try run(
         "npm",
         [
-          "install", "--no-audit", "--no-fund", "--prefix", folder.path,
+          "install", "--no-audit", "--no-fund", "--loglevel=info", "--prefix", folder.path,
           "--registry=https://registry.npmjs.org", name + "@" + version,
         ])
       let module = folder.appendingPathComponent("node_modules/" + name)
@@ -147,6 +163,7 @@ struct ClientRegistry: Decodable {
     } else {
       throw invalid
     }
+    progress(.init(.verifying))
     let path = executable.resolvingSymlinksInPath().path
     guard path.hasPrefix(folder.resolvingSymlinksInPath().path + "/"),
       try files.attributesOfItem(atPath: path)[.type] as? FileAttributeType == .typeRegular
@@ -164,15 +181,22 @@ extension Runtime {
     guard case .acp(let id) = provider, !installing, version.count < 100 else {
       throw RuntimeFailure("Invalid or busy installation")
     }
-    let job = RuntimeInstallation(provider: provider)
+    var job = RuntimeInstallation(provider: provider)
+    job.progress = .init(.resolving)
     installation = job
     let folder = root.appendingPathComponent("clients/" + job.id.uuidString)
     let tools = providerDirectory
     Task {
       do {
-        let release = try await Task.detached {
-          try ClientRegistry.install(id, version: version, in: folder, tools: tools)
-        }.value
+        let (updates, channel) = AsyncStream<RuntimeInstallation.Progress>.makeStream()
+        let worker = Task.detached {
+          defer { channel.finish() }
+          return try ClientRegistry.install(id, version: version, in: folder, tools: tools) {
+            channel.yield($0)
+          }
+        }
+        for await update in updates { installation?.progress = update }
+        let release = try await worker.value
         var config = settings(provider)
         config.release = release
         try save(config, for: provider)
@@ -181,6 +205,7 @@ extension Runtime {
         installation?.error =
           (error as? RuntimeFailure)?.message ?? "Could not install the registry release."
       }
+      installation?.progress = nil
       installation?.finished = true
     }
     return job

@@ -68,7 +68,97 @@ final class ThreadStoreReaderTests: XCTestCase {
         XCTAssertEqual(threadCount, 1)
     }
 
+    func testCheckpointAppendsOnlyChangesAndSurvivesATornWrite() async throws {
+        let root = makeStore().storageRootURL
+        let checkpoint = TurnCheckpoint(journalID: UUID(), sessionID: "test", origin: .codexAppServer, prefixCount: 0, lastSavedID: nil)
+        let writer = TurnCheckpoint.Writer(checkpoint, root: root)
+        let url = checkpoint.url(in: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var messages = [ChatMessage(role: .user, content: "Run build"), ChatMessage(role: .assistant, content: "Checking")]
+        messages[1].appendToolCall(ToolCall(id: "build", name: "Bash", result: String(repeating: "build output\n", count: 80_000)))
+        let legacy = try JSONEncoder().encode(messages)
+        XCTAssertEqual(try TurnCheckpoint.legacyMessages(legacy), messages)
+        try await writer.append(messages, revision: 1)
+        let first = try Data(contentsOf: url)
+        XCTAssertLessThan(first.count, legacy.count / 10)
+        try await writer.append(messages, revision: 2)
+        XCTAssertEqual(try Data(contentsOf: url), first)
+        messages.append(ChatMessage(role: .assistant, content: "Done"))
+        try await writer.append(messages, revision: 4)
+        try await writer.append([], revision: 3)
+        let updated = try Data(contentsOf: url)
+        XCTAssertTrue(updated.starts(with: first))
+        XCTAssertLessThan(updated.count - first.count, 1024)
+        XCTAssertEqual(try checkpoint.readTail(in: root), messages)
+        try updated.dropLast(3).write(to: url)
+        XCTAssertEqual(try checkpoint.readTail(in: root), Array(messages.prefix(2)))
+    }
+
     // MARK: - Parity with ThreadStore
+
+    func testSearchUpdatesOneThreadWithoutReloadingTheIndex() async throws {
+        let store = makeStore()
+        let reader = ThreadStoreReader(container: store.container)
+        let service = ThreadSearchService()
+        await service.start(threadStore: store, reader: reader)
+        var session = ChatSession(id: "index", projectId: UUID(), title: "Search saved conversations",
+                                  messages: [ChatMessage(role: .user, content: "Find the build error")])
+        store.upsert(session.summary)
+        await service.indexThread(session)
+        let first = try await reader.embeddingCounts()
+        XCTAssertEqual(first["index"], 2)
+        session.title = "Fix the compiler error"
+        session.messages = []
+        await service.indexThread(session)
+        let snippets = try await reader.scanEmbeddings(initial: [String]()) { $0.append($1.text) }
+        XCTAssertEqual(snippets, [session.title])
+        store.delete(id: session.id)
+        await service.indexThread(session)
+        XCTAssertTrue(store.loadAllEmbeddingChunks().isEmpty)
+    }
+
+    func testSearchReadsLiveThreadsAcrossPagesAndIgnoresStaleIDsBeforeRanking() async throws {
+        let store = makeStore()
+        let project = UUID()
+        let reader = ThreadStoreReader(container: store.container)
+        let service = ThreadSearchService()
+        store.upsert(summary("chat", projectId: project, title: "Chat"))
+        store.upsert(summary("chat#more", projectId: project, title: "Other chat"))
+        func add(_ thread: String, _ index: Int, _ weight: Float) {
+            store.context.insert(ThreadEmbeddingChunk(
+                id: ThreadEmbeddingChunk.makeId(threadId: thread, index: index),
+                threadId: thread, projectId: project, chunkIndex: index, text: "Part \(index)",
+                vector: ThreadEmbeddingChunk.encode([weight, 0]), dim: 2
+            ))
+        }
+        for i in 0..<512 { add("chat", i, 0.1) }
+        add("chat", 514, 0.8)
+        add("chat#more", 10, 0.6)
+        add("chat#more", 2, 0.6)
+        for i in 0..<50 { add("missing-\(i)", 0, 1.0) }
+        try store.context.save()
+        await service.start(threadStore: store, reader: reader)
+        let stats = await service.diagnosticStats()
+        XCTAssertEqual(stats, .init(threadCount: 2, chunkCount: 515))
+        let groups = await service.search(vector: [1, 0], limit: 2)
+        XCTAssertEqual(groups.map(\.projectId), [project])
+        XCTAssertEqual(groups.first?.hits.map(\.threadId), ["chat", "chat#more"])
+        XCTAssertEqual(groups.first?.hits.map(\.snippet), ["Part 514", "Part 2"])
+
+        // No restart or manual cache invalidation after a change on disk.
+        store.delete(id: "chat")
+        add("chat#more", 12, 0.9)
+        try store.context.save()
+        let updated = await service.search(vector: [1, 0], limit: 1)
+        XCTAssertEqual(updated.first?.hits.first?.snippet, "Part 12")
+        XCTAssertEqual(store.loadEmbeddingChunks(threadId: "chat#more").count, 3)
+        store.renameId(from: "chat#more", to: "promoted")
+        XCTAssertTrue(store.loadEmbeddingChunks(threadId: "chat#more").isEmpty)
+        XCTAssertEqual(store.loadEmbeddingChunks(threadId: "promoted").map(\.id),
+                       ["promoted#2", "promoted#10", "promoted#12"])
+        store.deleteAll(projectId: project)
+        XCTAssertTrue(store.loadAllEmbeddingChunks().isEmpty)
+    }
 
     func testThreadRateLimitUsageTotalsRecordedTurnsByProviderAfterARename() async throws {
         let store = makeStore()

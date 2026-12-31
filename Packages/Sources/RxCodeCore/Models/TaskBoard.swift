@@ -88,7 +88,7 @@ private struct StoryRollupContext {
 
 /// One project's board. Persisted as `task_board/<projectId>.json`; the global
 /// board shown in the UI is an in-memory aggregation across projects.
-public struct TaskBoard: Codable, Sendable {
+public struct TaskBoard: Codable, Sendable, Equatable {
     public var schemaVersion: Int
     public var stories: [ProjectStory]
     public var tasks: [ProjectTask]

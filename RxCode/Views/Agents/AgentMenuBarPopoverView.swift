@@ -19,6 +19,7 @@ struct AgentMenuBarPopoverView: View {
     @FocusState private var inputFocused: Bool
 
     private var appState: AppState { workspaceManager.frontmostAppState }
+    private var showsTranscript: Bool { controller.displayedMode == .expanded }
 
     private var selectedAgent: AgentProfile? {
         preferences.resolvedAgent(in: appState.agentProfiles)
@@ -32,9 +33,9 @@ struct AgentMenuBarPopoverView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        let height = controller.isExpanded ? controller.expandedHeight : AgentMenuBarController.minimizedHeight
+        let height = showsTranscript ? controller.expandedHeight : AgentMenuBarController.minimizedHeight
         ZStack(alignment: .top) {
-            if !controller.isPresented {
+            if controller.displayedMode == nil {
                 Color.clear
             } else if let agent = selectedAgent {
                 agentContent(agent)
@@ -108,7 +109,7 @@ struct AgentMenuBarPopoverView: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 Color.clear
-                if controller.isExpanded {
+                if showsTranscript {
                     AgentMenuBarTranscript(
                         agentName: agent.displayName,
                         messages: messages,
@@ -166,7 +167,7 @@ struct AgentMenuBarPopoverView: View {
     private func floatingHeader(_ agent: AgentProfile, sessionID: String?) -> some View {
         let activity = appState.agentActivity(agent.id)
         let unreadForCurrent = appState.unreadAgentMessageCount(for: agent.id)
-        let showingPreview = !controller.isExpanded && unreadForCurrent > 0
+        let showingPreview = !showsTranscript && unreadForCurrent > 0
         let identityLayout = showingPreview
             ? AnyLayout(HStackLayout(spacing: 6))
             : AnyLayout(VStackLayout(spacing: -6))
@@ -208,7 +209,7 @@ struct AgentMenuBarPopoverView: View {
 
     @ViewBuilder
     private func leadingHeaderControl(unreadCount: Int) -> some View {
-        if controller.isExpanded {
+        if showsTranscript {
             Button {
                 controller.setExpanded(false)
             } label: {
@@ -257,8 +258,8 @@ struct AgentMenuBarPopoverView: View {
                 }
             }
             Divider()
-            Button(controller.isExpanded ? "Minimize" : "Expand Conversation",
-                   systemImage: controller.isExpanded ? "chevron.up" : "chevron.down") {
+            Button(showsTranscript ? "Minimize" : "Expand Conversation",
+                   systemImage: showsTranscript ? "chevron.up" : "chevron.down") {
                 controller.setExpanded(!controller.isExpanded)
             }
             Button("Open in RxCode", systemImage: "arrow.up.forward.app") {
@@ -294,26 +295,59 @@ struct AgentMenuBarPopoverView: View {
         .accessibilityLabel("Agent: \(agent.displayName)")
     }
 
-    private func callButton(for agent: AgentProfile, sessionID: String?) -> some View {
-        let target = sessionID.flatMap { DesktopThreadCall.shared.target(for: $0, app: appState) }
-        let hasCall = DesktopThreadCall.shared.target != nil
-            || PetController.shared.hasVoiceSession
-            || MobileSyncService.shared.voiceCalls.active != nil
-
-        return Button {
-            guard let target else { return }
-            AgentCallButton(target: target, app: appState).start()
-        } label: {
-            Image(systemName: hasCall ? "phone.fill" : "phone")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(target == nil ? Color.secondary.opacity(0.5) : Color.primary)
-                .frame(width: 36, height: 36)
-                .glassEffect(.regular.interactive(), in: .circle)
+    private var hangUpAction: (() -> Void)? {
+        // A paired call also runs a thread or pet session. End it through the
+        // host so the phone and the local audio session disconnect together.
+        if let id = MobileSyncService.shared.voiceCalls.active?.invitation.id {
+            return DesktopCallWindow.Owner.paired(id).hangUp
         }
-        .buttonStyle(.plain)
-        .disabled(target == nil)
-        .help(target == nil ? "Send a message first to call" : (hasCall ? "Show the current call" : "Call \(agent.displayName)"))
-        .accessibilityLabel(hasCall ? "Current Call" : "Call \(agent.displayName)")
+        if let id = DesktopThreadCall.shared.generation {
+            return DesktopCallWindow.Owner.thread(id).hangUp
+        }
+        let pet = PetController.shared
+        guard pet.hasVoiceSession else { return nil }
+        let generation = pet.voiceStartGeneration
+        return {
+            Task {
+                guard pet.voiceStartGeneration == generation else { return }
+                await pet.stopVoice()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func callButton(for agent: AgentProfile, sessionID: String?) -> some View {
+        if let hangUp = hangUpAction {
+            Button(role: .destructive, action: hangUp) {
+                Image(systemName: "phone.down.fill")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(.red, in: .circle)
+                    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .help("Hang Up")
+            .accessibilityLabel("Hang Up")
+            .accessibilityIdentifier("agent-menubar-hang-up")
+        } else {
+            let target = sessionID.flatMap { DesktopThreadCall.shared.target(for: $0, app: appState) }
+            Button {
+                guard let target else { return }
+                AgentCallButton(target: target, app: appState).start()
+            } label: {
+                Image(systemName: "phone")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(target == nil ? Color.secondary.opacity(0.5) : Color.primary)
+                    .frame(width: 36, height: 36)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .disabled(target == nil)
+            .help(target == nil ? "Send a message first to call" : "Call \(agent.displayName)")
+            .accessibilityLabel("Call \(agent.displayName)")
+            .accessibilityIdentifier("agent-menubar-call")
+        }
     }
 
     // MARK: - Bottom Pill Composer
@@ -618,7 +652,7 @@ private struct AgentMenuBarTranscript: View, Equatable {
             .accessory(ChatTranscriptAccessory(id: "menubar-top-padding", kind: .topPadding)),
         ]
         items += ChatTranscriptListItem.items(for: messages, agentConversation: true)
-        if isStreaming {
+        if ChatTranscriptListItem.agentShowsTyping(messages: messages, isStreaming: isStreaming) {
             items.append(.accessory(ChatTranscriptAccessory(
                 id: ChatTranscriptListItem.agentTypingAccessoryID,
                 kind: .streamingIndicator

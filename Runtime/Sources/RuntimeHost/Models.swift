@@ -63,6 +63,13 @@ struct ACPModels {
     }
 }
 
+enum ModelProbeFailure: Error {
+    case signInRequired
+    case unavailable
+}
+
+typealias ModelProbeResult = Result<[RuntimeModel], ModelProbeFailure>
+
 /// Reads a client's model catalog without sending a prompt.
 struct ModelProbe: Sendable {
     let provider: RuntimeProvider
@@ -97,12 +104,12 @@ struct ModelProbe: Sendable {
         }.prefix(1000))
     }
 
-    /// Nil if discovery failed. Blocks, so never call it on an actor.
-    func run(limit: TimeInterval = 30) -> [RuntimeModel]? {
+    /// Blocks, so never call it on an actor.
+    func run(limit: TimeInterval = 30) -> ModelProbeResult {
         let deadline = Date().addingTimeInterval(limit)
         if provider.isAntigravity {
             let models = antigravityModels(limit: limit / 2)
-            if !models.isEmpty { return models }
+            if !models.isEmpty { return .success(models) }
         }
         let process = Process()
         let input = Pipe()
@@ -124,7 +131,7 @@ struct ModelProbe: Sendable {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         container?.wrap(process)
-        guard (try? process.run()) != nil else { return nil }
+        guard (try? process.run()) != nil else { return .failure(.unavailable) }
         defer {
             container?.remove()
             try? input.fileHandleForWriting.close()
@@ -135,10 +142,19 @@ struct ModelProbe: Sendable {
         }
         var connection = ModelConnection(
             input: input.fileHandleForWriting, output: output.fileHandleForReading, deadline: deadline)
-        switch provider {
-        case .codex: return try? connection.codex()
-        case .claude: return try? connection.claude()
-        case .opencode, .acp: return try? connection.acp(directory: directory.path, method: authenticationMethod)
+        do {
+            let models: [RuntimeModel]?
+            switch provider {
+            case .codex: models = try connection.codex()
+            case .claude: models = try connection.claude()
+            case .opencode, .acp: models = try connection.acp(directory: directory.path, method: authenticationMethod)
+            }
+            guard let models else { return .failure(.unavailable) }
+            return .success(models)
+        } catch let failure as ModelProbeFailure {
+            return .failure(failure)
+        } catch {
+            return .failure(.unavailable)
         }
     }
 
@@ -202,8 +218,21 @@ private struct ModelConnection {
         }
     }
 
+    // Never forward raw provider errors, which may include private account data.
+    private func requiresSignIn(_ frame: Object, acp: Bool = false) -> Bool {
+        guard let error = frame["error"] else { return false }
+        let fields = error as? Object
+        let code = fields?["code"] as? Int
+        if code == 401 || (acp && code == -32000) { return true }
+        guard let message = (fields?["message"] ?? error) as? String else { return false }
+        let reason = message.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["not signed in", "not logged in", "authentication required", "please sign in", "please log in"]
+            .contains { reason.hasPrefix($0) }
+    }
+
     mutating func codex() throws -> [RuntimeModel]? {
         let start = try rpc(1, "initialize", ["clientInfo": ["name": "rxcode", "version": "1.0.0"]])
+        if requiresSignIn(start) { throw ModelProbeFailure.signInRequired }
         guard start["error"] == nil else { return nil }
         try send(["jsonrpc": "2.0", "method": "initialized", "params": Object()])
         var list = ModelOptions()
@@ -211,6 +240,7 @@ private struct ModelConnection {
         var params = Object()
         for page in 0..<20 {
             let frame = try rpc(2 + page, "model/list", params)
+            if requiresSignIn(frame) { throw ModelProbeFailure.signInRequired }
             guard let result = frame["result"] as? Object, let entries = result["data"] as? [Object] else { return nil }
             for entry in entries where entry["hidden"] as? Bool != true && entry["visibility"] as? String != "hidden" {
                 list.append(id: entry["id"] ?? entry["model"], name: entry["displayName"])
@@ -229,6 +259,7 @@ private struct ModelConnection {
             let frame = try next()
             guard frame["type"] as? String == "control_response",
                 let reply = frame["response"] as? Object, reply["request_id"] as? String == id else { continue }
+            if requiresSignIn(reply) { throw ModelProbeFailure.signInRequired }
             guard let payload = reply["response"] as? Object, let entries = payload["models"] as? [Object] else { return nil }
             var list = ModelOptions()
             // The picker represents the default by omitting the model argument.
@@ -241,14 +272,18 @@ private struct ModelConnection {
 
     mutating func acp(directory: String, method: String?) throws -> [RuntimeModel]? {
         let start = try rpc(1, "initialize", ["protocolVersion": 1, "clientCapabilities": Object()])
+        if requiresSignIn(start, acp: true) { throw ModelProbeFailure.signInRequired }
         guard start["error"] == nil else { return nil }
         let params: Object = ["cwd": directory, "mcpServers": [Any]()]
         var session = try rpc(2, "session/new", params)
-        if (session["error"] as? Object)?["code"] as? Int == -32000, let method {
+        if requiresSignIn(session, acp: true) {
             // Some clients need the chosen sign-in method in every new process.
+            guard let method else { throw ModelProbeFailure.signInRequired }
             let auth = try rpc(3, "authenticate", ["methodId": method])
+            if requiresSignIn(auth, acp: true) { throw ModelProbeFailure.signInRequired }
             guard auth["error"] == nil else { return nil }
             session = try rpc(4, "session/new", params)
+            if requiresSignIn(session, acp: true) { throw ModelProbeFailure.signInRequired }
         }
         guard let result = session["result"] as? Object else { return nil }
         return ACPModels(result)?.options ?? []
@@ -260,6 +295,7 @@ struct ModelCatalog {
     /// The client version and account these models belong to.
     let source: String
     var models: [RuntimeModel] = []
+    var requiresSignIn = false
     var expires = Date.distantPast
     var probe: UUID?
 
@@ -267,11 +303,12 @@ struct ModelCatalog {
         probe == nil && now >= expires
     }
 
-    mutating func finish(_ result: [RuntimeModel]?, at now: Date = .now) {
+    mutating func finish(_ result: ModelProbeResult, at now: Date = .now) {
         probe = nil
+        requiresSignIn = result == .failure(.signInRequired)
         // Transient sign-in, container and empty responses must not erase a
         // working catalog or suppress retries for a full hour.
-        guard let result, !result.isEmpty else {
+        guard case .success(let result) = result, !result.isEmpty else {
             expires = now.addingTimeInterval(60)
             return
         }
@@ -295,7 +332,8 @@ extension Runtime {
             }
             let catalog = catalogs[client.id]
             return RuntimeModelCatalog(
-                provider: client.id, models: catalog?.models ?? [], loading: catalog?.probe != nil)
+                provider: client.id, models: catalog?.models ?? [], loading: catalog?.probe != nil,
+                requiresSignIn: catalog?.requiresSignIn)
         }
     }
 
@@ -308,7 +346,7 @@ extension Runtime {
         guard let environment = try? environment(provider, client.active),
             (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
         else {
-            catalogs[provider]?.finish(nil)
+            catalogs[provider]?.finish(.failure(.unavailable))
             return
         }
         let executable = URL(fileURLWithPath: client.path)
@@ -331,7 +369,7 @@ extension Runtime {
                         key: "models-" + provider.rawValue, programs: [program.mount])
                 else {
                     guard catalogs[provider]?.probe == id else { return }
-                    catalogs[provider]?.finish(nil)
+                    catalogs[provider]?.finish(.failure(.unavailable))
                     return
                 }
                 probe.container = container

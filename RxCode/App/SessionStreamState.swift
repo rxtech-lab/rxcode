@@ -71,6 +71,8 @@ struct SessionStreamState {
     var todoContinuation = TodoContinuation()
     var checkpointRevision = 0
     var checkpointTask: Task<Void, Never>?
+    var checkpointWriter: TurnCheckpoint.Writer?
+    var checkpointRegistered = false
     var streamingStartDate: Date?
     /// Number of completed bubbles already considered for notification, including those seen on Mac.
     var handledAgentBubbles: [UUID: Int] = [:]

@@ -225,8 +225,16 @@ private let session = """
             #expect(await f.runtime.checkDocker() != nil)
             _ = try Workspace.git(f.root, ["--version"])
         }
-        // Other tests open pipes at the same time, but not one for each of these commands.
-        #expect(try pipes() - before < 100)
+        // Parallel recovery tests launch replacement clients while the SDK
+        // retains the old processes for its 1.5-second termination grace period.
+        // Measure persistent growth after that cleanup, keeping the same limit.
+        let deadline = ContinuousClock.now + .seconds(3)
+        var growth = try pipes() - before
+        while growth >= 100, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            growth = try pipes() - before
+        }
+        #expect(growth < 100)
     }
 #endif
 

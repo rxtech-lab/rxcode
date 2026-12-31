@@ -15,6 +15,10 @@ extension RuntimeClient {
 }
 
 nonisolated struct RuntimeCatalog {
+    // The runtime still recognizes npm OpenCode for existing installations.
+    // New OpenCode installs and version checks come from the ACP registry.
+    static let npmProviders: [RuntimeProvider] = [.codex, .claude]
+
     var entries: [ACPRegistryAgent] = []
     var versions: [RuntimeProvider: String] = [:]
     var unavailable = false
@@ -49,7 +53,7 @@ nonisolated struct RuntimeCatalog {
     static func fetch(architecture: String) async -> Self {
         var result = Self()
         await withTaskGroup(of: (RuntimeProvider?, Data?).self) { group in
-            for id in RuntimeProvider.allCases.map(Optional.some) + [nil] {
+            for id in npmProviders.map(Optional.some) + [nil] {
                 group.addTask {
                     let endpoint = id?.npmPackage.map { "https://registry.npmjs.org/\($0)/latest" }
                         ?? "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
@@ -181,14 +185,16 @@ struct RuntimeClientsView: View {
                 Button("Sign In…") { signingIn = client }.controlSize(.small)
             }
             Menu("Manage…") {
-                if let update {
-                    Button("Update to \(update)…") { updating = client }.disabled(installing)
-                } else {
-                    Button("Install Latest Version…") { updating = client }
-                        .disabled(installing || (client.id.npmPackage == nil && latest == nil))
+                if client.id != .opencode {
+                    if let update {
+                        Button("Update to \(update)…") { updating = client }.disabled(installing)
+                    } else {
+                        Button("Install Latest Version…") { updating = client }
+                            .disabled(installing || (client.id.npmPackage == nil && latest == nil))
+                    }
+                    Button("Check for Updates", action: checkForUpdates).disabled(checking)
+                    Divider()
                 }
-                Button("Check for Updates", action: checkForUpdates).disabled(checking)
-                Divider()
                 Button(client.configured ? "Sign In Again…" : "Sign In…") { signingIn = client }
                 Button("Add Account…") { adding = client }
                 Button("Manage Accounts…") { managing = client }
@@ -305,7 +311,7 @@ private struct RuntimeAddAccount: View {
     }
 }
 
-private struct RuntimeCatalogSheet: View {
+struct RuntimeCatalogSheet: View {
     @Environment(\.dismiss) private var dismiss
     let machine: ExecutionMachine
     let catalog: RuntimeCatalog
@@ -313,25 +319,31 @@ private struct RuntimeCatalogSheet: View {
     let installed: Set<RuntimeProvider>
     let retry: () -> Void
     let install: (RuntimeProvider, String?) -> Void
-    @State private var search = ""
+    @State var search = ""
     @State private var selected: RuntimeProvider?
 
     var body: some View {
+        let providers = RuntimeCatalog.npmProviders.filter { matches($0.name) }
+        let entries = catalog.entries.filter { matches($0.name + " " + $0.id + " " + $0.description)
+            || ($0.id == "opencode" && matches("OpenCode 2 opencode2 opencode-v2")) }
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    Text("Command-line agents").font(.headline)
-                    ForEach(RuntimeProvider.allCases.filter { matches($0.name) }, id: \.self) { provider in
-                        row(provider, provider.name, provider.npmPackage ?? "")
+                    if !providers.isEmpty {
+                        Text("Command-line agents").font(.headline)
+                        ForEach(providers, id: \.self) { provider in
+                            row(provider, provider.name, provider.npmPackage ?? "")
+                        }
                     }
-                    Text("ACP registry").font(.headline).padding(.top, 8)
+                    if checking || catalog.unavailable || !entries.isEmpty {
+                        Text("ACP registry").font(.headline).padding(.top, providers.isEmpty ? 0 : 8)
+                    }
                     if checking { ProgressView("Loading registry…") }
                     else if catalog.unavailable {
                         ContentUnavailableView("Registry unavailable", systemImage: "network.slash")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ForEach(catalog.entries.filter { matches($0.name + " " + $0.id + " " + $0.description)
-                            || ($0.id == "opencode" && matches("OpenCode 2 opencode2 opencode-v2")) }) { entry in
+                        ForEach(entries) { entry in
                             if entry.id == "opencode" {
                                 row(.acp(entry.id), "OpenCode 2", "Linux binary · No npm required")
                             } else {
@@ -340,6 +352,12 @@ private struct RuntimeCatalogSheet: View {
                         }
                     }
                 }.padding()
+            }
+            .overlay {
+                if providers.isEmpty && entries.isEmpty && !checking && !catalog.unavailable {
+                    ContentUnavailableView.search(text: search)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .searchable(text: $search, prompt: "Search agents")
             .navigationTitle("Install Client")

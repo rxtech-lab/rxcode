@@ -38,6 +38,7 @@ struct RemoteWorkspaceView: View {
     @State private var briefingDetailPath = NavigationPath()
     @State private var showingBriefing = false
     @State private var showSettings = false
+    @State var addingRuntimeProject = false
     @State private var showingTasks = true
     @State private var selectedTab: MobileRootTab = .briefing
     @State private var projectsPath: [MobileProjectDestination] = []
@@ -63,8 +64,16 @@ struct RemoteWorkspaceView: View {
     @Environment(\.scenePhase) var scenePhase
 
     var body: some View {
-        if state.runtimeSession != nil {
+        if let runtime = state.runtimeSession {
             mainContent
+                .sheet(isPresented: $addingRuntimeProject, onDismiss: {
+                    Task { await runtime.refresh() }
+                }) {
+                    runtime.addProject().mobileSheetPresentation([.large])
+                }
+                .onChange(of: runtime.status?.allows(.modifyProjects)) { _, allowed in
+                    if allowed != true { addingRuntimeProject = false }
+                }
                 .mobileDismissesKeyboardOnScroll()
                 .onChange(of: state.pendingDeepLink) { _, _ in consumePendingDeepLink() }
                 .sheet(item: $creatingThreadFor) { project in
@@ -172,7 +181,8 @@ struct RemoteWorkspaceView: View {
     }
 
     var mainContent: some View {
-        Group {
+        // Keep the sheet presenter mounted when iPad switches columns or size class.
+        ZStack {
             if usesPhoneLayout {
                 phoneTabs
                     .onChange(of: usesDuoColumns) { _, usesColumns in
@@ -180,6 +190,15 @@ struct RemoteWorkspaceView: View {
                     }
             } else {
                 ipadSplitView
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            if let runtime = state.runtimeSession {
+                RemoteRuntimeSettings(runtime.machine).mobileSheetPresentation([.large])
+            } else {
+                MobileSettingsView()
+                    .environmentObject(state)
+                    .mobileSheetPresentation()
             }
         }
     }
@@ -278,7 +297,8 @@ struct RemoteWorkspaceView: View {
                 } else {
                     projectsPath.append(.project(projectID))
                 }
-            }
+            },
+            onAddRuntimeProject: { addingRuntimeProject = true }
         )
     }
 
@@ -421,15 +441,6 @@ struct RemoteWorkspaceView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .sheet(isPresented: $showSettings) {
-            if let runtime = state.runtimeSession {
-                RemoteRuntimeSettings(runtime.machine).mobileSheetPresentation([.large])
-            } else {
-                MobileSettingsView()
-                    .environmentObject(state)
-                    .mobileSheetPresentation()
-            }
-        }
     }
 
     private var briefingSplitView: some View {
@@ -550,7 +561,8 @@ struct RemoteWorkspaceView: View {
                 selectedProject = projectID
             }),
             showingBriefing: $showingBriefing,
-            showingTasks: $showingTasks
+            showingTasks: $showingTasks,
+            onAddRuntimeProject: { addingRuntimeProject = true }
         )
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

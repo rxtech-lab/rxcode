@@ -219,11 +219,48 @@ actor PersistenceService: AppStatePersistenceService {
 
     private func loadSessionAndPhotos(summary: ChatSession.Summary, cwd: String) async -> ChatSession? {
         let photos = await threadReader?.agentPhotoMessages(sessionID: summary.id) ?? []
-        if summary.hasUnfinishedTurn == true, let messages = await threadReader?.unfinishedMessages(sessionID: summary.id) {
+        if summary.hasUnfinishedTurn == true, let data = await threadReader?.unfinishedTranscript(sessionID: summary.id),
+           let messages = await recover(data, summary: summary, cwd: cwd, photos: photos) {
             var session = summary.makeSession()
             session.messages = Self.mergingAgentPhotos(photos, into: messages)
             return session
         }
+        return await savedSession(summary: summary, cwd: cwd, photos: photos)
+    }
+
+    private func recover(_ data: Data, summary: ChatSession.Summary, cwd: String, photos: [ChatMessage]) async -> [ChatMessage]? {
+        var prefix = [ChatMessage]()
+        var tail: [ChatMessage]
+        if let checkpoint = TurnCheckpoint.reference(in: data) {
+            guard let messages = try? checkpoint.readTail(in: baseURL) else { return nil }
+            tail = messages
+            if checkpoint.prefixCount > 0 {
+                var source = summary
+                source.id = checkpoint.sessionID
+                source.origin = checkpoint.origin
+                var saved = await savedSession(summary: source, cwd: cwd, photos: photos)
+                if saved == nil && source.id != summary.id {
+                    saved = await savedSession(summary: summary, cwd: cwd, photos: photos)
+                }
+                if let saved {
+                    prefix = Array(saved.messages.prefix(checkpoint.prefixCount))
+                    if let last = checkpoint.lastSavedID, prefix.last?.id != last {
+                        // A replaced transcript is not a valid base for this journal.
+                        return nil
+                    }
+                }
+            }
+        } else {
+            guard let legacy = try? TurnCheckpoint.legacyMessages(data) else { return nil }
+            tail = legacy
+        }
+        for index in tail.indices where tail[index].role == .assistant {
+            tail[index].markStreamInterrupted()
+        }
+        return prefix + tail
+    }
+
+    private func savedSession(summary: ChatSession.Summary, cwd: String, photos: [ChatMessage]) async -> ChatSession? {
         switch summary.origin {
         case .cliBacked:
             var session = await cliStore.loadFullSession(sid: summary.id, cwd: cwd, projectId: summary.projectId)

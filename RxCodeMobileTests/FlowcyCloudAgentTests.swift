@@ -8,6 +8,29 @@ import XCTest
 
 @MainActor
 final class FlowcyCloudAgentTests: XCTestCase {
+    func testJSONUICardUsesActiveCloudConversationAndKeepsRetryID() async throws {
+        let transport = TestCloudAgentTransport()
+        let state = makeState(transport)
+        state.restore(accountID: "owner")
+        state.activeCloudConversationID = "chat"
+        let id = UUID()
+        await transport.rejectNextPost()
+        do {
+            try await state.sendCardMessage("Review", in: "chat", requestID: id)
+            XCTFail("Delivery error was lost")
+        } catch is URLError {}
+        try await state.sendCardMessage("Review", in: "chat", requestID: id)
+        XCTAssertEqual(state.cloudMessages["chat"]?.first?.text, "Review")
+        state.activeCloudConversationID = "other"
+        do {
+            try await state.sendCardMessage("Review", in: "chat", requestID: UUID())
+            XCTFail("Stale chat was accepted")
+        } catch JSONUIChatError.unavailable {}
+        let operations = await transport.operations
+        XCTAssertEqual(operations, Array(repeating: .post(conversation: "chat", text: "Review",
+                                                         attachments: [], id: id.uuidString), count: 2))
+    }
+
     func testChatAndAgentEditorShareAccountModels() async throws {
         let root = try makeStorageDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -37,6 +60,9 @@ final class FlowcyCloudAgentTests: XCTestCase {
 
         XCTAssertFalse(state.sendCloudMessage("    ", in: "chat"))
         XCTAssertTrue(state.sendCloudMessage("    ", files: [file], in: "chat"))
+        let key = MobileAgentDraftStore.Key.cloud("owner", "chat")
+        let delivery = try XCTUnwrap(state.pendingCloudSends["chat"]?.id)
+        MobileAgentDraftStore.shared.save(.init(files: [file]), for: key, delivery: delivery)
         let first = try XCTUnwrap(state.cloudSendTasks["chat"]?.task)
         await first.value
         let failed = try XCTUnwrap(state.pendingCloudSends["chat"])
@@ -45,9 +71,13 @@ final class FlowcyCloudAgentTests: XCTestCase {
         XCTAssertEqual(failed.mobileTranscriptMessage.blocks.count, 0)
         XCTAssertEqual(failed.mobileTranscriptMessage.attachmentPaths.map(\.name), ["notes.txt"])
 
+        let recoverable = await MobileAgentDraftStore.shared.load(key)
+        XCTAssertEqual(recoverable?.files.map(\.name), ["notes.txt"])
         state.retryCloudMessage(in: "chat")
         let retry = try XCTUnwrap(state.cloudSendTasks["chat"]?.task)
         await retry.value
+        let cleared = await MobileAgentDraftStore.shared.load(key)
+        XCTAssertNil(cleared)
 
         let operations = await transport.operations
         XCTAssertEqual(operations, [
@@ -403,4 +433,38 @@ private actor TestCloudAgentTransport: FlowcyCloudTransport {
     func downloadAttachment(id: String) async throws -> Data { Data() }
     func markRead(conversationId: String, lastReadSeq: Int) async throws {}
     func stop(conversationId: String) async throws {}
+}
+
+extension RuntimeVisualTests {
+    func testReopenedAgentImageDraft() async throws {
+        let account = UUID().uuidString
+        let transport = TestCloudAgentTransport()
+        await transport.allowShare(true)
+        let agent = FlowcyAgentState(cloudTransport: { _ in transport })
+        agent.restore(accountID: account)
+        await agent.loadCloudDirectory()
+        let conversation = try await transport.direct(agentId: "nova")
+        let key = MobileAgentDraftStore.Key.cloud(account, conversation.id)
+        defer { MobileAgentDraftStore.shared.save(.init(), for: key) }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 140, height: 120)).image { context in
+            UIColor.systemIndigo.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 140, height: 120))
+            UIImage(systemName: "mountain.2.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 20, y: 24, width: 100, height: 72))
+        }
+        let file = try MobileAgentAttachmentDraft.File(name: "Icon.png", data: XCTUnwrap(image.pngData()), requiresImage: true)
+        let caption = "Review this icon before release"
+        MobileAgentDraftStore.shared.save(.init(text: caption, files: [file]), for: key)
+        _ = await MobileAgentDraftStore.shared.load(key)
+        try FileManager.default.removeItem(at: file.url)
+        try await capture("Reopened agent image draft", delay: .milliseconds(900),
+                          view: FlowcyCloudChatView(conversation: conversation)
+                            .environment(agent).environment(MobileCloudState()).environmentObject(MobileAppState()), verify: { window in
+            @MainActor func containsCaption(_ view: UIView) -> Bool {
+                if let field = view as? UITextView, field.text == caption { return true }
+                return view.subviews.contains { containsCaption($0) }
+            }
+            XCTAssertTrue(containsCaption(window))
+        })
+    }
 }

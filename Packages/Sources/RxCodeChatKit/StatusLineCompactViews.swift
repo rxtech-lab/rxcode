@@ -16,6 +16,50 @@ enum StatusLineDensity {
     var showsProviderName: Bool { self != .minimal }
 }
 
+/// Totals the response time in its own body, so a streamed chunk re-evaluates only
+/// this view and the footer updates when the total changes.
+struct ResponseDurationReader: View {
+    @Environment(ChatBridge.self) private var chatBridge
+    @Binding var total: Double
+
+    static func total(of messages: [ChatMessage]) -> Double {
+        messages.reduce(0) { $1.role == .assistant ? $0 + ($1.duration ?? 0) : $0 }
+    }
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: Self.total(of: chatBridge.messages), initial: true) { _, new in
+                total = new
+            }
+    }
+}
+
+/// Fills the offered width and centers the footer vertically, without measuring it.
+///
+/// Each update makes the window ask for its minimum size, and enclosing stacks ask
+/// for alignment guides at that width. Passing those questions on makes
+/// `ViewThatFits` rebuild its candidates and their menus for the narrowest layout,
+/// then again for the visible one. That kept the main thread busy during a reply.
+struct StatusLineLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(bounds.size))
+        }
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
 /// One limit the footer tracks: a rate-limit window or the context window.
 struct StatusUsageMeter: Identifiable {
     let id: String

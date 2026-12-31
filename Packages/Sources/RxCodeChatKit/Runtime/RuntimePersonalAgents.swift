@@ -114,7 +114,7 @@ struct RuntimeModelFields: View {
     var body: some View {
         Picker("Client", selection: $provider) {
             ForEach(status?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { option in
-                Text(status?.clients?.first(where: { $0.id == option })?.name ?? option.name)
+                Text(status?.modelPickerTitle(option) ?? option.name)
                     .tag(option).disabled(status?.installed.contains(option) != true)
             }
         }.onChange(of: provider) { model = "" }
@@ -124,6 +124,9 @@ struct RuntimeModelFields: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #endif
             Menu {
+                if status?.catalog(provider)?.requiresSignIn == true {
+                    Text("Not signed in")
+                }
                 Button("Default") { model = "" }
                 ForEach(status?.pickerCatalog(provider).groups ?? []) { group in
                     Section(group.title ?? "") {

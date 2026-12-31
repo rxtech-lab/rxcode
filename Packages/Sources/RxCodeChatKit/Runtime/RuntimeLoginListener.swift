@@ -59,8 +59,9 @@ import Foundation
                 guard parts.count == 3, parts[0] == "GET", redirect.accepts(parts[1]) else { client.cancel(); return }
                 self.stop()
                 receive(parts[1])
-                let response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to RxCode to check sign-in."
-                client.send(content: Data(response.utf8), completion: .contentProcessed { _ in client.cancel() })
+                let hasError = URLComponents(string: parts[1])?.queryItems?.contains { $0.name == "error" } == true
+                client.send(content: RuntimeLoginPage.response(hasError: hasError),
+                            completion: .contentProcessed { _ in client.cancel() })
             }
         }
     }

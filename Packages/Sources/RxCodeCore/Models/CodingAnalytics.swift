@@ -13,7 +13,7 @@ public struct CodingAnalyticsSession: Codable, Sendable, Identifiable {
         public var selectedAt: Date
     }
 
-    public struct Turn: Codable, Sendable, Identifiable {
+    public struct Turn: Codable, Sendable, Identifiable, Equatable {
         public var id: UUID
         public var prompts: [String]
         public var startedAt: Date
@@ -78,22 +78,127 @@ public actor CodingAnalyticsStore {
         var sessions: [ExportSession]
     }
 
+    /// A turn typically changes just one session. Keep the original JSON array
+    /// as a snapshot and atomically replace only the small set of changes.
+    private struct Changes: Codable {
+        struct Prefix: Codable {
+            let turns: Int
+            let models: Int
+        }
+
+        let updated: [CodingAnalyticsSession]
+        let removed: Set<String>
+        // Missing in the original changes file, where every update was a full session.
+        let prefixes: [String: Prefix]?
+
+        private static func commonCount<T: Equatable>(_ original: [T], _ current: [T]) -> Int {
+            var count = 0
+            while count < original.count, count < current.count, original[count] == current[count] { count += 1 }
+            return count
+        }
+
+        init(records: [CodingAnalyticsSession], dirty: Set<String>, baseline: [String: CodingAnalyticsSession]) {
+            var prefixes = [String: Prefix]()
+            updated = records.filter { dirty.contains($0.id) }.map { session in
+                guard let original = baseline[session.id] else { return session }
+                // Threads can span thousands of turns. Reuse the persisted
+                // prefix even if a redirect or late event edits an earlier turn.
+                let turns = Self.commonCount(original.turns, session.turns)
+                let models = Self.commonCount(original.models, session.models)
+                guard turns > 0 || models > 0 else { return session }
+                prefixes[session.id] = Prefix(turns: turns, models: models)
+                var tail = session
+                tail.turns = Array(session.turns.dropFirst(turns))
+                tail.models = Array(session.models.dropFirst(models))
+                return tail
+            }
+            self.prefixes = prefixes
+            removed = dirty.subtracting(updated.map(\.id))
+        }
+
+        func applying(to snapshot: [CodingAnalyticsSession]) throws -> [CodingAnalyticsSession] {
+            var pending = Dictionary(updated.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            var result = snapshot.filter { !removed.contains($0.id) }
+            for index in result.indices {
+                guard var replacement = pending.removeValue(forKey: result[index].id) else { continue }
+                if let prefix = prefixes?[replacement.id] {
+                    let base = result[index]
+                    guard (0...base.turns.count).contains(prefix.turns), (0...base.models.count).contains(prefix.models)
+                    else { throw CocoaError(.fileReadCorruptFile) }
+                    replacement.turns.insert(contentsOf: base.turns.prefix(prefix.turns), at: 0)
+                    replacement.models.insert(contentsOf: base.models.prefix(prefix.models), at: 0)
+                }
+                result[index] = replacement
+            }
+            guard pending.keys.allSatisfy({ prefixes?[$0] == nil }) else { throw CocoaError(.fileReadCorruptFile) }
+            result.append(contentsOf: updated.filter { pending[$0.id] != nil })
+            return result
+        }
+    }
+
     private let url: URL
+    private var changesURL: URL { url.appendingPathExtension("changes") }
     private var sessions: [CodingAnalyticsSession]?
+    private var baseline = [String: CodingAnalyticsSession]()
+    private var changedIDs = Set<String>()
+    private var changesSize = 0
+    private var snapshotSize = 0
+    private let compactAfterBytes = 512 * 1024
 
     public init(url: URL) { self.url = url }
 
     private func load() throws -> [CodingAnalyticsSession] {
         if let sessions { return sessions }
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let decoded = try JSONDecoder().decode([CodingAnalyticsSession].self, from: Data(contentsOf: url))
+        let snapshot = try Data(contentsOf: url)
+        var decoded = try JSONDecoder().decode([CodingAnalyticsSession].self, from: snapshot)
+        baseline = Dictionary(decoded.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        snapshotSize = snapshot.count
+        if FileManager.default.fileExists(atPath: changesURL.path) {
+            let data = try Data(contentsOf: changesURL)
+            let changes = try JSONDecoder().decode(Changes.self, from: data)
+            decoded = try changes.applying(to: decoded)
+            changedIDs = changes.removed.union(changes.updated.map(\.id))
+            // Give legacy files one incremental save before evaluating compaction.
+            changesSize = changes.prefixes == nil ? 0 : data.count
+        }
         sessions = decoded
         return decoded
     }
 
-    private func save(_ records: [CodingAnalyticsSession]) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(records).write(to: url, options: .atomic)
+    private func save(_ records: [CodingAnalyticsSession], changed ids: Set<String>) throws {
+        guard !ids.isEmpty else { return }
+        let fm = FileManager.default
+        let encoder = JSONEncoder()
+        // Small histories fit in one write without any change tracking.
+        if snapshotSize < 64 * 1024 && changedIDs.isEmpty {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: changesURL.path) { try fm.removeItem(at: changesURL) }
+            let data = try encoder.encode(records)
+            try data.write(to: url, options: .atomic)
+            baseline = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            snapshotSize = data.count
+            changedIDs = []
+            changesSize = 0
+        } else {
+            // Compact the last committed state before the next edit. Replaying
+            // the same changes after a crash between these writes is idempotent.
+            if changesSize >= compactAfterBytes, changedIDs.count > 1, let sessions {
+                let snapshot = try encoder.encode(sessions)
+                try snapshot.write(to: url, options: .atomic)
+                snapshotSize = snapshot.count
+                try fm.removeItem(at: changesURL)
+                baseline = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+                changedIDs = []
+                changesSize = 0
+            }
+            let dirty = changedIDs.union(ids)
+            let changes = Changes(records: records, dirty: dirty, baseline: baseline)
+            let data = try encoder.encode(changes)
+            try data.write(to: changesURL, options: .atomic)
+            changedIDs = dirty
+            changesSize = data.count
+        }
         sessions = records
     }
 
@@ -109,7 +214,7 @@ public actor CodingAnalyticsStore {
         records[index].endedAt = nil
         records[index].turns.append(.init(id: turnID, prompts: prompt.map { [$0] } ?? [], startedAt: now, usageLimits: usageLimits.map { [$0] }))
         records[index].models.append(.init(turnID: turnID, provider: provider, acpClientID: clientID, model: model, selectedAt: now))
-        try save(records)
+        try save(records, changed: [records[index].id])
     }
 
     public func update(turnID: UUID, prompt: String? = nil, model: String? = nil,
@@ -135,7 +240,7 @@ public actor CodingAnalyticsStore {
             records[index].turns[turn].cacheCreationTokens = (records[index].turns[turn].cacheCreationTokens ?? 0) + usage.cacheCreationInputTokens
             records[index].turns[turn].cacheReadTokens = (records[index].turns[turn].cacheReadTokens ?? 0) + usage.cacheReadInputTokens
         }
-        try save(records)
+        try save(records, changed: [records[index].id])
     }
 
     public func finish(turnID: UUID, threadID: String, usageLimits: CodingUsageLimitSnapshot? = nil, now: Date = .now) throws {
@@ -153,21 +258,24 @@ public actor CodingAnalyticsStore {
         records[index].turns[turn].endedAt = now
         records[index].endedAt = records[index].turns.allSatisfy { $0.endedAt != nil }
             ? records[index].turns.compactMap(\.endedAt).max() : nil
-        try save(records)
+        try save(records, changed: [records[index].id])
     }
 
     public func stopRecording(turnIDs: Set<UUID>, now: Date) throws {
         guard !turnIDs.isEmpty else { return }
         var records = try load()
+        var stopped = Set<String>()
         for index in records.indices {
             for turn in records[index].turns.indices where turnIDs.contains(records[index].turns[turn].id) {
+                stopped.insert(records[index].id)
                 records[index].turns[turn].endedAt = now
                 records[index].turns[turn].recordingStopped = true
             }
+            guard stopped.contains(records[index].id) else { continue }
             records[index].endedAt = records[index].turns.allSatisfy { $0.endedAt != nil }
                 ? records[index].turns.compactMap(\.endedAt).max() : nil
         }
-        try save(records)
+        try save(records, changed: stopped)
     }
 
     public func redirect(from oldID: String, to newID: String) throws {
@@ -185,7 +293,7 @@ public actor CodingAnalyticsStore {
         }
         moved.endedAt = moved.turns.allSatisfy { $0.endedAt != nil } ? moved.turns.compactMap(\.endedAt).max() : nil
         records.append(moved)
-        try save(records)
+        try save(records, changed: [oldID, newID])
     }
 
     public func session(_ id: String) throws -> CodingAnalyticsSession? {
@@ -196,12 +304,17 @@ public actor CodingAnalyticsStore {
         var records = try load()
         guard let index = records.firstIndex(where: { $0.id == threadID }) else { return }
         records[index].rating = rating
-        try save(records)
+        try save(records, changed: [threadID])
     }
 
     public func deleteAll() throws {
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         sessions = []
+        baseline = [:]
+        snapshotSize = 0
+        changedIDs = []
+        changesSize = 0
+        if FileManager.default.fileExists(atPath: changesURL.path) { try FileManager.default.removeItem(at: changesURL) }
     }
 
     public func exportSnapshot() throws -> (analytics: Data, sessions: [CodingAnalyticsSession]) {

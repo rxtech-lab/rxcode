@@ -148,6 +148,8 @@ struct DesktopCloudConversationView: View {
                 transcript(projection: projection)
             }
         }
+        .jsonUIMiniAppPresentation()
+        .environment(\.jsonUIChatHost, cloudChatHost)
         .environment(\.cloudMentionNames, CloudChatMentions.names(members: mentionMembers, messages: messages))
         .task(id: conversation.id) { await hydrateAndListen() }
         .task(id: activeSheet?.id ?? directContact?.updatedAt) {
@@ -484,6 +486,32 @@ struct DesktopCloudConversationView: View {
 
     private var mentionIDs: CloudChatMentions {
         CloudChatMentions(text: draft.text, members: mentionMembers, projects: draft.selectedProjects, accountID: context.directory.accountID)
+    }
+
+    @Environment(\.jsonUIChatHost) private var workspaceChatHost
+
+    private var cloudChatHost: JSONUIChatHost {
+        let account = context.directory.accountID
+        let id = conversation.id
+        return { message in
+            if message.target != .current {
+                guard let workspaceChatHost else { throw JSONUIChatError.unavailable }
+                return try workspaceChatHost(message)
+            }
+            return JSONUIChatDelivery("Current cloud conversation") { requestID in
+                guard let account, context.directory.accountID == account, conversation.id == id,
+                      allowsSending, pending == nil else { throw JSONUIChatError.unavailable }
+                activity = .sending
+                defer { activity = nil }
+                let receipt = try await context.api.postMessage(conversationId: id, text: message.text,
+                                                                clientMessageId: requestID.uuidString)
+                guard context.directory.accountID == account else { return }
+                let update = context.directory.mergeMessages([receipt], lastReceivedSeq: max(lastReceivedSeq, receipt.seq), in: id)
+                messages = update.messages
+                lastReceivedSeq = update.lastReceivedSeq
+                stopped = false
+            }
+        }
     }
 
     private func send() {

@@ -16,6 +16,7 @@ struct ProjectsSidebar: View {
     /// Opens a project in a navigation stack (iPhone). When nil, tapping a
     /// project updates `selected` instead (iPad split view).
     var onOpenProject: ((UUID) -> Void)?
+    var onAddRuntimeProject: () -> Void = {}
     @State private var searchText = ""
     @State private var showingRemoteFolderPicker = false
     @State private var showingGitHubRepoPicker = false
@@ -41,16 +42,10 @@ struct ProjectsSidebar: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingRemoteFolderPicker, onDismiss: {
-                if let runtime = state.runtimeSession { Task { await runtime.refresh() } }
-            }) {
-                if let runtime = state.runtimeSession {
-                    runtime.addProject()
-                } else {
-                    RemoteFolderPickerView()
-                        .environmentObject(state)
-                        .mobileSheetPresentation()
-                }
+            .sheet(isPresented: $showingRemoteFolderPicker) {
+                RemoteFolderPickerView()
+                    .environmentObject(state)
+                    .mobileSheetPresentation()
             }
             .sheet(isPresented: $showingGitHubRepoPicker) {
                 MobileAutopilotRepoPicker(
@@ -268,7 +263,7 @@ struct ProjectsSidebar: View {
     private var addRuntimeProject: some View {
         Button("Add Project", systemImage: "plus") {
             MobileHaptics.buttonTap()
-            showingRemoteFolderPicker = true
+            onAddRuntimeProject()
         }
         .disabled(state.runtimeSession?.isOnline != true)
     }
@@ -279,7 +274,7 @@ struct ProjectsSidebar: View {
                 Label("No Projects", systemImage: "folder")
             } description: {
                 if runtime.status?.allows(.modifyProjects) == true {
-                    Text("Clone a repository or link an existing folder on \(runtime.machine.name).")
+                    Text("Choose a Flowcy project, clone a repository, or link a folder.")
                 } else {
                     Text("No projects are available to this device on \(runtime.machine.name).")
                 }

@@ -126,6 +126,7 @@ extension FlowcyProductionUITests {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy"]
+        app.launchEnvironment["RXCODE_CLOUD_UI_TEST_CACHE_ID"] = UUID().uuidString
         app.launch()
         let agent = app.buttons["Agent"].firstMatch
         XCTAssertTrue(agent.waitForExistence(timeout: 15))

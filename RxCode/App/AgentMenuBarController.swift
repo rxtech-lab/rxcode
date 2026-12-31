@@ -193,8 +193,12 @@ final class AgentMenuBarController: NSObject {
     static let minimizedHeight: CGFloat = 152
     static let maxExpandedHeight: CGFloat = 580
 
+    enum DisplayMode { case compact, expanded }
+
     private(set) var isPresented = false
-    private(set) var isExpanded = false
+    // Keep the current content mounted until the panel finishes fading out.
+    private(set) var displayedMode: DisplayMode?
+    var isExpanded: Bool { isPresented && displayedMode == .expanded }
     private(set) var expandedHeight = maxExpandedHeight
     private(set) var isPresentingModal = false
 
@@ -211,7 +215,7 @@ final class AgentMenuBarController: NSObject {
     @ObservationIgnored private var localMouseMonitor: Any?
     @ObservationIgnored private var localScrollMonitor: Any?
     @ObservationIgnored private var scrollAccumulator = AgentMenuBarScrollAccumulator()
-    @ObservationIgnored private var resizeGeneration = 0
+    @ObservationIgnored private var transitionGeneration = 0
     @ObservationIgnored private let viewedChatID = UUID()
     @ObservationIgnored private lazy var templateIcon = AgentMenuBarIconRenderer.makeTemplateIcon()
 
@@ -410,7 +414,7 @@ final class AgentMenuBarController: NSObject {
 
     func togglePopover() {
         if isPresented {
-            close()
+            close(animated: true)
         } else {
             open()
         }
@@ -419,60 +423,89 @@ final class AgentMenuBarController: NSObject {
     func open() {
         guard !isPresented, let workspaceManager else { return }
         let panel = ensurePanel(workspaceManager: workspaceManager)
-        isExpanded = false
+        transitionGeneration &+= 1
+        displayedMode = .compact
+        panel.ignoresMouseEvents = false
         scrollAccumulator.reset()
         let frame = openingFrame()
         panel.setFrame(frame, display: false)
         isPresented = true
         panel.makeKeyAndOrderFront(nil)
-        animateEntrance()
+        animatePanel(appearing: true)
         statusItem?.button?.highlight(true)
         installEventMonitors()
     }
 
-    private func animateEntrance() {
-        guard let layer = hostingController?.view.layer else { return }
-        layer.removeAnimation(forKey: "agentEntrance")
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let entrance = CAAnimationGroup()
-        entrance.duration = 0.18
-        entrance.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    private func animatePanel(appearing: Bool) {
+        let layer = hostingController?.view.layer
+        let previousKey = appearing ? "agentExit" : "agentEntrance"
+        let current = layer?.animation(forKey: previousKey) == nil ? nil : layer?.presentation()
+        layer?.removeAnimation(forKey: previousKey)
+        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            if !appearing { finishClosing() }
+            return
+        }
+        let group = CAAnimationGroup()
+        group.duration = appearing ? 0.18 : 0.15
+        group.timingFunction = CAMediaTimingFunction(name: appearing ? .easeOut : .easeIn)
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.duration = entrance.duration
-        fade.fromValue = 0
-        fade.toValue = 1
+        fade.duration = group.duration
+        fade.fromValue = current?.opacity ?? (appearing ? 0 : 1)
+        fade.toValue = appearing ? 1 : 0
         let scale = CABasicAnimation(keyPath: "transform.scale")
-        scale.duration = entrance.duration
-        scale.fromValue = 0.92
-        scale.toValue = 1
-        entrance.animations = [fade, scale]
-        layer.add(entrance, forKey: "agentEntrance")
+        scale.duration = group.duration
+        scale.fromValue = current?.transform.m11 ?? (appearing ? 0.92 : 1)
+        scale.toValue = appearing ? 1 : 0.92
+        group.animations = [fade, scale]
+        if appearing {
+            layer.add(group, forKey: "agentEntrance")
+        } else {
+            let generation = transitionGeneration
+            group.fillMode = .forwards
+            group.isRemovedOnCompletion = false
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.transitionGeneration == generation else { return }
+                    self.finishClosing()
+                }
+            }
+            layer.add(group, forKey: "agentExit")
+            CATransaction.commit()
+        }
     }
 
-    func close() {
+    func close(animated: Bool = false) {
         guard isPresented || panel?.isVisible == true else { return }
         isPresented = false
-        isExpanded = false
         isPresentingModal = false
-        resizeGeneration &+= 1
+        transitionGeneration &+= 1
         scrollAccumulator.reset()
         removeEventMonitors()
         if let appState {
             appState.setViewedChat(nil, for: viewedChatID)
         }
-        panel?.orderOut(nil)
         statusItem?.button?.highlight(false)
+        panel?.ignoresMouseEvents = true
+        if animated {
+            animatePanel(appearing: false)
+        } else {
+            finishClosing()
+        }
+    }
+
+    private func finishClosing() {
+        panel?.orderOut(nil)
+        hostingController?.view.layer?.removeAnimation(forKey: "agentExit")
+        displayedMode = nil
     }
 
     func setExpanded(_ expanded: Bool, animated: Bool = true) {
-        guard isPresented, let panel else {
-            isExpanded = expanded
-            return
-        }
+        guard isPresented, let panel else { return }
         guard isExpanded != expanded else { return }
         scrollAccumulator.reset(cooldown: expanded ? 0 : 0.35)
-        resizeGeneration &+= 1
-        let generation = resizeGeneration
+        transitionGeneration &+= 1
+        let generation = transitionGeneration
         var target = panel.frame
         let height = expanded ? expandedHeight : Self.minimizedHeight
         target.origin.y = target.maxY - height
@@ -486,10 +519,15 @@ final class AgentMenuBarController: NSObject {
         }
         let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         withAnimation(animate ? .smooth(duration: expanded ? 0.24 : 0.2) : nil, completionCriteria: .removed) {
-            isExpanded = expanded
+            displayedMode = expanded ? .expanded : .compact
         } completion: { [weak self, weak panel] in
-            guard !expanded, self?.resizeGeneration == generation else { return }
-            panel?.setFrame(target, display: false)
+            guard !expanded else { return }
+            // SwiftUI can deliver completion during layout. Resizing the window
+            // there would start a second layout pass on the same hosting view.
+            DispatchQueue.main.async { [weak self, weak panel] in
+                guard self?.transitionGeneration == generation else { return }
+                panel?.setFrame(target, display: false)
+            }
         }
         syncViewedChatState()
     }
@@ -642,7 +680,9 @@ final class AgentMenuBarController: NSObject {
             guard let self else { return }
             self.dismissIfOutside(event, statusWindow: self.statusItem?.button?.window)
         }
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown, handler: handleMouseDown)
+        if !AppSupport.isUnitTesting {
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseDown, handler: handleMouseDown)
+        }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseDown) { event in
             handleMouseDown(event)
             return event

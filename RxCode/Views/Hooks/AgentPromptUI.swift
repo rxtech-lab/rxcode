@@ -111,6 +111,7 @@ struct AgentPromptUIModifier: ViewModifier {
                             AgentUIDialogSheet(dialog: dialog) {
                                 appState.dismissAgentUIDialog(id: dialog.id)
                             }
+                            .environment(\.jsonUIChatHost, appState.chatActionHost(window: windowState, session: dialog.sessionKey))
                             .environment(appState)
                             .environment(windowState)
                         }
@@ -118,6 +119,7 @@ struct AgentPromptUIModifier: ViewModifier {
                     .id(prompt.id)
                 }
             }
+            .environment(\.jsonUIChatHost, appState.chatActionHost(window: windowState, session: windowState.currentSessionId))
             .environment(\.openJSONUIDialog) { payload in
                 guard let spec = payload.spec else { return }
                 appState.openAgentUIView(

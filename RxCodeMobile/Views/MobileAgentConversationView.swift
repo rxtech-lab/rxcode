@@ -27,6 +27,7 @@ struct MobileAgentConversationView: View {
         case runtime(MobileRuntimeAgentSource)
     }
 
+    @Environment(\.jsonUIChatHost) private var inheritedChatHost
     @EnvironmentObject private var state: MobileAppState
     @Environment(\.dismiss) private var dismiss
     let source: Source
@@ -93,6 +94,7 @@ struct MobileAgentConversationView: View {
                 }
                 .equatable()
             }
+            .environment(\.jsonUIChatHost, runtime == nil ? state.pairedChatHost(session: sessionID, agent: paired?.agent.id) : inheritedChatHost)
             .modifier(MobileAgentSessionControls(agent: paired?.agent, sessionID: sessionID,
                 startedSessionID: $startedSessionID, confirmsClear: $confirmsClear))
             .onChange(of: runtime?.contact.isConnected) {

@@ -21,7 +21,7 @@ struct RuntimeInstallerTests {
                     let next = self.replies.count > 1 ? self.replies.removeFirst() : self.replies[0]
                     return try next.get()
                 },
-                pause: { self.time += 60 }, now: { self.time })
+                pause: { _ in self.time += 60 }, now: { self.time })
         }
     }
 
@@ -44,6 +44,16 @@ struct RuntimeInstallerTests {
 
     private let timeout = Result<RuntimeReply, Error>.failure(URLError(.timedOut))
 
+    @Test func openCodeUsesTheSelectedRegistryRelease() async throws {
+        let installer = RuntimeInstaller(machine: "server", installed: false, request: { command in
+            guard case .installRegistry(.acp("opencode"), version: "2.7.0") = command else {
+                throw RuntimeFailure("Expected the OpenCode registry release")
+            }
+            return RuntimeReply()
+        })
+        try await installer.install(.acp("opencode"), version: "2.7.0")
+    }
+
     @Test func waitsForTheReportedResult() async throws {
         var item = RuntimeInstallation(provider: .codex)
         let running = item
@@ -52,6 +62,36 @@ struct RuntimeInstallerTests {
         try await script.installer().install(.codex)
         #expect(script.installs == 1)
         #expect(script.polls == 3)
+    }
+
+    @Test func followsProgressAcrossALostStatusReply() async throws {
+        var job = RuntimeInstallation(provider: .acp("antigravity-acp"))
+        job.progress = .init(.resolving)
+        let initial = started(job)
+        job.progress = .init(.downloading)
+        job.progress?.downloadedBytes = 42
+        job.progress?.totalBytes = 100
+        let transfer = status([], job)
+        job.progress = .init(.extracting)
+        let extraction = status([], job)
+        job.finished = true
+        let script = Script([initial, transfer, timeout, extraction, status([job.provider], job)])
+        var updates = [RuntimeInstallation.Progress]()
+        try await script.installer().install(job.provider, version: "1.6.2") { updates.append($0) }
+        #expect(updates.map(\.phase) == [.resolving, .downloading, .extracting])
+        #expect(updates.compactMap(\.downloadedBytes) == [42])
+    }
+
+    @Test func onlyUsesPercentagesForKnownDownloadSizes() {
+        var activity = RuntimeInstallActivity(progress: .init(.downloading))
+        activity.progress?.downloadedBytes = 40
+        #expect(activity.fraction == nil)
+        activity.progress?.totalBytes = 0
+        #expect(activity.fraction == nil)
+        activity.progress?.totalBytes = 100
+        #expect(activity.fraction == 0.4)
+        activity.progress?.phase = .installing
+        #expect(activity.fraction == nil)
     }
 
     @Test func uninstallFollowsOnlyRemovalJobs() async throws {

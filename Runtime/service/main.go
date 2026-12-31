@@ -361,6 +361,11 @@ func downloadClient(location, target string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("Registry download failed (HTTP %d)", resp.StatusCode)
 	}
+	// The worker samples the destination file while we stream the body.
+	// Match curl's header format without forwarding URLs or other headers.
+	if resp.ContentLength > 0 {
+		fmt.Printf("Content-Length: %d\n", resp.ContentLength)
+	}
 	return writeDownload(resp.Body, target, 1<<30)
 }
 

@@ -157,7 +157,7 @@ extension FlowcyAgentState {
         cloudGroups.removeAll { $0.id == id }
         unsubscribeCloudConversation(id)
         cloudSendTasks.removeValue(forKey: id)?.task.cancel()
-        pendingCloudSends.removeValue(forKey: id)
+        finishCloudSend(in: id)
         cloudMessages.removeValue(forKey: id)
         lastReceivedSeq.removeValue(forKey: id)
         cloudTypingConversations.remove(id)
@@ -326,7 +326,7 @@ extension FlowcyAgentState {
                     }
                     if let pending = pendingCloudSends[id],
                        messages.contains(where: { $0.conversationId == id && $0.clientMessageId == pending.clientMessageID }) {
-                        pendingCloudSends.removeValue(forKey: id)
+                        finishCloudSend(in: id)
                         cloudSendTasks.removeValue(forKey: id)?.task.cancel()
                         MobileHaptics.connected()
                     }
@@ -363,7 +363,7 @@ extension FlowcyAgentState {
                     cloudConnection = .revoked
                     cloudReadTask?.cancel()
                     cloudSendTasks.removeValue(forKey: id)?.task.cancel()
-                    pendingCloudSends.removeValue(forKey: id)
+                    finishCloudSend(in: id)
                     cloudMessages.removeValue(forKey: id)
                     lastReceivedSeq.removeValue(forKey: id)
                     cloudTypingConversations.remove(id)
@@ -408,6 +408,11 @@ extension FlowcyAgentState {
         cloudStoppedConversations.insert(conversationID)
     }
 
+    private func finishCloudSend(in id: String) {
+        guard let send = pendingCloudSends.removeValue(forKey: id), let account = activeAccountID else { return }
+        MobileAgentDraftStore.shared.finish(send.id, for: .cloud(account, id))
+    }
+
     func sendCloudMessage(_ text: String, files: [MobileAgentAttachmentDraft.File] = [],
                           mentionedAgentIDs: [String] = [], projects: [ProjectMentionSelection] = [],
                           replyToMessageID: String? = nil,
@@ -425,6 +430,17 @@ extension FlowcyAgentState {
         )
         deliverCloudMessage(in: conversationID)
         return true
+    }
+
+    func sendCardMessage(_ text: String, in id: String, requestID: UUID) async throws {
+        guard let cloudTransport, activeCloudConversationID == id, cloudConnection != .revoked,
+              pendingCloudSends[id] == nil else { throw JSONUIChatError.unavailable }
+        let session = cloudSession
+        let receipt = try await cloudTransport.postMessage(conversationId: id, text: text, attachmentIds: [],
+                                                            mentionedAgentIds: [], clientMessageId: requestID.uuidString)
+        guard session == cloudSession else { return }
+        cloudStoppedConversations.remove(id)
+        mergeCloudMessages([receipt], in: id)
     }
 
     func sendCloudTapback(
@@ -466,7 +482,7 @@ extension FlowcyAgentState {
 
     func discardCloudMessage(in conversationID: String) {
         guard case .failed? = pendingCloudSends[conversationID]?.phase else { return }
-        pendingCloudSends.removeValue(forKey: conversationID)
+        finishCloudSend(in: conversationID)
     }
 
     private func deliverCloudMessage(in id: String) {
@@ -504,7 +520,7 @@ extension FlowcyAgentState {
                 if let account = activeAccountID, let agent = cloudContacts.first(where: { directConversation(for: $0)?.id == id }) {
                     ShareDestination.donate(ShareDestination.cloud(agent).id(account: account))
                 }
-                pendingCloudSends.removeValue(forKey: id)
+                finishCloudSend(in: id)
                 MobileHaptics.connected()
             } catch {
                 guard isCurrentCloudSend(sendID, in: id, session: session) else { return }

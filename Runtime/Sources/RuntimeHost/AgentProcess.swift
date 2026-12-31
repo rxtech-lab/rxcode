@@ -27,8 +27,8 @@ final class AgentProcess {
     let directory: URL
     private let submission: RuntimeSubmission
     let instructions: String
-    let resume: String?
-    private let job = JobLauncher()
+    private(set) var resume: String?
+    private var job = JobLauncher()
     private var task: Task<Void, Never>?
 
     init(
@@ -87,7 +87,7 @@ final class AgentProcess {
         }
     }
 
-    func start(runtime: Runtime, run: RuntimeRun, permissionMode: PermissionMode) {
+    func start(runtime: Runtime, run: RuntimeRun, device: String?, permissionMode: PermissionMode) {
         let id = run.id
         self.permissionMode = permissionMode
         if let call {
@@ -102,11 +102,21 @@ final class AgentProcess {
             resumeSessionID: resume, prompt: priorMessages + submission.prompt, workingDirectory: directory,
             model: submission.model, permissionMode: permissionMode, contextText: instructions,
             permissions: permissions)
-        task = Task {
+        let provider = submission.provider
+        let savedSession = run.isPersonalAgentMessage ? resume : nil
+        task = Task { @Sendable [job] in
             guard !Task.isCancelled else { return }
+            var restoring = savedSession
+            var missingSession = false
             for await event in client.send(request) {
                 guard !Task.isCancelled else { break }
-                if case .permissionRequested(let request) = event {
+                if case .sessionStarted = event { restoring = nil }
+                if case .failed(let error) = event, let session = restoring,
+                   await AgentProcess.rejectedResume(error, session: session, provider: provider, job: job) {
+                    // Let the SDK finish closing the old client before replacing it.
+                    missingSession = true
+                } else if case .permissionRequested(let request) = event {
+                    restoring = nil
                     await permissions.delivered(request.id)
                 } else {
                     await runtime.receive(event, for: id)
@@ -115,8 +125,44 @@ final class AgentProcess {
             await permissions.close()
             if Task.isCancelled { await client.cancel(turn: id) }
             await client.endSession(thread: request.threadID)
+            if missingSession, restoring != nil, !Task.isCancelled,
+               await runtime.recoverRejectedResume(id, device: device) { return }
             await runtime.exited(id)
         }
+    }
+
+    /// A disconnect, timeout or generic process failure doesn't prove the provider
+    /// rejected the message. Only handle a refusal to open the previous thread.
+    private static func rejectedResume(
+        _ error: AgentError, session: String, provider: RuntimeProvider, job: JobLauncher
+    ) async -> Bool {
+        switch error {
+        case .acpSessionRestoreFailed(let id, _):
+            return id == session
+        case .protocolViolation(let message), .processExited(_, let message):
+            let detail = message.lowercased()
+            switch provider {
+            case .codex: return detail.contains("no rollout found for thread") || detail.contains("thread not found")
+            case .claude:
+                let rejection = "no conversation found with session id"
+                if detail.contains(rejection) { return true }
+                guard case .processExited = error else { return false }
+                return await job.stderrContains(rejection)
+            default: return false
+            }
+        default: return false
+        }
+    }
+
+    /// The replacement keeps the accepted run and its isolation, but has no
+    /// resume ID. It therefore can't take the recovery path a second time.
+    func restart(runtime: Runtime, run: RuntimeRun, device: String?, mode: PermissionMode, history: String) {
+        resume = nil
+        priorMessages = history
+        job = JobLauncher()
+        container?.remove()
+        container?.name += "-recovery"
+        start(runtime: runtime, run: run, device: device, permissionMode: mode)
     }
 
     func stop() {
@@ -152,6 +198,23 @@ private final class JobLauncher: Sendable {
                 return process
             }
         }
+    }
+
+    /// Claude's exit event snapshots stderr at stdout EOF. The independent
+    /// stderr reader can still be delivering the last diagnostic after exit.
+    func stderrContains(_ message: String) async -> Bool {
+        let process = state.withLock { state -> ManagedProcess? in
+            guard case .running(let child) = state else { return nil }
+            return child
+        }
+        guard let process else { return false }
+        let deadline = ContinuousClock.now + .milliseconds(250)
+        while !Task.isCancelled {
+            if await process.collectedStderr().lowercased().contains(message) { return true }
+            guard ContinuousClock.now < deadline else { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
     }
 
     func stop() {

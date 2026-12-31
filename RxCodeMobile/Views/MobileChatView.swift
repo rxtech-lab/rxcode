@@ -13,6 +13,7 @@ struct MobileChatView: View {
         category: "MobileChat"
     )
 
+    @Environment(\.jsonUIChatHost) var inheritedChatHost
     @EnvironmentObject var state: MobileAppState
     @Environment(\.isAgentConversation) var isAgentConversation
     @Environment(\.mobileAgentTabActivity) var agentTabActivity

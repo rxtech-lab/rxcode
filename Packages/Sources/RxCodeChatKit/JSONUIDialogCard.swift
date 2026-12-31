@@ -79,13 +79,15 @@ private struct JSONUIMiniAppPresenter: ViewModifier {
         let id = UUID()
         let title: String?
         let spec: JSONUISpec
+        let chat: JSONUIChatHost?
     }
 
+    @Environment(\.jsonUIChatHost) private var chat
     @State private var app: MiniApp?
 
     func body(content: Content) -> some View {
         let host = content.environment(\.openJSONUIMiniApp) { title, spec in
-            app = MiniApp(title: title, spec: spec)
+            app = MiniApp(title: title, spec: spec, chat: chat)
         }
         #if os(iOS)
         host.fullScreenCover(item: $app, content: surface)
@@ -99,6 +101,7 @@ private struct JSONUIMiniAppPresenter: ViewModifier {
         NavigationStack {
             ScrollView {
                 JSONUIRenderer(spec: app.spec)
+                    .environment(\.jsonUIChatHost, app.chat)
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding(20)
                     .frame(maxWidth: .infinity)

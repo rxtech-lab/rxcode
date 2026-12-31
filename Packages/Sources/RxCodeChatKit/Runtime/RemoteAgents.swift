@@ -72,7 +72,7 @@ public enum RemoteAgents {
     ) -> [AgentModelSection] {
         status.installed.flatMap { client -> [AgentModelSection] in
             let name = clientName(client, status: status)
-            let title = includeHost ? "\(machine.name) · \(name)" : name
+            let title = status.modelPickerTitle(client, host: includeHost ? machine.name : nil)
             let section = "remote:\(machine.id):\(client.rawValue)"
             func choice(_ id: String?, _ label: String, detail: String = "") -> AgentModel {
                 AgentModel(provider: .remote,
@@ -194,6 +194,14 @@ extension RuntimeStatus {
 
     func catalog(_ client: RuntimeProvider) -> RuntimeModelCatalog? {
         models?.first { $0.provider == client }
+    }
+
+    /// Keep status on the provider heading, separate from the selectable model IDs.
+    func modelPickerTitle(_ client: RuntimeProvider, host: String? = nil) -> String {
+        let name = clients?.first { $0.id == client }?.name ?? client.name
+        let title = host.map { "\($0) · \(name)" } ?? name
+        guard catalog(client)?.requiresSignIn == true else { return title }
+        return String(localized: "\(title) · Not signed in", bundle: .module)
     }
 
     /// Only legacy hosts omit a provider catalog. An empty list from a current

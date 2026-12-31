@@ -8,6 +8,73 @@ struct CodingAnalyticsTests {
         return (CodingAnalyticsStore(url: url), url)
     }
 
+    @Test func smallUpdatesLeaveLargeSnapshotUntouchedAndSurviveRedirectAndDeletion() async throws {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let project = UUID(), turn = UUID()
+        try await store.begin(threadID: "history", projectID: project, turnID: UUID(),
+                              prompt: String(repeating: "x", count: 1_000_000), provider: "codex", clientID: nil, model: nil)
+        let snapshot = try Data(contentsOf: url)
+        let changes = url.appendingPathExtension("changes")
+        try await store.begin(threadID: "pending", projectID: project, turnID: turn, prompt: "Question",
+                              provider: "codex", clientID: nil, model: nil)
+        try await store.finish(turnID: turn, threadID: "confirmed")
+        #expect(try Data(contentsOf: url) == snapshot)
+        #expect(try Data(contentsOf: changes).count < 4096)
+        let reopened = CodingAnalyticsStore(url: url)
+        #expect(try await reopened.session("pending") == nil)
+        #expect(try await reopened.session("confirmed")?.turns.first?.endedAt != nil)
+        #expect(try await reopened.session("history")?.turns.count == 1)
+        try await reopened.deleteAll()
+        #expect(!FileManager.default.fileExists(atPath: changes.path))
+        #expect(try await CodingAnalyticsStore(url: url).session("confirmed") == nil)
+    }
+
+    @Test func updatingLongSessionLeavesCompletedTurnsInTheBaseline() async throws {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let project = UUID(), first = UUID(), next = UUID()
+        try await store.begin(threadID: "long", projectID: project, turnID: first,
+                              prompt: String(repeating: "x", count: 600_000), provider: "codex", clientID: nil, model: "a")
+        try await store.begin(threadID: "long", projectID: project, turnID: next,
+                              prompt: "Continue", provider: "codex", clientID: nil, model: "b")
+        let reopened = CodingAnalyticsStore(url: url)
+        try await reopened.update(turnID: next, model: "c")
+        try await reopened.finish(turnID: next, threadID: "long")
+        #expect(try Data(contentsOf: url.appendingPathExtension("changes")).count < 4096)
+        let restored = CodingAnalyticsStore(url: url)
+        let session = try await restored.session("long")
+        #expect(session?.turns.map(\.id) == [first, next])
+        #expect(session?.models.compactMap(\.model) == ["a", "b", "c"])
+        #expect(session?.turns.first?.prompts.first?.count == 600_000)
+        try await restored.finish(turnID: first, threadID: "long")
+        let finished = try await CodingAnalyticsStore(url: url).session("long")
+        #expect(finished?.turns.count == 2)
+        #expect(finished?.endedAt != nil)
+    }
+
+    @Test func compactionAndInterruptedCompactionPreserveOneCopyOfEachTurn() async throws {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let turn = UUID()
+        try await store.begin(threadID: "pending", projectID: UUID(), turnID: turn,
+                              prompt: String(repeating: "a", count: 70_000), provider: "codex", clientID: nil, model: nil)
+        try await store.redirect(from: "pending", to: "final")
+        try await store.update(turnID: turn, prompt: String(repeating: "a", count: 550_000))
+        let changes = url.appendingPathExtension("changes")
+        let original = try Data(contentsOf: changes)
+        try await store.begin(threadID: "next", projectID: UUID(), turnID: UUID(),
+                              prompt: "Next", provider: "codex", clientID: nil, model: nil)
+        #expect(try Data(contentsOf: changes).count < 4096)
+        let restored = CodingAnalyticsStore(url: url)
+        #expect(try await restored.session("next") != nil)
+        #expect(try await restored.session("final")?.turns.first?.prompts.count == 2)
+        try original.write(to: changes)
+        let replayed = try await CodingAnalyticsStore(url: url).exportSnapshot()
+        #expect(replayed.sessions.map(\.id) == ["final"])
+        #expect(replayed.sessions.first?.turns.count == 1)
+    }
+
     @Test func recordsModelSwitchesPromptsTokensAndRatingAcrossRestart() async throws {
         let (store, url) = makeStore()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

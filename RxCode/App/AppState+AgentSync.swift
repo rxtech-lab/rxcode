@@ -91,7 +91,7 @@ extension AppState {
                 result = .init(clientRequestID: request.clientRequestID, ok: false, error: error.localizedDescription, agentID: request.agentID)
             }
             guard MobileSyncService.shared.isPairedPeer(peer) else { return }
-            if request.operation == .startThreadWithAttachments, let sessionID = result.sessionID {
+            if [.startThreadWithAttachments, .sendChatAction].contains(request.operation), let sessionID = result.sessionID {
                 await sendMobileSnapshot(toHex: peer, activeSessionID: sessionID)
             }
             await MobileSyncService.shared.send(.agentResult(result), toHex: peer)
@@ -192,6 +192,11 @@ extension AppState {
             guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
             await deleteAgent(id: id)
             return .init(clientRequestID: request.clientRequestID, ok: true, agentID: id)
+        case .sendChatAction:
+            guard let project = request.chatProjectID, let text = request.text else { throw JSONUIChatError.unavailable }
+            let session = try await deliverChatAction(project: project, thread: request.messageSessionID,
+                                                      text: text, id: request.clientRequestID)
+            return .init(clientRequestID: request.clientRequestID, ok: true, sessionID: session)
         case .sendMessage:
             guard let id = request.agentID, agentProfile(id: id) != nil else { throw AgentHubError.unknownAgent }
             let projectIDs = resolveMobileProjectMentions(request.referencedProjectIDs, cloudIDs: request.referencedCloudProjectIDs)

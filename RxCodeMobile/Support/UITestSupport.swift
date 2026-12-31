@@ -12,6 +12,14 @@ enum UITestSupport {
         ProcessInfo.processInfo.arguments.contains("-uitest-mock") || ProcessInfo.processInfo.arguments.contains("-uitest-cloud")
     }
 
+    /// Relaunches of the same cloud test share a cache without inheriting another test's drafts.
+    nonisolated static var cloudCacheDirectory: URL? {
+        guard ProcessInfo.processInfo.arguments.contains("-uitest-cloud"),
+              let id = ProcessInfo.processInfo.environment["RXCODE_CLOUD_UI_TEST_CACHE_ID"].flatMap(UUID.init(uuidString:))
+        else { return nil }
+        return URL.temporaryDirectory.appending(path: id.uuidString)
+    }
+
     /// Value following a `-flag value` pair in the launch arguments.
     static func value(for flag: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
@@ -72,6 +80,7 @@ enum UITestSupport {
 /// Release-build shim: the UI-test seam does not exist outside Debug builds.
 enum UITestSupport {
     static var isActive: Bool { false }
+    nonisolated static var cloudCacheDirectory: URL? { nil }
     static func applyDefaultsOverrides() {}
 }
 #endif

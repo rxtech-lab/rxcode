@@ -83,6 +83,7 @@ struct RemoteConfiguration: View {
     @State private var editing: RuntimeResource?
     @State private var browsing = false
     @State private var activity: LocalizedStringKey?
+    @State private var installation: RuntimeInstallActivity?
     @State private var notice: LocalizedStringKey?
     @State private var successes = 0
     @State private var errorMessage: String?
@@ -106,8 +107,10 @@ struct RemoteConfiguration: View {
                     machine: machine.name,
                     installed: directory.statuses[machine.id]?.installed.contains(provider) == true,
                     request: { try await directory.request($0, on: machine) })
-                run(activity: "Installing \(provider.name)…", notice: "\(provider.name) is up to date") {
-                    try await installer.install(provider, version: version)
+                run(activity: "Installing \(provider.name)", notice: "\(provider.name) is up to date") {
+                    installation = .init()
+                    try await installer.install(provider, version: version) { installation?.progress = $0 }
+                    installation?.refreshing = true
                 }
             },
             uninstall: { client in
@@ -137,7 +140,7 @@ struct RemoteConfiguration: View {
                 }
             }
         }
-        .runtimeFeedback(activity: activity, notice: $notice, successes: successes)
+        .runtimeFeedback(activity: activity, notice: $notice, successes: successes, installation: installation)
         .task { await reload() }
         .runtimeRepair($repair)
         .onChange(of: repair == nil) { _, closed in if closed { Task { await reload() } } }
@@ -201,7 +204,10 @@ struct RemoteConfiguration: View {
         self.notice = nil
         self.activity = activity
         Task {
-            defer { self.activity = nil }
+            defer {
+                self.activity = nil
+                installation = nil
+            }
             do {
                 try await operation()
                 await reload()
@@ -285,7 +291,9 @@ struct RemoteConfigurationContent: View {
         Form {
             Section { MachineHeader(machine: machine, status: status, online: online) }
             Section {
-                ForEach(RuntimeProvider.allCases, id: \.self) { provider in
+                ForEach(RuntimeProvider.allCases.filter {
+                    RuntimeCatalog.npmProviders.contains($0) || status?.installed.contains($0) == true
+                }, id: \.self) { provider in
                     let installed = status?.installed.contains(provider) == true
                     let running = status?.installation?.finished == false
                     let active = running && status?.installation?.provider == provider
@@ -298,11 +306,13 @@ struct RemoteConfigurationContent: View {
                                 .foregroundStyle(installed && !active ? ClaudeTheme.statusSuccess : Color.secondary)
                         }
                         Spacer()
-                        Button(installed ? "Update…" : "Install…") { installing = provider }
-                            .runtimeGlassButton()
-                            .disabled(running)
-                            .accessibilityLabel(
-                                installed ? Text("Update \(provider.name)") : Text("Install \(provider.name)"))
+                        if RuntimeCatalog.npmProviders.contains(provider) {
+                            Button(installed ? "Update…" : "Install…") { installing = provider }
+                                .runtimeGlassButton()
+                                .disabled(running)
+                                .accessibilityLabel(
+                                    installed ? Text("Update \(provider.name)") : Text("Install \(provider.name)"))
+                        }
                     }
                     .padding(.vertical, 4)
                 }

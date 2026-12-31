@@ -111,7 +111,9 @@ struct MobileAssistantView: View {
         .navigationDestination(item: chatPresentation) { chat in
             switch chat {
             case .conversation(let conversation):
-                FlowcyCloudChatView(conversation: conversation).id(conversation.id)
+                FlowcyCloudChatView(conversation: conversation)
+                    .environment(\.jsonUIChatHost, state.pairedChatHost())
+                    .id(conversation.id)
             case .remote(let id):
                 if let contact = RemoteAgents.contacts.first(where: { $0.id == id }) {
                     RemoteAgentConversation(contact: contact).id(id)

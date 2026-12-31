@@ -18,7 +18,35 @@ Button `action` and alert `confirmAction` use these objects:
 
 Submit/reset inside a `Form` apply to that form's descendants. An explicit `target` pointing to a `Form` selects that scope, including from alert confirmation actions. Outside a form, submit/reset apply to all inputs.
 
-State belongs to one renderer instance, remains available when its sheet closes and reopens, and resets when the spec changes or the renderer is recreated. Actions never execute commands, invoke tools, persist values, or send answers to the agent. The show-UI tool returns immediately. Default chat rendering reports local capture in a status overlay. A host can supply `JSONUIRenderer(spec:onSubmit:)` to receive the submitted values; the synchronous callback only acknowledges handoff, not completion of an external operation.
+State belongs to one renderer instance, remains available when its sheet closes and reopens, and resets when the spec changes or the renderer is recreated. Local form actions capture values without sending a message. The show-UI tool returns immediately. Default chat rendering reports local capture in a status overlay. A host can supply `JSONUIRenderer(spec:onSubmit:)` to receive the submitted values; the synchronous callback only acknowledges handoff, not completion of an external operation.
+
+## Chat buttons
+
+Use a `Button` inside the native spec, including the spec of an Agent mini app.
+
+```json
+{
+  "type": "Button",
+  "props": {
+    "label": "Run the tests",
+    "action": {"type": "send_message", "text": "Run the tests and summarize failures."}
+  }
+}
+```
+
+The user reviews the destination and text in a native alert. Confirming sends a new user message without changing the composer draft. A send requires a chat host. Only a button tap can request it. A handler return value, timer, MCP form submission or `confirmAction` cannot trigger it.
+
+| Additional action fields | Destination |
+| --- | --- |
+| None | The conversation that presented the card |
+| `projectId` | New chat in that workspace project |
+| `projectId` and `threadId` | Existing thread belonging to that project |
+| `threadUrl` | The `rxcode://thread/open?sessionId=…&projectId=…` URL returned by thread tools |
+| `deviceId` with a project or thread destination | A specific paired Mac from iOS or iPadOS, identified by the exact `PairedDesktop.id` including its relay |
+
+Use an existing project UUID. Supply either a thread URL or separate identifiers. Omit `deviceId` for the active workspace. The mobile host verifies the pairing, waits for synchronization, checks project and thread membership and opens the accepted thread after the Mac acknowledges delivery. Both devices need support for `sendChatAction`. Opening a URL by itself never sends text.
+
+Cloud and runtime conversations use their own transports for current-chat actions. Project targets require a Mac workspace. Runtime chats can display cards received as structured tool events. An unsupported host disables the button. Success means the host accepted the message. It does not indicate that the agent finished working.
 
 ## Presentations
 

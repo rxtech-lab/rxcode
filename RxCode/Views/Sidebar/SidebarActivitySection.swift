@@ -51,7 +51,7 @@ extension AppState {
         for key in approvals {
             statuses[resolveCurrentSessionId(key)] = .needsApproval
         }
-        let remote = (runtimeProjects ?? core.runtimeHistory.projects).filter { project in
+        let remote = (runtimeProjects ?? core.runtimeHistory.projects(matching: projects)).filter { project in
             project.session.isOnline && project.session.error == nil
                 && project.threads.contains { $0.conversation.latest.phase.active }
         }
@@ -61,18 +61,17 @@ extension AppState {
         let index = taskLinkedSessionIndex()
         var active = statuses.keys.flatMap { index.summaries(forSessionID: $0) }
         var destinations: [String: RuntimeSidebarDestination] = [:]
-        for (workspace, sources) in Dictionary(grouping: remote, by: \.workspace.id) {
+        for (projectID, sources) in Dictionary(grouping: remote, by: \.projectID) {
             // Use the same host and conversation matching as the project rows.
             // Locally streaming turns already have a live chat and queue state.
-            let history = DesktopProjectHistory(project: workspace, local: allSessionSummaries,
+            let history = DesktopProjectHistory(project: projectID, local: allSessionSummaries,
                                                nativeIDs: remoteConversationIDs, threads: sources.flatMap(\.threads))
             for summary in history.summaries {
                 guard let thread = history.remote[summary.id], thread.conversation.latest.phase.active,
                       statuses[summary.id] == nil || statuses[summary.id] == .completedUnread else { continue }
                 if statuses[summary.id] == nil { active.append(summary) }
                 statuses[summary.id] = thread.status == .awaitingPermission ? .needsApproval : .running
-                destinations[summary.id] = .init(session: thread.session, workspace: workspace,
-                                                 conversation: thread.conversation.id)
+                destinations[summary.id] = thread.destination
             }
         }
 

@@ -116,7 +116,7 @@ func agentChatRecoveryWhenProviderRejectsResume(provider: RuntimeProvider, isola
     let agent = try await f.agent(provider)
     _ = try f.client(provider.rawValue, """
         exec /usr/bin/python3 -c '
-        import json, signal, sys
+        import json, os, signal, sys
         signal.alarm(10)
         def read():
             return json.loads(input())
@@ -132,6 +132,11 @@ func agentChatRecoveryWhenProviderRejectsResume(provider: RuntimeProvider, isola
             prompt = input()
             if "--resume" in sys.argv:
                 record("resume")
+                if \(isolated ? "True" : "False"):
+                    # Force stdout EOF before stderr, as can happen with separate pipe readers.
+                    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+                    os.close(1)
+                    signal.sigwait({signal.SIGTERM})
                 print("No conversation found with session ID: missing", file=sys.stderr)
                 sys.exit(1)
             record(prompt)

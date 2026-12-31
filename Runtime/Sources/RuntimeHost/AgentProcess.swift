@@ -104,7 +104,7 @@ final class AgentProcess {
             permissions: permissions)
         let provider = submission.provider
         let savedSession = run.isPersonalAgentMessage ? resume : nil
-        task = Task { @Sendable in
+        task = Task { @Sendable [job] in
             guard !Task.isCancelled else { return }
             var restoring = savedSession
             var missingSession = false
@@ -112,7 +112,7 @@ final class AgentProcess {
                 guard !Task.isCancelled else { break }
                 if case .sessionStarted = event { restoring = nil }
                 if case .failed(let error) = event, let session = restoring,
-                   AgentProcess.rejectedResume(error, session: session, provider: provider) {
+                   await AgentProcess.rejectedResume(error, session: session, provider: provider, job: job) {
                     // Let the SDK finish closing the old client before replacing it.
                     missingSession = true
                 } else if case .permissionRequested(let request) = event {
@@ -133,7 +133,9 @@ final class AgentProcess {
 
     /// A disconnect, timeout or generic process failure doesn't prove the provider
     /// rejected the message. Only handle a refusal to open the previous thread.
-    private static func rejectedResume(_ error: AgentError, session: String, provider: RuntimeProvider) -> Bool {
+    private static func rejectedResume(
+        _ error: AgentError, session: String, provider: RuntimeProvider, job: JobLauncher
+    ) async -> Bool {
         switch error {
         case .acpSessionRestoreFailed(let id, _):
             return id == session
@@ -141,7 +143,11 @@ final class AgentProcess {
             let detail = message.lowercased()
             switch provider {
             case .codex: return detail.contains("no rollout found for thread") || detail.contains("thread not found")
-            case .claude: return detail.contains("no conversation found with session id")
+            case .claude:
+                let rejection = "no conversation found with session id"
+                if detail.contains(rejection) { return true }
+                guard case .processExited = error else { return false }
+                return await job.stderrContains(rejection)
             default: return false
             }
         default: return false
@@ -192,6 +198,23 @@ private final class JobLauncher: Sendable {
                 return process
             }
         }
+    }
+
+    /// Claude's exit event snapshots stderr at stdout EOF. The independent
+    /// stderr reader can still be delivering the last diagnostic after exit.
+    func stderrContains(_ message: String) async -> Bool {
+        let process = state.withLock { state -> ManagedProcess? in
+            guard case .running(let child) = state else { return nil }
+            return child
+        }
+        guard let process else { return false }
+        let deadline = ContinuousClock.now + .milliseconds(250)
+        while !Task.isCancelled {
+            if await process.collectedStderr().lowercased().contains(message) { return true }
+            guard ContinuousClock.now < deadline else { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
     }
 
     func stop() {

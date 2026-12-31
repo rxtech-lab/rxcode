@@ -6,9 +6,16 @@ extension RuntimeRun {
     /// Keep message and block IDs stable as more events arrive. A project
     /// transcript can show tool activity, unlike a personal-agent conversation.
     public nonisolated var projectMessages: [ChatMessage] {
+        projectTranscript.messages
+    }
+
+    /// Keep approval metadata separate from assistant prose, even if a reply
+    /// contains the exact same words as a runtime decision.
+    nonisolated var projectTranscript: (messages: [ChatMessage], decisionIDs: Set<String>) {
         let prompt = ChatMessage(id: submission.id, role: .user,
             blocks: [.text(submission.prompt, id: submission.id.uuidString)], timestamp: created)
         var blocks: [MessageBlock] = []
+        var decisionIDs = Set<String>()
         var tools = [String: Int]()
         var text = ""
         var textID = ""
@@ -49,6 +56,7 @@ extension RuntimeRun {
                 }
             case .decision:
                 flushText()
+                decisionIDs.insert(key)
                 blocks.append(.text(event.text, id: key))
             case .status where event.fromUser == true:
                 flushText()
@@ -66,8 +74,9 @@ extension RuntimeRun {
         } else if phase == .interrupted {
             blocks.append(.text(String(localized: "Interrupted", bundle: .module), id: "\(id.uuidString)/interrupted"))
         }
-        guard !blocks.isEmpty else { return [prompt] }
-        return [prompt, ChatMessage(id: id, role: .assistant, blocks: blocks, isStreaming: phase.active,
-                                    isResponseComplete: !phase.active, timestamp: created, isError: phase == .failed)]
+        guard !blocks.isEmpty else { return ([prompt], []) }
+        let reply = ChatMessage(id: id, role: .assistant, blocks: blocks, isStreaming: phase.active,
+                                isResponseComplete: !phase.active, timestamp: created, isError: phase == .failed)
+        return ([prompt, reply], decisionIDs)
     }
 }

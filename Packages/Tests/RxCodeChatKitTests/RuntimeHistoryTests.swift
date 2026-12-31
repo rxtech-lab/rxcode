@@ -248,6 +248,21 @@ struct RuntimeHistoryTests {
         #expect(count == 56)
     }
 
+    @Test func onlyRuntimeDecisionsGetApprovalStyling() throws {
+        var run = RuntimeRun(submission: .init(workspace: UUID(), provider: .codex, prompt: "Review"))
+        run.events = [
+            .init(id: 1, kind: .text, text: "Allowed once"),
+            .init(id: 2, kind: .decision, text: "Allowed once"),
+            .init(id: 3, kind: .decision, text: "Denied"),
+            .init(id: 4, kind: .decision, text: "Timed out"),
+        ]
+        let transcript = run.projectTranscript
+        let blocks = try #require(transcript.messages.last?.blocks)
+        #expect(blocks.compactMap(\.text) == run.events.map(\.text))
+        #expect(transcript.decisionIDs == Set(blocks.dropFirst().map(\.id)))
+        #expect(transcript.messages == run.projectMessages)
+    }
+
     @Test func projectToolUpdatesHaveOneOutcomeAndStayOutOfPersonalText() throws {
         var run = RuntimeRun(submission: .init(workspace: UUID(), provider: .codex, prompt: "Test"))
         run.phase = .completed

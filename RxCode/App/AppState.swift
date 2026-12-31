@@ -923,6 +923,10 @@ final class AppState: IDEToolHandling {
     @ObservationIgnored var designSessions: [ObjectIdentifier: WorkspaceDesignSession] = [:]
 
     var mobileSnapshotBroadcastTask: Task<Void, Never>?
+    var mobileSnapshotBroadcastPending = false
+    /// The latest branch sweep, and the one that has not started yet.
+    var mobileBranchSweep: Task<[ProjectBranchInfo], Never>?
+    var queuedMobileBranchSweep: Task<[ProjectBranchInfo], Never>?
     /// Pending debounced `taskBoardUpdate` pushes, one per project.
     var mobileTaskBoardBroadcastTasks: [UUID: Task<Void, Never>] = [:]
     var lastBroadcastRunTaskSnapshots: [UUID: MobileRunTaskSnapshot] = [:]

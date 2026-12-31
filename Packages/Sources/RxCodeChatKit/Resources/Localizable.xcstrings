@@ -739,6 +739,9 @@
         }
       }
     },
+    "A device with approval access must respond." : {
+
+    },
     "A subagent is waiting to use your computer. Confirm to allow computer use for the rest of its session." : {
 
     },
@@ -1403,6 +1406,9 @@
 
     },
     "Applies to new jobs" : {
+
+    },
+    "Approval required" : {
 
     },
     "Approve" : {
@@ -2706,6 +2712,12 @@
           }
         }
       }
+    },
+    "Copy Project Path" : {
+
+    },
+    "Copy request" : {
+
     },
     "Copy this token before closing" : {
 
@@ -7345,6 +7357,9 @@
 
     },
     "Reassign" : {
+
+    },
+    "Reconnecting" : {
 
     },
     "Reconnecting…" : {

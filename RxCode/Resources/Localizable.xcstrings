@@ -15147,6 +15147,9 @@
     "Extensions" : {
 
     },
+    "External browsers such as Safari and Chrome will show certificate warnings for local HTTPS URLs until you trust the certificate again." : {
+
+    },
     "Extra environment" : {
       "localizations" : {
         "ko" : {
@@ -15997,6 +16000,9 @@
 
     },
     "Flowcy.xcodeproj" : {
+
+    },
+    "Flowcy’s built-in browser trusts local HTTPS automatically. Trust the local certificate in macOS Keychain to avoid warnings in Safari, Chrome, and curl." : {
 
     },
     "Flowcy's copy of llama.cpp will be deleted. GGUF models stay on disk and need the engine reinstalled before they run." : {
@@ -17464,6 +17470,9 @@
           }
         }
       }
+    },
+    "HTTPS" : {
+
     },
     "https://example.com/mcp" : {
       "localizations" : {
@@ -28664,6 +28673,9 @@
     "Remove integration…" : {
 
     },
+    "Remove local HTTPS certificate trust?" : {
+
+    },
     "Remove Local Image…" : {
 
     },
@@ -28861,6 +28873,9 @@
       }
     },
     "Remove this source from the %@ policy? Rules that use it must be removed first." : {
+
+    },
+    "Remove Trust…" : {
 
     },
     "Remove Variable" : {
@@ -29713,6 +29728,9 @@
     "Reused resources" : {
 
     },
+    "Reveal Flowcy’s local CA certificate in Finder" : {
+
+    },
     "Reveal in Finder" : {
       "localizations" : {
         "ko" : {
@@ -29728,6 +29746,9 @@
           }
         }
       }
+    },
+    "Reveal…" : {
+
     },
     "Revert Commit" : {
 
@@ -37910,6 +37931,9 @@
         }
       }
     },
+    "Trust in Keychain…" : {
+
+    },
     "Trusted Emails" : {
       "localizations" : {
         "zh-Hans" : {
@@ -38401,6 +38425,9 @@
     "Updating integration…" : {
 
     },
+    "Updating Keychain trust…" : {
+
+    },
     "Updating project folder…" : {
 
     },
@@ -38687,6 +38714,9 @@
           }
         }
       }
+    },
+    "Use HTTPS" : {
+
     },
     "Use installed /Applications/Google Chrome.app when Chrome for Testing is not downloaded" : {
 

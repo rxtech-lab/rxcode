@@ -1,3 +1,4 @@
+import AppKit
 import RxCodeCore
 import SwiftUI
 
@@ -19,6 +20,10 @@ struct RunRoutingSection: View {
                     Button("Advanced…") { showingOptions = true }
                         .accessibilityIdentifier("run-routing-advanced")
                 }
+            }
+            if routing.mode != .disabled {
+                Toggle("Use HTTPS", isOn: $routing.useHTTPS)
+                    .accessibilityIdentifier("run-routing-https")
             }
         } header: {
             Text("Local Services")
@@ -44,6 +49,10 @@ struct RunRoutingOptionsSheet: View {
     @State private var draft: RunRoutingConfiguration
     @State private var preferredPort: String
     @State private var editing: ServiceDraft?
+    @State private var caTrusted: Bool?
+    @State private var updatingTrust = false
+    @State private var trustError: String?
+    @State private var confirmingUntrust = false
 
     init(routing: Binding<RunRoutingConfiguration>) {
         _routing = routing
@@ -73,6 +82,37 @@ struct RunRoutingOptionsSheet: View {
                     } else {
                         Text("Flowcy can choose another port if this one is busy. Ports set explicitly in the command take precedence.")
                     }
+                }
+
+                Section {
+                    Toggle("Use HTTPS", isOn: $draft.useHTTPS)
+                    HStack {
+                        Label {
+                            Text(caStatusLabel)
+                        } icon: {
+                            Image(systemName: caTrusted == true ? "checkmark.shield.fill" : "lock.shield")
+                                .foregroundStyle(caTrusted == true ? ClaudeTheme.statusSuccess : ClaudeTheme.textSecondary)
+                        }
+                        Spacer()
+                        if caTrusted == true {
+                            Button("Remove Trust…", role: .destructive) { confirmingUntrust = true }
+                                .disabled(updatingTrust)
+                        } else {
+                            Button("Trust in Keychain…") { trustCA() }
+                                .disabled(updatingTrust)
+                        }
+                        Button("Reveal…") { revealCA() }
+                            .help("Reveal Flowcy’s local CA certificate in Finder")
+                    }
+                    if let trustError {
+                        Text(trustError)
+                            .font(.caption)
+                            .foregroundStyle(ClaudeTheme.statusWarning)
+                    }
+                } header: {
+                    Text("HTTPS")
+                } footer: {
+                    Text("Flowcy’s built-in browser trusts local HTTPS automatically. Trust the local certificate in macOS Keychain to avoid warnings in Safari, Chrome, and curl.")
                 }
 
                 Section {
@@ -107,6 +147,18 @@ struct RunRoutingOptionsSheet: View {
             }
             .formStyle(.grouped)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if updatingTrust {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Updating Keychain trust…")
+                            .font(.callout)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
             .navigationTitle("Advanced Routing")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,9 +176,65 @@ struct RunRoutingOptionsSheet: View {
             .sheet(item: $editing) { item in
                 ServiceEditor(services: $draft.serviceIDs, original: item)
             }
+            .alert("Remove local HTTPS certificate trust?", isPresented: $confirmingUntrust) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { removeCATrust() }
+            } message: {
+                Text("External browsers such as Safari and Chrome will show certificate warnings for local HTTPS URLs until you trust the certificate again.")
+            }
+            .task {
+                caTrusted = await RunRouteTLSAuthority.shared.isTrustedInKeychain()
+            }
         }
-        .frame(minWidth: 460, idealWidth: 480, maxWidth: .infinity,
-               minHeight: 420, idealHeight: 460, maxHeight: .infinity)
+        .frame(minWidth: 460, idealWidth: 500, maxWidth: .infinity,
+               minHeight: 480, idealHeight: 540, maxHeight: .infinity)
+    }
+
+    private var caStatusLabel: String {
+        switch caTrusted {
+        case .some(true): "Trusted in macOS Keychain"
+        case .some(false): "Built-in browser only"
+        case .none: "Checking certificate status…"
+        }
+    }
+
+    private func trustCA() {
+        updatingTrust = true
+        trustError = nil
+        Task {
+            defer { updatingTrust = false }
+            do {
+                try await RunRouteTLSAuthority.shared.trustInKeychain()
+                caTrusted = await RunRouteTLSAuthority.shared.isTrustedInKeychain()
+            } catch {
+                trustError = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeCATrust() {
+        updatingTrust = true
+        trustError = nil
+        Task {
+            defer { updatingTrust = false }
+            do {
+                try await RunRouteTLSAuthority.shared.removeTrustFromKeychain()
+                caTrusted = await RunRouteTLSAuthority.shared.isTrustedInKeychain()
+            } catch {
+                trustError = error.localizedDescription
+            }
+        }
+    }
+
+    private func revealCA() {
+        Task {
+            do {
+                let url = try await RunRouteTLSAuthority.shared.ensureCACertificateFile()
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                trustError = error.localizedDescription
+            }
+        }
     }
 }
 

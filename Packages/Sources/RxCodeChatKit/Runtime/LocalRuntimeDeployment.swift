@@ -7,6 +7,7 @@
     struct LocalRuntimeDeployment: View {
         let address: String
         let server: RuntimeSSHSetup.ServerInfo
+        var isRunning = false
         let deploy: (LocalRuntimeArchive) -> Void
         @State var archive: LocalRuntimeArchive?
         @State private var choosing = false
@@ -55,10 +56,12 @@
             .formStyle(.grouped)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Deploy…") { confirming = true }
-                        .disabled(archive == nil || reading != nil)
-                        .accessibilityIdentifier("runtime-deploy-archive")
+                if !isRunning {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Deploy…") { confirming = true }
+                            .disabled(archive == nil || reading != nil)
+                            .accessibilityIdentifier("runtime-deploy-archive")
+                    }
                 }
             }
             .disabled(reading != nil)

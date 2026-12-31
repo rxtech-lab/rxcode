@@ -109,7 +109,7 @@
                 if let result {
                     SSHSetupStatusView(host: host, progress: progress, result: result, action: close)
                 } else if deploying, let connected {
-                    LocalRuntimeDeployment(address: connected.address, server: server) { build in
+                    LocalRuntimeDeployment(address: connected.address, server: server, isRunning: running) { build in
                         update(local: build)
                     }
                 } else if repairing != nil, connected != nil {
@@ -391,9 +391,11 @@
                     server.version = installed
                     progress.advance(to: .lingering)
                     server.lingers = await connected.enableLingering()
+                    try Task.checkCancellation()
                     progress.advance(to: .testing)
                     // The service needs a moment to return to the relay.
                     for attempt in 1...4 {
+                        try Task.checkCancellation()
                         do {
                             try await RuntimeDirectory.shared.refresh(machine)
                             guard RuntimeDirectory.shared.statuses[machine.id]?.version == installed else {
@@ -411,7 +413,10 @@
                     result =
                         "Runtime \(installed) is running and reachable."
                         + (server.lingers ? "" : " " + lingerHelp(for: connected))
-                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                } catch {
+                    let cancelled = Task.isCancelled || error is CancellationError
+                    if !cancelled { self.error = error.localizedDescription }
+                }
             }
         }
 

@@ -32,6 +32,7 @@ struct RuntimeChat: View {
     var directoryContact: RemoteAgentContact?
     var request: (@MainActor (RuntimeCommand, ExecutionMachine) async throws -> RuntimeReply)?
     var directory = RuntimeDirectory.shared
+    var closeProject: (() -> Void)?
     @State private var selectedAgent: UUID?
     private var actingAgent: RuntimeAgent? {
         agent ?? availableAgents.first { $0.id == selectedAgent }
@@ -52,6 +53,7 @@ struct RuntimeChat: View {
     @State private var busy = false
     @State private var errorMessage: String?
     @State private var changes: String?
+    @State private var showingProjectFiles = false
     @State private var offline = false
     @State private var page: AgentPage?
     @State private var selection = AgentCapacity.chat
@@ -250,36 +252,53 @@ struct RuntimeChat: View {
         }
     }
 
+    private func agentMenu(_ controls: RemoteAgentChatActions) -> some View {
+        Menu {
+            if closeProject != nil {
+                Button("Voice Chat", systemImage: "phone", action: controls.call)
+                    .disabled(!controls.canCall)
+            }
+            Button("New Conversation", systemImage: "square.and.pencil", action: controls.newConversation)
+                .disabled(!controls.canStart)
+            ForEach(AgentPage.allCases) { item in
+                if item.isAvailable(on: status) {
+                    Button(item.title, systemImage: item.symbol) { page = item }
+                }
+            }
+        } label: {
+            Label("Agent Actions", systemImage: "ellipsis.circle")
+        }
+    }
+
+    @ViewBuilder
+    private var presentedConversation: some View {
+        if closeProject != nil {
+            conversation
+        } else {
+            conversation
+                .navigationTitle(usesMobileAgentUI ? "" : actingAgent?.name ?? workspace?.path ?? machine.name)
+                .toolbar {
+                    if let agent, agentHeader == nil, !usesMobileAgentUI {
+                        let controls = actions(for: agent)
+                        ToolbarItem {
+                            Button("Voice Chat", systemImage: "phone", action: controls.call)
+                                .disabled(!controls.canCall)
+                        }
+                        ToolbarItem { agentMenu(controls) }
+                    }
+                }
+        }
+    }
+
     private var runtimeChat: some View {
-        conversation
+        presentedConversation
             .agentTerminals(conversation: terminalConversation, isActive: activeTurn != nil) { command in
                 guard let reply = try await chatRequest(.terminal(command)).terminal else {
                     throw RuntimeFailure("Missing terminal response")
                 }
                 return reply
             }
-            .navigationTitle(usesMobileAgentUI ? "" : actingAgent?.name ?? workspace?.path ?? machine.name)
             .sensoryFeedback(.success, trigger: current?.id)
-            .toolbar {
-                if let agent, agentHeader == nil, !usesMobileAgentUI {
-                    let controls = actions(for: agent)
-                    ToolbarItem {
-                        Button("Voice Chat", systemImage: "phone", action: controls.call)
-                            .disabled(!controls.canCall)
-                    }
-                    ToolbarItem {
-                        Menu {
-                            Button("New Conversation", systemImage: "square.and.pencil", action: controls.newConversation)
-                                .disabled(!controls.canStart)
-                            ForEach(AgentPage.allCases) { item in
-                                if item.isAvailable(on: status) {
-                                    Button(item.title, systemImage: item.symbol) { page = item }
-                                }
-                            }
-                        } label: { Label("Agent Actions", systemImage: "ellipsis.circle") }
-                    }
-                }
-            }
             .runtimeCallPresentation(isPresented: $calling) {
                 if let agent {
                     RuntimeVoiceCall(machine: machine, agent: agent, workspace: workspace, timeline: $timeline)
@@ -335,6 +354,15 @@ struct RuntimeChat: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .sheet(isPresented: $showingProjectFiles) {
+                if let workspace {
+                    NavigationStack {
+                        RuntimeFiles(machine: machine, workspace: workspace)
+                            .toolbar { Button("Done") { showingProjectFiles = false } }
+                    }
+                    .runtimeSize()
+                }
             }
             .sheet(isPresented: Binding(get: { changes != nil }, set: { if !$0 { changes = nil } })) {
                 NavigationStack {
@@ -520,6 +548,12 @@ struct RuntimeChat: View {
         VStack(spacing: 0) {
             if let agentHeader, let agent {
                 agentHeader(directoryContact?.canChat == false ? nil : actions(for: agent))
+            } else if let closeProject, let workspace {
+                RuntimeProjectHeader(workspace: workspace, machine: machine.name, offline: offline, close: closeProject) {
+                    if let agent { agentMenu(actions(for: agent)).labelStyle(.iconOnly) }
+                    projectActions(workspace)
+                }
+                Divider()
             } else if personalAgent == nil {
                 HStack {
                     if let agent {
@@ -531,17 +565,7 @@ struct RuntimeChat: View {
                         Text("Offline · Reconnecting").foregroundStyle(.orange)
                     }
                     if let workspace {
-                        NavigationLink {
-                            RuntimeFiles(machine: machine, workspace: workspace)
-                        } label: {
-                            Label("Files", systemImage: "folder").labelStyle(.iconOnly)
-                        }
-                        Button("Changes", systemImage: "arrow.triangle.branch") {
-                            run {
-                                let response = try await chatRequest(.changes(workspace.id))
-                                changes = String(decoding: response.data ?? Data(), as: UTF8.self)
-                            }
-                        }
+                        projectActions(workspace)
                     }
                 }.padding()
                 Divider()
@@ -606,6 +630,25 @@ struct RuntimeChat: View {
     }
 
     @ViewBuilder
+    private func projectActions(_ workspace: RuntimeWorkspace) -> some View {
+        if closeProject != nil {
+            Button("Files", systemImage: "folder") { showingProjectFiles = true }
+        } else {
+            NavigationLink {
+                RuntimeFiles(machine: machine, workspace: workspace)
+            } label: {
+                Label("Files", systemImage: "folder").labelStyle(.iconOnly)
+            }
+        }
+        Button("Changes", systemImage: "arrow.triangle.branch") {
+            run {
+                let response = try await chatRequest(.changes(workspace.id))
+                changes = String(decoding: response.data ?? Data(), as: UTF8.self)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func agentStatus(_ agent: RuntimeAgent) -> some View {
         if let connectionNotice = agentNotice {
             HStack {
@@ -639,31 +682,20 @@ struct RuntimeChat: View {
 
     private var projectConversation: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(timeline) { turn in
-                        Text(turn.submission.prompt)
-                            .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                        ForEach(turn.projectMessages.dropFirst()) { message in
-                            RuntimeProjectReply(message: message, machineID: machine.id, workspace: workspace)
-                        }
-                    }
-                }.padding()
-            }
-            .defaultScrollAnchor(.bottom)
-            .overlay {
-                if timeline.isEmpty {
-                    ContentUnavailableView(
-                        "New Conversation", systemImage: "bubble.left.and.bubble.right",
-                        description: Text(actingAgent?.name ?? workspace?.path ?? machine.name)
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            projectTranscript
+            if closeProject != nil {
+                if let approval = pendingApproval {
+                    RuntimeProjectApproval(approval: approval.prompt, decide: approvalAction)
+                        .id(approval.prompt.id)
+                        .disabled(busy || offline)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
                 }
+            } else {
+                approvalControls
+                Divider()
             }
-            approvalControls
-            Divider()
-            VStack {
+            VStack(spacing: 10) {
                 if current == nil, agent == nil, !availableAgents.isEmpty {
                     Picker("Run as", selection: $selectedAgent) {
                         Text("Coding agent").tag(nil as UUID?)
@@ -691,22 +723,50 @@ struct RuntimeChat: View {
                     RuntimeModelFields(status: status, provider: $provider, model: $model)
                         .task { try? await RemoteAgents.loadModels(on: machine, directory: directory) }
                 }
-                HStack {
-                    TextField("Message \(actingAgent?.name ?? machine.name)", text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .disabled(submitting != nil)
-                    if let turn = current, turn.phase.active {
-                        Button("Interrupt", action: interrupt)
-                    } else {
-                        Button(submitting == nil ? "Send" : "Retry") {
-                            Task { if await send(draft) { draft = "" } }
-                        }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(draft.isEmpty || !canSubmit)
-                    }
-                }
-            }.padding().disabled(busy || offline)
+                projectInput
+            }
+            .padding(.horizontal, closeProject == nil ? 16 : 18)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+            .disabled(busy || offline)
         }
+    }
+
+    private var projectTranscript: some View {
+        RuntimeProjectTranscript(
+            timeline: timeline,
+            machineID: machine.id,
+            workspace: workspace,
+            emptyDescription: actingAgent?.name ?? workspace?.path ?? machine.name,
+            showsDecisions: closeProject != nil,
+            horizontalPadding: closeProject == nil ? 16 : 20
+        )
+    }
+
+    @ViewBuilder
+    private var projectInput: some View {
+        if closeProject != nil {
+            RuntimeProjectComposer(recipient: actingAgent?.name ?? machine.name, draft: $draft,
+                retry: submitting != nil, canSubmit: canSubmit,
+                interrupt: current?.phase.active == true ? { interrupt() } : nil, send: sendDraft)
+        } else {
+            HStack {
+                TextField("Message \(actingAgent?.name ?? machine.name)", text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .disabled(submitting != nil)
+                if let turn = current, turn.phase.active {
+                    Button("Interrupt", action: interrupt)
+                } else {
+                    Button(submitting == nil ? "Send" : "Retry", action: sendDraft)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(draft.isEmpty || !canSubmit)
+                }
+            }
+        }
+    }
+
+    private func sendDraft() {
+        Task { if await send(draft) { draft = "" } }
     }
 
     private func run(_ block: @escaping @MainActor () async throws -> Void) {

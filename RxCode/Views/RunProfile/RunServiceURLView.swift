@@ -79,8 +79,14 @@ struct RunServiceURLView: View {
                         .textSelection(.enabled)
                 } else {
                     Link(destination: url) {
-                        Text(verbatim: url.absoluteString)
-                            .foregroundStyle(ClaudeTheme.accent)
+                        HStack(spacing: 4) {
+                            if url.scheme == "https" {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: ClaudeTheme.size(9)))
+                            }
+                            Text(verbatim: url.absoluteString)
+                        }
+                        .foregroundStyle(ClaudeTheme.accent)
                     }
                     .multilineTextAlignment(.leading)
                     .help("Open \(url.absoluteString)")

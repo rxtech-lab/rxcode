@@ -499,4 +499,77 @@ final class WorkspaceBrowserTests: XCTestCase {
         XCTAssertEqual(afterRequest.selectedTab?.requestedURL, pending)
     }
 
+    func testInAppWebKitBrowserLoadsHTTPAndHTTPSFromRunRouteProxy() async throws {
+        // Start a minimal local HTTP upstream server that echoes X-Forwarded-Proto into HTML.
+        let serverScript = #"""
+        import http.server, socket, threading
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+            def log_message(self, *args): pass
+            def do_GET(self):
+                proto = self.headers.get('X-Forwarded-Proto', 'missing')
+                body = f'<!doctype html><title>Proxy {proto}</title><div id="proto">{proto}</div>'.encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            proxy_port = s.getsockname()[1]
+        print(proxy_port, srv.server_port, flush=True)
+        srv.serve_forever()
+        """#
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-u", "-c", serverScript]
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+
+        var line = Data()
+        while let byte = try stdout.fileHandleForReading.read(upToCount: 1), !byte.isEmpty {
+            if byte.first == 0x0A { break }
+            line.append(byte)
+        }
+        let ports = String(decoding: line, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
+        XCTAssertEqual(ports.count, 2)
+        let proxyPort = ports[0], upstreamPort = ports[1]
+
+        let execution = UUID(), generation = UUID()
+        let proxy = RunRouteProxy(tlsAuthority: .shared) { host in
+            guard host == "browser-proxy-test.localhost" else { return .unknown }
+            return .active(RunDestination(
+                host: "127.0.0.1",
+                port: upstreamPort,
+                executionID: execution,
+                generation: generation,
+                rewriteHost: false
+            ))
+        } rejectedHost: { _ in }
+        try await proxy.start(port: proxyPort)
+        defer { Task { await proxy.shutdown() } }
+
+        let browser = WorkspaceBrowser(engineOverride: .webkit)
+        let tab = browser.addTab()
+        defer { browser.close(tab.id) }
+
+        for scheme in ["http", "https"] {
+            let url = try XCTUnwrap(URL(string: "\(scheme)://browser-proxy-test.localhost:\(proxyPort)/"))
+            tab.load(url)
+            let expectedTitle = "Proxy \(scheme)"
+            for _ in 0..<200 {
+                if tab.failure != nil || (tab.webView.title == expectedTitle && !tab.isLoading) { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertNil(tab.failure, "Failed to load \(url): \(tab.failure ?? "")")
+            XCTAssertEqual(tab.webView.title, expectedTitle)
+            let proto = try await tab.webView.evaluateJavaScript("document.getElementById('proto').textContent") as? String
+            XCTAssertEqual(proto, scheme)
+        }
+    }
+
 }

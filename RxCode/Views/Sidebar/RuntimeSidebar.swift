@@ -24,28 +24,17 @@ struct RuntimeSidebarChat: View {
     @State private var loading = true
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if loading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    PairedRuntimeChat(session: destination.session, workspaceID: destination.workspace,
-                                      runID: destination.conversation)
-                }
+        PairedRuntimeChat(session: destination.session, workspaceID: destination.workspace,
+                          runID: destination.conversation, loading: loading, onClose: { dismiss() })
+            .frame(minWidth: 560, idealWidth: 740, maxWidth: .infinity,
+                   minHeight: 480, idealHeight: 660, maxHeight: .infinity)
+            .presentationSizing(.fitted)
+            .background(ClaudeTheme.background)
+            .appThemeForeground()
+            .task {
+                await destination.session.refresh()
+                loading = false
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-                }
-            }
-        }
-        .frame(minWidth: 560, idealWidth: 800, maxWidth: .infinity,
-               minHeight: 480, idealHeight: 640, maxHeight: .infinity)
-        .task {
-            await destination.session.refresh()
-            loading = false
-        }
     }
 }
 

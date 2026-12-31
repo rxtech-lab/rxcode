@@ -585,6 +585,20 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
         rememberAddress(requestedURL)
     }
 
+    func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            return (.performDefaultHandling, nil)
+        }
+        let host = challenge.protectionSpace.host.lowercased()
+        guard RunProxyRequest.isValidLocalhostHostname(host),
+              let caDER = try? await RunRouteTLSAuthority.shared.caCertificateDER(),
+              await RunRouteTLSAuthority.verifyServerTrust(trust, host: host, caDER: caDER) else {
+            return (.performDefaultHandling, nil)
+        }
+        return (.useCredential, URLCredential(trust: trust))
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
         if WorkspaceBrowser.isWebURL(url) || url.absoluteString == "about:blank" { return .allow }

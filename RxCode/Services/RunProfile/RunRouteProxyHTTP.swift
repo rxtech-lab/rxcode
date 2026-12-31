@@ -2,14 +2,28 @@ import CryptoKit
 import Foundation
 import NIOHTTP1
 
+nonisolated enum RunProxyScheme: String, Sendable {
+    case http
+    case https
+}
+
 nonisolated struct RunProxyRequest {
     let original: HTTPRequestHead
     let host: String
     let authority: String
     let port: Int
+    let scheme: RunProxyScheme
     let expectedAccept: String?
 
-    init?(_ head: HTTPRequestHead, port: Int) {
+    static func isValidLocalhostHostname(_ hostname: String) -> Bool {
+        let lower = hostname.lowercased()
+        guard lower.utf8.allSatisfy({ $0 < 128 }), lower.hasSuffix(".localhost") else { return false }
+        let label = lower.dropLast(".localhost".count)
+        return (1...63).contains(label.count) && label.first != "-" && label.last != "-"
+            && label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" })
+    }
+
+    init?(_ head: HTTPRequestHead, port: Int, scheme: RunProxyScheme = .http, tlsServerName: String? = nil) {
         let headers = head.headers
         guard head.version == .http1_1, head.method != .CONNECT,
               head.uri.hasPrefix("/"), !head.uri.hasPrefix("//"),
@@ -20,10 +34,10 @@ nonisolated struct RunProxyRequest {
         else { return nil }
 
         let hostname = String(authority.lowercased().dropLast(":\(port)".count))
-        let label = hostname.dropLast(".localhost".count)
-        guard (1...63).contains(label.count), label.first != "-", label.last != "-",
-              label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" })
-        else { return nil }
+        guard Self.isValidLocalhostHostname(hostname) else { return nil }
+        if let tlsServerName, hostname != tlsServerName.lowercased() {
+            return nil
+        }
 
         if headers.contains(name: "upgrade") || headers.connectionTokens.contains("upgrade") {
             guard head.method == .GET, headers.webSocketUpgrade,
@@ -45,6 +59,7 @@ nonisolated struct RunProxyRequest {
         self.port = port
         self.authority = authority
         self.host = hostname
+        self.scheme = scheme
     }
 
     func forwarded(to destination: RunDestination, clientIP: String) -> HTTPRequestHead {
@@ -60,11 +75,11 @@ nonisolated struct RunProxyRequest {
             }
         }
         let node = clientIP.contains(":") ? "\"[\(clientIP)]\"" : clientIP
-        head.headers.add(name: "Forwarded", value: "for=\(node);host=\"\(authority)\";proto=http")
+        head.headers.add(name: "Forwarded", value: "for=\(node);host=\"\(authority)\";proto=\(scheme.rawValue)")
         head.headers.add(name: "X-Forwarded-For", value: clientIP)
         head.headers.add(name: "X-Forwarded-Host", value: authority)
         head.headers.add(name: "X-Forwarded-Port", value: String(port))
-        head.headers.add(name: "X-Forwarded-Proto", value: "http")
+        head.headers.add(name: "X-Forwarded-Proto", value: scheme.rawValue)
         if expectedAccept != nil {
             head.headers.addWebSocketUpgrade()
         } else {

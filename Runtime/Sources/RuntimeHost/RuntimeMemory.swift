@@ -143,7 +143,7 @@ extension Runtime {
         let memory = agent == nil || run.assignmentID != nil ? [] : [AgentMemoryTools.notes] + AgentMemoryTools.database
         let tools = (chat + memory).map { tool in
             ToolBridge.Tool(
-                name: tool.name, description: Self.runtimeDescription(tool),
+                name: tool.name, description: Self.runtimeDescription(tool, run: run),
                 schema: (try? JSONEncoder().encode(tool.inputSchema)) ?? Data("{}".utf8),
                 readOnly: AgentMemoryTools.readNames.contains(tool.name)
                     || tool.name == AgentChatTools.projects.name || tool.name == AgentChatTools.threads.name)

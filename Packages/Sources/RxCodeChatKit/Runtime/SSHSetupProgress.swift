@@ -18,7 +18,7 @@
                 }
             }
 
-            var canCancel: Bool { self != .update && self != .deploy }
+            var canCancel: Bool { true }
         }
 
         enum Stage: String {
@@ -81,6 +81,9 @@
         var stage: Stage { stages[index] }
         var message: String {
             if cancelling { return "Cancelling…" }
+            if stage == .uploading, let transfer, transfer.bytes >= transfer.total {
+                return "Finishing upload…"
+            }
             return stage == .connecting ? signInMessage ?? stage.rawValue : stage.rawValue
         }
 

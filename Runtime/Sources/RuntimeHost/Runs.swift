@@ -13,7 +13,7 @@ extension Runtime {
     }
 
     func submit(_ submission: RuntimeSubmission, device: String?, automation: AgentAutomation? = nil,
-                assignment: ProjectAssignment? = nil, report: Bool = false) throws -> RuntimeRun {
+                assignment: ProjectAssignment? = nil, reportPrompt: String? = nil) throws -> RuntimeRun {
         if let previous = runs.values.first(where: { $0.submission.id == submission.id }) {
             let original = previous.submission
             let assignedRetry = original.conversationID == nil && submission.conversationID == previous.conversationID
@@ -64,7 +64,7 @@ extension Runtime {
         run.conversationID = conversationID
         run.assignmentID = assignment?.id
         run.assignmentOwner = assignment?.owner
-        run.isAssignmentReport = report ? true : nil
+        run.isAssignmentReport = reportPrompt == nil ? nil : true
         run.automationID = automation?.id
         run.trigger = automation?.trigger
         run.account = account
@@ -73,7 +73,7 @@ extension Runtime {
             followUps[waitingFor] = (id: run.id, device: device)
             return run
         }
-        try startJob(run, device: device, setup: setup, resume: resume)
+        try startJob(run, device: device, setup: setup, resume: resume, reportPrompt: reportPrompt)
         return runs[run.id] ?? run
     }
 
@@ -140,7 +140,8 @@ extension Runtime {
     }
 
     func startJob(
-        _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil
+        _ accepted: RuntimeRun, device: String?, setup: JobSetup, resume: String?, offer: RuntimeCallOffer? = nil,
+        reportPrompt: String? = nil
     ) throws {
         var run = accepted
         let (executable, directory, instructions) = setup
@@ -166,7 +167,7 @@ extension Runtime {
             programs += bridge.mounts
         }
         let memoryTools = memoryBridge(for: run, resources: available, device: device)
-        if (run.usesChatTools || run.assignmentID != nil) && memoryTools == nil {
+        if (run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)) && memoryTools == nil {
             try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Check for an MCP name conflict.")
             return
         }
@@ -190,7 +191,7 @@ extension Runtime {
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
                 + (memoryTools == nil ? "" : ideInstructions(run, device: device))
                 + (context == nil ? recentCall(before: run) : ""),
-            resume: resume ?? context?.session)
+            resume: resume ?? context?.session, reportPrompt: reportPrompt)
         process.priorMessages = context?.messages ?? ""
         process.call = offer.map { .init(offer: $0, history: recentMessages(before: run)) }
         processes[run.id] = process

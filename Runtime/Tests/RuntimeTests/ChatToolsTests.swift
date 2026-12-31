@@ -4,6 +4,13 @@ import RuntimeProtocol
 import Testing
 @testable import RuntimeHost
 
+private extension Runtime {
+    func processInfo(_ id: UUID) -> (auto: Bool, prompt: String, instructions: String)? {
+        guard let process = processes[id] else { return nil }
+        return (process.permissionMode == .auto, process.prompt, process.instructions)
+    }
+}
+
 private func invoke(_ runtime: Runtime, _ run: UUID, _ tool: String, _ arguments: [String: String] = [:],
                     fails: Bool = false) async throws -> String {
     let bridge = try #require(await runtime.memoryBridges[run])
@@ -18,11 +25,11 @@ private func invoke(_ runtime: Runtime, _ run: UUID, _ tool: String, _ arguments
     return text
 }
 
-private func chat(_ f: Fixture, _ device: RuntimeIdentity) async throws -> RuntimeRun {
+private func chat(_ f: Fixture, _ device: RuntimeIdentity, mode: RuntimePermissionMode = .ask) async throws -> RuntimeRun {
     _ = try f.client("claude", "exec sleep 30")
     _ = try await f.runtime.bootstrap(device.id, setup: UUID())
     let agent = try await f.agent(.claude)
-    var message = RuntimeSubmission(agent: agent.id, provider: .claude, prompt: "Review the app", permissionMode: .ask)
+    var message = RuntimeSubmission(agent: agent.id, provider: .claude, prompt: "Review the app", permissionMode: mode)
     message.agentTools = true
     return try #require(try await f.send(.submit(message), from: device).runs?.first)
 }
@@ -54,11 +61,17 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity) async throws -> Runti
     #expect(try await f.send(read, from: device).error != nil)
 }
 
-@Test func chatToolsDispatchAndReturnToOriginalConversation() async throws {
+@Test(arguments: [false, true])
+func chatToolsDispatchAndReturnToOriginalConversation(rich: Bool) async throws {
     let f = try Fixture(terminalAdapter: "#!/bin/sh\nexit 1")
     defer { f.cleanup() }
     let device = RuntimeIdentity()
-    let parent = try await chat(f, device)
+    _ = try f.client("codex", "exec sleep 30")
+    _ = try await f.runtime.bootstrap(device.id, setup: UUID())
+    let agent = try await f.agent(.codex)
+    var request = RuntimeSubmission(agent: agent.id, provider: .codex, prompt: "Review the app")
+    if rich { request.agentTools = true }
+    let parent = try #require(try await f.send(.submit(request), from: device).runs?.first)
     let project = UUID()
     try FileManager.default.createDirectory(at: f.root.appendingPathComponent("workspaces/demo"), withIntermediateDirectories: true)
     _ = try await f.runtime.execute(.link(id: project, folder: "demo"))
@@ -70,7 +83,21 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity) async throws -> Runti
     let job = try #require(response["job_id"].flatMap(UUID.init(uuidString:)))
     let worker = try #require(await f.runtime.state.assignments?[job]?.active)
     let turn = try #require(await f.runtime.runs[worker])
-    #expect(turn.submission.workspace == project && turn.submission.permissionMode == .ask)
+    #expect(turn.submission.workspace == project)
+    #expect(await f.runtime.processInfo(worker)?.auto == true)
+    // An ordinary phone can discover the linked project but cannot inspect or
+    // continue the assignment that another device launched in it.
+    let phone = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(phone.id, setup: UUID())
+    _ = try await f.runtime.execute(.grant(phone.id, RuntimePermission.invited))
+    let other = try #require(try await f.send(.submit(.init(agent: agent.id, provider: .codex,
+        prompt: "Find projects")), from: phone).runs?.first)
+    let linked = try await invoke(f.runtime, other.id, "ide__get_projects")
+    let listed = try await invoke(f.runtime, other.id, "ide__get_threads")
+    #expect(linked.contains("demo"))
+    let threadID = try #require(turn.conversationID)
+    #expect(!listed.contains(threadID.uuidString))
+    try await f.runtime.finish(other.id, phase: .completed)
     #expect(turn.assignmentOwner == parent.submission.agent && turn.submission.agent == nil)
     let workerTools = try #require(await f.runtime.memoryBridges[worker]?.tools.map(\.name))
     #expect(Set(workerTools) == Set(AgentChatTools.worker.map(\.name)))
@@ -82,23 +109,66 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity) async throws -> Runti
     try await f.runtime.finish(parent.id, phase: .completed)
     try await f.runtime.processAssignments()
     let report = try #require(await f.runtime.runs.values.first { $0.isAssignmentReport == true })
-    #expect(report.conversationID == parent.conversationID && report.submission.prompt.contains("Review complete"))
+    #expect(report.conversationID == parent.conversationID && report.usesChatTools == rich)
+    #expect(!report.submission.prompt.contains("Review complete"))
+    #expect(await f.runtime.processInfo(report.id)?.prompt.contains("Review complete") == true)
+    await f.runtime.receive(.textDelta("Result"), for: report.id)
+    let visibleText = await f.runtime.runs[report.id]?.events.filter { $0.kind == .text }.map(\.text)
+    #expect(visibleText == (rich ? [] : ["Result"]))
     _ = try await f.runtime.execute(.grant(device.id, [.projects, .execute]))
-    _ = try await invoke(f.runtime, report.id, "ide__agent_spawn_subagent",
-                         ["project_id": project.uuidString, "prompt": "Blocked"], fails: true)
+    let denial = try await invoke(f.runtime, report.id, "ide__agent_spawn_subagent",
+                                  ["project_id": project.uuidString, "prompt": "Blocked"], fails: true)
+    #expect(denial.contains("Manage agents, skills and MCP"))
     try await f.runtime.finish(report.id, phase: .interrupted)
 }
 
-@Test func chatToolsQueueAndResumeExistingProjectThreads() async throws {
+@Test(arguments: [false, true])
+func chatToolsHonorPhoneAccessOnEveryTurn(rich: Bool) async throws {
     let f = try Fixture(terminalAdapter: "#!/bin/sh\nexit 1")
     defer { f.cleanup() }
     let device = RuntimeIdentity()
-    let parent = try await chat(f, device)
+    _ = try f.client("codex", "exec sleep 30")
+    _ = try await f.runtime.bootstrap(device.id, setup: UUID())
+    let agent = try await f.agent(.codex)
+    _ = try await f.runtime.execute(.grant(device.id, RuntimePermission.invited))
+    var first = RuntimeSubmission(agent: agent.id, provider: .codex, prompt: "Review this project")
+    if rich { first.agentTools = true }
+    var run = try #require(try await f.send(.submit(first), from: device).runs?.first)
+    let bridge = try #require(await f.runtime.memoryBridges[run.id])
+    let list = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
+    let data = try #require(await bridge.respond(to: list))
+    let result = try JSONDecoder().decode(JSONValue.self, from: data)
+    let names = try #require(result["result"]?["tools"]?.arrayValue).compactMap { $0["name"]?.stringValue }
+    #expect(names.contains("ide__get_projects") && names.contains("ide__get_threads"))
+    #expect(!names.contains("ide__agent_spawn_subagent") && !names.contains("ide__agent_jobs"))
+    #expect(names.contains("ide__agent_tapback") == rich)
+    #expect(names.contains("ide__agent_send_attachment") == rich)
+    #expect(await f.runtime.processInfo(run.id)?.instructions.contains("Manage agents, skills and MCP") == true)
+    _ = try await invoke(f.runtime, run.id, "ide__agent_send_text", ["text": "Update"])
+    run = try #require(await f.runtime.runs[run.id])
+    #expect(run.events.filter { $0.kind == .text }.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines) == "Update")
+    run.session = "existing"
+    try await f.runtime.persist(run)
+    try await f.runtime.finish(run.id, phase: .completed)
+    _ = try await f.runtime.execute(.grant(device.id, RuntimePermission.invited.union([.agents]).subtracting([.approve])))
+    let next = RuntimeSubmission(agent: agent.id, parent: run.id, provider: .codex, prompt: "Try again")
+    let resumed = try #require(try await f.send(.submit(next), from: device).runs?.first)
+    #expect(await f.runtime.memoryBridges[resumed.id]?.tools.contains { $0.name == "ide__agent_spawn_subagent" } == true)
+    #expect(await f.runtime.processInfo(resumed.id)?.auto == false)
+    try await f.runtime.finish(resumed.id, phase: .interrupted)
+}
+
+@Test(arguments: [false, true])
+func chatToolsQueueAndResumeExistingProjectThreads(askOnThread: Bool) async throws {
+    let f = try Fixture(terminalAdapter: "#!/bin/sh\nexit 1")
+    defer { f.cleanup() }
+    let device = RuntimeIdentity()
+    let parent = try await chat(f, device, mode: askOnThread ? .auto : .ask)
     let project = UUID()
     try FileManager.default.createDirectory(at: f.root.appendingPathComponent("workspaces/demo"), withIntermediateDirectories: true)
     _ = try await f.runtime.execute(.link(id: project, folder: "demo"))
     var original = try #require(try await f.send(.submit(.init(workspace: project, provider: .claude,
-        model: "project-model", prompt: "Original")), from: device).runs?.first)
+        model: "project-model", prompt: "Original", permissionMode: askOnThread ? .ask : .auto)), from: device).runs?.first)
     original.session = "existing"
     try await f.runtime.persist(original)
     let thread = try #require(original.conversationID)
@@ -114,6 +184,7 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity) async throws -> Runti
     let worker = try #require(await f.runtime.runs.values.first { $0.assignmentID != nil })
     #expect(worker.submission.parent == original.id && worker.submission.model == "project-model")
     #expect(worker.conversationID == thread && worker.submission.permissionMode == .ask)
+    #expect(await f.runtime.processInfo(worker.id)?.auto == false)
     _ = try await invoke(f.runtime, worker.id, "ide__assignment_report", ["kind": "update", "message": "Started"])
     _ = try await f.runtime.execute(.grant(device.id, [.projects, .execute]))
     #expect(await f.runtime.runs[worker.id]?.phase == .interrupted)

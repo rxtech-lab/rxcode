@@ -9,6 +9,7 @@ struct RunProfileToolbarGroup: View {
     @Environment(AppState.self) private var appState
     @Environment(WindowState.self) private var windowState
     @Environment(\.usesCompactWorkspaceToolbar) private var usesCompactToolbar
+    @Environment(\.appearsActive) private var appearsActive
 
     /// Destinations cached per (container, scheme). Loaded on demand when
     /// the picker first appears or the refresh button is tapped.
@@ -204,19 +205,23 @@ struct RunProfileToolbarGroup: View {
     }
 
     private var stopIcon: some View {
-        ZStack(alignment: .topTrailing) {
+        HStack(spacing: 4) {
             Image(systemName: "stop.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .toolbarLabelForeground()
-                .frame(width: 22, height: 22)
+                .frame(width: activeTasks.count > 1 ? nil : 22, height: 22)
             if activeTasks.count > 1 {
                 Text("\(activeTasks.count)")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(ClaudeTheme.foreground(on: ClaudeTheme.statusError))
-                    .padding(.horizontal, 3)
-                    .frame(minWidth: 12, minHeight: 12)
-                    .background(Capsule().fill(ClaudeTheme.statusError))
-                    .offset(x: 6, y: -4)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        appearsActive
+                            ? ClaudeTheme.textPrimary
+                            : ClaudeTheme.semanticForeground(
+                                ClaudeTheme.textSecondary,
+                                on: ClaudeTheme.surfaceSecondary
+                            )
+                    )
             }
         }
         .contentShape(Rectangle())

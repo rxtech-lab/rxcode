@@ -26,6 +26,7 @@ final class AgentProcess {
     let executable: URL
     let directory: URL
     private let submission: RuntimeSubmission
+    let prompt: String
     let instructions: String
     private(set) var resume: String?
     private var job = JobLauncher()
@@ -33,11 +34,12 @@ final class AgentProcess {
 
     init(
         executable: URL, directory: URL, submission: RuntimeSubmission, instructions: String,
-        resume: String?
+        resume: String?, reportPrompt: String? = nil
     ) {
         self.executable = executable
         self.directory = directory
         self.submission = submission
+        self.prompt = reportPrompt ?? submission.prompt
         self.instructions = instructions
         self.resume = resume
     }
@@ -96,10 +98,10 @@ final class AgentProcess {
             return
         }
         let client = makeClient()
-        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
+        let permissions = JobPermissions(runtime: runtime, id: id, device: device, approved: approvedTools)
         let request = AgentSendRequest(
             turnID: id, threadID: AgentThreadID(run.conversationID ?? id),
-            resumeSessionID: resume, prompt: priorMessages + submission.prompt, workingDirectory: directory,
+            resumeSessionID: resume, prompt: priorMessages + prompt, workingDirectory: directory,
             model: submission.model, permissionMode: permissionMode, contextText: instructions,
             permissions: permissions)
         let provider = submission.provider
@@ -234,6 +236,7 @@ private final class JobLauncher: Sendable {
 private actor JobPermissions: PermissionResolving {
     let runtime: Runtime
     let id: UUID
+    let device: String?
 
     private var ready = Set<String>()
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
@@ -241,10 +244,11 @@ private actor JobPermissions: PermissionResolving {
 
     private let approved: Set<String>
 
-    init(runtime: Runtime, id: UUID, approved: Set<String>) {
+    init(runtime: Runtime, id: UUID, device: String?, approved: Set<String>) {
         self.approved = approved
         self.runtime = runtime
         self.id = id
+        self.device = device
     }
 
     func delivered(_ key: String) {
@@ -265,8 +269,25 @@ private actor JobPermissions: PermissionResolving {
         }
         guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
         if approved.contains(request.toolName) { return .allow }
+        return await runtime.resolvePermission(request, for: id, device: device)
+    }
+}
+
+extension Runtime {
+    func resolvePermission(_ request: PermissionRequest, for id: UUID, device: String?) async -> PermissionDecision {
+        guard let run = runs[id], let process = processes[id], run.phase.active, run.pending == nil,
+              !Task.isCancelled else { return .deny }
+        // Host-managed Codex reports .default on every escalation. Use the mode
+        // the runtime actually launched and recheck access in case it changed.
+        if run.isAssignment, let workspace = run.submission.workspace,
+           process.permissionMode == .auto, canDelegate(device),
+           permissionMode(for: run.submission, device: device) == .auto,
+           (try? folder(workspace)) == process.directory,
+           ProjectAutoApproval(root: process.directory).allows(request, in: run) {
+            return .allow
+        }
         let detail = request.command ?? request.toolInput["file_path"]?.stringValue
             ?? request.toolInput["reason"]?.stringValue
-        return await runtime.requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
+        return await requestApproval(id, detail: [request.toolName, detail].compactMap { $0 }.joined(separator: " "))
     }
 }

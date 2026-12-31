@@ -336,6 +336,43 @@ final class AppStateSnapshotTests: XCTestCase {
         }
     }
 
+    func testOverlappingBranchSweepsShareTheNextReadAndSeeNewBranches() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("branch-sweep-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await GitHelper.readOutput(["init", "-q", "-b", "main"], at: root.path)
+        appState.projects = (0..<6).map { Project(name: "P\($0)", path: root.path) }
+
+        let first = Task { await appState.mobileProjectBranches() }
+        while appState.mobileBranchSweep == nil || appState.queuedMobileBranchSweep != nil { await Task.yield() }
+        // The first sweep has started, so later callers must not reuse its result.
+        let firstSweep = appState.mobileBranchSweep
+        _ = try await GitHelper.readOutput(["symbolic-ref", "HEAD", "refs/heads/feature"], at: root.path)
+        let second = Task { await appState.mobileProjectBranches() }
+        let third = Task { await appState.mobileProjectBranches() }
+        let secondResult = await second.value
+        let thirdResult = await third.value
+
+        let firstResult = await first.value
+        XCTAssertEqual(firstResult.count, 6)
+        XCTAssertEqual(Set(secondResult.map(\.currentBranch)), ["feature"])
+        XCTAssertEqual(secondResult.count, 6)
+        XCTAssertEqual(Set(thirdResult.map(\.currentBranch)), ["feature"])
+        XCTAssertNotEqual(firstSweep, appState.mobileBranchSweep)
+        XCTAssertNil(appState.queuedMobileBranchSweep)
+    }
+
+    func testSnapshotBroadcastRequestsDoNotRestartARunningBroadcast() async throws {
+        appState.scheduleMobileSnapshotBroadcast()
+        let task = try XCTUnwrap(appState.mobileSnapshotBroadcastTask)
+        appState.scheduleMobileSnapshotBroadcast()
+        XCTAssertEqual(appState.mobileSnapshotBroadcastTask, task)
+        XCTAssertFalse(task.isCancelled)
+        await task.value
+        XCTAssertNil(appState.mobileSnapshotBroadcastTask)
+        XCTAssertFalse(appState.mobileSnapshotBroadcastPending)
+    }
+
     func testMobileSnapshotDistinguishesMissingHistoryFromAnEmptyThreadAndABroadcast() async {
         let project = makeProject("History")
         let missing = ChatSession(id: "missing", projectId: project.id)

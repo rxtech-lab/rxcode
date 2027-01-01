@@ -742,6 +742,9 @@
     "A device with approval access must respond." : {
 
     },
+    "A different device answered, so nothing was paired." : {
+
+    },
     "A subagent is waiting to use your computer. Confirm to allow computer use for the rest of its session." : {
 
     },
@@ -1653,6 +1656,9 @@
 
     },
     "Browse Marketplace…" : {
+
+    },
+    "Browsers reach a machine through a relay. Turn on the relay for %@, then try again." : {
 
     },
     "Build" : {
@@ -10068,6 +10074,15 @@
     "This Mac" : {
 
     },
+    "This Mac isn’t allowed to invite devices to %@. Run rxcode pair on it, then paste the link in your browser." : {
+
+    },
+    "This machine is no longer paired with this Mac." : {
+
+    },
+    "This machine isn’t paired with this Mac. Pair it in Settings, then open the link again." : {
+
+    },
     "This message is too long for a remote runtime. Shorten it and try again." : {
       "localizations" : {
         "ko" : {
@@ -11395,6 +11410,9 @@
 
     },
     "Your answer" : {
+
+    },
+    "Your browser didn’t answer. Keep the Flowcy page open, then try again." : {
 
     },
     "Your messages" : {

@@ -12,7 +12,7 @@ public struct MCPOAuthFlow: Sendable {
         self.requestURL = requestURL
     }
 
-    public static let redirectURI = "rxcode://mcp/oauth/callback"
+    public static let redirectURI = "flowcy://mcp/oauth/callback"
 
     /// The name identifies a configured account. Only the resource URL goes on the wire.
     public struct Account: Hashable, Sendable {

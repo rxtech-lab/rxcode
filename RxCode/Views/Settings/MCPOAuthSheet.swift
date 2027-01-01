@@ -56,7 +56,7 @@ final class MCPOAuthBrowser: NSObject, ASWebAuthenticationPresentationContextPro
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
-                let session = makeSession(url: url, callbackScheme: "rxcode") { [weak self] url, error in
+                let session = makeSession(url: url, callbackScheme: "flowcy") { [weak self] url, error in
                     Task { @MainActor in
                         if let url { self?.finish(.success(url)) }
                         else { self?.finish(.failure(error ?? CancellationError())) }

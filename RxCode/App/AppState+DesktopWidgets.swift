@@ -31,7 +31,7 @@ extension AppState {
     }
 
     func handleDesktopWidgetURL(_ url: URL, in window: WindowState) -> Bool {
-        guard url.scheme == "rxcode", url.host == "widget",
+        guard url.scheme == "flowcy", url.host == "widget",
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.queryItems?.first(where: { $0.name == "workspace" })?.value == activeWorkspace.id else { return false }
         if url.path == "/usage" {

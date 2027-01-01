@@ -221,7 +221,7 @@ final class MCPOAuthCallbackServer {
               <p class="eyebrow">\(label)</p>
               <h1>\(title)</h1>
               <p class="description">\(message)</p>
-              <a class="button" href="rxcode://">Return to Flowcy <span aria-hidden="true">↗</span></a>
+              <a class="button" href="flowcy://">Return to Flowcy <span aria-hidden="true">↗</span></a>
               <p class="hint">If the app doesn’t open, switch to Flowcy from your Dock.</p>
             </main>
             <footer>You can safely close this tab.</footer>

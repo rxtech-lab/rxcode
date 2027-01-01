@@ -10,6 +10,7 @@
         private let repairing: RuntimeRepairTarget?
         private let authenticate: Authentication
         private let done: (() -> Void)?
+        private var onPaired: ((RemoteAgents.Machine) -> Void)?
         private let passwordStore: any SSHPasswordStoring
         @State private var host = ""
         @State private var user = ""
@@ -45,6 +46,17 @@
             self.done = done
             self.passwordStore = KeychainSSHPasswordStore.shared
             repairing = nil
+        }
+
+        /// Prefill the review page only. Credentials and confirmation stay in the app.
+        public init(host: String, user: String, port: String, useKey: Bool,
+                    onPaired: @escaping (RemoteAgents.Machine) -> Void, authenticate: @escaping Authentication) {
+            self.init(authenticate: authenticate)
+            self.onPaired = onPaired
+            _host = State(initialValue: host)
+            _user = State(initialValue: user)
+            _port = State(initialValue: port)
+            _method = State(initialValue: useKey ? .key : .password)
         }
 
         init(
@@ -307,7 +319,10 @@
         }
 
         private func close() {
-            if let done { done() } else { dismiss() }
+            if let onPaired, let machine, result != nil,
+               let paired = RemoteAgents.machines.first(where: { $0.id == machine.id }) {
+                onPaired(paired)
+            } else if let done { done() } else { dismiss() }
         }
 
         /// Detach before dismissal so onDisappear cannot disconnect a running agent.

@@ -6,9 +6,10 @@ struct MCPMarketplaceSheet: View {
     @Environment(AppState.self) private var appState
     @State private var authenticationServer: MCPServerInfo?
     private let client = MCPMarketplaceClient()
+    var search = ""
 
     var body: some View {
-        MCPMarketplace(client: client, action: { entry in
+        MCPMarketplace(client: client, search: search, action: { entry in
             guard let installed = installedServer(for: entry) else { return .install() }
             if installed.marketplace != nil, installed.status == .needsAuth {
                 return .authenticate { authenticationServer = installed }

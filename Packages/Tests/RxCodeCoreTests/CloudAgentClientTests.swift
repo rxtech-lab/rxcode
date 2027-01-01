@@ -510,9 +510,9 @@ struct CloudToolsTests {
         #expect(items.contains(URLQueryItem(name: "scope", value: "read write")))
         #expect(items.contains(URLQueryItem(name: "code_challenge_method", value: "S256")))
         #expect(items.contains(URLQueryItem(name: "redirect_uri", value: MCPOAuthFlow.redirectURI)))
-        let forged = URL(string: "rxcode://mcp/oauth/callback?state=wrong&code=wrong")!
+        let forged = URL(string: "flowcy://mcp/oauth/callback?state=wrong&code=wrong")!
         await #expect(throws: MCPOAuthFlow.AuthError.self) { try await flow.redeem(login, callback: forged) }
-        let callback = URL(string: "rxcode://mcp/oauth/callback?state=\(login.state)&code=fixture")!
+        let callback = URL(string: "flowcy://mcp/oauth/callback?state=\(login.state)&code=fixture")!
         let token = try await flow.redeem(login, callback: callback)
         let server = try await api.connectMCP(entry: entry, label: "Docs", secret: token.accessToken, values: [:])
         try await api.setMCPGrant(agentId: "nova", connectionId: server.id, enabled: true)

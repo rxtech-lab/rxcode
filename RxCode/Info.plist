@@ -70,7 +70,7 @@
 			<string>com.rxtech.rxcode.oauth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>rxcode</string>
+				<string>flowcy</string>
 			</array>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>

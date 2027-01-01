@@ -13,11 +13,11 @@ struct ReleaseSetupRequest: Identifiable, Hashable {
     }
 }
 
-/// Parses `rxcode://release/setup?repo=<owner/repo>` and
-/// `rxcode://release/manage?repo=<owner/repo>` deep links. Returns nil for
+/// Parses `flowcy://release/setup?repo=<owner/repo>` and
+/// `flowcy://release/manage?repo=<owner/repo>` deep links. Returns nil for
 /// unrelated URLs.
 enum ReleaseDeepLink {
-    static let scheme = "rxcode"
+    static let scheme = "flowcy"
 
     enum Action: String {
         case setup
@@ -31,7 +31,7 @@ enum ReleaseDeepLink {
 
     static func parse(_ url: URL) -> Parsed? {
         guard url.scheme == scheme else { return nil }
-        // Accept both rxcode://release/setup and rxcode:release/setup forms.
+        // Accept both flowcy://release/setup and flowcy:release/setup forms.
         let host = url.host
         let firstPath = url.pathComponents.first(where: { $0 != "/" })
         let segment = host ?? firstPath

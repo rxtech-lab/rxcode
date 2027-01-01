@@ -1,6 +1,7 @@
 import Foundation
 import RuntimeProtocol
 import RxCodeCore
+import RxCodeSync
 import os
 
 /// Talks to the autopilot service (deployed at `https://www.flowcy.dev`)
@@ -46,19 +47,39 @@ final class AutopilotService {
         return URL(string: "https://www.flowcy.dev")!
     }
 
+    private var flowcyServer: URL {
+        #if DEBUG
+        URL(string: "http://localhost:3000")!
+        #else
+        baseURL
+        #endif
+    }
+
+    #if os(macOS)
+    private func browserLinkURL(_ id: UUID) -> URL {
+        flowcyServer.appendingPathComponent("api/v1/runtimes/links/\(id.uuidString.lowercased())")
+    }
+
+    /// A browser's request to chat with one of this account's computers.
+    func browserLink(_ id: UUID) async throws -> BrowserLinkRequest {
+        try await get(url: browserLinkURL(id), cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// Delivers a pairing link sealed for the browser. Flowcy accepts one answer per request.
+    func answerBrowserLink(_ id: UUID, with envelope: Envelope) async throws {
+        let _: Ignored = try await post(url: browserLinkURL(id), body: envelope)
+    }
+
+    #endif
+
     func authorizeRuntimeGitHub(_ repository: String) async throws -> RuntimeGitCredential {
         struct Access: Decodable {
             let token: String
             let expiresAt: TimeInterval
             let appGrant: String
         }
-        #if DEBUG
-        let server = URL(string: "http://localhost:3000")!
-        #else
-        let server = baseURL
-        #endif
         do {
-            let access: Access = try await post(url: server.appendingPathComponent("api/v1/rxcode/github-access"),
+            let access: Access = try await post(url: flowcyServer.appendingPathComponent("api/v1/rxcode/github-access"),
                                                 body: ["repository": repository])
             return RuntimeGitCredential(username: "x-access-token", password: access.token,
                                         appGrant: access.appGrant, expiresAt: access.expiresAt)

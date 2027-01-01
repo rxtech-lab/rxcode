@@ -11,10 +11,12 @@ struct AgentClientCatalogSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
 
-    @State private var search = ""
+    @State private var search: String
     @State private var sheet: AgentSettingsSheet?
     @State private var statusMessage: String?
     @State private var errorMessage: String?
+
+    init(search: String = "") { _search = State(initialValue: search) }
 
     private var manager: AgentClientManager { appState.agentClientManager }
 
@@ -213,6 +215,10 @@ struct AgentClientCatalogSheet: View {
         } trailing: {
             if item.installed {
                 installedBadge
+                if !manager.readiness(for: item.clientID).isSignedIn {
+                    Button("Sign In…") { sheet = .signIn(item.clientID, account: nil) }
+                        .controlSize(.small)
+                }
             } else {
                 Button("Install…") {
                     sheet = .install(item.target, installedVersion: nil, initialVersion: nil)

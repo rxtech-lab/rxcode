@@ -147,7 +147,7 @@ struct RuntimeMCPConnection: View {
                     let flow = MCPOAuthFlow()
                     let authorization = try await flow.begin(for: .init(serverName: item.name, resource: url),
                         clientID: clientID.isEmpty ? nil : clientID, configuration: metadata?.oauth)
-                    let callback = try await browser.authenticate(using: authorization.url, callback: .customScheme("rxcode"),
+                    let callback = try await browser.authenticate(using: authorization.url, callback: .customScheme("flowcy"),
                         preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
                     let token = try await flow.redeem(authorization, callback: callback)
                     credentials.headers["Authorization"] = "Bearer " + token.accessToken

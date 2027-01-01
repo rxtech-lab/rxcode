@@ -1,16 +1,16 @@
 import Foundation
 
-/// Builds and parses the `rxcode://menu/<action>?projectId=…&sessionId=…` deep
+/// Builds and parses the `flowcy://menu/<action>?projectId=…&sessionId=…` deep
 /// links carried by `MenuAction.deepLink`.
 ///
 /// Sheet- and setup-style menu items (secrets, docs, release, CI) present
 /// platform-local UI rather than running work on the desktop, so they travel as
 /// deep links: the desktop maps the link to its existing request methods /
 /// sheets, and mobile maps the same link to its own sheets / setup chat. The
-/// host `menu` keeps these distinct from the app's other `rxcode://` routes
+/// host `menu` keeps these distinct from the app's other `flowcy://` routes
 /// (`secrets/add`, `ci/add`, …) which remain unchanged.
 public enum MenuDeepLink {
-    public static let scheme = "rxcode"
+    public static let scheme = "flowcy"
     public static let host = "menu"
 
     // Action identifiers (the URL path component).
@@ -51,7 +51,7 @@ public enum MenuDeepLink {
         return components.url!
     }
 
-    /// Parse a URL into a menu action, or `nil` if it isn't a `rxcode://menu/…`
+    /// Parse a URL into a menu action, or `nil` if it isn't a `flowcy://menu/…`
     /// deep link.
     public static func parse(_ url: URL) -> Parsed? {
         guard url.scheme == scheme, url.host == host,

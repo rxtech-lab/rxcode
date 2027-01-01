@@ -137,7 +137,7 @@ public struct UsageOAuthConfiguration: Codable, Sendable, Equatable {
     public var clientID: String
     public var callbackURL: String
     public var scopes: String
-    public init(clientID: String = "", callbackURL: String = "rxcode://usage-oauth", scopes: String = "") {
+    public init(clientID: String = "", callbackURL: String = "flowcy://usage-oauth", scopes: String = "") {
         self.clientID = clientID; self.callbackURL = callbackURL; self.scopes = scopes
     }
 }

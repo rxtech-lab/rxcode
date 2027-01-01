@@ -1,6 +1,6 @@
 # Mobile cloud projects
 
-The iOS app can sign in to Autopilot using the same RxAuth OAuth client and PKCE flow as macOS. The `rxcode://oauth-callback` URL scheme is registered in both app targets. Tokens remain in the app's Keychain; the shared HTTP client retries a rejected bearer once after refreshing it.
+The iOS app can sign in to Autopilot using the same RxAuth OAuth client and PKCE flow as macOS. The `flowcy://oauth-callback` URL scheme is registered in both app targets. Tokens remain in the app's Keychain; the shared HTTP client retries a rejected bearer once after refreshing it.
 
 The normal Tasks dashboard, board, detail views, and task/story forms serve both paired desktops and cloud projects. A connected Mac opens the regular workspace. While disconnected, **View Tasks** on onboarding or the connection screen opens those same task views backed directly by HTTPS; the app uses its shared account sign-in. There is no separate Autopilot workspace or switch button. Cloud access requires internet but does not require a laptop connection.
 

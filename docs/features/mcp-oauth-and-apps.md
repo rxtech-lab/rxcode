@@ -10,7 +10,7 @@ registration. The provider must accept a loopback callback at
 the browser tab before finishing.
 
 Clear the checkbox to sign in privately, for example to use another account.
-Private sign-in uses `rxcode://mcp/oauth/callback` and can retry with a loopback
+Private sign-in uses `flowcy://mcp/oauth/callback` and can retry with a loopback
 callback. Supply a registered public OAuth client ID if the server requires one.
 
 RxCode validates the resource and issuer, requires PKCE S256, and checks callback

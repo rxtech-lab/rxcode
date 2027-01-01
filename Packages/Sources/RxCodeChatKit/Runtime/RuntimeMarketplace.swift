@@ -85,11 +85,14 @@ struct RuntimeMarketplace: View {
     @State private var plugins: [MarketplacePlugin] = []
     @State private var loading = true
     private let skillSlug: String?
+    private let search: String
     private let skills = SkillMarketplaceClient()
     private let servers = MCPMarketplaceClient()
 
-    init(machine: ExecutionMachine, kind: RuntimeResource.Kind, status: RuntimeStatus, resources: Binding<[RuntimeResource]>, skillSlug: String? = nil) {
+    init(machine: ExecutionMachine, kind: RuntimeResource.Kind, status: RuntimeStatus, resources: Binding<[RuntimeResource]>, skillSlug: String? = nil,
+         search: String = "") {
         self.skillSlug = skillSlug
+        self.search = search
         self.machine = machine
         self.kind = kind
         self.status = status
@@ -123,7 +126,7 @@ struct RuntimeMarketplace: View {
             )
             .task { await loadSkills(refresh: false) }
         case .mcp:
-            MCPMarketplace(client: servers, target: shared ? AnyView(Label(machine.name, systemImage: "server.rack")) : AnyView(providerPicker), action: { entry in
+            MCPMarketplace(client: servers, search: search, target: shared ? AnyView(Label(machine.name, systemImage: "server.rack")) : AnyView(providerPicker), action: { entry in
                 if target.installed(.mcp, slug: entry.slug) != nil { return .installed }
                 do {
                     let resource = try target.server(entry, client: servers)

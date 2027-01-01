@@ -16,7 +16,7 @@ final class RxAuthService {
     /// rxauth OAuth client registered for the macOS app. Redirect URI must
     /// match `CFBundleURLTypes` in `Info.plist`.
     static let clientID = "client_c54bc9da3f244da5be35588e94f20f5e"
-    static let redirectURI = "rxcode://oauth-callback"
+    static let redirectURI = "flowcy://oauth-callback"
     static let issuer = "https://auth.rxlab.app"
 
     /// Keep the original service name so existing desktop sessions still load.
@@ -206,7 +206,9 @@ final class RxAuthService {
 
     func signOut() async {
         planSession = UUID()
+        #if os(macOS)
         if ExtensionCatalogController.shared.appState?.rxAuth === self { VideoHub.shared.invalidate() }
+        #endif
         cachedToken = nil
         await manager.logout()
     }

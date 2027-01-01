@@ -134,6 +134,12 @@ struct WorkspaceBrowserView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: browser.cookieImportStatus)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: BrowserExtensionManager.shared.status)
+        .browserLinkSheet(Bindable(browser).browserLink, appState: app)
+        .onChange(of: browser.threadLink) { _, link in
+            guard let link, let window = design.window else { return }
+            browser.threadLink = nil
+            app.openConversation(.thread(id: link.sessionID, projectID: link.projectID), in: window)
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .engine:

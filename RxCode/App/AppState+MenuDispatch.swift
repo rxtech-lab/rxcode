@@ -174,7 +174,7 @@ extension AppState {
 
     // MARK: - Deep links (desktop-local sheets / setup flows)
 
-    /// Map a `rxcode://menu/…` deep link to the desktop's existing sheet / setup
+    /// Map a `flowcy://menu/…` deep link to the desktop's existing sheet / setup
     /// requests. Mobile maps the same links to its own sheets; the desktop reuses
     /// the request properties the inline menus already set.
     func handleMenuDeepLink(_ parsed: MenuDeepLink.Parsed) {

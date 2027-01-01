@@ -12,7 +12,7 @@ enum MobileMenuDeepLinkTarget {
     case setupChat(String)
 }
 
-/// Map a `rxcode://menu/…` deep link to the matching on-device target, or `nil`
+/// Map a `flowcy://menu/…` deep link to the matching on-device target, or `nil`
 /// when there's no on-device equivalent (e.g. docs search is desktop-only).
 func mobileMenuDeepLinkTarget(_ url: URL) -> MobileMenuDeepLinkTarget? {
     guard let parsed = MenuDeepLink.parse(url) else { return nil }

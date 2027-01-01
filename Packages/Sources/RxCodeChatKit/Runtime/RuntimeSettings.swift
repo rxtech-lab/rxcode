@@ -75,6 +75,9 @@ struct RemoteConfiguration: View {
     let machine: ExecutionMachine
     /// `nil` shows the coding agents themselves.
     let kind: RuntimeResource.Kind?
+    /// Opens the catalog with this search once the machine has answered.
+    var search: String?
+    @State private var openedSearch = false
     @Environment(\.canRepairRuntime) private var canRepair
     private let directory = RuntimeDirectory.shared
     @Environment(\.runtimeMacInventory) private var inventory
@@ -97,7 +100,7 @@ struct RemoteConfiguration: View {
         RemoteConfigurationContent(
             machine: machine, status: directory.statuses[machine.id], online: directory.routes[machine.id] != nil,
             kind: kind, phase: phase, resources: resources,
-            suggestions: suggestions.filter { $0.missing(from: resources) },
+            suggestions: suggestions.filter { $0.missing(from: resources) }, search: search,
             suggest: suggest, signIn: signIn,
             signOut: { item in
                 run(activity: "Signing out…", notice: "Signed out") {
@@ -170,7 +173,8 @@ struct RemoteConfiguration: View {
         }
         .sheet(isPresented: $browsing, onDismiss: { skillSlug = nil; Task { await reload() } }) {
             if let kind, let status = directory.statuses[machine.id], status.allows(.resources) {
-                RuntimeMarketplace(machine: machine, kind: kind, status: status, resources: $resources, skillSlug: skillSlug)
+                RuntimeMarketplace(machine: machine, kind: kind, status: status, resources: $resources, skillSlug: skillSlug ?? search,
+                                   search: search ?? "")
             } else {
                 ContentUnavailableView("Runtime unavailable", systemImage: "network.slash")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -267,6 +271,10 @@ struct RemoteConfiguration: View {
                     try await directory.request(.resources, on: machine).resources?.filter { $0.kind == kind } ?? []
             }
             phase = .ready
+            if search != nil, kind != nil, !openedSearch {
+                openedSearch = true
+                browsing = true
+            }
             do {
                 suggestions = try await (inventory?.items(for: kind) ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             } catch {
@@ -310,6 +318,7 @@ struct RemoteConfigurationContent: View {
     let phase: RemoteConfiguration.Phase
     let resources: [RuntimeResource]
     var suggestions: [RuntimeMacItem] = []
+    var search: String?
     var suggest: (RuntimeMacItem) -> Void = { _ in }
     var signIn: (RuntimeResource) -> Void = { _ in }
     var signOut: (RuntimeResource) -> Void = { _ in }
@@ -372,7 +381,7 @@ struct RemoteConfigurationContent: View {
                 if let status, let clients = status.clients {
                     RuntimeClientsView(machine: machine, clients: clients, architecture: status.architecture,
                         installing: status.installation?.finished == false, reload: retry, account: account, install: install,
-                        uninstall: uninstall, local: suggestions)
+                        uninstall: uninstall, local: suggestions, search: search)
                 } else {
                     providers
                 }

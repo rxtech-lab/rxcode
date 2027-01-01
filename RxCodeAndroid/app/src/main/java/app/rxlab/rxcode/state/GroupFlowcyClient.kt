@@ -25,7 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 internal class GroupFlowcyClient(private val context: Context) {
     private val issuer = "https://auth.rxlab.app/api/oauth/"
     private val clientID = "client_c54bc9da3f244da5be35588e94f20f5e"
-    private val redirect = "rxcode://oauth-callback"
+    private val redirect = "flowcy://oauth-callback"
     private val base = "https://www.flowcy.dev/api/v1/agent/cloud/"
     private val groups = "conversations/projects"
     private val http = OkHttpClient.Builder().followRedirects(false).build()
@@ -62,7 +62,7 @@ internal class GroupFlowcyClient(private val context: Context) {
 
     suspend fun finishSignIn(uri: Uri) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (uri.scheme != "rxcode" || uri.host != "oauth-callback" || !uri.path.isNullOrEmpty()) return@withLock
+            if (uri.scheme != "flowcy" || uri.host != "oauth-callback" || !uri.path.isNullOrEmpty()) return@withLock
             val state = prefs.getString("state", null) ?: return@withLock
             if (state != uri.getQueryParameter("state")) return@withLock
             val verifier = prefs.getString("verifier", null) ?: return@withLock

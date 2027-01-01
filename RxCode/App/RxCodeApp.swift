@@ -426,11 +426,16 @@ func workspaceOpenURLAction(
     appState: AppState,
     windowState: WindowState,
     openDocument: ((URL) -> Void)? = nil,
+    openBrowserLink: @escaping (FlowcySetupLink) -> Void,
     openWebPage: @escaping (URL) -> Void
 ) -> OpenURLAction {
     OpenURLAction { url in
         if let link = ThreadDeepLink(url) {
             appState.openConversation(.thread(id: link.sessionID, projectID: link.projectID), in: windowState)
+            return .handled
+        }
+        if let link = FlowcySetupLink(url) {
+            openBrowserLink(link)
             return .handled
         }
         if let request = LocalModelSheetRequest.parse(url) {

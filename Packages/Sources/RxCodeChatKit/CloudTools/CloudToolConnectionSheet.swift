@@ -123,7 +123,7 @@ struct CloudToolConnectionSheet: View {
                 let authorization = try await flow.beginCloud(entry: entry, clientID: clientID)
                 do {
                     let callback = try await browser.authenticate(
-                        using: authorization.url, callback: .customScheme("rxcode"),
+                        using: authorization.url, callback: .customScheme("flowcy"),
                         preferredBrowserSession: .ephemeral, additionalHeaderFields: [:]
                     )
                     credential = try await flow.redeem(authorization, callback: callback).accessToken

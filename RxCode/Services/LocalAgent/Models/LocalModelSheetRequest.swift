@@ -8,7 +8,7 @@ nonisolated struct LocalModelSheetRequest: Identifiable, Equatable {
 
     var url: URL {
         var components = URLComponents()
-        components.scheme = "rxcode"
+        components.scheme = "flowcy"
         components.host = "models"
         components.path = "/open"
         components.queryItems = [URLQueryItem(name: "repo", value: repoID), URLQueryItem(name: "format", value: format.rawValue)]
@@ -16,7 +16,7 @@ nonisolated struct LocalModelSheetRequest: Identifiable, Equatable {
     }
 
     static func parse(_ url: URL) -> Self? {
-        guard url.scheme == "rxcode", url.host == "models", url.path == "/open",
+        guard url.scheme == "flowcy", url.host == "models", url.path == "/open",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let repo = items.first(where: { $0.name == "repo" })?.value,
               let rawFormat = items.first(where: { $0.name == "format" })?.value,

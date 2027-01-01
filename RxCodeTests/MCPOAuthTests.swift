@@ -90,7 +90,7 @@ final class MCPOAuthTests: XCTestCase {
     func testCloudflareOnlyAcceptsExplicitHTTPCallbackPortsOnLoopback() {
         XCTAssertEqual(CloudflareUsageOAuth.callbackPort(CloudflareUsageOAuth.callbackURL), 47616)
         XCTAssertEqual(CloudflareUsageOAuth.callbackPort("http://127.0.0.1:49152/oauth/callback"), 49152)
-        for invalid in ["rxcode://usage-oauth", "https://localhost:47616/oauth/callback",
+        for invalid in ["flowcy://usage-oauth", "https://localhost:47616/oauth/callback",
                         "http://example.com:47616/oauth/callback", "http://localhost/oauth/callback",
                         "http://localhost:0/oauth/callback", "http://localhost:47616/other",
                         "http://user@localhost:47616/oauth/callback",
@@ -485,7 +485,7 @@ final class MCPOAuthTests: XCTestCase {
     func testRejectsForgedCallbackBeforeTokenExchange() async throws {
         let authorization = authorization(redirect: MCPOAuthService.redirectURI)
         let service = MCPOAuthService()
-        for callback in ["rxcode://mcp/oauth/callback?state=wrong&code=secret", "rxcode://other/oauth/callback?state=expected-state&code=secret"] {
+        for callback in ["flowcy://mcp/oauth/callback?state=wrong&code=secret", "flowcy://other/oauth/callback?state=expected-state&code=secret"] {
             do {
                 try await service.complete(authorization, callback: URL(string: callback)!)
                 XCTFail("A forged OAuth callback must not reach the token endpoint")

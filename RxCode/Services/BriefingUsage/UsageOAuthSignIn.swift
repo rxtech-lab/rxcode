@@ -35,7 +35,7 @@ nonisolated enum CloudflareUsageOAuth {
            (config.scopes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || config.scopes == legacyScopes) {
             config.scopes = scopes
         }
-        if config.callbackURL.isEmpty || config.callbackURL == "rxcode://usage-oauth" {
+        if config.callbackURL.isEmpty || config.callbackURL == "flowcy://usage-oauth" || config.callbackURL == "rxcode://usage-oauth" {
             config.callbackURL = callbackURL
         }
         return config

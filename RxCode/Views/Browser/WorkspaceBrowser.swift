@@ -1,4 +1,5 @@
 import Combine
+import RxCodeCore
 import SwiftUI
 import WebKit
 
@@ -17,6 +18,8 @@ final class WorkspaceBrowser {
     @ObservationIgnored private var isRestoringSession = false
     @ObservationIgnored private var lastSavedSession: SavedSession?
 
+    var browserLink: FlowcySetupLink?
+    var threadLink: ThreadDeepLink?
     private(set) var tabs: [WorkspaceBrowserTab] = []
     var selectedID: UUID? {
         didSet {
@@ -603,6 +606,16 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
         guard let url = action.request.url else { return .cancel }
         if WorkspaceBrowser.isWebURL(url) || url.absoluteString == "about:blank" { return .allow }
         if BrowserExtensionManager.shared.isExtensionURL(url) { return .allow }
+        // A user click may present the pairing sheet. Never load a custom scheme in WebKit.
+        if agentSession == nil, action.navigationType == .linkActivated,
+           action.sourceFrame.isMainFrame, action.targetFrame?.isMainFrame == true,
+           let browser, browser.selectedID == id, browser.browserLink == nil {
+            if let link = FlowcySetupLink(url) {
+                browser.browserLink = link
+            } else if let link = ThreadDeepLink(url) {
+                browser.threadLink = link
+            }
+        }
         if action.targetFrame?.isMainFrame == false, ["about", "data", "blob"].contains(url.scheme) { return .allow }
         return .cancel
     }

@@ -7,11 +7,11 @@ struct ComposerThreadMention {
     let title: String
 
     private static let pattern = try! NSRegularExpression(
-        pattern: #"@\[((?:\\[\\\[\]]|[^\\\[\]\r\n])*)\]\((rxcode://thread/open\?[^)\s]+)\)"#
+        pattern: #"@\[((?:\\[\\\[\]]|[^\\\[\]\r\n])*)\]\(((?:flowcy|rxcode)://thread/open\?[^)\s]+)\)"#
     )
 
     static func matches(in text: String) -> [Self] {
-        guard text.contains("](rxcode://thread/open?") else { return [] }
+        guard text.contains("://thread/open?") else { return [] }
         let source = text as NSString
         return pattern.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
             guard let url = URL(string: source.substring(with: match.range(at: 2))),

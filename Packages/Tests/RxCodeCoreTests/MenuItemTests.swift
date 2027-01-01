@@ -114,7 +114,7 @@ final class MenuItemTests: XCTestCase {
     }
 
     func testParseRejectsUnrelatedURL() {
-        XCTAssertNil(MenuDeepLink.parse(URL(string: "rxcode://secrets/add?repo=a/b")!))
+        XCTAssertNil(MenuDeepLink.parse(URL(string: "flowcy://secrets/add?repo=a/b")!))
         XCTAssertNil(MenuDeepLink.parse(URL(string: "https://example.com/menu/x")!))
     }
 }

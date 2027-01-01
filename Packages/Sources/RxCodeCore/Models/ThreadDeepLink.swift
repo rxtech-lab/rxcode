@@ -12,7 +12,7 @@ public struct ThreadDeepLink: Equatable, Sendable {
 
     public var url: URL {
         var components = URLComponents()
-        components.scheme = "rxcode"
+        components.scheme = "flowcy"
         components.host = "thread"
         components.path = "/open"
         components.queryItems = [
@@ -27,8 +27,9 @@ public struct ThreadDeepLink: Equatable, Sendable {
     }
 
     public init?(_ url: URL) {
+        // Older messages may embed a saved thread reference using the former scheme.
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme == "rxcode", components.host == "thread", components.path == "/open",
+              (components.scheme == "flowcy" || components.scheme == "rxcode"), components.host == "thread", components.path == "/open",
               let items = components.queryItems else { return nil }
         let sessions = items.filter { $0.name == "sessionId" }
         let projects = items.filter { $0.name == "projectId" }

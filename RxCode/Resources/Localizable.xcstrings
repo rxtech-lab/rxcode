@@ -2625,6 +2625,9 @@
     "A connected MCP server stops responding." : {
 
     },
+    "A different device answered, so nothing was paired." : {
+
+    },
     "A forecast needs two completed days of activity and at least three isolated cost measurements for each active model. Partial days and overlapping task costs are excluded." : {
 
     },
@@ -4879,6 +4882,9 @@
 
     },
     "Another forward already uses this local port." : {
+
+    },
+    "Another pairing is in progress." : {
 
     },
     "Answering a request from %@" : {
@@ -7169,6 +7175,9 @@
         }
       }
     },
+    "Chat from your browser?" : {
+
+    },
     "Chat History" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7384,6 +7393,9 @@
 
     },
     "Checking worktree…" : {
+
+    },
+    "Checking your link…" : {
 
     },
     "Checking..." : {
@@ -9541,6 +9553,9 @@
           }
         }
       }
+    },
+    "Connect this browser to %@?" : {
+
     },
     "Connect this Mac to the agent’s runtime to review its app." : {
 
@@ -15723,6 +15738,9 @@
     "Findings (%lld)" : {
 
     },
+    "Finish or close the other pairing on this Mac first." : {
+
+    },
     "finished" : {
 
     },
@@ -18739,6 +18757,9 @@
           }
         }
       }
+    },
+    "It can read your chats, send messages to your agents and approve what they do." : {
+
     },
     "It is removed from the thread’s queue. The thread’s current work continues." : {
 
@@ -33695,6 +33716,9 @@
         }
       }
     },
+    "Sign in to Flowcy on this Mac, then try again." : {
+
+    },
     "Sign in to Flowcy to load cloud models." : {
 
     },
@@ -35914,6 +35938,9 @@
     "Text encoders, VAEs and other files downloaded so this model can generate. Deleting the model removes them." : {
 
     },
+    "That didn’t work" : {
+
+    },
     "That display is not connected." : {
 
     },
@@ -37211,6 +37238,15 @@
     "This key expired. Create a new key to continue." : {
 
     },
+    "This link doesn’t match the browser that asked. Start again from Flowcy in your browser." : {
+
+    },
+    "This link has expired, or it belongs to another Flowcy account. Start again from Flowcy in your browser." : {
+
+    },
+    "This link was already used. Start again from Flowcy in your browser." : {
+
+    },
     "This Mac" : {
       "localizations" : {
         "ko" : {
@@ -37231,6 +37267,9 @@
 
     },
     "This Mac can only run cloud tasks." : {
+
+    },
+    "This Mac couldn’t reach the relay server. Check your internet connection, then try again." : {
 
     },
     "This Mac’s installation will stay in place." : {
@@ -38928,6 +38967,12 @@
         }
       }
     },
+    "Use the same account as in your browser." : {
+
+    },
+    "Use the same account as in your browser. That’s how your Mac knows it’s really you." : {
+
+    },
     "Use this prompt" : {
 
     },
@@ -40578,6 +40623,9 @@
     "You can continue without installing a CLI." : {
 
     },
+    "You can now chat with the agents on %@ from your browser. Keep it turned on and online." : {
+
+    },
     "You edited the values for %@. Version %@ can have different defaults." : {
       "localizations" : {
         "en" : {
@@ -40607,7 +40655,13 @@
         }
       }
     },
+    "You’re connected" : {
+
+    },
     "Your agent reviews the artwork and directs the image model to repair layers. Your chosen providers may process images remotely." : {
+
+    },
+    "Your browser didn’t answer. Keep the Flowcy page open, then try again." : {
 
     },
     "Your chats are kept" : {

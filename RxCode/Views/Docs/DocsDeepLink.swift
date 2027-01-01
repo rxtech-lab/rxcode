@@ -13,11 +13,11 @@ struct DocsSetupRequest: Identifiable, Hashable {
     }
 }
 
-/// Parses `rxcode://docs/setup?repo=<owner/repo>` and
-/// `rxcode://docs/manage?repo=<owner/repo>` deep links. Returns nil for
+/// Parses `flowcy://docs/setup?repo=<owner/repo>` and
+/// `flowcy://docs/manage?repo=<owner/repo>` deep links. Returns nil for
 /// unrelated URLs.
 enum DocsDeepLink {
-    static let scheme = "rxcode"
+    static let scheme = "flowcy"
 
     enum Action: String {
         case setup
@@ -31,7 +31,7 @@ enum DocsDeepLink {
 
     static func parse(_ url: URL) -> Parsed? {
         guard url.scheme == scheme else { return nil }
-        // Accept both rxcode://docs/setup and rxcode:docs/setup forms.
+        // Accept both flowcy://docs/setup and flowcy:docs/setup forms.
         let host = url.host
         let firstPath = url.pathComponents.first(where: { $0 != "/" })
         let segment = host ?? firstPath

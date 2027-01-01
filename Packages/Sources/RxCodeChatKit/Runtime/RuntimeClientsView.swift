@@ -87,6 +87,9 @@ struct RuntimeClientsView: View {
     let install: (RuntimeProvider, String?) -> Void
     var uninstall: (RuntimeClient) -> Void
     var local: [RuntimeMacItem] = []
+    /// Opens the catalog with this search, unless a matching client is already installed.
+    var search: String?
+    @State private var openedSearch = false
     @State private var suggested: RuntimeProvider?
     var fetchCatalog: (String) async -> RuntimeCatalog = { await RuntimeCatalog.fetch(architecture: $0) }
     @State private var catalog = RuntimeCatalog()
@@ -107,6 +110,11 @@ struct RuntimeClientsView: View {
                 ScrollView { page }
             }
         }
+        .onAppear {
+            guard let search, !openedSearch else { return }
+            openedSearch = true
+            showingCatalog = !clients.contains { $0.name.localizedCaseInsensitiveContains(search) }
+        }
         .task(id: revision) {
             checking = true
             let response = await fetchCatalog(architecture)
@@ -123,7 +131,7 @@ struct RuntimeClientsView: View {
             }
         .sheet(isPresented: $showingCatalog) {
             RuntimeCatalogSheet(machine: machine, catalog: catalog, checking: checking,
-                installed: Set(clients.map(\.id)), retry: { revision += 1 }, install: install)
+                installed: Set(clients.map(\.id)), retry: { revision += 1 }, install: install, search: search ?? "")
         }
         .sheet(item: $managing) { client in
             RuntimeAccounts(machine: machine, client: client) { account(client.id, $0) }

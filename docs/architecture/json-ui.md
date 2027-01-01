@@ -41,7 +41,7 @@ The user reviews the destination and text in a native alert. Confirming sends a 
 | None | The conversation that presented the card |
 | `projectId` | New chat in that workspace project |
 | `projectId` and `threadId` | Existing thread belonging to that project |
-| `threadUrl` | The `rxcode://thread/open?sessionId=…&projectId=…` URL returned by thread tools |
+| `threadUrl` | The `flowcy://thread/open?sessionId=…&projectId=…` URL returned by thread tools |
 | `deviceId` with a project or thread destination | A specific paired Mac from iOS or iPadOS, identified by the exact `PairedDesktop.id` including its relay |
 
 Use an existing project UUID. Supply either a thread URL or separate identifiers. Omit `deviceId` for the active workspace. The mobile host verifies the pairing, waits for synchronization, checks project and thread membership and opens the accepted thread after the Mac acknowledges delivery. Both devices need support for `sendChatAction`. Opening a URL by itself never sends text.

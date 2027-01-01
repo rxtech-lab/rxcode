@@ -400,7 +400,7 @@ extension AppState {
         if !records.isEmpty && !isGroupTurn && (bridge != nil || agentProvider == .localAgent) {
             taskProgressContext += "\nFor Flowcy-managed integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names. Use tools provided by your client directly."
         }
-        if shouldIncludeIDEMCP && prompt.contains("](rxcode://thread/open?") {
+        if shouldIncludeIDEMCP && prompt.contains("://thread/open?") {
             taskProgressContext += """
 
             RxCode thread mentions link to existing conversations. Use the link's sessionId as thread_id for \

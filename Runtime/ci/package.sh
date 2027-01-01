@@ -17,19 +17,20 @@ case "$(uname -m)" in
     *) exit 2 ;;
 esac
 
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+# The archive carries VERSION. Container builds may lack access to the checkout's Git metadata.
+(cd service && go test ./... && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o "$stage/rxcode-service" .)
+
 # Swift's process tests can crash in FileHandle under CPU emulation. Keep
 # the executable self-check and service startup check on every architecture.
 if [[ $1 == --local && ${BUILDARCH:-} != "${TARGETARCH:-}" ]]; then
     echo "Cross-building for $architecture. Run the Swift test suite on a native host."
 else
-    swift test
+    RXCODE_TEST_SERVICE="$stage/rxcode-service" swift test
 fi
 swift build -c release --static-swift-stdlib
-stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
 cp .build/release/rxcode "$stage/"
-# The archive carries VERSION. Container builds may lack access to the checkout's Git metadata.
-(cd service && go test ./... && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o "$stage/rxcode-service" .)
 printf '%s\n' "$version" > "$stage/VERSION"
 "$stage/rxcode" self-check
 export HOME="$stage/home" RXCODE_RELAY=""

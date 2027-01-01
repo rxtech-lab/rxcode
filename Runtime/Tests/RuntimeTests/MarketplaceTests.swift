@@ -211,10 +211,57 @@ func marketplaceMCPLaunch(_ provider: RuntimeProvider) async throws {
     _ = try await f.runtime.execute(.interrupt(id))
 }
 
+@Test func marketplaceRefreshesExpiredMCPTokenThroughAdapter() async throws {
+    let f = try Fixture(terminalAdapter: #"""
+        #!/usr/bin/env python3
+        import base64, json, sys, urllib.parse
+        assert sys.argv[1:] == ["mcp-http"]
+        call = json.load(sys.stdin)
+        assert call["url"] == "https://example.org/token"
+        assert call["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+        form = urllib.parse.parse_qs(base64.b64decode(call["body"]).decode())
+        assert form["refresh_token"] == ["a+b"]
+        print(json.dumps({"status":200,"session":"","stream":False}))
+        print(json.dumps({"access_token":"new","refresh_token":"rotated","expires_in":3600}))
+        """#)
+    defer { f.cleanup() }
+    let server = RuntimeResource(name: "mail", kind: .mcp, provider: .codex,
+                                 content: "https://example.org/mcp", mcpTransport: .http)
+    var secret = RuntimeMCPCredentials()
+    secret.expiresAt = .distantPast
+    secret.clientID = "client"
+    secret.tokenEndpoint = URL(string: "https://example.org/token")
+    secret.refreshToken = "a+b"
+    let reply = try await f.runtime.execute(.connectMCP(server, credentials: secret, revision: nil))
+    let saved = try #require(reply.resources?.first)
+    let refreshed = try await f.runtime.mcpCredentials(for: saved)
+    #expect(refreshed.headers["Authorization"] == "Bearer new")
+    let restarted = try Runtime(root: f.root)
+    #expect(try await restarted.mcpCredentials(for: saved).refreshToken == "rotated")
+}
+
+private func mcpTestAdapter(in root: URL) throws -> URL {
+    // Packaging tests use the actual archive binary. Build it locally for standalone Swift tests.
+    if let path = ProcessInfo.processInfo.environment["RXCODE_TEST_SERVICE"] {
+        return URL(fileURLWithPath: path)
+    }
+    let adapter = root.appendingPathComponent("rxcode-service")
+    let build = Process()
+    build.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    build.arguments = ["go", "build", "-buildvcs=false", "-o", adapter.path, "."]
+    build.environment = ProcessInfo.processInfo.environment.merging(["CGO_ENABLED": "0"]) { _, new in new }
+    build.currentDirectoryURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("service")
+    try build.run()
+    try #require(Runtime.wait(for: build))
+    return adapter
+}
+
 @Test(arguments: [RuntimeResource.MCPTransport.http, .sse])
 func marketplaceHTTPProxy(_ transport: RuntimeResource.MCPTransport) async throws {
     let f = try Fixture()
     defer { f.cleanup() }
+    let adapter = try mcpTestAdapter(in: f.root)
     let stub = try f.client("http-stub", #"""
         exec python3 -u - <<'PY'
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -279,7 +326,7 @@ func marketplaceHTTPProxy(_ transport: RuntimeResource.MCPTransport) async throw
     var credentials = RuntimeMCPCredentials()
     credentials.headers["Authorization"] = "Bearer example"
     credentials.query["key"] = "a+b"
-    let client = RuntimeMCP(item: item, credentials: credentials, directory: f.root, container: nil)
+    let client = RuntimeMCP(item: item, credentials: credentials, directory: f.root, container: nil, adapter: adapter)
     let result = try await client.perform(.init("mcp_search_tools", Data("{}".utf8)))
     #expect(String(decoding: result, as: UTF8.self).contains("read"))
 }

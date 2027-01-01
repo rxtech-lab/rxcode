@@ -41,6 +41,7 @@ struct RuntimeMCP: Sendable {
     let credentials: RuntimeMCPCredentials
     let directory: URL
     let container: Container?
+    let adapter: URL?
     typealias Object = [String: Any]
 
     /// Do blocking pipe and network reads off the runtime actor.
@@ -55,7 +56,8 @@ struct RuntimeMCP: Sendable {
     private func exchange(_ request: Request) throws -> Data {
         let deadline = Date().addingTimeInterval(request.input == nil ? 20 : 90)
         if (item.mcpTransport ?? .stdio) != .stdio {
-            let http = try MCPHTTP(item, credentials, deadline: deadline)
+            guard let adapter else { throw RuntimeFailure("MCP HTTP is unavailable.") }
+            let http = try MCPHTTP(item, credentials, adapter: adapter, deadline: deadline)
             defer { http.close() }
             return try run(request, rpc: http.rpc)
         }
@@ -203,7 +205,8 @@ extension Runtime {
         _ = try check()
         let credentials = try await mcpCredentials(for: item)
         let process = try check()
-        let client = RuntimeMCP(item: item, credentials: credentials, directory: process.directory, container: process.container)
+        let client = RuntimeMCP(item: item, credentials: credentials, directory: process.directory,
+                                container: process.container, adapter: serviceAdapter)
         do { return try await client.perform(request) }
         catch { throw RuntimeFailure("Could not use \(item.name). Check the tool name and server sign-in.") }
     }

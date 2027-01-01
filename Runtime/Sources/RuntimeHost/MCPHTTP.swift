@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import RuntimeProtocol
 
 /// One session per discovery or invocation. Never follow redirects carrying custom credentials.
@@ -9,12 +6,13 @@ final class MCPHTTP {
     typealias Object = RuntimeMCP.Object
     private let endpoint: URL
     private let headers: [String: String]
+    private let adapter: URL
     private let deadline: Date
     private var stream: MCPStream?
     private var sessionID: String?
     private var version: String?
 
-    init(_ item: RuntimeResource, _ credentials: RuntimeMCPCredentials, deadline: Date) throws {
+    init(_ item: RuntimeResource, _ credentials: RuntimeMCPCredentials, adapter: URL, deadline: Date) throws {
         guard var url = URLComponents(string: item.content) else { throw MCPStream.invalid }
         if !credentials.query.isEmpty {
             let items = (url.queryItems ?? []).filter { credentials.query[$0.name] == nil }
@@ -22,14 +20,14 @@ final class MCPHTTP {
             url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         guard let base = url.url else { throw MCPStream.invalid }
+        self.adapter = adapter
         self.deadline = deadline
-        headers = credentials.headers
+        let reserved = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version"]
+        headers = credentials.headers.filter { !reserved.contains($0.key.lowercased()) }
         if item.mcpTransport == .sse {
-            let stream = MCPStream()
-            var request = URLRequest(url: base)
-            request.allHTTPHeaderFields = headers
-            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            stream.start(request)
+            var fields = headers
+            fields["Accept"] = "text/event-stream"
+            let stream = try MCPStream(adapter, base, fields, deadline: deadline)
             do {
                 let event = try stream.next(until: deadline)
                 guard let location = String(data: event, encoding: .utf8),
@@ -50,27 +48,23 @@ final class MCPHTTP {
     func close() { stream?.cancel() }
 
     func rpc(_ id: Int?, _ method: String, _ params: Object) throws -> Object {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.allHTTPHeaderFields = headers
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id")
-        request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version")
+        var fields = headers
+        fields["Content-Type"] = "application/json"
+        fields["Accept"] = "application/json, text/event-stream"
+        fields["Mcp-Session-Id"] = sessionID
+        fields["MCP-Protocol-Version"] = version
         var message: Object = ["jsonrpc": "2.0", "method": method, "params": params]
         message["id"] = id
-        request.httpBody = try JSONSerialization.data(withJSONObject: message)
-        let post = MCPStream()
-        post.start(request)
+        let post = try MCPStream(adapter, endpoint, fields, body: JSONSerialization.data(withJSONObject: message),
+                                 deadline: deadline)
         defer { post.cancel() }
-        if stream != nil || id == nil { _ = try post.next(until: deadline, headersOnly: true) }
         guard let id else { return [:] }
         while Date() < deadline {
             let data = try (stream ?? post).next(until: deadline)
             guard let value = try JSONSerialization.jsonObject(with: data) as? Object,
                   value["id"] as? Int == id, value["method"] == nil else { continue }
             if method == "initialize" {
-                sessionID = post.responseHeader("Mcp-Session-Id")
+                sessionID = post.response.session.isEmpty ? nil : post.response.session
                 version = (value["result"] as? Object)?["protocolVersion"] as? String
             }
             return value
@@ -79,80 +73,80 @@ final class MCPHTTP {
     }
 }
 
-/// Linux FoundationNetworking has no URLSession.bytes. Consume a complete SSE event as soon as
-/// it arrives, including when the server leaves the connection open indefinitely.
-private final class MCPStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+/// Use the packaged service for HTTPS so the standalone Linux worker doesn't link libcurl.
+private final class MCPStream {
     static let invalid = RuntimeFailure("Invalid MCP response.")
-    private let lock = NSCondition()
-    private var response: HTTPURLResponse?
+    struct Response: Decodable {
+        let status: Int
+        let session: String
+        let stream: Bool
+    }
+    let response: Response
+    private let process = Process()
+    private let output = Pipe()
     private var buffer = Data()
-    private var finished = false
-    private var failed = false
-    private var session: URLSession?
 
-    func start(_ request: URLRequest) {
-        // Linux dispatches data callbacks to the session delegate, even if a task delegate is set.
-        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        self.session = session
-        session.dataTask(with: request).resume()
-    }
-
-    func cancel() { session?.invalidateAndCancel() }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
-        lock.lock()
-        self.response = response as? HTTPURLResponse
-        failed = !(200..<300).contains(self.response?.statusCode ?? 0)
-        lock.signal()
-        lock.unlock()
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        lock.lock()
-        if buffer.count + data.count > 4_194_304 { failed = true } else { buffer.append(data) }
-        lock.signal()
-        lock.unlock()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        lock.lock()
-        finished = true
-        failed = failed || error != nil
-        lock.signal()
-        lock.unlock()
-    }
-
-    func responseHeader(_ key: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return response?.value(forHTTPHeaderField: key)
-    }
-
-    func next(until deadline: Date, headersOnly: Bool = false) throws -> Data {
-        lock.lock()
-        defer { lock.unlock() }
-        while !failed && Date() < deadline {
-            if headersOnly, response != nil { return Data() }
-            if response?.mimeType == "text/event-stream" {
-                while let end = [Data([10, 10]), Data([13, 10, 13, 10])].compactMap({ buffer.range(of: $0) })
-                    .min(by: { $0.lowerBound < $1.lowerBound }) {
-                    let lines = String(decoding: buffer[..<end.lowerBound], as: UTF8.self).split(whereSeparator: \.isNewline)
-                    buffer.removeSubrange(..<end.upperBound)
-                    let parts = lines.filter { $0.hasPrefix("data:") }.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
-                    if !parts.isEmpty { return Data(parts.joined(separator: "\n").utf8) }
+    init(_ adapter: URL, _ url: URL, _ headers: [String: String], body: Data? = nil, deadline: Date) throws {
+        struct Request: Encodable {
+            let url: URL
+            let headers: [String: String]
+            let body: Data?
+            let timeout: Int
+        }
+        let input = Pipe()
+        process.executableURL = adapter
+        process.arguments = ["mcp-http"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        do {
+            let request = Request(url: url, headers: headers, body: body, timeout: Int(deadline.timeIntervalSinceNow * 1000))
+            try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(request))
+            try input.fileHandleForWriting.close()
+            while !buffer.contains(10) {
+                guard buffer.count < 65536,
+                      let chunk = ModelProbe.read(output.fileHandleForReading.fileDescriptor, until: deadline) else {
+                    throw Self.invalid
                 }
-            } else if finished && !buffer.isEmpty {
-                defer { buffer.removeAll() }
-                return buffer
+                buffer.append(chunk)
             }
-            if finished || !lock.wait(until: deadline) { break }
+            let line = buffer.prefix { $0 != 10 }
+            response = try JSONDecoder().decode(Response.self, from: line)
+            buffer.removeFirst(line.count + 1)
+        } catch {
+            try? input.fileHandleForWriting.close()
+            Self.stop(process, output)
+            throw error
+        }
+    }
+
+    private static func stop(_ process: Process, _ output: Pipe) {
+        try? output.fileHandleForReading.close()
+        if process.isRunning { process.terminate() }
+        Runtime.release(process)
+    }
+
+    func cancel() { Self.stop(process, output) }
+
+    func next(until deadline: Date) throws -> Data {
+        if !response.stream {
+            if let rest = try output.fileHandleForReading.readToEnd() { buffer.append(rest) }
+            guard Runtime.wait(for: process), !buffer.isEmpty, buffer.count <= 4_194_304 else { throw Self.invalid }
+            defer { buffer.removeAll() }
+            return buffer
+        }
+        while Date() < deadline {
+            while let end = [Data([10, 10]), Data([13, 10, 13, 10])].compactMap({ buffer.range(of: $0) })
+                .min(by: { $0.lowerBound < $1.lowerBound }) {
+                let lines = String(decoding: buffer[..<end.lowerBound], as: UTF8.self).split(whereSeparator: \.isNewline)
+                buffer.removeSubrange(..<end.upperBound)
+                let parts = lines.filter { $0.hasPrefix("data:") }.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
+                if !parts.isEmpty { return Data(parts.joined(separator: "\n").utf8) }
+            }
+            guard let chunk = ModelProbe.read(output.fileHandleForReading.fileDescriptor, until: deadline),
+                  buffer.count + chunk.count <= 4_194_304 else { throw Self.invalid }
+            buffer.append(chunk)
         }
         throw Self.invalid
     }
@@ -169,8 +163,9 @@ extension Runtime {
         if let refresh = mcpRefreshes[item.id], refresh.connection == item.mcpConnectionID {
             return try await refresh.task.value
         }
+        guard let serviceAdapter else { throw RuntimeFailure("MCP HTTP is unavailable.") }
         let task = Task { [credentials] in
-            try await Self.refreshMCP(credentials, item: item)
+            try await Self.refreshMCP(credentials, item: item, adapter: serviceAdapter)
         }
         mcpRefreshes[item.id] = (item.mcpConnectionID, task)
         defer {
@@ -186,20 +181,20 @@ extension Runtime {
         return credentials
     }
 
-    private static func refreshMCP(_ saved: RuntimeMCPCredentials, item: RuntimeResource) async throws -> RuntimeMCPCredentials {
+    @concurrent private static func refreshMCP(_ saved: RuntimeMCPCredentials, item: RuntimeResource,
+                                               adapter: URL) async throws -> RuntimeMCPCredentials {
         let failure = RuntimeFailure("Sign in to this MCP server again.")
         guard let url = saved.tokenEndpoint, let client = saved.clientID, let token = saved.refreshToken else { throw failure }
-        let session = URLSession(configuration: .ephemeral, delegate: MCPStream(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var form = URLComponents()
         form.queryItems = ["grant_type": "refresh_token", "refresh_token": token, "client_id": client, "resource": item.content]
             .map { URLQueryItem(name: $0.key, value: $0.value) }
-        request.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-        let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
+        let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        let deadline = Date().addingTimeInterval(15)
+        let post = try MCPStream(adapter, url, ["Content-Type": "application/x-www-form-urlencoded"],
+                                 body: body, deadline: deadline)
+        defer { post.cancel() }
+        guard post.response.status == 200, !post.response.stream,
+              let data = try? post.next(until: deadline),
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let access = result["access_token"] as? String, !access.isEmpty else { throw failure }
         var credentials = saved

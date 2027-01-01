@@ -52,11 +52,14 @@ private typealias VerificationError = ExtensionVerificationError
         let renderer = Data(repeating: 3, count: 32)
         func pins(_ motionKey: Data) -> ExtensionProductionTrust {
             ExtensionProductionTrust(appleSigning: .developerID, active: "usage", backup: "reserve",
-                                     motionSwift: "studio", keys: ["usage": active, "reserve": backup, "studio": motionKey],
+                                     flowcyCut: "cut", motionSwift: "studio", keys: ["cut": Data(repeating: 5, count: 32), "usage": active, "reserve": backup, "studio": motionKey],
                                      revocationKey: Data(repeating: 4, count: 32))
         }
         let trust = pins(renderer)
         #expect(trust.valid)
+        #expect(trust.permits(keyID: "cut", extensionID: "app.rxlab.extensions.flowcycut"))
+        #expect(!trust.permits(keyID: "usage", extensionID: "app.rxlab.extensions.flowcycut"))
+        #expect(!trust.permits(keyID: "cut", extensionID: "app.rxlab.extensions.vercel"))
         #expect(!pins(backup).valid)
         #expect(!pins(Data()).valid)
         #expect(trust.permits(keyID: "studio", extensionID: "app.rxlab.extensions.motionswift"))

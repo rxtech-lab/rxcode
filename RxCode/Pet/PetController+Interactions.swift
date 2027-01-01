@@ -71,7 +71,7 @@ extension PetController {
         case .openThread(_, let sessionId):
             if let appState {
                 var components = URLComponents()
-                components.scheme = "rxcode"
+                components.scheme = "flowcy"
                 components.host = "widget"
                 components.path = "/thread"
                 components.queryItems = [

@@ -98,3 +98,36 @@ struct RuntimeMarketplaceTests {
         }
     }
 }
+
+extension RuntimeMarketplaceTests {
+    @Test func sharedMarketplaceUsesHostScopeAndKeepsCredentialsSeparate() throws {
+        let features: Set<RuntimeCapability> = [.resources, .marketplaceResources, .mcpProxy]
+        let gmail = try entry(auth: "bearer")
+        let item = try target(.codex, capabilities: features).server(gmail, client: client)
+        let other = target(.claude, resources: [item], capabilities: features)
+        #expect(other.installed(.mcp, slug: "tools") == item)
+        #expect(throws: RuntimeFailure.self) { try other.server(gmail, client: client) }
+        #expect(gmail.needsRuntimeConnection)
+        #expect(throws: RuntimeFailure.self) { try gmail.runtimeCredentials([:]) }
+        let credentials = try gmail.runtimeCredentials(["header:Authorization": "test-token"])
+        #expect(credentials.headers == ["Authorization": "Bearer test-token"])
+        #expect(!String(decoding: try JSONEncoder().encode(item), as: UTF8.self).contains("test-token"))
+        let stream = try target(.codex, capabilities: features).server(entry("sse", auth: "oauth"), client: client)
+        #expect(stream.mcpTransport == .sse)
+        #expect(throws: RuntimeFailure.self) {
+            try target(.codex, permissions: [], capabilities: features).server(gmail, client: client)
+        }
+    }
+
+    @Test func suggestionsMatchSlugsNamesAndClients() throws {
+        let item = try target().server(entry(), client: client)
+        #expect(!RuntimeMacItem(id: "one", name: "Other", slug: "tools").missing(from: [item]))
+        #expect(!RuntimeMacItem(id: "two", name: "TOOLS").missing(from: [item]))
+        #expect(RuntimeMacItem(id: "three", name: "Mail").missing(from: [item]))
+        let local = [RuntimeProvider.codex, .claude, .claude, .acp("unknown")].map {
+            RuntimeMacItem(id: $0.rawValue, name: $0.name, provider: $0)
+        }
+        let installed = RuntimeClient(id: .codex, name: "Codex", version: nil, path: "/usr/bin/codex")
+        #expect(RuntimeCatalog().suggestions(local, installed: [installed]) == [.claude])
+    }
+}

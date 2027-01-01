@@ -52,10 +52,10 @@ final class LocalModelTests: XCTestCase {
             XCTAssertEqual(LocalModelSheetRequest.parse(request.url), request)
         }
         for raw in ["https://models/open?repo=a/b&format=gguf",
-                    "rxcode://models/delete?repo=a/b&format=gguf",
-                    "rxcode://models/open?repo=../b&format=gguf",
-                    "rxcode://models/open?repo=a/b/c&format=gguf",
-                    "rxcode://models/open?repo=a/b&format=unknown"] {
+                    "flowcy://models/delete?repo=a/b&format=gguf",
+                    "flowcy://models/open?repo=../b&format=gguf",
+                    "flowcy://models/open?repo=a/b/c&format=gguf",
+                    "flowcy://models/open?repo=a/b&format=unknown"] {
             XCTAssertNil(LocalModelSheetRequest.parse(try XCTUnwrap(URL(string: raw))))
         }
     }

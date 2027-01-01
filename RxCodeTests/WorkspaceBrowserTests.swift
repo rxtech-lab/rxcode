@@ -152,7 +152,7 @@ final class WorkspaceBrowserTests: XCTestCase {
         XCTAssertEqual(WorkspaceBrowser.webAddress(" localhost:3000/page ")?.absoluteString, "http://localhost:3000/page")
         XCTAssertEqual(WorkspaceBrowser.webAddress("[::1]:8080")?.absoluteString, "http://[::1]:8080")
         XCTAssertEqual(WorkspaceBrowser.webAddress("https://localhost:8443")?.scheme, "https")
-        for invalid in ["", "two words", "/tmp/preview", "https://", "file:///tmp/test", "rxcode://widget/tasks", "javascript:alert(1)"] {
+        for invalid in ["", "two words", "/tmp/preview", "https://", "file:///tmp/test", "flowcy://widget/tasks", "javascript:alert(1)"] {
             XCTAssertNil(WorkspaceBrowser.webAddress(invalid), invalid)
         }
     }

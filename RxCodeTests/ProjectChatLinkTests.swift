@@ -4,7 +4,7 @@ import RxCodeCore
 
 @MainActor
 final class ProjectChatLinkTests: XCTestCase {
-    private let base = "rxcode://chat?git=https%3A%2F%2Fgithub.com%2Fsirily11%2Fhkust-new-alumni-app.git&prompt="
+    private let base = "flowcy://chat?git=https%3A%2F%2Fgithub.com%2Fsirily11%2Fhkust-new-alumni-app.git&prompt="
 
     func testDraftOpensOnlyInRequestedProjectWithoutSending() async throws {
         let link = try XCTUnwrap(ProjectChatLink(URL(string: base + "C%2B%2B%20%26%20%23%0A%E6%84%8F%E8%A6%8B")!))
@@ -105,9 +105,9 @@ final class ProjectChatLinkTests: XCTestCase {
     func testInvalidLinksCannotOpenChat() {
         for value in [base, base + "%20%0A", base + "text&send=true", base + "one&prompt=two",
                       base + "a%00b", base + String(repeating: "x", count: 32769),
-                      "rxcode://chat?git=file:///local&prompt=text",
-                      "rxcode://chat?git=https://github.com.example/a/b&prompt=text",
-                      "rxcode://thread?git=https://github.com/a/b&prompt=text"] {
+                      "flowcy://chat?git=file:///local&prompt=text",
+                      "flowcy://chat?git=https://github.com.example/a/b&prompt=text",
+                      "flowcy://thread?git=https://github.com/a/b&prompt=text"] {
             XCTAssertNil(ProjectChatLink(URL(string: value)!))
         }
     }

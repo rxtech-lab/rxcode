@@ -63,7 +63,7 @@ public struct DesktopWidgetSnapshot: Codable, Equatable, Sendable {
 
     public func url(projectID: UUID? = nil, taskID: UUID? = nil, threadID: String? = nil, usage: Bool = false) -> URL {
         var components = URLComponents()
-        components.scheme = "rxcode"
+        components.scheme = "flowcy"
         components.host = "widget"
         components.path = usage ? "/usage" : (threadID == nil ? "/tasks" : "/thread")
         components.queryItems = [URLQueryItem(name: "workspace", value: workspaceID)]

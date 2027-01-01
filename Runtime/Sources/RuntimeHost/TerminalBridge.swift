@@ -214,10 +214,8 @@ final class ToolBridge: Sendable {
 
 extension Runtime {
     /// Personal chats have somebody to ask. Assignments and automations report to another agent or run unattended.
-    func terminalBridge(for run: RuntimeRun, resources: [RuntimeResource]) -> ToolBridge? {
-        guard let serviceAdapter, run.isPersonalAgentMessage,
-            !resources.contains(where: { $0.kind == .mcp && $0.name == ToolBridge.terminalName })
-        else { return nil }
+    func terminalBridge(for run: RuntimeRun) -> ToolBridge? {
+        guard let serviceAdapter, run.isPersonalAgentMessage else { return nil }
         let id = run.id
         let conversation = (run.conversationID ?? id).uuidString
         // Clients that don't tell their limit usually stop a tool call after a minute.

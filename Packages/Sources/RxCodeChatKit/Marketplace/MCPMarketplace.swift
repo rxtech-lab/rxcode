@@ -25,11 +25,12 @@ public struct MCPMarketplace: View {
     }
 
     public init(
-        client: MCPMarketplaceClient = .init(), target: AnyView? = nil,
+        client: MCPMarketplaceClient = .init(), search: String = "", target: AnyView? = nil,
         action: @escaping (MCPMarketplaceClient.Entry) -> Action,
         install: @escaping (MCPMarketplaceClient.Entry) async throws -> Void
     ) {
         self.client = client
+        _search = State(initialValue: search)
         self.target = target
         self.action = action
         self.installEntry = install
@@ -46,7 +47,7 @@ public struct MCPMarketplace: View {
     private let target: AnyView?
     private let action: (MCPMarketplaceClient.Entry) -> Action
     private let installEntry: (MCPMarketplaceClient.Entry) async throws -> Void
-    @State private var search = ""
+    @State private var search: String
     @State private var items: [MCPMarketplaceClient.Summary] = []
     @State private var selection: String?
     @State private var detail: MCPMarketplaceClient.Entry?

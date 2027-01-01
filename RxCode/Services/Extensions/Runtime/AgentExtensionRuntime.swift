@@ -90,7 +90,7 @@ final class AgentExtensionRuntime {
 
     func reload(workspace: URL, bundleIdentifier: String, container: URL, generation: String, usesManifest: Bool = false,
                 distributed: Bool = false, requiresDeveloperID: Bool = false, reviewPermissions: Bool = true, appState: AppState? = nil, expectedCodeHash: String? = nil,
-                modelAdapterOnly: Bool = false,
+                modelAdapterOnly: Bool = false, acceptance: PlanVideoAcceptance? = nil,
                 revalidate: (@MainActor @Sendable () async throws -> Void)? = nil,
                 requestEnablement: ExtensionEnablementHandler) async throws {
         guard distributed || !pausedDevelopment.contains(bundleIdentifier) else {
@@ -127,7 +127,12 @@ final class AgentExtensionRuntime {
             try await revalidate()
         }
 
-        if let manifest, !modelAdapterOnly {
+        if acceptance != nil {
+            guard distributed, requiresDeveloperID, !modelAdapterOnly, appState == nil,
+                  manifest?.id == ExtensionManifest.flowcyCutID, manifest?.pluginAPI == "2.1" else {
+                throw ExtensionCallError.extensionBlocked
+            }
+        } else if let manifest, !modelAdapterOnly {
             try await ExtensionPermissionStore.shared.review(manifest: manifest,
                 identity: distributed ? manifest.id : bundleIdentifier, interactive: reviewPermissions)
         }
@@ -180,7 +185,7 @@ final class AgentExtensionRuntime {
         })?.selectedProject ?? appState?.projects.first(where: { $0.path == key.workspace.path })
         let broker = try (modelAdapterOnly ? nil : manifest).map {
             try ExtensionBroker(manifest: $0, projectRoot: key.workspace, bundleIdentifier: distributed ? $0.id : bundleIdentifier,
-                                appState: appState, project: project, verifiedProvider: distributed)
+                                appState: appState, project: project, verifiedProvider: distributed, acceptance: acceptance)
         }
         let session = DevelopmentSession(identity: identity, monitor: monitor, requirement: validation.requirement,
                                          manifest: manifest, broker: broker)
@@ -339,13 +344,14 @@ final class AgentExtensionRuntime {
             throw ExtensionRuntimeError("Cannot identify the signed extension executable.")
         }
         var manifest: ExtensionManifest?
-        if info?[ExtensionPluginAPI.infoPlistKey] as? String == ExtensionManifest.apiVersion {
+        if let api = info?[ExtensionPluginAPI.infoPlistKey] as? String, ExtensionManifest.supportedVersions.contains(api) {
             _ = try ExtensionCompiler.codeHashes(of: service)
             let resource = "Contents/Resources/" + ExtensionManifest.resourceName
             let bytes = try Data(contentsOf: service.appending(path: resource))
             guard try Data(contentsOf: container.appending(path: resource)) == bytes else { throw ExtensionCallError.invalidRequest }
             manifest = try JSONDecoder().decode(ExtensionManifest.self, from: bytes)
             try manifest?.validate()
+            guard manifest?.pluginAPI == api, manifest?.isCompatible == true else { throw ExtensionCallError.invalidRequest }
         }
         // The notarized 1.5.1 renderer predates the headless point. Match its signed
         // service hash, and never expose a broker to that legacy UI process.

@@ -133,9 +133,8 @@ extension Runtime {
     // MARK: Tools
 
     /// One rxcode-ide server per run, with tools selected by the host for this role.
-    func memoryBridge(for run: RuntimeRun, resources: [RuntimeResource], device: String? = nil) -> ToolBridge? {
-        guard let serviceAdapter, run.submission.agent != nil || run.assignmentID != nil,
-            !resources.contains(where: { $0.kind == .mcp && $0.name == ToolBridge.memoryName })
+    func memoryBridge(for run: RuntimeRun, servers: [RuntimeResource], device: String? = nil) -> ToolBridge? {
+        guard let serviceAdapter, run.submission.agent != nil || run.assignmentID != nil || !servers.isEmpty
         else { return nil }
         let id = run.id
         let agent = run.submission.agent
@@ -148,9 +147,13 @@ extension Runtime {
                 readOnly: AgentMemoryTools.readNames.contains(tool.name)
                     || tool.name == AgentChatTools.projects.name || tool.name == AgentChatTools.threads.name)
         }
+        let router = servers.isEmpty ? [] : RuntimeMCP.tools
         let bridge = try? ToolBridge(
-            name: ToolBridge.memoryName, socket: ToolBridge.memorySocket(id, under: root), adapter: serviceAdapter, tools: tools
+            name: ToolBridge.memoryName, socket: ToolBridge.memorySocket(id, under: root), adapter: serviceAdapter, tools: tools + router
         ) { [self] tool, arguments in
+            if router.contains(where: { $0.name == tool }) {
+                return try await callMCP(tool, arguments: arguments, servers: servers, id: id, device: device)
+            }
             if chat.contains(where: { $0.name == tool }) {
                 return try await callChatTool(tool, arguments: arguments, id: id, device: device)
             }

@@ -23,6 +23,9 @@ public struct RuntimeResource: Codable, Identifiable, Sendable, Equatable {
     /// Legacy MCP resources contain a command and one argument per line. HTTP
     /// and SSE store an HTTPS URL, which older hosts reject as a command.
     public var mcpTransport: MCPTransport?
+    /// Only the host assigns this marker. Secrets never appear in resource listings.
+    public var mcpConnectionID: UUID?
+    public var mcpRequiresSignIn: Bool?
 
     public func revision() throws -> String {
         let encoder = JSONEncoder()

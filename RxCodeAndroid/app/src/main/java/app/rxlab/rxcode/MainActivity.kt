@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(pendingDeeplink) {
                     pendingDeeplink?.let { url ->
                         val callback = android.net.Uri.parse(url)
-                        if (callback.scheme == "rxcode" && callback.host == "oauth-callback") {
+                        if (callback.scheme == "flowcy" && callback.host == "oauth-callback") {
                             vm.flowcyGroups.finishSignIn(callback)
                         } else PairingToken.parseOrNull(url)?.let(vm::beginPairing)
                         pendingDeeplink = null

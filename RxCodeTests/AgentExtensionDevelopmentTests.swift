@@ -219,7 +219,9 @@ final class AgentExtensionDevelopmentTests: XCTestCase {
         XCTAssertNil(ExtensionPluginAPI.warning(for: .compatible))
         XCTAssertNotNil(ExtensionPluginAPI.warning(for: .mismatch("0.9")))
         #if DEBUG
-        XCTAssertEqual(ExtensionPluginAPI.version, ExtensionPluginAPI.v2Enabled ? "2.0" : "main")
+        XCTAssertEqual(ExtensionPluginAPI.version, ExtensionPluginAPI.v2Enabled ? "2.1" : "main")
+        XCTAssertEqual(ExtensionPluginAPI.compatibility(of: "2.0", host: "2.1"), .compatible)
+        XCTAssertEqual(ExtensionPluginAPI.compatibility(of: "2.1", host: "2.0"), .mismatch("2.1"))
         #else
         XCTAssertEqual(ExtensionPluginAPI.version, "1.0")
         #endif

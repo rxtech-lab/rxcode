@@ -52,6 +52,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
                 }
             } else if previous.contains(bundle) {
                 needsSystemEnablement.insert(id)
+                if id == VideoExtension.id { VideoHub.shared.invalidate() }
                 AgentExtensionRuntime.shared.closeSessions(bundleIdentifier: bundle)
                 recordTools([], for: id, scope: nil)
             }
@@ -241,7 +242,8 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
             }
         }
         let isAdapter = installed[release.id]?.manifest?.contributes.modelAdapters?.isEmpty == false
-        guard let root = isAdapter ? AppSupport.bundleScopedURL : roots.first else { return }
+        let isPlan = installed[release.id]?.manifest?.contributes.planSections != nil
+        guard let root = isPlan ? Self.rendererRoot : (isAdapter ? AppSupport.bundleScopedURL : roots.first) else { return }
         // Finish the offline seed before looking for its replacement, including on first launch.
         guard preparedSeeds.contains(release.id) || installed[release.id] != nil else { return }
         installationWorkspace[release.id] = root
@@ -341,7 +343,9 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
         if enabled {
             let fallback = appState?.registeredWindows().compactMap { appState?.effectiveCwd(in: $0) }.first
             let isAdapter = installed[id]?.manifest?.contributes.modelAdapters?.isEmpty == false
-            guard let root = isAdapter ? AppSupport.bundleScopedURL : workspace ?? fallback.map({ URL(filePath: $0) }) else {
+            let isPlan = installed[id]?.manifest?.contributes.planSections != nil
+            let target = isPlan ? Self.rendererRoot : workspace ?? fallback.map { URL(filePath: $0) }
+            guard let root = isAdapter ? AppSupport.bundleScopedURL : target else {
                 throw ExtensionBuildError("Open a project before enabling this extension.")
             }
             guard installationWorkspace[id] == nil else { throw ExtensionCatalogService.InstallError.busy }
@@ -429,6 +433,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     }
 
     private func stopJobs(_ id: String) async throws {
+        if id == VideoExtension.id { VideoHub.shared.invalidate() }
         let active = jobs.values.filter { $0.extensionID == id }
         for job in active { job.cancel("Render stopped because the extension is being removed or disabled.") }
         for job in active { try await job.drain() }
@@ -492,6 +497,7 @@ typealias ExtensionCatalogItem = CatalogExtensionRelease
     ) async throws {
         guard let service else { throw ExtensionCatalogService.InstallError.missingRelease }
         let id = release.envelope.id
+        let workspace = release.manifest.contributes.planSections == nil ? workspace : Self.rendererRoot
         if installStatus[id] != nil { installStatus[id] = "Activating…" }
         if workspace == Self.rendererRoot {
             try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)

@@ -8,7 +8,7 @@ struct ProjectChatLink: Sendable {
 
     init?(_ url: URL) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "rxcode", parts.host == "chat", parts.path.isEmpty,
+              parts.scheme == "flowcy", parts.host == "chat", parts.path.isEmpty,
               parts.user == nil, parts.port == nil, parts.fragment == nil,
               let items = parts.queryItems, items.count == 2,
               let git = items.first(where: { $0.name == "git" })?.value,

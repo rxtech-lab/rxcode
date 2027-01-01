@@ -147,6 +147,7 @@ struct RuntimeSharePlan: Identifiable, Equatable {
     let targetID: UUID?
     let problem: String?
     let current: Bool
+    let shared: Bool
     let guardedEdits: Bool
     let needsFolder: Bool
     let supportsBundles: Bool
@@ -164,11 +165,13 @@ struct RuntimeSharePlan: Identifiable, Equatable {
         self.source = source
         self.provider = provider
         self.machine = machine
+        let shared = source.kind == .mcp && status.allows(.mcpProxy)
+        self.shared = shared
         guardedEdits = status.allows(.resourceRevisions)
         let key = Self.key(machine: machine, provider: provider, source: source)
         let saved = defaults.data(for: key).flatMap { try? JSONDecoder().decode(Receipt.self, from: $0) }
         let existing = installed.first {
-            $0.kind == source.kind && $0.provider == provider && $0.name.caseInsensitiveCompare(source.name) == .orderedSame
+            $0.kind == source.kind && (shared || $0.provider == provider) && $0.name.caseInsensitiveCompare(source.name) == .orderedSame
         }
         targetID = existing?.id
         revision = try? existing?.revision()
@@ -178,7 +181,7 @@ struct RuntimeSharePlan: Identifiable, Equatable {
         current = existing != nil && !needsFolder && saved?.local == source.revision
         if let issue = source.problem {
             problem = issue
-        } else if !status.allows(.resources) || !status.installed.contains(provider) {
+        } else if !status.allows(.resources) || (!shared && !status.installed.contains(provider)) {
             problem = "Requires an installed client and Agents access."
         } else if let transport = source.transport, transport != .stdio, !status.allows(.marketplaceResources) {
             problem = "Update the runtime to use HTTPS servers."

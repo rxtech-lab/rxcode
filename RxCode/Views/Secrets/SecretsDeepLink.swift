@@ -10,14 +10,14 @@ struct SecretsSetupRequest: Identifiable, Hashable {
     var filename: String?
 }
 
-/// Parses `rxcode://secrets/add?repo=<owner/repo>&path=<dir>&file=<name>` deep
+/// Parses `flowcy://secrets/add?repo=<owner/repo>&path=<dir>&file=<name>` deep
 /// links into a `SecretsSetupRequest`. Returns nil for unrelated URLs.
 enum SecretsDeepLink {
-    static let scheme = "rxcode"
+    static let scheme = "flowcy"
 
     static func parse(_ url: URL) -> SecretsSetupRequest? {
         guard url.scheme == scheme else { return nil }
-        // Accept both rxcode://secrets/add and rxcode:secrets/add forms.
+        // Accept both flowcy://secrets/add and flowcy:secrets/add forms.
         let host = url.host
         let firstPath = url.pathComponents.first(where: { $0 != "/" })
         let segment = host ?? firstPath

@@ -216,7 +216,7 @@ func runtimeClientManageMenu(provider: RuntimeProvider) throws {
     let html = String(decoding: data, as: UTF8.self)
     let title = hasError ? "Sign-in interrupted" : "Continue in Flowcy"
     #expect(html.contains("<h1>\(title)</h1>"))
-    #expect(html.contains(#"href="rxcode://""#))
+    #expect(html.contains(#"href="flowcy://""#))
     #expect(!html.contains("private-"))
     #expect(!html.contains("state=test"))
     #expect(received == [path])

@@ -7,6 +7,7 @@ struct SkillMarketView: View {
     @Environment(AppState.self) private var appState
     @State private var showGitSourceSheet = false
     var isEmbedded = false
+    var search: String?
 
     var body: some View {
         SkillMarketplace(
@@ -30,7 +31,8 @@ struct SkillMarketView: View {
             },
             sourceCount: appState.marketplaceCustomSources.count,
             sourceError: appState.marketplaceSourceError,
-            manageSources: { showGitSourceSheet = true }
+            manageSources: { showGitSourceSheet = true },
+            initialPluginID: search
         )
         .task {
             if appState.marketplaceCatalog.isEmpty {

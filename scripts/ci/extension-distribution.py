@@ -52,8 +52,10 @@ def trust():
     expected = [pins["active"], pins["backup"]]
     if pins.get("motionSwift"):
         expected.append(pins["motionSwift"])
+    if pins.get("flowcyCut"):
+        expected.append(pins["flowcyCut"])
     require(all(expected) and len(keys) == len(expected) and set(keys) == set(expected),
-            "Pin distinct active, unused backup and optional MotionSwift keys")
+            "Pin distinct active, unused backup and dedicated renderer keys")
     require(set(keys).isdisjoint(vectors["keys"]), "Debug key IDs are reserved")
     public = [*keys.values(), pins["revocationKey"]]
     require(all(isinstance(k, str) and len(base64.b64decode(k, validate=True)) == 32 for k in public)

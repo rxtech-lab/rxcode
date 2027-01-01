@@ -40,7 +40,7 @@ the Mac. OpenCode uses the ACP client. The runtime supplies per-job accounts,
 workspaces, container mounts, approval decisions and history. The SDK handles
 process I/O, provider messages and session resume.
 
-SwiftPM resolves [RxAgentSDK v1.11.1](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.1)
+SwiftPM resolves [RxAgentSDK v1.11.2](https://github.com/rxtech-lab/RxAgentSDK/releases/tag/v1.11.2)
 for both hosts. The Linux runtime links the `RxAgentHeadless` product and
 requires glibc 2.34 or later. The Swift 6.2 Ubuntu 22.04 image meets this requirement.
 
@@ -145,18 +145,21 @@ An existing installation with a working systemd user session can be paired witho
 
 ### Sharing from Mac
 
-In desktop **Skills** or **MCP Servers** settings, select **Share to Runtime**, a machine and a coding client. Review the destination and each copy before applying. The copy applies to all projects and accounts for that client. Changes on the Mac stay local until you update the copy. Removing a copy keeps the Mac installation.
+Select a paired Linux machine in **Coding Agents**, **Skills** or **MCP Servers**. **Installed on this Mac** suggests missing items. Client suggestions include Codex, Claude Code and compatible ACP releases. Marketplace items use the published configuration and a separate sign-in on Linux. Custom servers with Mac-specific settings require manual setup.
+
+For portable local items, use **Share to Runtime** and review the copy before applying it. Choose a coding client for skills. On hosts with `mcpProxy`, MCP servers apply to all coding clients. Mac edits stay local until you update the copy. Removing a runtime copy keeps the Mac installation.
 
 - For a standalone skill, confirm it works with `SKILL.md` alone. For companion files, choose a folder with the matching `SKILL.md`. Hosts with `skillBundles` accept up to 64 portable text files totaling 512 KiB, including at most 64,000 bytes of instructions. Review scripts before sharing. Binary assets are unsupported.
 - Portable MCP copies support a Linux executable name with no arguments or just `--stdio`, or a supported public HTTPS endpoint. Check that dependencies are available inside the Linux job. Project restrictions, credentials, custom environment variables and the Mac IDE listener prevent copying.
 
 ### Skill and MCP marketplaces
 
-With the `agents` permission, open **Skills** or **MCP Servers** for the Linux machine, browse the marketplace and choose a coding agent. Each installation applies to that agent on that machine, across projects and accounts. Review the publisher, instructions and launch command or URL before installing.
+With the `agents` permission, open **Skills** or **MCP Servers** for the Linux machine and browse the marketplace. Review the publisher, instructions and launch command or URL before installing.
 
-- Marketplace installation adds published `SKILL.md` instructions to each turn, up to 64,000 UTF-8 bytes. Use **Share to Runtime** for supported companion files.
-- Update Linux runtimes that lack the `marketplaceResources` capability to install MCP servers from the marketplace. Stdio commands must be executable on the server by absolute path or through the service's `PATH`. HTTP and SSE require HTTPS URLs. Codex supports HTTP and stdio. Registry ACP clients must advertise support for HTTP or SSE.
-- The remote marketplace accepts servers that need no authentication, custom headers, environment variables or working directory. Configuration is stored in plaintext. Keep secrets out of profiles, skills, URLs and command arguments.
+- Skills apply to the selected coding agent across projects and accounts. Marketplace installation adds published `SKILL.md` instructions to each turn, up to 64,000 UTF-8 bytes. Use **Share to Runtime** for supported companion files.
+- With `mcpProxy`, install each MCP server once. The runtime exposes `mcp_search_tools`, `mcp_get_tool` and `mcp_use_tool` through the bundled `rxcode-ide` stdio bridge. A client needs stdio support even for HTTPS servers. When old installations share a name, each client keeps its own matching entry until the conflict is resolved. Older hosts retain client-specific installation and need an update for shared connections.
+- HTTP and SSE endpoints require HTTPS. Choose **Authenticate** for marketplace credentials or **Sign In** on a manual HTTPS server. OAuth uses the paired device’s browser. Some providers require a bearer token or API key instead. **Sign Out** clears the runtime connection for all agents. The runtime encrypts connection credentials using its identity and excludes them from resource replies. Protect the identity and configuration together.
+- Stdio commands must be executable on the server by absolute path or through the service's `PATH`. Only install trusted programs. A server receives its configured environment and arguments, and other processes in the same job may be able to inspect them. Keep secrets out of plaintext server definitions, profiles and skills.
 
 ### Project delegation and Agent messages
 

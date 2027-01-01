@@ -16,6 +16,7 @@
 		0D740887C9054D44AE5D8294 /* CodingPlanUITests+History.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E1138E53AA4A919E8034DE /* CodingPlanUITests+History.swift */; };
 		0EF862940C435B752F3D90C2 /* RuntimeSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */; };
 		0EF862940C435B752F3D90D2 /* RuntimeShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */; };
+		7A31C5E29B604D18A2F4E6B2 /* FlowcySetupLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */; };
 		0F83039C480744EE99863E3D /* CodingPlanUITests+Implementation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2891E80010814F33B0EADA68 /* CodingPlanUITests+Implementation.swift */; };
 		0FA17996BACE436FBB3E324A /* PetVoiceUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1D1CF0EDE34AD69E39EE41 /* PetVoiceUpdateTests.swift */; };
 		101010102FCB100000000002 /* AppStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101010102FCB100000000001 /* AppStateTests.swift */; };
@@ -388,6 +389,7 @@
 		08E8362A4C375BE089BE79D4 /* AppStateTests+Usage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AppStateTests+Usage.swift"; sourceTree = "<group>"; };
 		0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSidebarTests.swift; sourceTree = "<group>"; };
 		0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeShareTests.swift; sourceTree = "<group>"; };
+		7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowcySetupLinkTests.swift; sourceTree = "<group>"; };
 		0FF2B71F566E43C889B0A1C2 /* PetMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetMediaTests.swift; sourceTree = "<group>"; };
 		101010102FCB100000000001 /* AppStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateTests.swift; sourceTree = "<group>"; };
 		101010112FCB100000000001 /* BranchBriefingPromptContextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BranchBriefingPromptContextTests.swift; sourceTree = "<group>"; };
@@ -1013,6 +1015,7 @@
 				7E5A1C0D9B3F4E2186D0BB01 /* RemoteRuntimeChatTests.swift */,
 				0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */,
 				0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */,
+				7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */,
 				95F623EA72C641C68CF6C901 /* GitCommitHookTests.swift */,
 				7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */,
 				D7C0808BEA1A459281BDE201 /* KubeResourceTests.swift */,
@@ -1914,6 +1917,7 @@
 				7E5A1C0D9B3F4E2186D0BB02 /* RemoteRuntimeChatTests.swift in Sources */,
 				0EF862940C435B752F3D90C2 /* RuntimeSidebarTests.swift in Sources */,
 				0EF862940C435B752F3D90D2 /* RuntimeShareTests.swift in Sources */,
+				7A31C5E29B604D18A2F4E6B2 /* FlowcySetupLinkTests.swift in Sources */,
 				95F623EA72C641C68CF6C902 /* GitCommitHookTests.swift in Sources */,
 				7A43B3191DD04E2FA037DC72 /* GitPullConflictTests.swift in Sources */,
 				D7C0808BEA1A459281BDE202 /* KubeResourceTests.swift in Sources */,
@@ -3174,7 +3178,7 @@
 			repositoryURL = "https://github.com/rxtech-lab/RxAgentSDK.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.11.1;
+				version = 1.11.2;
 			};
 		};
 		E6A001002F8A000100000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {

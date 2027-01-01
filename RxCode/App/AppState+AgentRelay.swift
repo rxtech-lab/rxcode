@@ -98,7 +98,7 @@ extension AppState {
     func agentRelayClient(for peer: String) -> SyncClient? {
         let sync = MobileSyncService.shared
         guard let device = sync.pairedDevices.first(where: { $0.pubkeyHex == peer }),
-              ["iOS", "iPadOS"].contains(device.platform) else { return nil }
+              ["iOS", "iPadOS", "web"].contains(device.platform) else { return nil }
         let client = sync.clientForPeer(peer)
         return client.supportsAgentMessageRelay ? client : nil
     }

@@ -71,7 +71,7 @@ Each extension folder also gets a `README.md`. If you add a square `icon.png`, F
 On macOS, a link navigates to a new chat in the project's workspace window and fills in an editable prompt. Review it and press Send when ready. If that project's new chat already has a draft, Flowcy keeps it and asks you to send or clear it before reopening the link.
 
 ```text
-rxcode://chat?git=https%3A%2F%2Fgithub.com%2Fowner%2Frepo.git&prompt=Review%20the%20onboarding%20flow
+flowcy://chat?git=https%3A%2F%2Fgithub.com%2Fowner%2Frepo.git&prompt=Review%20the%20onboarding%20flow
 ```
 
 Percent-encode each parameter separately, using `%20` for spaces. Supply exactly one `git` URL and one nonblank `prompt` of up to 32 KiB in UTF-8. Flowcy compares the GitHub owner and repository with each local project's Git origin, checking the current workspace first. HTTPS and SSH remotes can match each other. If no checkout matches, add the project and reopen the link.

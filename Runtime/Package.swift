@@ -26,7 +26,7 @@ let package = Package(
         .executable(name: "rxcode", targets: ["rxcode"])
     ],
     dependencies: dependencies + [
-        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.1"),
+        .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.2"),
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.13.0"),
     ],
     targets: [

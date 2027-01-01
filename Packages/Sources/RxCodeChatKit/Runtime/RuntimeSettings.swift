@@ -75,8 +75,16 @@ struct RemoteConfiguration: View {
     let machine: ExecutionMachine
     /// `nil` shows the coding agents themselves.
     let kind: RuntimeResource.Kind?
+    /// Opens the catalog with this search once the machine has answered.
+    var search: String?
+    @State private var openedSearch = false
     @Environment(\.canRepairRuntime) private var canRepair
     private let directory = RuntimeDirectory.shared
+    @Environment(\.runtimeMacInventory) private var inventory
+    @State private var suggestions: [RuntimeMacItem] = []
+    @State private var copying: RuntimeMacItem?
+    @State private var connection: RuntimeMCPSetup?
+    @State private var skillSlug: String?
     @State private var repair: RuntimeRepairTarget?
     @State private var phase = Phase.loading
     @State private var resources: [RuntimeResource] = []
@@ -92,6 +100,13 @@ struct RemoteConfiguration: View {
         RemoteConfigurationContent(
             machine: machine, status: directory.statuses[machine.id], online: directory.routes[machine.id] != nil,
             kind: kind, phase: phase, resources: resources,
+            suggestions: suggestions.filter { $0.missing(from: resources) }, search: search,
+            suggest: suggest, signIn: signIn,
+            signOut: { item in
+                run(activity: "Signing out…", notice: "Signed out") {
+                    _ = try await directory.request(.connectMCP(item, credentials: nil, revision: try item.revision()), on: machine)
+                }
+            },
             retry: { Task { await reload() } },
             repair: canRepair ? { repair = .init(machine: machine, failure: $0) } : nil,
             add: add, browse: { browsing = true },
@@ -145,9 +160,21 @@ struct RemoteConfiguration: View {
         .runtimeRepair($repair)
         .onChange(of: repair == nil) { _, closed in if closed { Task { await reload() } } }
         .sensoryFeedback(.selection, trigger: browsing) { $1 }
-        .sheet(isPresented: $browsing, onDismiss: { Task { await reload() } }) {
+        .sheet(item: $copying, onDismiss: { Task { await reload() } }) { item in
+            if let kind { inventory?.copySheet(machineID: machine.id, kind: kind, sourceID: item.id) }
+        }
+        .sheet(item: $connection) { setup in
+            RuntimeMCPConnection(machine: machine, setup: setup) { item in
+                resources.removeAll { $0.id == item.id }
+                resources.append(item)
+                successes += 1
+                notice = "Connected \(item.name)"
+            }
+        }
+        .sheet(isPresented: $browsing, onDismiss: { skillSlug = nil; Task { await reload() } }) {
             if let kind, let status = directory.statuses[machine.id], status.allows(.resources) {
-                RuntimeMarketplace(machine: machine, kind: kind, status: status, resources: $resources)
+                RuntimeMarketplace(machine: machine, kind: kind, status: status, resources: $resources, skillSlug: skillSlug ?? search,
+                                   search: search ?? "")
             } else {
                 ContentUnavailableView("Runtime unavailable", systemImage: "network.slash")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -173,6 +200,60 @@ struct RemoteConfiguration: View {
         }
     }
 
+    private func suggest(_ item: RuntimeMacItem) {
+        guard let kind else { return }
+        if let slug = item.slug {
+            if kind == .skill {
+                skillSlug = slug
+                browsing = true
+            } else {
+                loadServer(slug, existing: nil)
+            }
+        } else if item.manual {
+            add()
+            editing?.name = item.name
+        } else {
+            copying = item
+        }
+    }
+
+    private func signIn(_ item: RuntimeResource) {
+        if let slug = item.marketplaceSlug {
+            loadServer(slug, existing: item)
+        } else {
+            connection = .init(item: item, existing: true)
+        }
+    }
+
+    private func loadServer(_ slug: String, existing: RuntimeResource?) {
+        guard let status = directory.statuses[machine.id], status.allows(.mcpProxy) else {
+            errorMessage = "Update the Linux runtime to use shared MCP connections."
+            return
+        }
+        activity = "Loading connection…"
+        Task {
+            defer { activity = nil }
+            do {
+                let client = MCPMarketplaceClient()
+                let entry = try await client.detail(slug: slug)
+                let target = RuntimeMarketplaceTarget(provider: existing?.provider ?? .codex, status: status,
+                    resources: resources.filter { $0.id != existing?.id })
+                let item = try target.server(entry, client: client)
+                guard entry.slug == slug else { throw RuntimeFailure("The marketplace entry changed.") }
+                if let existing {
+                    guard entry.needsRuntimeConnection, existing.mcpTransport == item.mcpTransport,
+                          existing.content == item.content || (item.mcpTransport == .stdio &&
+                            existing.content.split(separator: "\n").dropFirst() == item.content.split(separator: "\n").dropFirst() &&
+                            URL(fileURLWithPath: String(existing.content.prefix { $0 != "\n" })).lastPathComponent ==
+                            String(item.content.prefix { $0 != "\n" })) else {
+                        throw RuntimeFailure("The server configuration changed. Review the marketplace entry before reinstalling.")
+                    }
+                }
+                connection = .init(item: existing ?? item, entry: entry, existing: existing != nil)
+            } catch { errorMessage = error.localizedDescription }
+        }
+    }
+
     private func add() {
         guard let kind else { return }
         editing = .init(name: "", kind: kind, provider: directory.statuses[machine.id]?.installed.first ?? .codex, content: "")
@@ -190,6 +271,16 @@ struct RemoteConfiguration: View {
                     try await directory.request(.resources, on: machine).resources?.filter { $0.kind == kind } ?? []
             }
             phase = .ready
+            if search != nil, kind != nil, !openedSearch {
+                openedSearch = true
+                browsing = true
+            }
+            do {
+                suggestions = try await (inventory?.items(for: kind) ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            } catch {
+                suggestions = []
+                if !Task.isCancelled { errorMessage = "Couldn’t load suggestions from this Mac." }
+            }
         } catch { if !Task.isCancelled { phase = .failed(error.localizedDescription) } }
     }
 
@@ -226,6 +317,11 @@ struct RemoteConfigurationContent: View {
     let kind: RuntimeResource.Kind?
     let phase: RemoteConfiguration.Phase
     let resources: [RuntimeResource]
+    var suggestions: [RuntimeMacItem] = []
+    var search: String?
+    var suggest: (RuntimeMacItem) -> Void = { _ in }
+    var signIn: (RuntimeResource) -> Void = { _ in }
+    var signOut: (RuntimeResource) -> Void = { _ in }
     var retry: () -> Void = {}
     var repair: ((String) -> Void)?
     var add: () -> Void = {}
@@ -235,12 +331,18 @@ struct RemoteConfigurationContent: View {
     var account: (RuntimeProvider, RuntimeAccountAction) -> Void = { _, _ in }
     var install: (RuntimeProvider, String?) -> Void = { _, _ in }
     var uninstall: (RuntimeClient) -> Void = { _ in }
+    @State private var signingOut: RuntimeResource?
     @State private var removing: RuntimeResource?
     @State private var installing: RuntimeProvider?
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .confirmationDialog("Sign out of \(signingOut?.name ?? "") for all agents on \(machine.name)?",
+                isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
+                titleVisibility: .visible, presenting: signingOut) { item in
+                    Button("Sign Out", role: .destructive) { signOut(item) }
+                }
             .confirmationDialog(
                 "Remove \(removing?.name ?? "") from \(machine.name)?",
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -274,12 +376,12 @@ struct RemoteConfigurationContent: View {
             }
         case .ready:
             if let kind {
-                if resources.isEmpty { empty(kind) } else { list(kind) }
+                if resources.isEmpty && suggestions.isEmpty { empty(kind) } else { list(kind) }
             } else {
                 if let status, let clients = status.clients {
                     RuntimeClientsView(machine: machine, clients: clients, architecture: status.architecture,
                         installing: status.installation?.finished == false, reload: retry, account: account, install: install,
-                        uninstall: uninstall)
+                        uninstall: uninstall, local: suggestions, search: search)
                 } else {
                     providers
                 }
@@ -330,27 +432,78 @@ struct RemoteConfigurationContent: View {
     private func list(_ kind: RuntimeResource.Kind) -> some View {
         Form {
             Section { MachineHeader(machine: machine, status: status, online: online) }
-            Section(kind == .skill ? "Skills" : "MCP Servers") {
-                ForEach(resources) { resource in
-                    HStack(spacing: 12) {
-                        RuntimeIcon(symbol: kind == .skill ? "sparkles" : "point.3.connected.trianglepath.dotted")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(resource.name).fontWeight(.medium)
-                            Text(resource.provider.name).font(.callout).foregroundStyle(.secondary)
+            if !resources.isEmpty {
+                Section(kind == .skill ? "Skills" : "MCP Servers") {
+                    ForEach(resources) { resource in
+                        HStack(spacing: 12) {
+                            RuntimeIcon(symbol: kind == .skill ? "sparkles" : "point.3.connected.trianglepath.dotted")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(resource.name).fontWeight(.medium)
+                                if kind == .mcp && status?.allows(.mcpProxy) == true {
+                                    Text(resource.mcpConnectionID != nil ? "All agents · Sign-in configured" :
+                                         resource.mcpRequiresSignIn == true ? "Sign-in required" : "All agents")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                } else {
+                                    Text(resource.provider.name).font(.callout).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if !resource.enabled { Text("Disabled").font(.callout).foregroundStyle(.secondary) }
+                            let supportsSignIn = kind == .mcp && status?.allows(.mcpProxy) == true &&
+                                (resource.mcpRequiresSignIn == true || (resource.marketplaceSlug == nil &&
+                                 (resource.mcpTransport == .http || resource.mcpTransport == .sse)))
+                            if supportsSignIn && resource.mcpConnectionID == nil {
+                                Button("Sign In…") { signIn(resource) }.buttonStyle(.bordered)
+                            }
+                            Menu {
+                                if supportsSignIn && resource.mcpConnectionID != nil {
+                                    Button("Sign In Again…", systemImage: "person.crop.circle") { signIn(resource) }
+                                    Button("Sign Out…", systemImage: "rectangle.portrait.and.arrow.right") { signingOut = resource }
+                                }
+                                Button("Edit…", systemImage: "pencil") { edit(resource) }
+                                Button("Remove…", systemImage: "trash", role: .destructive) { removing = resource }
+                            } label: {
+                                Label("Actions for \(resource.name)", systemImage: "ellipsis").labelStyle(.iconOnly)
+                            }
+                            .menuIndicator(.hidden)
+                            .runtimeGlassButton()
+                            .fixedSize()
                         }
-                        Spacer()
-                        if !resource.enabled { Text("Disabled").font(.callout).foregroundStyle(.secondary) }
-                        Menu {
-                            Button("Edit…", systemImage: "pencil") { edit(resource) }
-                            Button("Remove…", systemImage: "trash", role: .destructive) { removing = resource }
-                        } label: {
-                            Label("Actions for \(resource.name)", systemImage: "ellipsis").labelStyle(.iconOnly)
-                        }
-                        .menuIndicator(.hidden)
-                        .runtimeGlassButton()
-                        .fixedSize()
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                }
+            } else {
+                Section {
+                    HStack {
+                        Button("Browse Marketplace…", systemImage: "storefront", action: browse)
+                            .buttonStyle(.borderedProminent)
+                        Spacer()
+                        Button("Add Manually…", action: add).buttonStyle(.bordered)
+                    }
+                }
+            }
+            if !suggestions.isEmpty {
+                Section {
+                    ForEach(suggestions) { item in
+                        HStack(spacing: 12) {
+                            if kind == .mcp { MCPMarketplaceIcon(url: item.icon, size: 32) }
+                            else { RuntimeIcon(symbol: "sparkles") }
+                            Text(item.name).fontWeight(.medium)
+                            Spacer()
+                            Button(item.manual && item.slug == nil ? "Set Up…" : "Install…") { suggest(item) }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("Install \(item.name) on \(machine.name)")
+                        }.padding(.vertical, 4)
+                    }
+                } header: {
+                    Label("Installed on this Mac", systemImage: "desktopcomputer")
+                } footer: {
+                    if kind == .mcp && status?.supports(.mcpProxy) != true {
+                        Text("Update the Linux runtime to install servers for all agents and sign in.")
+                    } else {
+                        Text(kind == .mcp ? "Install on \(machine.name) for all agents. Sign in separately on this runtime."
+                             : "Choose a skill to install on \(machine.name).")
+                    }
                 }
             }
         }
@@ -428,8 +581,18 @@ private struct ResourceEditor: View {
             Form {
                 Section(machine.name) {
                     TextField("Name", text: $item.name)
-                    Picker("Provider", selection: $item.provider) {
-                        ForEach(RuntimeDirectory.shared.statuses[machine.id]?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { Text($0.name).tag($0) }
+                    if item.kind == .mcp && RuntimeDirectory.shared.statuses[machine.id]?.allows(.mcpProxy) == true {
+                        LabeledContent("Access", value: "All agents")
+                        Picker("Transport", selection: Binding(get: { item.mcpTransport ?? .stdio }, set: { item.mcpTransport = $0 })) {
+                            Text("Command (stdio)").tag(RuntimeResource.MCPTransport.stdio)
+                            Text("Streamable HTTP").tag(RuntimeResource.MCPTransport.http)
+                            Text("SSE").tag(RuntimeResource.MCPTransport.sse)
+                        }
+                        .disabled(item.marketplaceSlug != nil)
+                    } else {
+                        Picker("Provider", selection: $item.provider) {
+                            ForEach(RuntimeDirectory.shared.statuses[machine.id]?.providerChoices ?? RuntimeProvider.allCases, id: \.self) { Text($0.name).tag($0) }
+                        }
                     }
                     Toggle("Enabled", isOn: $item.enabled)
                 }
@@ -440,7 +603,7 @@ private struct ResourceEditor: View {
                         .textInputAutocapitalization(.never)
                         #endif
                     if item.kind == .mcp {
-                        Text("Keep credentials in the runtime environment. Server settings are visible to administrators.")
+                        Text("Keep credentials out of server settings. For HTTPS servers, choose Sign In after saving.")
                     }
                 }
             }

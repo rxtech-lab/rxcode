@@ -4,7 +4,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case agentTools, agentSharedFiles, fileRanges, agentInvites, voiceCalls
     case conversationHistory, agentFollowUps, agentModelSwitching, agentChatRecovery
     case agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
-    case resourceRevisions, skillBundles
+    case resourceRevisions, skillBundles, mcpProxy
     case agents, manageAgents, agentProfiles, agentAvatars, agentArtwork, deleteAgents, agentAutomation, agentMemory, agentMemoryDatabase, subagents
     case projects, modifyProjects, taskBoards, modifyTaskBoards, conversations, approvals, previews
     case clients, modelRefresh, resources, marketplaceResources, isolation, maintenance, devices, invites
@@ -21,7 +21,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         case .agentTerminals: [.projects, .execute, .approve]
         case .modelRefresh: [.status, .execute]
         case .permissionModes: [.execute]
-        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
+        case .manageAgents, .agentProfiles, .agentAvatars, .deleteAgents, .clients, .resources, .mcpProxy, .marketplaceResources, .resourceRevisions, .skillBundles: [.agents]
         case .agentMemory, .agentMemoryDatabase: [.projects, .agents]
         case .agentAutomation, .subagents: [.projects, .agents, .execute]
         case .approvals: [.approve]
@@ -38,7 +38,7 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .agentTools, .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps,
+        case .mcpProxy, .agentTools, .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps,
              .agentModelSwitching, .agentChatRecovery, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls,
              .docker, .kubernetes, .githubAccess: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true

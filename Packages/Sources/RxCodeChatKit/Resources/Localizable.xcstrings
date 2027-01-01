@@ -742,6 +742,9 @@
     "A device with approval access must respond." : {
 
     },
+    "A different device answered, so nothing was paired." : {
+
+    },
     "A subagent is waiting to use your computer. Confirm to allow computer use for the rest of its session." : {
 
     },
@@ -870,6 +873,9 @@
           }
         }
       }
+    },
+    "Access" : {
+
     },
     "Access disabled" : {
 
@@ -1223,6 +1229,9 @@
     "All" : {
 
     },
+    "All agents" : {
+
+    },
     "All Agents" : {
       "localizations" : {
         "ko" : {
@@ -1238,6 +1247,9 @@
           }
         }
       }
+    },
+    "All agents · Sign-in configured" : {
+
     },
     "All Agents (Global)" : {
       "localizations" : {
@@ -1625,6 +1637,9 @@
         }
       }
     },
+    "Bearer token" : {
+
+    },
     "Benchmark Mode…" : {
 
     },
@@ -1641,6 +1656,9 @@
 
     },
     "Browse Marketplace…" : {
+
+    },
+    "Browsers reach a machine through a relay. Turn on the relay for %@, then try again." : {
 
     },
     "Build" : {
@@ -1881,6 +1899,9 @@
     "Choose a server to view its details and install it." : {
 
     },
+    "Choose a skill to install on %@." : {
+
+    },
     "Choose Agent" : {
 
     },
@@ -1939,6 +1960,9 @@
 
     },
     "Client ID" : {
+
+    },
+    "Client ID (optional)" : {
 
     },
     "Client: %@" : {
@@ -2123,6 +2147,9 @@
           }
         }
       }
+    },
+    "Command (stdio)" : {
+
     },
     "Command name (e.g. my-command)" : {
       "localizations" : {
@@ -2424,6 +2451,9 @@
         }
       }
     },
+    "Connect MCP Server" : {
+
+    },
     "Connect Server" : {
 
     },
@@ -2440,6 +2470,9 @@
 
     },
     "Connect to your Mac to review and run this app." : {
+
+    },
+    "Connected %@" : {
 
     },
     "Connecting to %@…" : {
@@ -2543,6 +2576,9 @@
           }
         }
       }
+    },
+    "Continue in your browser to authorize this runtime." : {
+
     },
     "Continued from this image" : {
 
@@ -2783,6 +2819,9 @@
           }
         }
       }
+    },
+    "Couldn’t connect" : {
+
     },
     "Couldn't Continue from Video" : {
 
@@ -5075,6 +5114,16 @@
     "Install %@" : {
 
     },
+    "Install %@ on %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %1$@ on %2$@"
+          }
+        }
+      }
+    },
     "Install %@ on %@ before sending." : {
       "localizations" : {
         "en" : {
@@ -5107,6 +5156,9 @@
     "Install a coding client on %@ first." : {
 
     },
+    "Install a Linux copy of this client. Sign in separately on the runtime." : {
+
+    },
     "Install a test archive from this Mac over SSH" : {
 
     },
@@ -5122,7 +5174,13 @@
     "Install Latest Version…" : {
 
     },
+    "Install MCP Server" : {
+
+    },
     "Install on %@" : {
+
+    },
+    "Install on %@ for all agents. Sign in separately on this runtime." : {
 
     },
     "Install Runtime" : {
@@ -5170,6 +5228,9 @@
 
     },
     "Installed" : {
+
+    },
+    "Installed on this Mac" : {
 
     },
     "Installed skills are managed by Flowcy, sourced from OpenAI Agent Skills and compatible catalogs, and enabled for Claude Code, Codex, and ACP agents where supported." : {
@@ -5432,7 +5493,7 @@
     "Jump between your messages" : {
 
     },
-    "Keep credentials in the runtime environment. Server settings are visible to administrators." : {
+    "Keep credentials out of server settings. For HTTPS servers, choose Sign In after saving." : {
 
     },
     "Keep Draft" : {
@@ -5555,6 +5616,9 @@
 
     },
     "Loading catalog…" : {
+
+    },
+    "Loading connection…" : {
 
     },
     "Loading devices…" : {
@@ -6042,6 +6106,9 @@
       }
     },
     "Messages sent to this agent’s inbox." : {
+
+    },
+    "Method" : {
 
     },
     "Mini App" : {
@@ -9233,6 +9300,22 @@
     "Sign In…" : {
 
     },
+    "Sign Out" : {
+
+    },
+    "Sign out of %@ for all agents on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out of %1$@ for all agents on %2$@?"
+          }
+        }
+      }
+    },
+    "Sign Out…" : {
+
+    },
     "Sign-in complete" : {
 
     },
@@ -9245,7 +9328,19 @@
     "Sign-In Method" : {
 
     },
+    "Sign-in required" : {
+
+    },
+    "Signed out" : {
+
+    },
     "Signing in on %@ over your paired connection." : {
+
+    },
+    "Signing in…" : {
+
+    },
+    "Signing out…" : {
 
     },
     "Size" : {
@@ -9343,6 +9438,9 @@
 
     },
     "Speech is transcribed on this device and sent to the chat after a pause." : {
+
+    },
+    "SSE" : {
 
     },
     "SSH" : {
@@ -9490,6 +9588,9 @@
 
     },
     "Stored in Keychain on this Mac." : {
+
+    },
+    "Streamable HTTP" : {
 
     },
     "Subagent" : {
@@ -9778,6 +9879,9 @@
     "The audio file is no longer on this device." : {
 
     },
+    "The credentials you enter here are saved on %@ for all agents on that runtime." : {
+
+    },
     "The file is outside this workspace." : {
 
     },
@@ -9968,6 +10072,15 @@
 
     },
     "This Mac" : {
+
+    },
+    "This Mac isn’t allowed to invite devices to %@. Run rxcode pair on it, then paste the link in your browser." : {
+
+    },
+    "This machine is no longer paired with this Mac." : {
+
+    },
+    "This machine isn’t paired with this Mac. Pair it in Settings, then open the link again." : {
 
     },
     "This message is too long for a remote runtime. Shorten it and try again." : {
@@ -10674,6 +10787,9 @@
     "Update the Linux runtime to continue this chat with a different client." : {
 
     },
+    "Update the Linux runtime to install servers for all agents and sign in." : {
+
+    },
     "Update the runtime" : {
 
     },
@@ -11294,6 +11410,9 @@
 
     },
     "Your answer" : {
+
+    },
+    "Your browser didn’t answer. Keep the Flowcy page open, then try again." : {
 
     },
     "Your messages" : {

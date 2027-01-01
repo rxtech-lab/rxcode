@@ -396,6 +396,10 @@ func main() {
 			log.Fatal("Missing GitHub repository or sign-in")
 		}
 		must(githubPR(os.Args[2], os.Args[3], os.Stdin, os.Stdout, http.DefaultTransport))
+	case "mcp-http":
+		if mcpHTTP(os.Stdin, os.Stdout, http.DefaultTransport) != nil {
+			log.Fatal("MCP request failed")
+		}
 	case "download-attachment":
 		if len(os.Args) != 3 || downloadAttachment(os.Stdin, os.Stdout, os.Args[2], http.DefaultTransport) != nil {
 			// HTTP errors can include the signed storage URL.

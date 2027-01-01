@@ -746,6 +746,9 @@
     "%@ couldn't generate a commit message. Try again or choose another model." : {
 
     },
+    "%@ directs once and corrects up to twice. Flowcy narrates each scene once. Rendering runs on this Mac." : {
+
+    },
     "%@ download · v%@" : {
       "localizations" : {
         "en" : {
@@ -1027,6 +1030,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 将从文档索引中移除。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "%@ will revise %@ with up to two corrections. Flowcy narrates changed text. Changing the voice regenerates all speech. The previous video stays available." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ will revise %2$@ with up to two corrections. Flowcy narrates changed text. Changing the voice regenerates all speech. The previous video stays available."
           }
         }
       }
@@ -2612,6 +2625,9 @@
     "A connected MCP server stops responding." : {
 
     },
+    "A different device answered, so nothing was paired." : {
+
+    },
     "A forecast needs two completed days of activity and at least three isolated cost measurements for each active model. Partial days and overlapping task costs are excluded." : {
 
     },
@@ -3721,6 +3737,9 @@
         }
       }
     },
+    "Add Section" : {
+
+    },
     "Add server" : {
       "localizations" : {
         "ko" : {
@@ -4478,6 +4497,9 @@
         }
       }
     },
+    "All scenes" : {
+
+    },
     "All secrets in this environment will be permanently deleted." : {
       "localizations" : {
         "ko" : {
@@ -4862,6 +4884,9 @@
     "Another forward already uses this local port." : {
 
     },
+    "Another pairing is in progress." : {
+
+    },
     "Answering a request from %@" : {
 
     },
@@ -5098,6 +5123,9 @@
           }
         }
       }
+    },
+    "Approve Remaining Narration" : {
+
     },
     "Approve risky actions with context" : {
       "localizations" : {
@@ -7147,6 +7175,9 @@
         }
       }
     },
+    "Chat from your browser?" : {
+
+    },
     "Chat History" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7346,6 +7377,9 @@
     "Checking setup…" : {
 
     },
+    "Checking speech availability…" : {
+
+    },
     "Checking tag…" : {
 
     },
@@ -7359,6 +7393,9 @@
 
     },
     "Checking worktree…" : {
+
+    },
+    "Checking your link…" : {
 
     },
     "Checking..." : {
@@ -7620,6 +7657,9 @@
       }
     },
     "Choose General Agent…" : {
+
+    },
+    "Choose Generate Video when ready." : {
 
     },
     "Choose how Flowcy reviews ACP actions in Auto mode. Thread Model reviews actions in Flowcy. Apple Intelligence and decision models are used when the client has no native Auto mode." : {
@@ -8197,6 +8237,9 @@
 
     },
     "CLI version" : {
+
+    },
+    "CLI, ACP and remote agents are unavailable because they cannot enforce tool isolation." : {
 
     },
     "Click + in the toolbar to add one." : {
@@ -9510,6 +9553,9 @@
           }
         }
       }
+    },
+    "Connect this browser to %@?" : {
+
     },
     "Connect this Mac to the agent’s runtime to review its app." : {
 
@@ -12423,6 +12469,9 @@
         }
       }
     },
+    "Describe the change" : {
+
+    },
     "Describe the character, outfit and style" : {
 
     },
@@ -13733,6 +13782,9 @@
     "Earlier Conversations" : {
 
     },
+    "Earlier plan version" : {
+
+    },
     "Edit" : {
       "localizations" : {
         "en" : {
@@ -14279,6 +14331,9 @@
 
     },
     "Enable Flowcy in System Settings → Privacy & Security → Microphone, then try Start Voice again. If access is already enabled, quit and reopen Flowcy." : {
+
+    },
+    "Enable FlowcyCut" : {
 
     },
     "Enable Focus Mode" : {
@@ -15683,6 +15738,9 @@
     "Findings (%lld)" : {
 
     },
+    "Finish or close the other pairing on this Mac first." : {
+
+    },
     "finished" : {
 
     },
@@ -15992,6 +16050,9 @@
           }
         }
       }
+    },
+    "Flowcy will narrate all scenes again with the new voice. The script and visuals stay the same." : {
+
     },
     "Flowcy will no longer scan this repo or open CI update PRs." : {
       "localizations" : {
@@ -16377,6 +16438,9 @@
     "Front View" : {
 
     },
+    "Full plan · %lld characters" : {
+
+    },
     "Full silhouette with clear margins" : {
 
     },
@@ -16575,6 +16639,9 @@
       }
     },
     "Generation History" : {
+
+    },
+    "Generation requires Apple Silicon and macOS 26.2 or later." : {
 
     },
     "Get credentials" : {
@@ -18215,6 +18282,9 @@
     "Install Failed" : {
 
     },
+    "Install FlowcyCut" : {
+
+    },
     "Install GitHub App" : {
       "localizations" : {
         "ko" : {
@@ -18688,6 +18758,9 @@
         }
       }
     },
+    "It can read your chats, send messages to your agents and approve what they do." : {
+
+    },
     "It is removed from the thread’s queue. The thread’s current work continues." : {
 
     },
@@ -18992,6 +19065,12 @@
     "Labels" : {
 
     },
+    "Language" : {
+
+    },
+    "Language default" : {
+
+    },
     "Language Servers" : {
 
     },
@@ -19280,6 +19359,9 @@
           }
         }
       }
+    },
+    "Length" : {
+
     },
     "Let an agent build a form from this chart's values" : {
 
@@ -24714,6 +24796,9 @@
     "Only link files you trust. Kubeconfigs can run local authentication programs. Flowcy keeps the file in place, adds all its contexts and remembers the selection separately from your terminal." : {
 
     },
+    "Only one Plan Video is supported. Additional briefs are preserved as Markdown." : {
+
+    },
     "Only pair a device you recognize." : {
 
     },
@@ -26401,6 +26486,9 @@
     "Plan versions" : {
 
     },
+    "Plan Video" : {
+
+    },
     "Planning request" : {
 
     },
@@ -26467,6 +26555,9 @@
 
     },
     "Play animation" : {
+
+    },
+    "Play Plan Video" : {
 
     },
     "Play quiet activity cues while pet tools run. Cues pause during speech and while the call is muted." : {
@@ -27948,6 +28039,9 @@
 
     },
     "Refine" : {
+
+    },
+    "Refine Plan Video" : {
 
     },
     "Refine the affected design" : {
@@ -29703,6 +29797,9 @@
     "Retry Loading Categories" : {
 
     },
+    "Retry Local Render" : {
+
+    },
     "Retry photo download" : {
 
     },
@@ -29755,6 +29852,9 @@
           }
         }
       }
+    },
+    "Reuse the checked scenes and saved speech. Only missing narration will use Flowcy." : {
+
     },
     "Reused resources" : {
 
@@ -29869,6 +29969,9 @@
 
     },
     "Review Pending Confirmation" : {
+
+    },
+    "Review Permissions" : {
 
     },
     "Review queued comments" : {
@@ -30567,6 +30670,9 @@
     "Runtimes…" : {
 
     },
+    "RxCode shares the approved plan and job resources. No project folder access is required." : {
+
+    },
     "RxCode.xcodeproj" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -30703,6 +30809,9 @@
 
     },
     "Save Credentials" : {
+
+    },
+    "Save MP4" : {
 
     },
     "Save Reviewer" : {
@@ -30930,6 +31039,9 @@
       }
     },
     "Scanning…" : {
+
+    },
+    "Scene" : {
 
     },
     "Scene %lld" : {
@@ -33604,6 +33716,9 @@
         }
       }
     },
+    "Sign in to Flowcy on this Mac, then try again." : {
+
+    },
     "Sign in to Flowcy to load cloud models." : {
 
     },
@@ -33727,6 +33842,9 @@
 
     },
     "Sign in with a private browser session." : {
+
+    },
+    "Sign In with Flowcy" : {
 
     },
     "Sign in with GitHub" : {
@@ -34342,10 +34460,16 @@
     "Speech Model" : {
 
     },
+    "Speech rate · %@ per 1,000 characters. Total usage depends on the script." : {
+
+    },
     "Speech Recognizer" : {
 
     },
     "Speech Speed" : {
+
+    },
+    "Speech usage depends on the script. No price estimate is available." : {
 
     },
     "Split Above" : {
@@ -35814,6 +35938,9 @@
     "Text encoders, VAEs and other files downloaded so this model can generate. Deleting the model removes them." : {
 
     },
+    "That didn’t work" : {
+
+    },
     "That display is not connected." : {
 
     },
@@ -37111,6 +37238,15 @@
     "This key expired. Create a new key to continue." : {
 
     },
+    "This link doesn’t match the browser that asked. Start again from Flowcy in your browser." : {
+
+    },
+    "This link has expired, or it belongs to another Flowcy account. Start again from Flowcy in your browser." : {
+
+    },
+    "This link was already used. Start again from Flowcy in your browser." : {
+
+    },
     "This Mac" : {
       "localizations" : {
         "ko" : {
@@ -37131,6 +37267,9 @@
 
     },
     "This Mac can only run cloud tasks." : {
+
+    },
+    "This Mac couldn’t reach the relay server. Check your internet connection, then try again." : {
 
     },
     "This Mac’s installation will stay in place." : {
@@ -38828,6 +38967,12 @@
         }
       }
     },
+    "Use the same account as in your browser." : {
+
+    },
+    "Use the same account as in your browser. That’s how your Mac knows it’s really you." : {
+
+    },
     "Use this prompt" : {
 
     },
@@ -40478,6 +40623,9 @@
     "You can continue without installing a CLI." : {
 
     },
+    "You can now chat with the agents on %@ from your browser. Keep it turned on and online." : {
+
+    },
     "You edited the values for %@. Version %@ can have different defaults." : {
       "localizations" : {
         "en" : {
@@ -40507,7 +40655,13 @@
         }
       }
     },
+    "You’re connected" : {
+
+    },
     "Your agent reviews the artwork and directs the image model to repair layers. Your chosen providers may process images remotely." : {
+
+    },
+    "Your browser didn’t answer. Keep the Flowcy page open, then try again." : {
 
     },
     "Your chats are kept" : {

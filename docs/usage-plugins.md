@@ -107,7 +107,7 @@ Each provider has its own manifest, README, Swift entry point and fixture tests 
   (or configure another explicit HTTP loopback port with `/oauth/callback`). Use
   Authorization Code with PKCE S256 and token authentication method `none`.
   RxCode receives the browser redirect on a temporary loopback HTTP listener;
-  legacy `rxcode://usage-oauth` configurations default to the HTTP callback. Account billing usage uses `/accounts/{account_id}/billable-usage` for the
+  legacy `flowcy://usage-oauth` configurations default to the HTTP callback. Account billing usage uses `/accounts/{account_id}/billable-usage` for the
   current billing period and sums FOCUS `ConsumedQuantity` by `ServiceName` and
   `ConsumedUnit`, without summing cumulative pricing fields. The first metric,
   `billable|<currency>`, sums per-charge-period `BilledCost` by `BillingCurrency`

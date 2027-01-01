@@ -9,14 +9,14 @@ struct CISetupRequest: Identifiable, Hashable {
     var projectPath: String?
 }
 
-/// Parses `rxcode://ci/add?repo=<owner/repo>&path=<dir>` deep links into a
+/// Parses `flowcy://ci/add?repo=<owner/repo>&path=<dir>` deep links into a
 /// `CISetupRequest`. Returns nil for unrelated URLs. Mirrors `SecretsDeepLink`.
 enum CIUpdateDeepLink {
-    static let scheme = "rxcode"
+    static let scheme = "flowcy"
 
     static func parse(_ url: URL) -> CISetupRequest? {
         guard url.scheme == scheme else { return nil }
-        // Accept both rxcode://ci/add and rxcode:ci/add forms.
+        // Accept both flowcy://ci/add and flowcy:ci/add forms.
         let host = url.host
         let firstPath = url.pathComponents.first(where: { $0 != "/" })
         let segment = host ?? firstPath

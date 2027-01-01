@@ -134,15 +134,5 @@ import RxCodeCore
 
     private func update(_ value: Int) { progress = min(99, max(0, value)) }
 
-    private static let profile = """
-    (version 1)
-    (deny default)
-    (import "system.sb")
-    (allow file-read* (subpath (param "BIN")) (subpath (param "JOB")) (subpath "/System") (subpath "/usr") (subpath "/Library/Fonts") (literal "/dev/null") (literal "/dev/urandom"))
-    (allow file-write* (subpath (param "JOB")) (literal "/dev/null"))
-    (allow process-exec (subpath (param "BIN")) (literal "/usr/bin/env"))
-    (allow process-fork sysctl-read mach-lookup)
-    (allow signal (target self) (target children))
-    (allow file-read-metadata)
-    """
+    static let profile = ExtensionRenderOutput.sandboxProfile
 }

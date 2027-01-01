@@ -93,6 +93,9 @@ final class MarkdownTextView: NSTextView, NSTextViewDelegate {
     }
 
     private var input: Input?
+    // SwiftUI alternates between ideal and constrained proposals. Keep the
+    // used extents so probing either width again doesn't reflow the document.
+    private var measuredExtents: [CGFloat: CGSize] = [:]
     private var codeButtons: [(header: Int, code: String, button: NSButton)] = []
     private var imageTasks: [Task<Void, Never>] = []
     var openLink: ((URL) -> Void)?
@@ -147,6 +150,7 @@ final class MarkdownTextView: NSTextView, NSTextViewDelegate {
         strikeRanges = document.strikeRanges
         sourceMap = document.sourceMap
         isApplyingInput = true
+        measuredExtents.removeAll(keepingCapacity: true)
         textStorage?.setAttributedString(document.content)
         if let previousSelection, NSMaxRange(previousSelection) <= document.content.length {
             setSelectedRange(previousSelection)
@@ -175,6 +179,7 @@ final class MarkdownTextView: NSTextView, NSTextViewDelegate {
                 let attachment = NSTextAttachment()
                 attachment.attachmentCell = MarkdownImageCell(image: nativeImage, previewHeight: imagePreviewHeight,
                                                                sourceURL: imagePreviewHeight == nil ? nil : image.url)
+                measuredExtents.removeAll(keepingCapacity: true)
                 textStorage?.addAttribute(.attachment, value: attachment, range: image.range)
                 invalidateIntrinsicContentSize()
                 needsLayout = true
@@ -198,17 +203,29 @@ final class MarkdownTextView: NSTextView, NSTextViewDelegate {
         guard let textContainer, let layoutManager else { return .zero }
         if let proposedWidth, proposedWidth <= 0 { return .zero }
         let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil } ?? 640
-        textContainer.containerSize = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
-        layoutManager.ensureLayout(for: textContainer)
-        let used = layoutManager.usedRect(for: textContainer)
-        let measuredWidth = expandsHorizontally && proposedWidth?.isFinite == true ? width : min(width, ceil(used.maxX))
-        return CGSize(width: measuredWidth, height: ceil(used.maxY))
+        let extent: CGSize
+        if let cached = measuredExtents[width] {
+            extent = cached
+        } else {
+            let size = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
+            if textContainer.containerSize != size { textContainer.containerSize = size }
+            layoutManager.ensureLayout(for: textContainer)
+            let used = layoutManager.usedRect(for: textContainer)
+            extent = CGSize(width: ceil(used.maxX), height: ceil(used.maxY))
+            if measuredExtents.count >= 6 { measuredExtents.removeAll(keepingCapacity: true) }
+            measuredExtents[width] = extent
+            // The final proposal may hit the cache without another frame change.
+            if bounds.width != size.width { needsLayout = true }
+        }
+        let measuredWidth = expandsHorizontally && proposedWidth?.isFinite == true ? width : min(width, extent.width)
+        return CGSize(width: measuredWidth, height: extent.height)
     }
 
     override func layout() {
         super.layout()
         guard let textContainer, let layoutManager else { return }
-        textContainer.containerSize = NSSize(width: max(1, bounds.width), height: .greatestFiniteMagnitude)
+        let size = NSSize(width: max(1, bounds.width), height: .greatestFiniteMagnitude)
+        if textContainer.containerSize != size { textContainer.containerSize = size }
         for item in codeButtons {
             let glyph = layoutManager.glyphIndexForCharacter(at: item.header)
             let headerRect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)

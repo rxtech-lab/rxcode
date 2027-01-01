@@ -280,9 +280,11 @@ public actor ExtensionCatalogService {
         guard reviewed == nil || manifest == reviewed else { throw ExtensionVerificationError.invalidPayload }
         var providers = installingProviders
         for release in try installed() where release.envelope.id != id {
+            for section in release.manifest.contributes.planSections ?? [] { providers["plan:" + section.id] = release.envelope.id }
             for provider in release.manifest.contributes.usageProviders ?? [] { providers[provider.pluginID] = release.envelope.id }
         }
         try manifest.validate(providerOwners: providers)
+        for section in manifest.contributes.planSections ?? [] { installingProviders["plan:" + section.id] = id }
         for provider in manifest.contributes.usageProviders ?? [] { installingProviders[provider.pluginID] = id }
         try JSONEncoder().encode(envelope).write(to: stage.appending(component: id + ".sig.json"))
         try JSONEncoder().encode(source).write(to: stage.appending(path: "source.json"))

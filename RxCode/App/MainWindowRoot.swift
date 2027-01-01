@@ -9,6 +9,7 @@ struct MainWindowRoot: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var windowState = WindowState()
     @State private var chatBridge = ChatBridge()
+    @State private var browserLink: FlowcySetupLink?
     @State private var runtimeInvitation: RuntimePairingLink?
     @State private var missingRepository: String?
 
@@ -24,6 +25,7 @@ struct MainWindowRoot: View {
                     .generatedVideoSheet(windowState)
                     .runtimeRepairTools()
                     .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
+                    .environment(\.runtimeMacInventory, RuntimeMacInventory(app: appState))
                     .environment(appState)
                     .environment(windowState)
                     .localStudioSettingsSheet(windowState, appState: appState)
@@ -46,6 +48,7 @@ struct MainWindowRoot: View {
         } message: {
             Text("Add a local checkout of \(missingRepository ?? "") to Flowcy, then open the link again.")
         }
+        .browserLinkSheet($browserLink, appState: appState)
         .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL, let invitation = RuntimePairingLink(url) {
@@ -53,6 +56,10 @@ struct MainWindowRoot: View {
             }
         }
         .onOpenURL { url in
+            if let link = FlowcySetupLink(url) {
+                if browserLink == nil { browserLink = link }
+                return
+            }
             if let invitation = RuntimePairingLink(url) {
                 runtimeInvitation = invitation
                 return
@@ -82,7 +89,7 @@ struct MainWindowRoot: View {
                 appState.localModelSheetRequest = request
                 return
             }
-            if url.scheme == "rxcode", url.host == "widget",
+            if url.scheme == "flowcy", url.host == "widget",
                let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let targetID = components.queryItems?.first(where: { $0.name == "workspace" })?.value,
                workspaceManager.workspaces.contains(where: { $0.id == targetID }) {
@@ -140,11 +147,11 @@ struct MainWindowRoot: View {
 
     private var preferredExternalEvents: Set<String> {
         var events: Set<String> = [
-            "rxcode://widget/tasks?workspace=\(workspaceID)",
-            "rxcode://widget/usage?workspace=\(workspaceID)",
+            "flowcy://widget/tasks?workspace=\(workspaceID)",
+            "flowcy://widget/usage?workspace=\(workspaceID)",
         ]
         if workspaceManager.frontmostWorkspaceID == workspaceID {
-            events.formUnion(["rxcode://chat", "rxcode://thread"])
+            events.formUnion(["flowcy://chat", "flowcy://thread", "flowcy://setup"])
         }
         return events
     }

@@ -14,7 +14,7 @@ struct RuntimeMarketplaceTarget {
     let resources: [RuntimeResource]
 
     func installed(_ kind: RuntimeResource.Kind, slug: String) -> RuntimeResource? {
-        resources.first { $0.provider == provider && $0.kind == kind && $0.marketplaceSlug == slug }
+        resources.first { (kind == .mcp && status.supports(.mcpProxy) || $0.provider == provider) && $0.kind == kind && $0.marketplaceSlug == slug }
     }
 
     private func validate(_ kind: RuntimeResource.Kind, slug: String, name: String) throws {
@@ -25,8 +25,8 @@ struct RuntimeMarketplaceTarget {
             throw RuntimeFailure("This runtime requires a name of up to 64 letters, numbers, hyphens or underscores.")
         }
         guard installed(kind, slug: slug) == nil,
-              !resources.contains(where: { $0.provider == provider && $0.kind == kind && $0.name == name }) else {
-            throw RuntimeFailure("A resource named \(name) already exists for \(provider.name). Manage it in runtime settings.")
+              !resources.contains(where: { (kind == .mcp && status.supports(.mcpProxy) || $0.provider == provider) && $0.kind == kind && $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw RuntimeFailure("A resource named \(name) already exists on this runtime. Manage it in runtime settings.")
         }
     }
 
@@ -43,10 +43,10 @@ struct RuntimeMarketplaceTarget {
             throw RuntimeFailure("Update the Linux runtime to install servers from the marketplace.")
         }
         let record = try entry.record(client: client)
-        guard entry.authType == "none", entry.fields.isEmpty else {
-            throw RuntimeFailure("This server requires authentication. The runtime can’t store marketplace credentials.")
+        guard status.allows(.mcpProxy) || (entry.authType == "none" && entry.fields.isEmpty) else {
+            throw RuntimeFailure("Update the Linux runtime to sign in to MCP servers.")
         }
-        guard record.env.isEmpty, record.headers.isEmpty, record.cwd?.isEmpty != false else {
+        guard (status.allows(.mcpProxy) || (record.env.isEmpty && record.headers.isEmpty)), record.cwd?.isEmpty != false else {
             throw RuntimeFailure("This server needs custom environment variables, headers or a working directory that the runtime can’t apply.")
         }
         let transport: RuntimeResource.MCPTransport
@@ -66,7 +66,7 @@ struct RuntimeMarketplaceTarget {
             transport = record.transport == .http ? .http : .sse
             content = endpoint.absoluteString
         }
-        guard transport.supports(provider) else {
+        guard status.allows(.mcpProxy) || transport.supports(provider) else {
             throw RuntimeFailure("\(provider.name) doesn’t support \(record.transport.displayNameText) servers.")
         }
         return RuntimeResource(name: record.name, kind: .mcp, provider: provider, content: content,
@@ -81,12 +81,18 @@ struct RuntimeMarketplace: View {
     @Binding var resources: [RuntimeResource]
     @Environment(\.runtimeSkillSources) private var sources
     @State private var provider: RuntimeProvider
+    @State private var connection: RuntimeMCPSetup?
     @State private var plugins: [MarketplacePlugin] = []
     @State private var loading = true
+    private let skillSlug: String?
+    private let search: String
     private let skills = SkillMarketplaceClient()
     private let servers = MCPMarketplaceClient()
 
-    init(machine: ExecutionMachine, kind: RuntimeResource.Kind, status: RuntimeStatus, resources: Binding<[RuntimeResource]>) {
+    init(machine: ExecutionMachine, kind: RuntimeResource.Kind, status: RuntimeStatus, resources: Binding<[RuntimeResource]>, skillSlug: String? = nil,
+         search: String = "") {
+        self.skillSlug = skillSlug
+        self.search = search
         self.machine = machine
         self.kind = kind
         self.status = status
@@ -96,7 +102,8 @@ struct RuntimeMarketplace: View {
 
     var body: some View {
         let target = RuntimeMarketplaceTarget(provider: provider, status: status, resources: resources)
-        let destination = "\(provider.name) on \(machine.name)"
+        let shared = kind == .mcp && status.allows(.mcpProxy)
+        let destination = shared ? "all agents on \(machine.name)" : "\(provider.name) on \(machine.name)"
         switch kind {
         case .skill:
             SkillMarketplace(
@@ -115,14 +122,17 @@ struct RuntimeMarketplace: View {
                     _ = try await RuntimeDirectory.shared.request(.removeResource(item.id), on: machine)
                     resources.removeAll { $0.id == item.id }
                 },
-                destination: destination, target: AnyView(providerPicker)
+                destination: destination, target: AnyView(providerPicker), initialPluginID: skillSlug
             )
             .task { await loadSkills(refresh: false) }
         case .mcp:
-            MCPMarketplace(client: servers, target: AnyView(providerPicker), action: { entry in
+            MCPMarketplace(client: servers, search: search, target: shared ? AnyView(Label(machine.name, systemImage: "server.rack")) : AnyView(providerPicker), action: { entry in
                 if target.installed(.mcp, slug: entry.slug) != nil { return .installed }
                 do {
                     let resource = try target.server(entry, client: servers)
+                    if entry.needsRuntimeConnection {
+                        return .authenticate { connection = .init(item: resource, entry: entry) }
+                    }
                     let message = resource.mcpTransport == .stdio
                         ? "Allow \(destination) to launch this command with one argument per line?\n\n\(resource.content)"
                         : "Allow \(destination) to connect to \(resource.content)?"
@@ -133,6 +143,9 @@ struct RuntimeMarketplace: View {
             }, install: { entry in
                 try await install(target.server(entry, client: servers))
             })
+            .sheet(item: $connection) { setup in
+                RuntimeMCPConnection(machine: machine, setup: setup) { resources.append($0) }
+            }
         }
     }
 

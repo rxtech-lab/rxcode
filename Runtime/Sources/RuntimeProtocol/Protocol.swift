@@ -339,6 +339,7 @@ public enum RuntimeCommand: Codable, Sendable {
     case removeAutomation(UUID)
     case resources
     case configure(RuntimeResource)
+    case connectMCP(RuntimeResource, credentials: RuntimeMCPCredentials?, revision: String?)
     /// Nil revision creates a new item. A nil replacement removes a matching item.
     case editResource(UUID, replacement: RuntimeResource?, revision: String?)
     case removeResource(UUID)

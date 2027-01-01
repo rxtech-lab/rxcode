@@ -107,6 +107,27 @@ struct MarkdownSelectionTests {
         #expect(view.measure(width: 240, expandsHorizontally: true).height > 0)
     }
 
+    @Test("Repeated width probes reuse Markdown measurements until content changes")
+    func repeatedWidthProposals() throws {
+        let view = MarkdownTextView(usingTextLayoutManager: false)
+        let container = try #require(view.textContainer)
+        view.display(text: String(repeating: "Some long text. ", count: 60), baseURL: nil, style: .rxCodeChat)
+        let narrow = view.measure(width: 240, expandsHorizontally: true)
+        let wide = view.measure(width: 640, expandsHorizontally: true)
+        #expect(narrow.height > wide.height)
+        #expect(view.measure(width: 240, expandsHorizontally: true) == narrow)
+        #expect(container.containerSize.width == 640)
+        view.frame.size = narrow
+        view.layoutSubtreeIfNeeded()
+        #expect(container.containerSize.width == 240)
+        view.display(text: "Short", baseURL: nil, style: .rxCodeChat)
+        let short = view.measure(width: 240, expandsHorizontally: false)
+        #expect(short.height < narrow.height)
+        #expect(short.width < 240)
+        #expect(view.measure(width: 240, expandsHorizontally: true).width == 240)
+        #expect(view.measure(width: 0, expandsHorizontally: true) == .zero)
+    }
+
     @Test("Plan image previews draw the whole image within the measured bounds")
     func planImagePreview() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).tiff")

@@ -17,6 +17,7 @@ final class ExtensionBroker {
     typealias NetworkFetch = @Sendable (URLRequest, Set<String>) async throws -> ExtensionNetworkResponse
     private let fetch: NetworkFetch
     private let verifiedProvider: Bool
+    private let acceptance: PlanVideoAcceptance?
     private var blocked = false
     private struct Call {
         let worker: Task<Void, Never>
@@ -28,7 +29,7 @@ final class ExtensionBroker {
     typealias Origin = ExtensionPermissionDecisions.Origin
 
     init(manifest: ExtensionManifest, projectRoot: URL, bundleIdentifier: String,
-         appState: AppState? = nil, project: Project? = nil, integration: UsageIntegration? = nil, verifiedProvider: Bool = false,
+         appState: AppState? = nil, project: Project? = nil, integration: UsageIntegration? = nil, verifiedProvider: Bool = false, acceptance: PlanVideoAcceptance? = nil,
          fetch: @escaping NetworkFetch = ExtensionNetworkResponse.fetch) throws {
         try manifest.validate()
         self.projectRoot = projectRoot
@@ -40,6 +41,7 @@ final class ExtensionBroker {
         self.integration = integration
         self.fetch = fetch
         self.verifiedProvider = verifiedProvider
+        self.acceptance = acceptance
     }
 
     func bindUsageScene(to integration: UsageIntegration, appState: AppState) throws -> ExtensionBroker {
@@ -131,7 +133,19 @@ final class ExtensionBroker {
     }
 
     private func dispatch(_ request: ExtensionRequest, origin: Origin, permissionOrigin: Origin) async throws -> ExtensionResponse {
+        // The acceptance process has no app state, real account, or workspace grants.
+        if let acceptance {
+            guard request.operation == .plan, verifiedProvider, appState == nil, identity == VideoExtension.id,
+                  identity == manifest.id else { throw ExtensionCallError.permissionDenied }
+            return try ExtensionResponse(replyingTo: request, value: acceptance.reply(request.decode(PlanRequest.self)))
+        }
         switch request.operation {
+        case .plan:
+            guard verifiedProvider, identity == VideoExtension.id, identity == manifest.id,
+                  manifest.contributes.planSections != nil, let appState else { throw ExtensionCallError.permissionDenied }
+            for permission in manifest.permissions { try await allow(permission.id, .background) }
+            let result = try VideoHub.shared.handle(request.decode(PlanRequest.self), state: appState)
+            return try ExtensionResponse(replyingTo: request, value: result)
         case .filesRead, .filesList:
             try await allow(.projectRead, permissionOrigin)
             let path = try request.decode([String: String].self)["path"]

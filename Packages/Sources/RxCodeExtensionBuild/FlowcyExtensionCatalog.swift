@@ -29,9 +29,9 @@ public struct CatalogExtensionRelease: Decodable, Equatable, Sendable, Identifia
     public struct Verification: Decodable, Equatable, Sendable { public let publisher: String }
     public let signatureVerification: Verification?
     public var compatible: Bool {
-        guard pluginApi == ExtensionManifest.apiVersion else { return false }
-        guard let manifest else { return true }
-        return manifest.id == id && manifest.version == version && manifest.isCompatible && (try? manifest.validate()) != nil
+        guard ExtensionManifest.supportedVersions.contains(pluginApi) else { return false }
+        guard let manifest else { return pluginApi == "2.0" && id != ExtensionManifest.flowcyCutID }
+        return manifest.pluginAPI == pluginApi && manifest.id == id && manifest.version == version && manifest.isCompatible && (try? manifest.validate()) != nil
     }
 
     public var envelope: ExtensionReleaseEnvelope {
@@ -96,6 +96,7 @@ public struct FlowcyExtensionCatalog: ExtensionCatalog {
     }
 
     public func download(_ release: CatalogExtensionRelease, to file: URL) async throws {
+        guard release.compatible else { throw ExtensionVerificationError.invalidPayload }
         try ExtensionCatalogService.validateID(release.id)
         guard release.version.range(of: #"\A[0-9]+(?:\.[0-9]+)*(?:[-+][0-9A-Za-z.-]+)*\z"#, options: .regularExpression) != nil,
               (1...ExtensionReleaseVerifier.maximumArchiveBytes).contains(release.size) else {

@@ -14,6 +14,8 @@ public struct SkillMarketplace: View {
     private let destination: String?
     private let target: AnyView?
     private let sourceCount: Int
+    private let initialPluginID: String?
+    @State private var openedSuggestion = false
     private let sourceError: String?
     private let manageSources: (() -> Void)?
 
@@ -30,8 +32,9 @@ public struct SkillMarketplace: View {
         install: @escaping @MainActor (MarketplacePlugin) async throws -> Void,
         remove: @escaping @MainActor (MarketplacePlugin) async throws -> Void,
         destination: String? = nil, target: AnyView? = nil, sourceCount: Int = 0,
-        sourceError: String? = nil, manageSources: (() -> Void)? = nil
+        sourceError: String? = nil, manageSources: (() -> Void)? = nil, initialPluginID: String? = nil
     ) {
+        self.initialPluginID = initialPluginID
         self.isEmbedded = isEmbedded
         self.plugins = plugins
         self.loading = loading
@@ -56,6 +59,12 @@ public struct SkillMarketplace: View {
             .sensoryFeedback(.selection, trigger: selectedFilter)
             .sensoryFeedback(.selection, trigger: selectedPlugin?.id) { $1 != nil }
             .sensoryFeedback(.impact(weight: .light), trigger: loading) { $1 && !plugins.isEmpty }
+            .onChange(of: loading, initial: true) { _, loading in
+                guard !loading, !openedSuggestion, let initialPluginID else { return }
+                openedSuggestion = true
+                selectedPlugin = plugins.first { $0.id == initialPluginID }
+                if selectedPlugin == nil { searchText = String(initialPluginID.split(separator: "/").last ?? "") }
+            }
             .sheet(item: $selectedPlugin) { plugin in
                 PluginDetailView(
                     plugin: plugin, isInstalled: isInstalled(plugin), installStatus: status(plugin),

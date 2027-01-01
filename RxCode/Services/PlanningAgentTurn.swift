@@ -1,3 +1,4 @@
+import RxAuthSwift
 import Foundation
 import enum RxAgentBridge.MCPConfigRenderer
 import struct RxAgentCore.MCPServerSpec
@@ -136,6 +137,8 @@ extension AppState {
         room: CodingPlanRoom, step: CodingPlan.Step, cwd: String, questions: CodingPlanQuestions,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
     ) async throws -> PlanningTurn {
+        let videoInstruction = VideoExtension.enabled && step.writesPlan
+            ? "\nFor a narrated walkthrough, include at most one ~~~plan-video fenced block with a video brief. Only Generate Video starts the work." : ""
         let model = room.plan.speaker(for: step).model
         let antigravity = planningACPSelectionParts(for: model).map { parts in
             acpClients.contains { $0.id == parts.clientId && Self.isAntigravityClient($0) }
@@ -147,7 +150,7 @@ extension AppState {
             return antigravity && error.isEmptyResponse
         }
         do {
-            return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: antigravity ? .antigravity : .standard),
+            return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: antigravity ? .antigravity : .standard) + videoInstruction,
                                           cwd: cwd, questions: questions, onUpdate: onUpdate)
         } catch let error as PlanningTurnError where canRetry(error) {
             try Task.checkCancellation()
@@ -156,7 +159,7 @@ extension AppState {
             guard !questions.hasPendingQuestion else { throw error }
             onUpdate(PlanningTurn())
             do {
-                return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: .textOnly),
+                return try await planningTurn(model: model, prompt: room.plan.prompt(for: step, mode: .textOnly) + videoInstruction,
                                               cwd: cwd, onUpdate: onUpdate)
             } catch let retry as PlanningTurnError where canRetry(retry) {
                 if model.provider == .flowcy {
@@ -173,7 +176,7 @@ extension AppState {
         try await planningTurn(model: model, prompt: prompt, cwd: cwd, inactivityTimeout: inactivityTimeout).text
     }
 
-    enum TurnPurpose { case planning, design }
+    enum TurnPurpose { case planning, design, planVideo }
 
     func planningTurn(
         purpose: TurnPurpose = .planning,
@@ -189,6 +192,27 @@ extension AppState {
         onSteeringAvailable: (@MainActor @Sendable (Bool) -> Void)? = nil,
         onUpdate: @escaping @MainActor @Sendable (PlanningTurn) -> Void = { _ in }
     ) async throws -> PlanningTurn {
+        if purpose == .planVideo {
+            guard videoModels.contains(model), effort == nil, session == nil,
+                  questions == nil, images.isEmpty, let account = rxUser?.id else {
+                throw PlanningTurnError(message: "Choose an available isolated directing model.")
+            }
+            if model.provider == .localAgent {
+                let response = try await LocalAgentBackendFactory.generateTextCompletion(
+                    prompt: prompt, modelID: model.id, store: localModels, maxTokens: 8192)
+                return PlanningTurn(text: response)
+            }
+            guard model.provider == .flowcy else { throw PlanningTurnError(message: "Select a supported model.") }
+            let auth = rxAuth
+            let epoch = auth.planSession
+            let client = FlowcyCloudBackend(baseURL: URL(string: "https://flowcy.dev/api/v1")!, permission: permission) { force in
+                let token = await auth.accessToken(forceRefresh: force)
+                return await MainActor.run {
+                    auth.planSession == epoch && auth.user?.id == account && VideoExtension.permitted ? token : nil
+                }
+            }
+            return try await PlanningTurn(text: client.reply(model: model.id, prompt: prompt))
+        }
         let parts = planningACPSelectionParts(for: model)
         let spec = parts.flatMap { selection in acpClients.first { $0.enabled && $0.id == selection.clientId } }
         if model.provider == .acp && spec == nil {

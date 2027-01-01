@@ -5,6 +5,7 @@ import SwiftUI
 /// Shows a plan with its storyboard and design studio previews in the places the agent chose.
 struct PlanDocumentView<Visual: View>: View {
     let markdown: String
+    let segments: [PlanDocumentSegment]
     var edits: [CodingPlanReview.Edit] = []
     var reviewer: String?
     var animateEdits = false
@@ -14,7 +15,7 @@ struct PlanDocumentView<Visual: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(Array(PlanDocumentSegment.split(markdown).enumerated()), id: \.offset) { _, segment in
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .text(let range): passage(range)
                 case .visual(let block): visual(block.kind)
@@ -59,11 +60,12 @@ nonisolated struct PlanPassage {
 
 /// The plan while its author is still writing it.
 struct LivePlanDocumentView: View {
-    let markdown: String
+    let room: CodingPlanRoom
     let fadeNewText: Bool
 
     var body: some View {
-        let segments = PlanDocumentSegment.split(markdown)
+        let markdown = room.liveText
+        let segments = room.documentSegments(for: markdown)
         VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 switch segment {
@@ -80,7 +82,7 @@ struct LivePlanDocumentView: View {
                     }
                 case .visual(let block):
                     PlanVisualCard(kind: block.kind) {
-                        Text("The agent drafts this when the debate finishes.").foregroundStyle(.secondary)
+                        Text(block.kind == .planVideo ? "Choose Generate Video when ready." : "The agent drafts this when the debate finishes.").foregroundStyle(.secondary)
                     } actions: {}
                 }
             }
@@ -92,12 +94,14 @@ extension PlanVisualBlock.Kind {
     var title: LocalizedStringKey {
         switch self {
         case .storyboard: "Storyboard"
+        case .planVideo: "Plan Video"
         case .designStudio: "Design Studio"
         }
     }
     var symbol: String {
         switch self {
         case .storyboard: "rectangle.split.2x2"
+        case .planVideo: "film"
         case .designStudio: "rectangle.3.group"
         }
     }

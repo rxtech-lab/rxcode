@@ -102,9 +102,9 @@ private func compactTrailing(_ state: JobState) -> String {
 /// Deep-link to the single running job, or the app root for several.
 private func deepLink(_ state: JobState) -> URL? {
     if let job = state.soleRunningJob {
-        return URL(string: "rxcode://thread/\(job.id)")
+        return URL(string: "flowcy://thread/\(job.id)")
     }
-    return URL(string: "rxcode://")
+    return URL(string: "flowcy://")
 }
 
 // MARK: - Lock screen

@@ -10,6 +10,7 @@ import Foundation
 /// inside a reviewer's backtick-fenced suggestion; backticks work too.
 public nonisolated struct PlanVisualBlock: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
+        case planVideo = "plan-video"
         case storyboard
         case designStudio = "design-studio"
 
@@ -47,7 +48,7 @@ public nonisolated struct PlanVisualBlock: Equatable, Sendable {
 
     /// The first block of each kind. Blocks quoted inside other fences are samples and stay literal.
     /// A block that is still streaming runs to the end of the text.
-    public static func find(in markdown: String) -> [PlanVisualBlock] {
+    public static func find(in markdown: String, includeDuplicates: Bool = false) -> [PlanVisualBlock] {
         guard Kind.allCases.contains(where: { markdown.range(of: $0.rawValue, options: .caseInsensitive) != nil }) else { return [] }
         let source = markdown as NSString
         var blocks: [PlanVisualBlock] = []
@@ -55,7 +56,7 @@ public nonisolated struct PlanVisualBlock: Equatable, Sendable {
         var location = 0
 
         func close(_ fence: (marker: Character, length: Int, kind: Kind?, start: Int, body: Int), body end: Int, end blockEnd: Int) {
-            guard let kind = fence.kind, !blocks.contains(where: { $0.kind == kind }) else { return }
+            guard let kind = fence.kind, includeDuplicates || !blocks.contains(where: { $0.kind == kind }) else { return }
             let content = source.substring(with: NSRange(location: fence.body, length: end - fence.body))
             blocks.append(.init(kind: kind, range: NSRange(location: fence.start, length: blockEnd - fence.start),
                                 content: content.trimmingCharacters(in: .whitespacesAndNewlines)))

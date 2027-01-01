@@ -9,6 +9,7 @@ struct WorkspaceBrowserHost: ViewModifier {
     let windowState: WindowState
     let opensLinksInSheet: Bool
     @State private var design: WorkspaceDesignSession
+    @State private var browserLink: FlowcySetupLink?
     @State private var showsSheet = false
 
     init(appState: AppState, windowState: WindowState, browserSheetID: UUID? = nil) {
@@ -29,6 +30,9 @@ struct WorkspaceBrowserHost: ViewModifier {
                     revealInspector(.preview)
                     Task { await preview.open(.document(url)) }
                 },
+                openBrowserLink: { link in
+                    if browserLink == nil { browserLink = link }
+                },
                 openWebPage: { url in
                     revealBrowser().open(url)
                 }
@@ -46,6 +50,7 @@ struct WorkspaceBrowserHost: ViewModifier {
                     }
                 }
             }
+            .browserLinkSheet($browserLink, appState: appState)
             .sheet(isPresented: $showsSheet) {
                 NavigationStack {
                     WorkspaceBrowserView()

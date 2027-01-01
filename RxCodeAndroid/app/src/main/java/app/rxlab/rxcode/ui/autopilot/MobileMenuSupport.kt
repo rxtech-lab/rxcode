@@ -55,13 +55,13 @@ private const val CI_SETUP_PROMPT =
     "Set up CI auto-update for this repository so failing CI is fixed automatically."
 
 /**
- * Map a `rxcode://menu/<action>?…` deep link to the matching on-device target.
+ * Map a `flowcy://menu/<action>?…` deep link to the matching on-device target.
  * Mirrors iOS `mobileMenuDeepLinkTarget`; docs-search and unknown actions have no
  * on-device sheet and resolve to [MobileMenuDeepLinkTarget.None].
  */
 fun mobileMenuDeepLinkTarget(url: String): MobileMenuDeepLinkTarget {
     val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return MobileMenuDeepLinkTarget.None
-    if (uri.scheme != "rxcode" || uri.host != "menu") return MobileMenuDeepLinkTarget.None
+    if (uri.scheme != "flowcy" || uri.host != "menu") return MobileMenuDeepLinkTarget.None
     val action = uri.path?.trimStart('/').orEmpty()
     return when (action) {
         "secrets-download" -> MobileMenuDeepLinkTarget.SecretsDownload

@@ -258,7 +258,7 @@ struct SessionsList: View {
         }
     }
 
-    /// Map a `rxcode://menu/…` deep link to the existing on-device autopilot UI
+    /// Map a `flowcy://menu/…` deep link to the existing on-device autopilot UI
     /// (sheets / setup chats), so the phone presents its own UI rather than the
     /// Mac's.
     private func handleMenuDeepLink(_ url: URL, project: Project) {

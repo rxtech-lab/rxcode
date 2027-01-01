@@ -99,6 +99,9 @@ struct MobileDebatePlanView: View {
             case .storyboard:
                 Label("Storyboard", systemImage: "rectangle.split.2x2").font(.headline)
                 MobilePlanMarkdown(sessionID: sessionID, text: version.storyboard ?? block.content)
+            case .planVideo:
+                Label("Plan Video", systemImage: "film").font(.headline)
+                MobilePlanMarkdown(sessionID: sessionID, text: block.content)
             case .designStudio:
                 Label("Design Studio", systemImage: "rectangle.3.group").font(.headline)
                 MobilePlanMarkdown(sessionID: sessionID, text: block.content)

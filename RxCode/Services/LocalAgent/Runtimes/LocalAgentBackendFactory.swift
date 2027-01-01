@@ -12,7 +12,7 @@ enum LocalAgentBackendFactory {
     /// A bounded, tool-free request for background notification text. Uses the same
     /// managed inference and idle-release lifecycle as local conversations.
     @MainActor
-    static func generateTextCompletion(prompt: String, modelID: String?, store: LocalModelStore) async throws -> String {
+    static func generateTextCompletion(prompt: String, modelID: String?, store: LocalModelStore, maxTokens: Int = 512) async throws -> String {
         guard let modelID, let model = store.installed.first(where: { $0.id == modelID }), model.studioKind == .chat else {
             throw ResolveFailure(message: "The selected local text model is no longer installed.")
         }
@@ -36,7 +36,7 @@ enum LocalAgentBackendFactory {
         }
         let request = HarnessModelRequest(
             model: model.id, system: "Follow the requested output format exactly. Never call tools.",
-            messages: [.user(prompt)], mode: .generation, maxOutputTokens: 512, temperature: 0.2
+            messages: [.user(prompt)], mode: .generation, maxOutputTokens: min(context, maxTokens), temperature: 0.2
         )
         var text = ""
         for try await chunk in inference.send(request) {

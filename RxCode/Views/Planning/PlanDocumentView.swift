@@ -82,7 +82,7 @@ struct LivePlanDocumentView: View {
                     }
                 case .visual(let block):
                     PlanVisualCard(kind: block.kind) {
-                        Text("The agent drafts this when the debate finishes.").foregroundStyle(.secondary)
+                        Text(block.kind == .planVideo ? "Choose Generate Video when ready." : "The agent drafts this when the debate finishes.").foregroundStyle(.secondary)
                     } actions: {}
                 }
             }
@@ -94,12 +94,14 @@ extension PlanVisualBlock.Kind {
     var title: LocalizedStringKey {
         switch self {
         case .storyboard: "Storyboard"
+        case .planVideo: "Plan Video"
         case .designStudio: "Design Studio"
         }
     }
     var symbol: String {
         switch self {
         case .storyboard: "rectangle.split.2x2"
+        case .planVideo: "film"
         case .designStudio: "rectangle.3.group"
         }
     }

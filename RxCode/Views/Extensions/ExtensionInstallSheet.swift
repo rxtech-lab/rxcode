@@ -113,7 +113,11 @@ struct ExtensionInstallSheet: View {
     }
 
     @ViewBuilder private var scope: some View {
-        if appWideAdapter {
+        if manifest?.contributes.planSections != nil {
+            LabeledContent("Availability", value: "Implementation Plans")
+            Text("RxCode shares the approved plan and job resources. No project folder access is required.")
+                .foregroundStyle(.secondary)
+        } else if appWideAdapter {
             LabeledContent("Availability", value: "Video Studio")
         } else if usageOnly && fixedWorkspace == nil {
             LabeledContent("Availability", value: "Briefing")
@@ -196,6 +200,7 @@ struct ExtensionInstallSheet: View {
         .interactiveDismissDisabled(installing)
         .frame(minWidth: 540, idealWidth: 580, maxWidth: .infinity, minHeight: 460, idealHeight: 500, maxHeight: .infinity)
         .onAppear {
+            if manifest?.contributes.planSections != nil { workspace = ExtensionCatalogController.rendererRoot; return }
             if appWideAdapter { workspace = AppSupport.bundleScopedURL; return }
             if let fixedWorkspace { workspace = fixedWorkspace; return }
             if let manifest, manifest.isMotionSwiftRenderer {
@@ -305,6 +310,7 @@ struct ExtensionInstallProgress: View {
 private extension ExtensionPermission {
     var symbol: String {
         switch id {
+        case .planRead, .planAssets, .modelPicker, .agentsDiscover, .agentsRunPlanVideo, .flowcyModels, .flowcySpeech: "film"
         case .projectRead: "folder"
         case .projectExport: "film"
         case .storage: "externaldrive"

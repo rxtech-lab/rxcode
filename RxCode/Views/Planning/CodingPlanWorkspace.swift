@@ -359,6 +359,22 @@ struct CodingPlanWorkspace: View {
                     .accessibilityLabel("^[\(room.queuedComments.count) queued comment](inflect: true)")
                     .accessibilityIdentifier("coding-plan-header-queued-comments")
                 }
+                if let version, version.id == plan.versions.last?.id, page.versionID == version.id,
+                   returnToChat == nil, plan.nextStep == nil, plan.approvedVersionID == nil, room.canContinuePlan {
+                    Menu("Add Section", systemImage: "plus") {
+                        ForEach([PlanVisualBlock.Kind.storyboard, .designStudio, .planVideo], id: \.self) { kind in
+                            Button(kind.title, systemImage: kind.symbol) {
+                                do {
+                                    let brief = kind == .planVideo ? "Explain the main idea, user journey and verification." : "Illustrate the main experience."
+                                    try appState.reviseCodingPlan(room, base: version.id,
+                                        text: version.markdown + "\n\n" + kind.fenced(brief), askHost: false, cwd: cwd)
+                                    selectedVersionID = nil
+                                } catch { debateError = error.localizedDescription }
+                            }
+                            .disabled(PlanVisualBlock.first(kind, in: version.markdown) != nil)
+                        }
+                    }.fixedSize()
+                }
                 if !plan.versions.isEmpty { versionsMenu }
                 CodingPlanDownloadMenu(
                     planID: plan.id,
@@ -412,6 +428,11 @@ struct CodingPlanWorkspace: View {
                     storyboard = .init(versionID: version.id, sceneID: scene, refining: refining)
                 }
             }
+        case .planVideo:
+            if let version {
+                PlanVideoCard(plan: plan.id, version: version, editable: returnToChat == nil)
+                    .id(version.id)
+            }
         case .designStudio:
             DesignStudioCard(room: room, planVersionID: version?.id, cwd: cwd, editable: returnToChat == nil)
         }
@@ -427,6 +448,7 @@ struct CodingPlanWorkspace: View {
             guard !placed.contains(kind) else { return false }
             switch kind {
             case .storyboard: return page.versionID == version?.id && (version?.storyboard != nil || version?.pendingStoryboardPrompts != nil)
+            case .planVideo: return page.versionID == version?.id && plan.versions.contains { PlanVisualBlock.first(.planVideo, in: $0.markdown) != nil }
             case .designStudio: return returnToChat == nil && (!room.designVersions.isEmpty || room.designRunID != nil)
             }
         }

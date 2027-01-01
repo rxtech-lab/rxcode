@@ -33,6 +33,7 @@ final class ExtensionPermissionStore {
         let previous = self.decision(for: permission, identity: identity)
         apply(try await file.update { $0.decide(decision, permission: permission, extensionID: identity) })
         guard previous != decision, self === Self.shared else { return }
+        if identity == VideoExtension.id && decision != .confirm { VideoHub.shared.invalidate() }
         let catalog = ExtensionCatalogController.shared
         let tools = catalog.installed[identity]?.manifest?.contributes.tools
         if tools?.contains(where: { $0.requiredPermissions.contains(permission.id.rawValue) }) == true {
@@ -158,6 +159,13 @@ extension ExtensionPermission {
         case .contactsRead: String(localized: "Read contacts through Flowcy.")
         case .vaultRead: String(localized: "Read Flowcy Secrets after passkey verification.")
         case .vaultCreate: String(localized: "Create Flowcy Secrets environments and files.")
+        case .planRead: "Read the plan selected for generation."
+        case .planAssets: "Render locally, attach and export videos."
+        case .agentsDiscover: "List eligible agents and models."
+        case .modelPicker: "Show the native model picker."
+        case .agentsRunPlanVideo: "Run approved video direction and up to two corrections."
+        case .flowcyModels: "Check Flowcy speech availability."
+        case .flowcySpeech: "Generate approved narration using your Flowcy plan."
         case .acpCredentialsUse: String(localized: "Use ACP account credentials for network requests.")
         }
     }

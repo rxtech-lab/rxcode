@@ -197,11 +197,16 @@ final class RxAuthService {
         expiresAt.timeIntervalSinceNow < 600
     }
 
+    private(set) var planSession = UUID()
+
     func signIn() async throws {
+        planSession = UUID()
         try await manager.authenticate()
     }
 
     func signOut() async {
+        planSession = UUID()
+        if ExtensionCatalogController.shared.appState?.rxAuth === self { VideoHub.shared.invalidate() }
         cachedToken = nil
         await manager.logout()
     }

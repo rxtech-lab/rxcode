@@ -422,6 +422,7 @@ nonisolated struct CodingPlan: Codable, Identifiable, Sendable {
         PlanVisualBlock.replacing(in: version.markdown) { block in
             switch block.kind {
             case .storyboard: version.storyboard == nil ? block.content : ""
+            case .planVideo: ""
             case .designStudio: design == nil ? block.content : ""
             }
         }

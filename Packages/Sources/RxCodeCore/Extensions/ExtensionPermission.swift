@@ -3,6 +3,13 @@ import Foundation
 
 public struct ExtensionPermission: Codable, Hashable, Sendable, Identifiable {
     public enum ID: String, CaseIterable, Codable, Sendable {
+        case planRead = "plan.read", planAssets = "plan.assets"
+        case agentsDiscover = "agents.discover", agentsRunPlanVideo = "agents.run.planVideo"
+        case modelPicker = "ui.modelPicker", flowcyModels = "flowcy.models", flowcySpeech = "flowcy.speech.generate"
+
+        public static let planPermissions: Set<Self> = [
+            .planRead, .planAssets, .agentsDiscover, .agentsRunPlanVideo, .modelPicker, .flowcyModels, .flowcySpeech
+        ]
         case projectRead = "project.read"
         case projectExport = "project.export"
         case storage, network
@@ -32,6 +39,8 @@ public struct ExtensionPermission: Codable, Hashable, Sendable, Identifiable {
 
     public var risk: Risk {
         switch id {
+        case .planRead, .planAssets, .agentsDiscover, .modelPicker, .flowcyModels: .standard
+        case .agentsRunPlanVideo, .flowcySpeech: .high
         case .projectRead, .storage: .implicit
         case .network, .credentialsUse, .usageLocalRead: .standard
         case .projectExport, .diskRead, .contactsRead, .vaultRead, .vaultCreate, .acpCredentialsUse: .high

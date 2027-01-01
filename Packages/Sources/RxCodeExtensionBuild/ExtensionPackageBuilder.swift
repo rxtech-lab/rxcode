@@ -83,7 +83,7 @@ public enum ExtensionPackageBuilder {
         var info: [String: Any] = [
             "CFBundleIdentifier": developmentID ?? manifest.id, "CFBundleVersion": "1", "CFBundleShortVersionString": manifest.version,
             "CFBundleDisplayName": manifest.name, "CFBundleName": manifest.name, "CFBundleExecutable": "Contributor",
-            "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": "26.0", "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": manifest.minimumMacOSVersion ?? "26.0", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleDevelopmentRegion": "en",
             "LSBackgroundOnly": true, "RxCodePluginAPIVersion": manifest.pluginAPI, "RxCodeSourceDigest": digest(inputs),
         ]

@@ -206,7 +206,7 @@ extension CatalogExtensionRelease {
 
     var compatibilityText: String {
         let cpu = manifest?.architectures == ["arm64"] ? "Apple Silicon" : "Apple Silicon and Intel"
-        return "macOS 26+ · \(cpu) · API \(pluginApi)"
+        return "macOS \(manifest?.minimumMacOSVersion ?? "26")+ · \(cpu) · API \(pluginApi)"
     }
 
     var accessText: String {

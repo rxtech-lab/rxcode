@@ -3,7 +3,18 @@ import RxCodeExtensionSDK
 
 /// The manifest embedded in both the contributor application and its extension.
 public struct ExtensionManifest: Codable, Hashable, Sendable {
-    public static let apiVersion = "2.0"
+    public static let apiVersion = "2.1"
+    public static let supportedVersions = ["2.0", apiVersion]
+    public static let flowcyCutID = "app.rxlab.extensions.flowcycut"
+    public let minimumMacOSVersion: String?
+
+    public struct PlanSection: Codable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let icon: String
+        public let handler: String
+        public let requiredPermissions: [String]
+    }
     public static let resourceName = "RxCodeExtension.json"
 
     public let id: String
@@ -14,15 +25,23 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
     public let permissions: [ExtensionPermission]
     public let architectures: [String]?
     public var isCompatible: Bool {
+        guard Self.supportedVersions.contains(pluginAPI) else { return false }
+        if let minimumMacOSVersion {
+            let parts = minimumMacOSVersion.split(separator: ".").compactMap { Int($0) }
+            guard (2...3).contains(parts.count), ProcessInfo.processInfo.isOperatingSystemAtLeast(
+                .init(majorVersion: parts[0], minorVersion: parts[1], patchVersion: parts.count == 3 ? parts[2] : 0)
+            ) else { return false }
+        }
         #if arch(arm64)
-        architectures?.contains("arm64") ?? true
+        return architectures?.contains("arm64") ?? true
         #else
-        architectures?.contains("x86_64") ?? true
+        return architectures?.contains("x86_64") ?? true
         #endif
     }
     public let contributes: Contributions
 
     public struct Contributions: Codable, Hashable, Sendable {
+        public let planSections: [PlanSection]?
         public let tools: [ExtensionChatTool]?
         public let usageProviders: [UsageProvider]?
         public let usageCard: Bool?
@@ -32,7 +51,7 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
         public let modelAdapters: [ModelAdapterDeclaration]?
 
         enum CodingKeys: String, CodingKey {
-            case tools
+            case tools, planSections
             case usageProviders = "usage.provider"
             case usageCard = "usage.card"
             case usageDetail = "usage.detail"
@@ -71,6 +90,7 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
     }
 
     public var effectivePermissions: [ExtensionPermission] {
+        if contributes.planSections != nil { return permissions }
         let declared = Set(permissions.map(\.id))
         var defaults: [ExtensionPermission.ID] = [.projectRead, .storage]
         if contributes.tools?.contains(where: { $0.requiredPermissions.contains("project.export") }) == true {
@@ -90,7 +110,7 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               version.range(of: #"\A[0-9]+(?:\.[0-9]+)*(?:[-+][0-9A-Za-z.-]+)*\z"#, options: .regularExpression) != nil,
               readme == "README.md" else { throw ValidationError.invalidMetadata }
-        guard pluginAPI == supportedAPI else { throw ValidationError.incompatibleAPI(pluginAPI) }
+        guard Self.supportedVersions.contains(pluginAPI), pluginAPI == supportedAPI || supportedAPI == Self.apiVersion else { throw ValidationError.incompatibleAPI(pluginAPI) }
         var seenPermissions = Set<ExtensionPermission.ID>()
         for permission in permissions {
             guard seenPermissions.insert(permission.id).inserted else {
@@ -99,6 +119,34 @@ public struct ExtensionManifest: Codable, Hashable, Sendable {
             try permission.validate()
         }
 
+        if let minimumMacOSVersion {
+            guard minimumMacOSVersion.range(of: #"\A[1-9]\d{0,2}\.\d{1,3}(?:\.\d{1,3})?\z"#,
+                                             options: .regularExpression) != nil else { throw ValidationError.invalidMetadata }
+        }
+        if let sections = contributes.planSections {
+            guard pluginAPI == "2.1", !sections.isEmpty, contributes.sceneIDs.isEmpty,
+                  contributes.usageProviders == nil, contributes.tools == nil, contributes.modelAdapters == nil,
+                  seenPermissions == ExtensionPermission.ID.planPermissions else { throw ValidationError.invalidMetadata }
+            var names: Set<String> = ["storyboard", "design-studio"]
+            for section in sections {
+                guard names.insert(section.id).inserted, section.handler == "planVideo",
+                      section.id.range(of: #"\A[a-z][a-z0-9-]{0,47}\z"#, options: .regularExpression) != nil,
+                      !section.title.isEmpty, !section.icon.isEmpty,
+                      Set(section.requiredPermissions) == Set(seenPermissions.map(\.rawValue)),
+                      section.requiredPermissions.count == seenPermissions.count,
+                      section.id != "plan-video" || id == Self.flowcyCutID else { throw ValidationError.invalidMetadata }
+                if let owner = providerOwners["plan:" + section.id], owner != id {
+                    throw ValidationError.providerConflict(section.id)
+                }
+            }
+        } else if !seenPermissions.isDisjoint(with: ExtensionPermission.ID.planPermissions) {
+            throw ValidationError.invalidMetadata
+        }
+        if id == Self.flowcyCutID {
+            guard contributes.planSections?.map(\.id) == ["plan-video"], architectures == ["arm64"],
+                  let minimumMacOSVersion, minimumMacOSVersion.compare("26.2", options: .numeric) != .orderedAscending
+            else { throw ValidationError.invalidMetadata }
+        }
         if let architectures {
             guard !architectures.isEmpty, Set(architectures).isSubset(of: ["arm64", "x86_64"]) else {
                 throw ValidationError.invalidMetadata

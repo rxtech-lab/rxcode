@@ -233,7 +233,7 @@ struct ComposerPopoverHeader: View {
 }
 
 struct ComposerModelList: View {
-    @Environment(AppState.self) private var appState
+    @Environment(AppState.self) private var appState: AppState?
     @Environment(\.colorSchemeContrast) private var contrast
     private let allSections: [AgentModelSection]
     /// The paired runtime whose agents are listed. Nil lists this Mac's.
@@ -321,7 +321,7 @@ struct ComposerModelList: View {
                             if RemoteAgents.isLoadingModels(for: section.models.first) {
                                 ProgressView().controlSize(.mini).accessibilityLabel("Loading models")
                             }
-                            if section.provider == .flowcy, appState.isSignedIn {
+                            if section.provider == .flowcy, let appState, appState.isSignedIn {
                                 Button("Reload Flowcy Models", systemImage: "arrow.clockwise") {
                                     Task { await appState.refreshFlowcyModels(forceRefresh: true) }
                                 }

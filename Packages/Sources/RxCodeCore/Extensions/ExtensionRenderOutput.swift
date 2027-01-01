@@ -3,6 +3,18 @@ import Foundation
 
 /// Private staging and descriptor-relative publication on the destination volume.
 public final class ExtensionRenderOutput: Sendable {
+    public static let sandboxProfile = """
+    (version 1)
+    (deny default)
+    (import "system.sb")
+    (allow file-read* (subpath (param "BIN")) (subpath (param "JOB")) (subpath "/System") (subpath "/usr") (subpath "/Library/Fonts") (literal "/dev/null") (literal "/dev/urandom"))
+    (allow file-write* (subpath (param "JOB")) (literal "/dev/null"))
+    (allow process-exec (subpath (param "BIN")) (literal "/usr/bin/env"))
+    (allow process-fork sysctl-read mach-lookup)
+    (allow signal (target self) (target children))
+    (allow file-read-metadata)
+    """
+
     public let directory: URL
     public let destination: URL
     public var video: URL { directory.appending(path: "video.mp4") }

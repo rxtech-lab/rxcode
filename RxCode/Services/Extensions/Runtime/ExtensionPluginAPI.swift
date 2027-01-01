@@ -73,7 +73,7 @@ nonisolated enum ExtensionPluginAPI {
         guard let declared = extensionVersion?.trimmingCharacters(in: .whitespacesAndNewlines), !declared.isEmpty else {
             return .undeclared
         }
-        return declared == host ? .compatible : .mismatch(declared)
+        return declared == host || (host == releaseVersion && ExtensionManifest.supportedVersions.contains(declared)) ? .compatible : .mismatch(declared)
     }
 
     static func warning(for compatibility: Compatibility, host: String = version) -> String? {

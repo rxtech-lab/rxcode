@@ -68,7 +68,7 @@ public enum ExtensionCompiler {
 
     /// A universal service can carry an architecture-specific rendering payload.
     static func verifyTools(_ manifest: ExtensionManifest, service: URL) throws {
-        guard manifest.contributes.tools?.contains(where: { $0.handler == "motionSwiftRender" }) == true else { return }
+        guard manifest.id == ExtensionManifest.flowcyCutID || manifest.contributes.tools?.contains(where: { $0.handler == "motionSwiftRender" }) == true else { return }
         let root = service.appending(path: "Contents/Resources/Renderer")
         let dependencies = try FileManager.default.contentsOfDirectory(at: root.appending(path: "lib"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "dylib" }

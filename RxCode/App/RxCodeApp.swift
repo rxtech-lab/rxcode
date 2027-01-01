@@ -59,6 +59,16 @@ final class ChatTerminationDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+@MainActor enum RxCodeEntryPoint {
+    static func main() {
+        if CommandLine.arguments.dropFirst().first == "--flowcycut-acceptance" {
+            PlanVideoAcceptance.launch()
+        } else {
+            RxCodeApp.main()
+        }
+    }
+}
+
 struct RxCodeApp: App {
     @NSApplicationDelegateAdaptor(ChatTerminationDelegate.self) private var terminationDelegate
     @State private var workspaceManager: WorkspaceManager

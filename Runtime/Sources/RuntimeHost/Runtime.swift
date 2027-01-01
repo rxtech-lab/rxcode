@@ -8,6 +8,7 @@ public actor Runtime {
         var schedule: RuntimeSchedule?
         var lastCheck: Date?
         var resources: [UUID: RuntimeResource]?
+        var mcpSecrets: [UUID: Data]?
         var previousSkills: [UUID: RuntimeResource]?
         var clients: [String: ClientSettings]?
         /// Nil keeps the default, which is to run jobs in Docker.
@@ -40,6 +41,7 @@ public actor Runtime {
     var callLease: TimeInterval = 45
     let terminals = TerminalStore()
     var terminalBridges = [UUID: ToolBridge]()
+    var mcpRefreshes = [UUID: (connection: UUID?, task: Task<RuntimeMCPCredentials, Error>)]()
     var memoryBridges = [UUID: ToolBridge]()
     let memory: RuntimeMemory
     let agentHistory: AgentChatHistory
@@ -358,7 +360,7 @@ public actor Runtime {
             features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
                                 .toolDetails, .skillBundles, .permissionModes, .voiceCalls, .docker, .kubernetes])
             if canUpdate { features.insert(.maintenance) }
-            if serviceAdapter != nil { features.formUnion([.agentTerminals, .agentSharedFiles, .agentTools, .githubAccess]) }
+            if serviceAdapter != nil { features.formUnion([.mcpProxy, .agentTerminals, .agentSharedFiles, .agentTools, .githubAccess]) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -394,6 +396,14 @@ public actor Runtime {
         case .resources:
             reply.resources = (state.resources ?? [:]).values.sorted { $0.name < $1.name }
         case .configure(let item): try configure(item)
+        case .connectMCP(let item, let credentials, let revision):
+            guard serviceAdapter != nil, item.kind == .mcp,
+                  try state.resources?[item.id]?.revision() == revision,
+                  state.resources?[item.id].map({ $0.kind == .mcp }) ?? true else {
+                throw RuntimeFailure("Reload this MCP server before changing its connection.")
+            }
+            try configure(item, connection: credentials, replacing: true)
+            reply.resources = state.resources?[item.id].map { [$0] }
         case .editResource(let id, let replacement, let revision):
             let current = state.resources?[id]
             guard try current?.revision() == revision, current != nil || replacement != nil else {
@@ -408,6 +418,7 @@ public actor Runtime {
             } else {
                 next.previousSkills?[id] = nil
                 next.resources?[id] = nil
+                next.mcpSecrets?[id] = nil
                 try commit(next)
             }
         case .rollbackSkill(let id, let revision):
@@ -421,6 +432,7 @@ public actor Runtime {
         case .removeResource(let id):
             next.previousSkills?[id] = nil
             next.resources?[id] = nil
+            next.mcpSecrets?[id] = nil
             try commit(next)
         case .login(let operation):
             guard let device else { throw RuntimeFailure("Paired device required") }
@@ -633,7 +645,7 @@ extension RuntimeCommand {
         case .submit, .interrupt: [.projects, .execute]
         case .fetch, .runs, .conversations, .history: [.projects, .execute]
         case .decide: [.approve]
-        case .resources, .rollbackSkill, .configure, .editResource, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
+        case .resources, .connectMCP, .rollbackSkill, .configure, .editResource, .removeResource, .install, .uninstall, .installRegistry, .account, .login, .saveAgent: [.agents]
         case .save, .saveTaskBoard, .rename, .delete, .link, .clone, .setGitHubAccess: [.projects, .modify]
         case .devices, .revoke, .grant, .join, .invite: [.devices]
         }

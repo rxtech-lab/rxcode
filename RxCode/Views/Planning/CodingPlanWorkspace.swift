@@ -362,7 +362,7 @@ struct CodingPlanWorkspace: View {
                 if !plan.versions.isEmpty { versionsMenu }
                 CodingPlanDownloadMenu(
                     planID: plan.id,
-                    markdown: page.versionID.flatMap { id in plan.versions.first { $0.id == id } }?.portableMarkdown ?? page.markdown,
+                    source: page.source,
                     versionNumber: plan.versions.firstIndex { $0.id == page.versionID }.map { $0 + 1 }
                 )
             }
@@ -377,12 +377,13 @@ struct CodingPlanWorkspace: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 ForEach(page.explanations) { PlanExplanationCard($0) }
                                 if case .writing = page.id {
-                                    LivePlanDocumentView(markdown: page.markdown, fadeNewText: !reduceMotion)
+                                    LivePlanDocumentView(room: room, fadeNewText: !reduceMotion)
                                 } else {
-                                    PlanDocumentView(markdown: page.markdown, edits: page.edits, reviewer: page.reviewer,
+                                    let segments = room.documentSegments(for: page.markdown)
+                                    PlanDocumentView(markdown: page.markdown, segments: segments, edits: page.edits, reviewer: page.reviewer,
                                         animateEdits: page.animateEdits, addComment: commentAction(for: page.versionID),
                                         queueComment: queueAction(for: page)) { visualCard($0) }
-                                    ForEach(unplacedVisuals(in: page), id: \.self) { visualCard($0) }
+                                    ForEach(unplacedVisuals(in: page, segments: segments), id: \.self) { visualCard($0) }
                                 }
                             }
                             .frame(maxWidth: 820, alignment: .leading)
@@ -417,8 +418,11 @@ struct CodingPlanWorkspace: View {
     }
 
     /// Visuals made for plans without a block, such as a storyboard requested in the debate, follow the text.
-    private func unplacedVisuals(in page: DocumentPage) -> [PlanVisualBlock.Kind] {
-        let placed = PlanVisualBlock.find(in: page.markdown).map(\.kind)
+    private func unplacedVisuals(in page: DocumentPage, segments: [PlanDocumentSegment]) -> [PlanVisualBlock.Kind] {
+        let placed = segments.compactMap { segment -> PlanVisualBlock.Kind? in
+            if case .visual(let block) = segment { return block.kind }
+            return nil
+        }
         return PlanVisualBlock.Kind.allCases.filter { kind in
             guard !placed.contains(kind) else { return false }
             switch kind {
@@ -432,8 +436,22 @@ struct CodingPlanWorkspace: View {
         enum ID: Hashable {
             case waiting, writing(UUID, CodingPlan.Step), proposal(UUID), version(UUID)
         }
+        enum Source {
+            case draft(CodingPlanRoom)
+            case version(CodingPlan.Version)
+            case text(String)
+
+            var markdown: String {
+                switch self {
+                case .draft(let room): room.liveText
+                case .version(let version): version.markdown
+                case .text(let text): text
+                }
+            }
+        }
         let id: ID
-        let markdown: String
+        let source: Source
+        var markdown: String { source.markdown }
         var explanations: [PlanExplanation] = []
         var edits: [CodingPlanReview.Edit] = []
         var reviewer: String?
@@ -447,19 +465,18 @@ struct CodingPlanWorkspace: View {
 
     func documentPage(for version: CodingPlan.Version?, followsLive: Bool) -> DocumentPage {
         if followsLive, let run = room.runID, let step = plan.nextStep {
-            let explanations = room.liveTurn.toolCalls.compactMap(PlanExplanation.init)
-            if let live = room.livePlanDocument {
-                if let base = plan.versions.last, !live.edits.isEmpty {
-                    return DocumentPage(id: .proposal(base.id), markdown: live.markdown,
-                                        explanations: explanations, edits: live.edits,
-                                        reviewer: plan.speaker(for: step).role, animateEdits: true)
+            if step.writesPlan {
+                let explanations = room.liveTools.compactMap(PlanExplanation.init)
+                if room.hasLiveText || !explanations.isEmpty {
+                    return DocumentPage(id: .writing(run, step), source: .draft(room), explanations: explanations)
                 }
-                return DocumentPage(id: .writing(run, step), markdown: live.markdown, explanations: explanations)
-            } else if step.writesPlan, !explanations.isEmpty {
-                return DocumentPage(id: .writing(run, step), markdown: "", explanations: explanations)
+            } else if step.proposesEdits, let base = plan.versions.last, let live = room.liveProposal {
+                return DocumentPage(id: .proposal(base.id), source: .text(live.markdown),
+                                    explanations: room.liveTools.compactMap(PlanExplanation.init), edits: live.edits,
+                                    reviewer: plan.speaker(for: step).role, animateEdits: true)
             }
         }
-        guard let version else { return DocumentPage(id: .waiting, markdown: "") }
+        guard let version else { return DocumentPage(id: .waiting, source: .text("")) }
         let author = plan.contributions.first { $0.versionID == version.id }
         let reviewer = author?.model != nil ? author?.role : nil
         var id = DocumentPage.ID.version(version.id)
@@ -467,7 +484,7 @@ struct CodingPlanWorkspace: View {
             id = .proposal(plan.versions[index - 1].id)
         }
         let explanations = author?.toolCalls?.compactMap(PlanExplanation.init) ?? []
-        return DocumentPage(id: id, markdown: version.markdown, explanations: explanations,
+        return DocumentPage(id: id, source: .version(version), explanations: explanations,
                             edits: version.edits, reviewer: reviewer,
                             versionID: version.id, animateEdits: selectedVersionID == nil && newestArrival == version.id)
     }

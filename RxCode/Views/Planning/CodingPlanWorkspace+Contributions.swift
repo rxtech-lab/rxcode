@@ -35,8 +35,8 @@ extension CodingPlanWorkspace {
                 if let briefing = room.liveBroadcast.briefing { agentFeedback(briefing) }
                 planChip(versionAt: nil)
             } else if step.proposesEdits {
-                let review = CodingPlanReview(room.liveText)
-                let edits = review.applying(to: plan.versions.last?.markdown ?? "").edits
+                let review = room.liveReview
+                let edits = room.liveProposal?.edits ?? []
                 reviewFeedback(review, live: true, applied: edits)
                 if !edits.isEmpty { planChip(versionAt: nil) }
             } else if !room.liveText.isEmpty {

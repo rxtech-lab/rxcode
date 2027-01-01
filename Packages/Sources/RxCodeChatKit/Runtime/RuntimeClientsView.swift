@@ -86,6 +86,8 @@ struct RuntimeClientsView: View {
     let account: (RuntimeProvider, RuntimeAccountAction) -> Void
     let install: (RuntimeProvider, String?) -> Void
     var uninstall: (RuntimeClient) -> Void
+    var local: [RuntimeMacItem] = []
+    @State private var suggested: RuntimeProvider?
     var fetchCatalog: (String) async -> RuntimeCatalog = { await RuntimeCatalog.fetch(architecture: $0) }
     @State private var catalog = RuntimeCatalog()
     @State private var checking = false
@@ -99,7 +101,7 @@ struct RuntimeClientsView: View {
 
     var body: some View {
         Group {
-            if clients.isEmpty {
+            if clients.isEmpty && local.isEmpty {
                 page
             } else {
                 ScrollView { page }
@@ -112,6 +114,13 @@ struct RuntimeClientsView: View {
             catalog = response
             checking = false
         }
+        .confirmationDialog("Install \(suggested?.name ?? "") on \(machine.name)?",
+            isPresented: Binding(get: { suggested != nil }, set: { if !$0 { suggested = nil } }),
+            titleVisibility: .visible, presenting: suggested) { provider in
+                Button("Install") { install(provider, provider.npmPackage == nil ? catalog.versions[provider] : nil) }
+            } message: { _ in
+                Text("Install a Linux copy of this client. Sign in separately on the runtime.")
+            }
         .sheet(isPresented: $showingCatalog) {
             RuntimeCatalogSheet(machine: machine, catalog: catalog, checking: checking,
                 installed: Set(clients.map(\.id)), retry: { revision += 1 }, install: install)
@@ -150,12 +159,30 @@ struct RuntimeClientsView: View {
                 Button("Install Client…") { showingCatalog = true }
                     .buttonStyle(.borderedProminent).disabled(installing)
             }
-            if clients.isEmpty {
+            let suggestions = catalog.suggestions(local, installed: clients)
+            if clients.isEmpty && suggestions.isEmpty {
                 ContentUnavailableView("No clients installed", systemImage: "terminal",
                     description: Text("Install a coding agent on \(machine.name) to get started."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 8) { ForEach(clients) { row($0) } }
+                if !clients.isEmpty { VStack(spacing: 8) { ForEach(clients) { row($0) } } }
+                if !suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Installed on this Mac", systemImage: "desktopcomputer")
+                            .font(.headline).padding(.bottom, 4)
+                        ForEach(suggestions, id: \.self) { provider in
+                            AgentSettingsCard {
+                                ProviderIcon(provider: provider, iconURL: catalog.icon(for: provider))
+                            } content: {
+                                Text(catalog.entries.first { .acp($0.id) == provider }?.name ?? provider.name)
+                                    .fontWeight(.medium)
+                            } trailing: {
+                                Button("Install…") { suggested = provider }.disabled(installing)
+                                    .accessibilityLabel("Install \(provider.name) on \(machine.name)")
+                            }
+                        }
+                    }
+                }
             }
         }
         .padding(24)

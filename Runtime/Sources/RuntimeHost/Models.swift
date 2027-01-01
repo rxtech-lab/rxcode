@@ -180,13 +180,13 @@ struct ModelProbe: Sendable {
 }
 
 /// Sequential requests over newline-delimited JSON with a single deadline for all pages.
-private struct ModelConnection {
+struct ModelConnection {
     let input: FileHandle
     let output: FileHandle
     let deadline: Date
     var buffer = Data()
 
-    private func send(_ frame: Object) throws {
+    func send(_ frame: [String: Any]) throws {
         try input.write(contentsOf: JSONSerialization.data(withJSONObject: frame) + Data([10]))
     }
 
@@ -205,7 +205,7 @@ private struct ModelConnection {
         throw RuntimeFailure("The client did not return its models.")
     }
 
-    private mutating func rpc(_ id: Int, _ method: String, _ params: Object) throws -> Object {
+    mutating func rpc(_ id: Int, _ method: String, _ params: [String: Any]) throws -> [String: Any] {
         try send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
         while true {
             let frame = try next()

@@ -5,7 +5,14 @@ import RxCodeCore
 final class CodingPlanRoom {
     private(set) var revision = UUID()
     private var keepsRevision = false
-    var plan: CodingPlan { didSet { if !keepsRevision { revision = UUID() } } }
+    var plan: CodingPlan {
+        didSet {
+            if !keepsRevision { revision = UUID() }
+            if plan.nextStep != oldValue.nextStep || plan.versions.last?.id != oldValue.versions.last?.id {
+                updateLiveReview(baseChanged: true)
+            }
+        }
+    }
     var designRunID: UUID?
     var designProgress: String?
     var designToolCalls: [ToolCall] = []
@@ -90,20 +97,66 @@ final class CodingPlanRoom {
     }
     var liveTurn = PlanningTurn() {
         didSet {
+            if liveTurn.toolCalls != oldValue.toolCalls { liveTools = liveTurn.toolCalls }
+            guard liveTurn.text != oldValue.text else { return }
             liveBroadcast = CodingPlanBroadcast(liveTurn.text, hostRevision: plan.nextStep?.isHostRevision == true, streaming: true)
+            let hasContent = !liveText.isEmpty
+            if hasContent != hasLiveText { hasLiveText = hasContent }
+            updateLiveReview()
         }
     }
     private(set) var liveBroadcast = CodingPlanBroadcast("", hostRevision: false)
     var liveText: String { liveBroadcast.body }
+    private(set) var liveTools: [ToolCall] = []
+    private(set) var hasLiveText = false
+    private(set) var liveReview = CodingPlanReview("")
+    private(set) var liveProposal: (markdown: String, edits: [CodingPlanReview.Edit])?
+
+    // Commentary changes the speaker's bubble. Only a changed suggestion or
+    // a new base needs to invalidate the plan beside it.
+    private func updateLiveReview(baseChanged: Bool = false) {
+        guard plan.nextStep?.proposesEdits == true else {
+            if baseChanged {
+                liveReview = CodingPlanReview("")
+                liveProposal = nil
+            }
+            return
+        }
+        let previousEdits = liveReview.edits
+        let review = CodingPlanReview(liveText)
+        liveReview = review
+        guard baseChanged || previousEdits != review.edits else { return }
+        guard !review.edits.isEmpty, let base = plan.versions.last else {
+            if liveProposal != nil { liveProposal = nil }
+            return
+        }
+        let proposal = review.applying(to: base.markdown)
+        if proposal.edits.isEmpty {
+            if liveProposal != nil { liveProposal = nil }
+        } else if liveProposal?.edits != proposal.edits || liveProposal?.markdown != proposal.markdown {
+            liveProposal = proposal
+        }
+    }
+
     /// The document shared by the workspace and side chat while a speaker writes.
     var livePlanDocument: (markdown: String, edits: [CodingPlanReview.Edit])? {
         guard runID != nil, let step = plan.nextStep else { return nil }
-        if step.proposesEdits, let base = plan.versions.last {
-            let proposal = CodingPlanReview(liveText).applying(to: base.markdown)
-            return proposal.edits.isEmpty ? nil : proposal
-        }
-        return step.writesPlan && !liveText.isEmpty ? (liveText, []) : nil
+        if step.proposesEdits { return liveProposal }
+        return step.writesPlan && hasLiveText ? (liveText, []) : nil
     }
+
+    @ObservationIgnored private var parsedDocument: (markdown: String, segments: [PlanDocumentSegment])?
+
+    func documentSegments(for markdown: String) -> [PlanDocumentSegment] {
+        // The ranges are UTF-16 offsets. Canonically equivalent strings can have different offsets.
+        if let parsedDocument, parsedDocument.markdown.utf8.elementsEqual(markdown.utf8) {
+            return parsedDocument.segments
+        }
+        let segments = PlanDocumentSegment.split(markdown)
+        parsedDocument = (markdown, segments)
+        return segments
+    }
+
     private(set) var dispatch: Dispatch?
     struct Dispatch: Identifiable {
         let id: UUID

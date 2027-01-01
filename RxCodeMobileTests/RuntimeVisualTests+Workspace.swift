@@ -86,6 +86,18 @@ extension RuntimeVisualTests {
                              installation: .init(progress: transfer)).tint(ClaudeTheme.accent))
     }
 
+    func testRuntimeMCPConnectionSheet() async throws {
+        let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
+        let server = RuntimeResource(name: "Docs", kind: .mcp, provider: .codex,
+            content: "https://example.org/mcp", mcpTransport: .http)
+        let sheet = RuntimeMCPConnection(machine: machine, setup: .init(item: server, existing: true)) { _ in
+            XCTFail("Preview must not connect.")
+        }
+        try await capture("iPhone MCP sign in", delay: .seconds(1),
+            view: Color.clear.sheet(isPresented: .constant(true)) { sheet },
+            verify: { window in XCTAssertNotNil(window.rootViewController?.presentedViewController) })
+    }
+
     func testRemoteInstallCatalog() async throws {
         let machine = ExecutionMachine(id: "fixture", direct: nil, relay: nil, name: "Build Server")
         let release = ACPRegistryAgent(id: "opencode", name: "OpenCode", version: "2.7.0", description: "",

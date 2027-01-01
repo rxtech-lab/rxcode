@@ -1,3 +1,5 @@
+import AgentManagementUI
+import RxAgentClients
 import RuntimeProtocol
 import RxCodeChatKit
 import RxCodeCore
@@ -26,6 +28,7 @@ struct RuntimeShareControl: ViewModifier {
 struct RuntimeShareSheet: View {
     let kind: RuntimeResource.Kind
     let sessions: [PairedRuntimeSession]
+    let sourceID: String?
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var selectedMachine: String
@@ -34,7 +37,8 @@ struct RuntimeShareSheet: View {
     @State private var loading = true
     @State private var problem: String?
 
-    init(kind: RuntimeResource.Kind, sessions: [PairedRuntimeSession]) {
+    init(kind: RuntimeResource.Kind, sessions: [PairedRuntimeSession], sourceID: String? = nil) {
+        self.sourceID = sourceID
         self.kind = kind
         self.sessions = sessions
         _selectedMachine = State(initialValue: sessions.first?.machine.id ?? "")
@@ -42,7 +46,10 @@ struct RuntimeShareSheet: View {
 
     private var session: PairedRuntimeSession? { sessions.first { $0.machine.id == selectedMachine && $0.isPaired } }
     private var clients: [RuntimeProvider] { session?.status?.installed ?? [] }
-    private var provider: RuntimeProvider? { preferred.flatMap { clients.contains($0) ? $0 : nil } ?? clients.first }
+    private var shared: Bool { kind == .mcp && session?.status?.allows(.mcpProxy) == true }
+    private var provider: RuntimeProvider? {
+        shared ? .claude : preferred.flatMap { clients.contains($0) ? $0 : nil } ?? clients.first
+    }
 
     var body: some View {
         NavigationStack {
@@ -51,12 +58,12 @@ struct RuntimeShareSheet: View {
                     Picker("Machine", selection: $selectedMachine) {
                         ForEach(sessions.map(\.machine)) { Text($0.name).tag($0.id) }
                     }
-                    if let provider {
+                    if !shared, let provider {
                         Picker("Coding client", selection: Binding(get: { provider }, set: { preferred = $0 })) {
                             ForEach(clients, id: \.self) { Text($0.name).tag($0) }
                         }
                     }
-                    LabeledContent("Scope", value: "All projects and accounts for this client")
+                    LabeledContent("Scope", value: shared ? "All agents on this runtime" : "All projects and accounts for this client")
                     Text("Each item is copied once. Edits on this Mac stay here until you choose Update.")
                         .foregroundStyle(.secondary).font(.callout)
                 }
@@ -137,7 +144,7 @@ struct RuntimeShareSheet: View {
             guard let remote = try await session.request(.resources).resources else { throw RuntimeFailure("Missing resources") }
             try Task.checkCancellation()
             guard host == selectedMachine, provider == self.provider else { return }
-            plans = local.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
+            plans = local.filter { sourceID == nil || $0.id == sourceID }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
                 RuntimeSharePlan(source: $0, machine: host, provider: provider, status: status,
                                  installed: remote, defaults: app.workspaceDefaults)
             }
@@ -191,8 +198,8 @@ struct RuntimeShareReview: View {
         Form {
             Section("Destination") {
                 LabeledContent("Machine", value: machine)
-                LabeledContent("Coding client", value: plan.provider.name)
-                LabeledContent("Scope", value: "All projects and accounts")
+                if !plan.shared { LabeledContent("Coding client", value: plan.provider.name) }
+                LabeledContent("Scope", value: plan.shared ? "All agents on this runtime" : "All projects and accounts")
             }
             Section("Review copy") {
                 if plan.source.kind == .skill {
@@ -314,5 +321,45 @@ struct RuntimeShareReview: View {
                 busy = false
             }
         }
+    }
+}
+
+struct RuntimeMacInventory: RuntimeMacSource {
+    let app: AppState
+
+    func items(for kind: RuntimeResource.Kind?) async throws -> [RuntimeMacItem] {
+        switch kind {
+        case .mcp:
+            return try await app.mcp.globalRecords().compactMap { record in
+                guard !["rxcode-ide", "rxcode_ide", "rxcode-terminal"].contains(record.name.lowercased()) else { return nil }
+                let source = RuntimeShareSource.server(record, for: .claude, authenticated: false)
+                return RuntimeMacItem(id: source.id, name: record.name, slug: record.marketplace?.slug,
+                    icon: record.marketplace?.iconURL, manual: source.problem != nil)
+            }
+        case .skill:
+            return try await app.marketplace.installedSkillRecords().map { record in
+                let source = RuntimeShareSource.skill(record, for: .codex)
+                return RuntimeMacItem(id: source.id, name: record.skillName,
+                    slug: record.marketplaceSource == nil ? nil : record.id)
+            }
+        case nil:
+            await app.refreshAgentClientsFromView(checkUpdates: false)
+            let manager = app.agentClientManager
+            var providers: [RuntimeProvider] = []
+            if manager.nativeInstallation(for: .codex) != nil { providers.append(.codex) }
+            if manager.nativeInstallation(for: .claude) != nil { providers.append(.claude) }
+            if manager.antigravity != nil { providers.append(.acp("antigravity")) }
+            for profile in manager.profiles {
+                if let provider = RuntimeProvider(rawValue: "acp:" + (profile.installation.registryID ?? profile.id)) {
+                    providers.append(provider)
+                }
+            }
+            return providers.map { RuntimeMacItem(id: $0.rawValue, name: $0.name, provider: $0) }
+        }
+    }
+
+    func copySheet(machineID: String, kind: RuntimeResource.Kind, sourceID: String) -> AnyView {
+        let sessions = RemoteAgents.machines.filter { $0.id == machineID }.map { PairedRuntimeSession($0) }
+        return AnyView(RuntimeShareSheet(kind: kind, sessions: sessions, sourceID: sourceID))
     }
 }

@@ -202,8 +202,8 @@ extension AppState {
             return room.liveBroadcast.briefing.map { CodingPlanReview.feedbackMarkdown($0, streaming: true) } ?? ""
         }
         if step.proposesEdits {
-            let review = CodingPlanReview(room.liveText)
-            let applied = review.applying(to: room.plan.versions.last?.markdown ?? "").edits
+            let review = room.liveReview
+            let applied = room.liveProposal?.edits ?? []
             return Self.mobileReviewMarkdown(review, applied: applied, streaming: true)
         }
         return CodingPlanReview.feedbackMarkdown(room.liveText, streaming: true)

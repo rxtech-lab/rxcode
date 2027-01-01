@@ -44,6 +44,7 @@ struct SettingsView: View {
         .frame(minWidth: 820, idealWidth: 940, minHeight: 620, idealHeight: 680)
         .desktopRemoteAgentViews()
         .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
+        .environment(\.runtimeMacInventory, RuntimeMacInventory(app: appState))
         .background(ClaudeTheme.background)
         .onAppear {
             selectedPane = showExtensionsSettings ? .extensions : .general

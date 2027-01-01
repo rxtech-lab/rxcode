@@ -148,31 +148,27 @@ extension Runtime {
         let submission = run.submission
         let (provider, account) = client(for: run)
         let resources = (state.resources ?? [:]).values.filter {
-            $0.enabled && $0.provider == provider
+            $0.enabled && $0.kind == .skill && $0.provider == provider
         }
+        let servers = activeServers(for: provider)
         // Agents see the paths of their container, and only the programs they need.
         let client = program(executable)
         var programs = [client.mount]
-        var available = resources
         if isolation.enabled {
-            available = resources.map { resource in
-                let (contained, mounts) = Self.contained(resource)
-                programs += mounts
-                return contained
+            for server in servers {
+                programs += Self.contained(server).1.filter { !programs.contains($0) }
             }
         }
-        let bridge = offer == nil ? terminalBridge(for: run, resources: available) : nil
+        let bridge = offer == nil ? terminalBridge(for: run) : nil
         if let bridge {
-            available.append(bridge.resource(provider))
             programs += bridge.mounts
         }
-        let memoryTools = memoryBridge(for: run, resources: available, device: device)
-        if (run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)) && memoryTools == nil {
-            try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Check for an MCP name conflict.")
+        let memoryTools = memoryBridge(for: run, servers: servers, device: device)
+        if (!servers.isEmpty || run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)) && memoryTools == nil {
+            try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Update the runtime service adapter.")
             return
         }
         if let memoryTools {
-            available.append(memoryTools.resource(provider))
             // Docker refuses the same mount twice.
             programs += memoryTools.mounts.filter { !programs.contains($0) }
         }
@@ -201,7 +197,8 @@ extension Runtime {
             instructions: instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
                 + (serviceAdapter == nil ? "" : github?.instructions ?? "")
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
-                + (memoryTools == nil ? "" : ideInstructions(run, device: device))
+                + (memoryTools == nil || (submission.agent == nil && run.assignmentID == nil) ? "" : ideInstructions(run, device: device))
+                + (servers.isEmpty ? "" : RuntimeMCP.instructions)
                 + (context == nil ? recentCall(before: run) : ""),
             resume: resume ?? context?.session, reportPrompt: reportPrompt)
         process.priorMessages = context?.messages ?? ""
@@ -214,10 +211,10 @@ extension Runtime {
                 process.arguments = arguments(provider)
                 process.authenticationMethod = settings(provider).methods[account?.uuidString ?? "default"]
             }
-            try process.apply(available, provider: provider)
+            try process.apply([bridge, memoryTools].compactMap { $0 }, provider: provider)
             // Codex otherwise stops waiting for the user after a minute.
             if let bridge { process.allow(bridge, provider: provider, timeout: 660) }
-            if let memoryTools { process.allow(memoryTools, provider: provider) }
+            if let memoryTools { process.allow(memoryTools, provider: provider, timeout: servers.isEmpty ? nil : 720) }
             let id = run.id
             if let github, github.binding?.appGrant != nil, let serviceAdapter {
                 githubRenewals[id] = Task {

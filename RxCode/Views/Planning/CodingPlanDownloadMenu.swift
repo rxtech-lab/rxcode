@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct CodingPlanDownloadMenu: View {
     let planID: UUID
-    let markdown: String
+    let source: CodingPlanWorkspace.DocumentPage.Source
     let versionNumber: Int?
     @State private var document: PlanDownload?
     @State private var showingExporter = false
@@ -24,7 +24,7 @@ struct CodingPlanDownloadMenu: View {
         .overlay { if preparing { ProgressView().controlSize(.small) } }
         .help("Download plan")
         .accessibilityIdentifier("coding-plan-download")
-        .disabled(preparing || markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(preparing || !source.markdown.contains(where: { !$0.isWhitespace }))
         .fileExporter(isPresented: $showingExporter, document: document,
                       contentType: document?.type ?? .markdown, defaultFilename: document?.filename) { result in
             if case .failure(let failure) = result { error = failure.localizedDescription }
@@ -33,6 +33,12 @@ struct CodingPlanDownloadMenu: View {
     }
 
     private func prepare(_ type: UTType) {
+        let markdown: String
+        if case .version(let version) = source {
+            markdown = version.portableMarkdown
+        } else {
+            markdown = source.markdown
+        }
         preparing = true
         Task {
             defer { preparing = false }

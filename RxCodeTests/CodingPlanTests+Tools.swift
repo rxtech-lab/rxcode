@@ -1,3 +1,5 @@
+import os
+import Observation
 import XCTest
 import RxCodeCore
 import RxCodeSync
@@ -101,6 +103,53 @@ extension CodingPlanTests {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             try png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    func testStreamingInvalidatesDocumentOnlyWhenItsContentChanges() throws {
+        let plan = CodingPlan(id: UUID(), goal: "Import settings", source: "",
+                              configuration: .init(planner: planner, reviewers: [.init(model: reviewer, prompt: "Check recovery")]))
+        let room = CodingPlanRoom(plan)
+        let workspace = CodingPlanWorkspace(room: room, returnToChat: nil)
+        room.runID = UUID()
+        room.liveTurn.text = "Save"
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        let draftPage = withObservationTracking {
+            workspace.documentPage(for: nil, followsLive: true)
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+        room.liveTurn.text += " a copy."
+        XCTAssertEqual(draftPage.markdown, "Save a copy.")
+        XCTAssertEqual(changes.withLock { $0 }, 0)
+        room.liveTurn.toolCalls.append(ToolCall(id: "read", name: "Read"))
+        XCTAssertEqual(changes.withLock { $0 }, 1)
+
+        room.plan.finish(.draft, text: room.liveTurn.text)
+        room.plan.finish(.moderate, text: "Check recovery.")
+        let version = try XCTUnwrap(room.plan.versions.last)
+        room.liveTurn = PlanningTurn(text: "Checking")
+        withObservationTracking {
+            XCTAssertEqual(workspace.documentPage(for: version, followsLive: true).markdown, version.markdown)
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+        room.liveTurn.text += " recovery.\n```suggestion\nSave a copy.\n---\nRestore the copy."
+        XCTAssertEqual(changes.withLock { $0 }, 1)
+        room.liveTurn.text += "\n```"
+        XCTAssertEqual(changes.withLock { $0 }, 2)
+        XCTAssertEqual(room.livePlanDocument?.markdown, "Restore the copy.")
+        room.liveTurn = PlanningTurn()
+        XCTAssertNil(room.livePlanDocument)
+    }
+
+    func testDocumentSegmentsKeepExactSourceOffsets() {
+        let room = CodingPlanRoom(CodingPlan(id: UUID(), goal: "Check offsets", source: "",
+                                             configuration: .init(planner: planner, reviewers: [])))
+        for prefix in ["é", "é", "e\u{301}"] {
+            let text = prefix + "\n~~~storyboard\nOne\n~~~"
+            let segments = room.documentSegments(for: text)
+            XCTAssertEqual(segments, PlanDocumentSegment.split(text))
         }
     }
 

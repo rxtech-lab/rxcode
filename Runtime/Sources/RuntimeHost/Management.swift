@@ -8,13 +8,13 @@ import RuntimeProtocol
 #endif
 
 extension Runtime {
-    func configure(_ item: RuntimeResource) throws {
+    func configure(_ item: RuntimeResource, connection: RuntimeMCPCredentials? = nil, replacing: Bool = false) throws {
         var item = item
         guard item.name.range(of: #"\A[a-zA-Z0-9_-]{1,64}\z"#, options: .regularExpression) != nil,
             !item.content.isEmpty, item.content.utf8.count <= 64_000, !item.content.contains("\0"),
             !(state.resources ?? [:]).values.contains(where: {
-                $0.id != item.id && $0.provider == item.provider && $0.kind == item.kind
-                    && ($0.name == item.name || (item.marketplaceSlug != nil && $0.marketplaceSlug == item.marketplaceSlug))
+                $0.id != item.id && (item.kind == .mcp || $0.provider == item.provider) && $0.kind == item.kind
+                    && ($0.name.caseInsensitiveCompare(item.name) == .orderedSame || (item.marketplaceSlug != nil && $0.marketplaceSlug == item.marketplaceSlug))
             })
         else { throw RuntimeFailure("Invalid or duplicate resource name or content") }
         if let slug = item.marketplaceSlug {
@@ -28,6 +28,24 @@ extension Runtime {
         }
         try item.skillBundle?.validate(instructions: item.content)
         var next = state
+        let prior = state.resources?[item.id]
+        item.mcpConnectionID = nil
+        item.mcpRequiresSignIn = nil
+        if replacing, let connection {
+            let sealed = try identity.protect(connection, for: item)
+            if next.mcpSecrets == nil { next.mcpSecrets = [:] }
+            next.mcpSecrets?[item.id] = sealed
+            item.mcpConnectionID = UUID()
+            item.mcpRequiresSignIn = true
+        } else if !replacing, prior?.kind == .mcp, item.kind == .mcp,
+                  prior?.content == item.content, prior?.mcpTransport == item.mcpTransport,
+                  prior?.marketplaceSlug == item.marketplaceSlug, prior?.name == item.name {
+            item.mcpConnectionID = prior?.mcpConnectionID
+            item.mcpRequiresSignIn = prior?.mcpRequiresSignIn
+        } else {
+            next.mcpSecrets?[item.id] = nil
+            if item.kind == .mcp, prior?.mcpRequiresSignIn == true { item.mcpRequiresSignIn = true }
+        }
         item.previousSkillRevision = nil
         if var previous = state.resources?[item.id], previous.kind == .skill, item.kind == .skill,
            previous.provider == item.provider, previous.name == item.name,
@@ -185,8 +203,8 @@ extension Runtime {
 private extension RuntimeResource {
     mutating func prepareServer() throws {
         let transport = mcpTransport ?? .stdio
-        guard transport.supports(provider) else {
-            throw RuntimeFailure("\(provider.name) does not support \(transport.rawValue.uppercased()) MCP servers.")
+        guard !["rxcode-ide", "rxcode-terminal", "rxcode_ide"].contains(name.lowercased()) else {
+            throw RuntimeFailure("This server name is reserved for runtime tools.")
         }
         switch transport {
         case .http, .sse:
@@ -216,45 +234,28 @@ private extension RuntimeResource {
 }
 
 extension AgentProcess {
-    func apply(_ resources: [RuntimeResource], provider: RuntimeProvider) throws {
-        let servers = resources.filter { $0.kind == .mcp }
-        guard !servers.isEmpty else { return }
+    func apply(_ bridges: [ToolBridge], provider: RuntimeProvider) throws {
+        guard !bridges.isEmpty else { return }
         var config: [String: Any] = [:]
         var args = arguments
-        for server in servers {
-            let transport = server.mcpTransport ?? .stdio
+        for bridge in bridges {
+            let server = bridge.resource(provider)
             let lines = server.content.components(separatedBy: "\n")
+            let command = lines[0]
+            let options = Array(lines.dropFirst())
             switch provider {
             case .codex:
-                // Codex reads TOML. Escaped forward slashes are valid only in JSON.
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = .withoutEscapingSlashes
-                let first = String(decoding: try encoder.encode(lines[0]), as: UTF8.self)
                 let prefix = "mcp_servers.\(server.name)"
-                if transport == .stdio {
-                    let arguments = String(decoding: try encoder.encode(Array(lines.dropFirst())), as: UTF8.self)
-                    args += ["\(prefix).command=\(first)", "\(prefix).args=\(arguments)"]
-                } else {
-                    args += ["\(prefix).url=\(first)"]
-                }
+                args += ["\(prefix).command=" + String(decoding: try encoder.encode(command), as: UTF8.self),
+                         "\(prefix).args=" + String(decoding: try encoder.encode(options), as: UTF8.self)]
             case .claude:
-                if transport == .stdio {
-                    config[server.name] = ["command": lines[0], "args": Array(lines.dropFirst())] as Object
-                } else {
-                    config[server.name] = ["type": transport.rawValue, "url": server.content]
-                }
+                config[server.name] = ["command": command, "args": options] as Object
             case .acp:
-                if transport == .stdio {
-                    mcpServers.append(["name": server.name, "command": lines[0], "args": Array(lines.dropFirst()), "env": []])
-                } else {
-                    mcpServers.append(["name": server.name, "type": transport.rawValue, "url": server.content, "headers": []])
-                }
+                mcpServers.append(["name": server.name, "command": command, "args": options, "env": []])
             case .opencode:
-                if transport == .stdio {
-                    config[server.name] = ["type": "local", "command": lines] as Object
-                } else {
-                    config[server.name] = ["type": "remote", "url": server.content]
-                }
+                config[server.name] = ["type": "local", "command": lines] as Object
             }
         }
         let payload = try JSONSerialization.data(withJSONObject: [

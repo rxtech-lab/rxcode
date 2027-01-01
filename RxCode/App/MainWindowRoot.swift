@@ -24,6 +24,7 @@ struct MainWindowRoot: View {
                     .generatedVideoSheet(windowState)
                     .runtimeRepairTools()
                     .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
+                    .environment(\.runtimeMacInventory, RuntimeMacInventory(app: appState))
                     .environment(appState)
                     .environment(windowState)
                     .localStudioSettingsSheet(windowState, appState: appState)

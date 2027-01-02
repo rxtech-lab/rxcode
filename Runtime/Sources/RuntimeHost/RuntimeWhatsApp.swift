@@ -22,7 +22,11 @@ extension Runtime {
         let file = root.appendingPathComponent("whatsapp.json")
         guard let mode = try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber,
               mode.intValue & 0o077 == 0, let bytes = try? Data(contentsOf: file),
-              let host = try? JSONDecoder().decode(WhatsAppHost.self, from: bytes) else { return nil }
+              var host = try? JSONDecoder().decode(WhatsAppHost.self, from: bytes),
+              let serviceAdapter else { return nil }
+        host.transport = { url, headers, body in
+            try await Self.requestJSON(url, headers: headers, body: body, adapter: serviceAdapter)
+        }
         return host
     }
 

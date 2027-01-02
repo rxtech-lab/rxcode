@@ -1,4 +1,7 @@
-"""Run from Runtime on Linux after swift build -c debug, with port 3000 free.
+"""Run from Runtime on Linux with port 3000 free after building both executables:
+
+swift build -c debug
+(cd service && go build -o ../.build/debug/rxcode-service .)
 
 The real worker runs without a Mac client. Synthetic Flowcy and model responses
 allow killing it at each journal boundary without real accounts or messages.

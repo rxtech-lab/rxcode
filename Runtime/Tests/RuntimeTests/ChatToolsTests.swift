@@ -34,6 +34,37 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity, mode: RuntimePermissi
     return try #require(try await f.send(.submit(message), from: device).runs?.first)
 }
 
+@Test func whatsAppEventUsesAdapterWithoutAgentToolBridges() async throws {
+    let f = try Fixture(terminalAdapter: #"""
+        #!/usr/bin/env python3
+        import json, sys
+        assert sys.argv[1:] == ["mcp-http"]
+        request = json.load(sys.stdin)
+        assert request["headers"]["X-WhatsApp-Host"] == "fixture"
+        assert request["reportStatus"]
+        operation = request["url"].split("/")[-1]
+        responses = {
+            "events": {"events": [{"id": "12345678-1234-1234-1234-123456789abc", "version": 1}]},
+            "claim": {"event": {"text": "Hello"}},
+            "progress": {"state": "processing"},
+        }
+        print(json.dumps({"status": 200, "session": "", "stream": False}))
+        print(json.dumps(responses[operation]))
+        """#)
+    defer { f.cleanup() }
+    let agent = try await f.agent(.claude)
+    _ = try f.client("claude", "exec sleep 30")
+    let registration = f.root.appendingPathComponent("whatsapp.json")
+    try JSONEncoder().encode(WhatsAppHost(agent: agent.id, key: "fixture")).write(to: registration)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: registration.path)
+    await f.runtime.pollWhatsApp()
+    let run = try #require(try await f.runtime.execute(.runs).runs?.first)
+    #expect(run.phase.active)
+    #expect(await f.runtime.memoryBridges[run.id] == nil)
+    #expect(await f.runtime.terminalBridges[run.id] == nil)
+    _ = try await f.runtime.execute(.interrupt(run.id))
+}
+
 @Test func chatToolsPersistOnlyDeliveredMessagesAndTransferSnapshots() async throws {
     let f = try Fixture(terminalAdapter: "#!/bin/sh\nexit 1")
     defer { f.cleanup() }

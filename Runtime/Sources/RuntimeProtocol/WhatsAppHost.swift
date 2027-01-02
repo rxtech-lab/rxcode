@@ -1,13 +1,16 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import AgentMemory
 
-/// The key belongs to one execution host. Never pass it to a model or a child process.
+/// The key belongs to one execution host. Never expose it to models or agent jobs.
 public struct WhatsAppHost: Codable, Sendable {
     public let agent: UUID
     private let key: String
+    private enum CodingKeys: CodingKey { case agent, key }
+
+    // The standalone worker supplies its bundled HTTP adapter. Only Apple
+    // clients use URLSession, which would link libcurl on Linux.
+    package var transport: (@Sendable (URL, [String: String], Data?) async throws -> (Int, Data))?
+
     public init(agent: UUID, key: String) {
         self.agent = agent
         self.key = key
@@ -33,18 +36,28 @@ public struct WhatsAppHost: Codable, Sendable {
         #else
         let origin = "https://www.flowcy.dev"
         #endif
-        var request = URLRequest(url: URL(string: origin + "/api/v1/whatsapp/" + path)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
-        request.setValue(key, forHTTPHeaderField: "X-WhatsApp-Host")
-        request.setValue(agent.uuidString.lowercased(), forHTTPHeaderField: "X-WhatsApp-Agent")
-        if let body {
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+        let url = URL(string: origin + "/api/v1/whatsapp/" + path)!
+        var headers = ["X-WhatsApp-Host": key, "X-WhatsApp-Agent": agent.uuidString.lowercased()]
+        let payload = try body.map { try JSONEncoder().encode($0) }
+        if payload != nil { headers["Content-Type"] = "application/json" }
+        let (status, data): (Int, Data)
+        if let transport {
+            (status, data) = try await transport(url, headers, payload)
+        } else {
+            #if os(Linux)
+            throw Failure.unavailable
+            #else
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+            request.allHTTPHeaderFields = headers
+            request.httpMethod = payload == nil ? "GET" : "POST"
+            request.httpBody = payload
+            let (bytes, raw) = try await URLSession.shared.data(for: request)
+            guard let response = raw as? HTTPURLResponse else { throw Failure.unavailable }
+            (status, data) = (response.statusCode, bytes)
+            #endif
         }
-        let (data, raw) = try await URLSession.shared.data(for: request)
-        guard let response = raw as? HTTPURLResponse else { throw Failure.unavailable }
-        if [403, 409].contains(response.statusCode) { throw Failure.stale }
-        guard response.statusCode == 200 else { throw Failure.unavailable }
+        if [403, 409].contains(status) { throw Failure.stale }
+        guard status == 200 else { throw Failure.unavailable }
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 

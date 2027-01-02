@@ -453,11 +453,6 @@ struct RemoteWorkspaceView: View {
                     .navigationDestination(for: String.self) { sessionID in
                         MobileChatView(sessionID: sessionID, onClose: {})
                             .id(sessionID)
-                            .task(id: sessionID) {
-                                if !MobileDraftSessionID.isDraft(sessionID) {
-                                    await state.subscribe(to: sessionID)
-                                }
-                            }
                     }
                     .onChange(of: selectedBriefingGroup) { _, _ in
                         // Clear navigation path when switching briefing groups
@@ -485,11 +480,6 @@ struct RemoteWorkspaceView: View {
                     MobileChatView(sessionID: sessionID, onClose: { closeBriefingChat() })
                         .id(sessionID)
                         .toolbar { RemoteWorkspaceCloseToolbar() }
-                        .task(id: sessionID) {
-                            if !MobileDraftSessionID.isDraft(sessionID) {
-                                await state.subscribe(to: sessionID)
-                            }
-                        }
                 }
             }
         }

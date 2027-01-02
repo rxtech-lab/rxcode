@@ -354,6 +354,16 @@
         }
       }
     },
+    "%lld confirmed · %lld awaiting confirmation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld confirmed · %2$lld awaiting confirmation"
+          }
+        }
+      }
+    },
     "%lld CPUs" : {
 
     },
@@ -444,6 +454,22 @@
 
     },
     "%lld paired devices" : {
+
+    },
+    "%lld pending · %lld processing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld pending · %2$lld processing"
+          }
+        }
+      }
+    },
+    "%lld pending messages follow the receiver. Already downloaded messages cannot be recalled or automatically redelivered." : {
+
+    },
+    "%lld remaining" : {
 
     },
     "%lld Selected" : {
@@ -1444,6 +1470,9 @@
     "Approve on your Mac or in the terminal only if both codes match" : {
 
     },
+    "Approved reply for Mac and Linux" : {
+
+    },
     "Apps" : {
 
     },
@@ -1603,6 +1632,9 @@
     "Auto-scroll" : {
 
     },
+    "Automatic replies" : {
+
+    },
     "Automatically reply to email senders" : {
 
     },
@@ -1641,6 +1673,9 @@
 
     },
     "Benchmark Mode…" : {
+
+    },
+    "Billing unavailable. Incoming messages remain active." : {
 
     },
     "Both eyes open, mouth closed" : {
@@ -1842,6 +1877,9 @@
     "Change project folder — %@" : {
 
     },
+    "Change receiving agent?" : {
+
+    },
     "Change: %lld%%" : {
 
     },
@@ -1860,6 +1898,9 @@
     "Check Again" : {
 
     },
+    "Check connection" : {
+
+    },
     "Check for Updates" : {
 
     },
@@ -1867,6 +1908,9 @@
 
     },
     "Check this runtime’s version and your permissions in Device Access." : {
+
+    },
+    "Check WhatsApp first. Retrying can repeat earlier actions. Reviewing a send leaves usage unchanged." : {
 
     },
     "Check your project and conversation access on %@." : {
@@ -2470,6 +2514,9 @@
 
     },
     "Connect to your Mac to review and run this app." : {
+
+    },
+    "Connect WhatsApp" : {
 
     },
     "Connected %@" : {
@@ -3493,6 +3540,9 @@
     "Direct" : {
 
     },
+    "Direct messages" : {
+
+    },
     "Disable" : {
       "localizations" : {
         "en" : {
@@ -3521,6 +3571,15 @@
     "Discard and Reload" : {
 
     },
+    "Disconnect" : {
+
+    },
+    "Disconnect this expired session before reconnecting." : {
+
+    },
+    "Disconnect WhatsApp?" : {
+
+    },
     "Disk free" : {
 
     },
@@ -3531,6 +3590,9 @@
 
     },
     "Dismiss status" : {
+
+    },
+    "Dismiss warning" : {
 
     },
     "Docker" : {
@@ -3999,6 +4061,9 @@
         }
       }
     },
+    "Enable this test account in Flowcy using account ID %@." : {
+
+    },
     "Enabled" : {
 
     },
@@ -4148,6 +4213,9 @@
       }
     },
     "Event" : {
+
+    },
+    "Event instructions" : {
 
     },
     "Events" : {
@@ -4673,6 +4741,12 @@
     "Graph DB" : {
 
     },
+    "Group IDs, separated by commas" : {
+
+    },
+    "Group mentions" : {
+
+    },
     "Group name" : {
 
     },
@@ -4680,6 +4754,9 @@
 
     },
     "Group update failed" : {
+
+    },
+    "Groups" : {
 
     },
     "Guidance: %@" : {
@@ -5538,6 +5615,9 @@
     "Leave blank to use your SSH settings or Mac username." : {
 
     },
+    "Leave empty to keep Mac and Linux silent. Cloud agents may draft replies. Accepted replies use one outgoing unit." : {
+
+    },
     "Like" : {
 
     },
@@ -5607,6 +5687,9 @@
       }
     },
     "Load More" : {
+
+    },
+    "Load WhatsApp" : {
 
     },
     "Loading %@…" : {
@@ -6855,6 +6938,9 @@
         }
       }
     },
+    "Opening video…" : {
+
+    },
     "Opens a mini app" : {
 
     },
@@ -7067,6 +7153,9 @@
 
     },
     "Personal Access Token" : {
+
+    },
+    "Phone with country code" : {
 
     },
     "Photos" : {
@@ -7453,6 +7542,12 @@
     "Reassign" : {
 
     },
+    "Receiver offline. Messages wait until it reconnects or you switch agents." : {
+
+    },
+    "Receiving agent" : {
+
+    },
     "Reconnect" : {
 
     },
@@ -7527,6 +7622,9 @@
     "Refresh every %lld seconds" : {
 
     },
+    "Refresh QR code" : {
+
+    },
     "Refresh Sandboxes" : {
 
     },
@@ -7569,6 +7667,9 @@
           }
         }
       }
+    },
+    "Register this Mac" : {
+
     },
     "Registry unavailable" : {
 
@@ -7740,6 +7841,9 @@
     "Remove %@?" : {
 
     },
+    "Remove assignment" : {
+
+    },
     "Remove fallback model?" : {
 
     },
@@ -7869,6 +7973,9 @@
     "Replace Webhook Token…" : {
 
     },
+    "Replies to this account" : {
+
+    },
     "Reply" : {
 
     },
@@ -7951,6 +8058,9 @@
       }
     },
     "Reset to Recommended" : {
+
+    },
+    "Resets %@" : {
 
     },
     "Resets in %@" : {
@@ -8084,6 +8194,9 @@
     "Retry order" : {
 
     },
+    "Retry processing" : {
+
+    },
     "Retry with a new attempt" : {
 
     },
@@ -8208,6 +8321,12 @@
       }
     },
     "Review the front view" : {
+
+    },
+    "Review unfinished conversation" : {
+
+    },
+    "Review unknown delivery" : {
 
     },
     "Revoke Access" : {
@@ -8493,6 +8612,9 @@
     "Scale to zero enabled" : {
 
     },
+    "Scan in Linked Devices on your phone, then check the connection." : {
+
+    },
     "Scan with Camera on your phone or tablet, or choose Pair Runtime in Flowcy." : {
 
     },
@@ -8589,6 +8711,9 @@
     "Seen %@" : {
 
     },
+    "Seen in WhatsApp" : {
+
+    },
     "Select a device to change its permissions or revoke access." : {
 
     },
@@ -8622,6 +8747,9 @@
           }
         }
       }
+    },
+    "Selected" : {
+
     },
     "Selection" : {
 
@@ -8665,6 +8793,9 @@
       }
     },
     "Send %@ to this runtime" : {
+
+    },
+    "Send a message from another phone and check Activity. No outgoing unit is needed." : {
 
     },
     "Send Agent" : {
@@ -8748,6 +8879,9 @@
         }
       }
     },
+    "Send test message" : {
+
+    },
     "Send this queued message now" : {
 
     },
@@ -8758,6 +8892,9 @@
 
     },
     "Sending %@…" : {
+
+    },
+    "Sending paused. Incoming messages remain active." : {
 
     },
     "Sending queued instruction" : {
@@ -9007,6 +9144,9 @@
     "Settings Mode" : {
 
     },
+    "Setup guide" : {
+
+    },
     "Setup paused" : {
 
     },
@@ -9036,6 +9176,9 @@
       }
     },
     "Shared notes" : {
+
+    },
+    "Shared outgoing allowance" : {
 
     },
     "Short description" : {
@@ -9191,6 +9334,9 @@
           }
         }
       }
+    },
+    "Show message previews" : {
+
     },
     "Show more" : {
       "localizations" : {
@@ -9838,6 +9984,9 @@
     "Test Connection" : {
 
     },
+    "Test recipient" : {
+
+    },
     "The agent couldn’t complete this request." : {
 
     },
@@ -10068,6 +10217,9 @@
     "This device needs access to run conversations on %@." : {
 
     },
+    "This file is damaged or uses an unsupported video format." : {
+
+    },
     "This instruction is still queued." : {
 
     },
@@ -10181,6 +10333,9 @@
 
     },
     "This runtime accepts text messages only." : {
+
+    },
+    "This runtime cannot grant agent access. Update it and check this Mac’s device permissions." : {
 
     },
     "This runtime doesn’t support managing agents." : {
@@ -10720,6 +10875,9 @@
     "Uninstalling %@…" : {
 
     },
+    "Unlimited" : {
+
+    },
     "Unlock your private key" : {
 
     },
@@ -10826,6 +10984,9 @@
     "Updating account…" : {
 
     },
+    "Updating…" : {
+
+    },
     "Upgrade plan" : {
       "localizations" : {
         "en" : {
@@ -10929,6 +11090,9 @@
 
     },
     "Use Device Code Instead" : {
+
+    },
+    "Use one outgoing unit? A second send may duplicate a previous test." : {
 
     },
     "Use planner as host" : {
@@ -11051,6 +11215,9 @@
 
     },
     "Video Settings…" : {
+
+    },
+    "Video Unavailable" : {
 
     },
     "View" : {
@@ -11249,6 +11416,15 @@
         }
       }
     },
+    "WaSenderAPI" : {
+
+    },
+    "WaSenderAPI uses a linked device and can read messages. Use a test number." : {
+
+    },
+    "Watch setup guide" : {
+
+    },
     "Waveform" : {
 
     },
@@ -11322,6 +11498,9 @@
           }
         }
       }
+    },
+    "WhatsApp" : {
+
     },
     "When enabled, the command runs in the terminal instead of chat" : {
       "localizations" : {

@@ -64,7 +64,7 @@ struct MobileMacChatSource: MobileChatSource {
     }
 
     func subscribe(agent: Bool) async {
-        await state.subscribe(to: state.resolveSessionID(sessionID), automaticallyLoadHistory: agent)
+        await state.subscribe(to: state.resolveSessionID(sessionID))
     }
 
     func loadMore() async { _ = await state.loadMoreMessages(sessionID: sessionID) }

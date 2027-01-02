@@ -29,6 +29,14 @@ struct MobileTasksDashboardView: View {
     @State private var errorMessage: String?
     @AppStorage("mobile.tasks.projectOrder") private var savedProjectOrder = Data()
 
+    // Paired workspaces already have a project directory. Only materialize
+    // boards whose cards actually enter the viewport.
+    @State private var visibleBoardIDs: Set<UUID> = []
+    @State private var refreshedBoardIDs: Set<UUID> = []
+
+    private var lazyBoards: Bool { state.runtimeSession == nil && !state.usesCloudTasks }
+    private var paused: Bool { isTaskSyncSuspended || (lazyBoards && state.activeSessionID != nil) }
+
     private var hasLoadedAny: Bool {
         !state.taskSnapshots.isEmpty
     }
@@ -97,7 +105,7 @@ struct MobileTasksDashboardView: View {
         .overlay {
             if !hasLoadedAny && isLoading {
                 ProgressView("Loading tasks…")
-            } else if refreshInterrupted && !isLoading && state.isTaskSyncReady && !isTaskSyncSuspended {
+            } else if refreshInterrupted && !isLoading && state.isTaskSyncReady && !paused {
                 MobileTaskRefreshStatus(hasContent: !state.taskProjects.isEmpty) { refreshRequest += 1 }
                     .task(id: scenePhase) {
                         guard scenePhase == .active else { return }
@@ -168,11 +176,16 @@ struct MobileTasksDashboardView: View {
         .onReceive(NotificationCenter.default.publisher(for: .flowcyDashboardChanged)) { _ in
             refreshRequest += 1
         }
-        .task(id: "\(state.taskSyncReloadKey)|\(cloud.isSignedIn)|\(isTaskSyncSuspended)|\(scenePhase)|\(refreshRequest)") {
-            guard !isTaskSyncSuspended, scenePhase == .active else { return }
+        .task(id: "\(state.taskSyncReloadKey)|\(cloud.isSignedIn)|\(paused)|\(scenePhase)|\(refreshRequest)") {
+            guard !paused, scenePhase == .active else { return }
             await state.restoreCloudTaskCacheIfNeeded()
             guard state.isTaskSyncReady else { return }
             await load()
+        }
+        .task(id: visibleBoardIDs) {
+            guard lazyBoards, !paused, scenePhase == .active, state.isTaskSyncReady else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            await loadVisibleBoards()
         }
         .mobileTaskErrorAlert($errorMessage)
     }
@@ -211,6 +224,7 @@ struct MobileTasksDashboardView: View {
                                               onHide: { setHidden(true, project: project) },
                                               onCreate: { createTask(in: project) }, onOpenChat: onOpenChat)
                             .frame(width: width, height: max(proxy.size.height - 32, 0), alignment: .top)
+                            .onScrollVisibilityChange { visible in setVisible(project.id, visible) }
                             .mobileLegacyDrop { items, _ in
                                 guard let dragged = items.first,
                                       dragged.hasPrefix("task-project:"),
@@ -254,6 +268,8 @@ struct MobileTasksDashboardView: View {
                                               onCreate: { createTask(in: project) })
                     }
                     .padding(.vertical, 6)
+                    .onAppear { setVisible(project.id, true) }
+                    .onDisappear { setVisible(project.id, false) }
                     .mobileReorderItem()
                 }
                 // Let List commit its native row moves directly to the saved order.
@@ -347,7 +363,36 @@ struct MobileTasksDashboardView: View {
         return true
     }
 
+    private func setVisible(_ id: UUID, _ visible: Bool) {
+        if visible { visibleBoardIDs.insert(id) }
+        else { visibleBoardIDs.remove(id) }
+    }
+
+    private func loadVisibleBoards() async {
+        guard !paused, scenePhase == .active, state.isTaskSyncReady, !Task.isCancelled else { return }
+        let ids = visibleBoardIDs.intersection(visibleProjects.map(\.id))
+            .subtracting(refreshedBoardIDs).subtracting(state.loadingTaskBoardProjects)
+        guard !ids.isEmpty else { return }
+        refreshedBoardIDs.formUnion(ids)
+        let result = await state.loadTaskBoards(projectIDs: Array(ids))
+        guard !Task.isCancelled else {
+            refreshedBoardIDs.subtract(ids)
+            return
+        }
+        if let failure = result {
+            refreshedBoardIDs.subtract(ids)
+            refreshInterrupted = failure == .connectionInterrupted
+            if case .failed(let message) = failure { errorMessage = message }
+        }
+    }
+
     private func load() async {
+        if lazyBoards {
+            refreshedBoardIDs.removeAll()
+            refreshInterrupted = false
+            await loadVisibleBoards()
+            return
+        }
         let current = UUID()
         loadID = current
         isLoading = true

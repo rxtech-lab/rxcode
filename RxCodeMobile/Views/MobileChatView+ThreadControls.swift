@@ -6,28 +6,6 @@ import RxCodeSync
 import SwiftUI
 
 extension MobileChatView {
-    var visibleAssistantReply: VisibleAssistantReply? {
-        guard !usesRuntime else { return nil }
-        let peer = state.pairedDesktopPubkey
-        let path = state.activePathByDesktop[peer] ?? .relay
-        guard scenePhase == .active, isNearBottom, !shouldShowThreadLoading,
-              isAgentConversation || !isInitialMessageListHidden,
-              state.isPaired, state.connectionState == .connected || path != .relay,
-              !MobileDraftSessionID.isDraft(resolvedSessionID) else { return nil }
-        let turn = messages.reversed().prefix { $0.role != .user }.reversed()
-        guard let message = AssistantReplyReceipt.latestTextMessage(in: turn) else { return nil }
-        var receipts = [AssistantReplyReceipt(messageID: message.id, text: message.content)]
-        if isAgentConversation || attachmentAgent != nil {
-            receipts += ChatTranscriptListItem.agentReplyReceipts(in: [message])
-        }
-        return VisibleAssistantReply(peer: peer, receipts: receipts)
-    }
-
-    struct VisibleAssistantReply: Equatable {
-        let peer: String
-        let receipts: [AssistantReplyReceipt]
-    }
-
     // MARK: - Active Thread Layout
 
     @ViewBuilder

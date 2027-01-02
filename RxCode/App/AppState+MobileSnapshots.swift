@@ -41,15 +41,73 @@ extension AppState {
             .map(\.pubkeyHex)
         guard !targets.isEmpty else { return }
         for hex in targets {
-            await sendMobileSnapshot(toHex: hex, activeSessionID: nil)
+            await sendMobileSnapshot(toHex: hex, activeSessionID: nil, stage: .prepareBroadcast)
         }
     }
 
-    func sendMobileSnapshot(toHex hex: String, activeSessionID: String?) async {
+    var mobileBriefingRevision: String {
+        let scope = projects.map(\.id).hashValue
+        return "\(mobileBriefingEpoch)-\(scope)-\(branchBriefingRevision)-\(threadSummaryRevision)"
+    }
+
+    func currentMobileBriefings() -> BriefingHistory {
+        let revision = mobileBriefingRevision
+        if let cached = mobileBriefingCache, cached.revision == revision { return cached }
+        let history = BriefingHistory(revision: revision, threads: mobileThreadSummaries(), branches: mobileBranchBriefings())
+        mobileBriefingCache = history
+        return history
+    }
+
+    /// Opening a thread must not wait for Git, model catalogs or the agent hub.
+    func sendMobileHistory(toHex hex: String, sessionID: String, cached: [String: String]? = nil) async {
+        let revision = agentRelaySessionID(for: sessionID).map { _ in agentRelayRevision }
+        let active = await mobileActiveSessionPayload(for: sessionID)
+        guard let id = active.id, !Task.isCancelled, MobileSyncService.shared.isPairedPeer(hex) else { return }
+        if active.messages != nil { markCompletionRead(for: id) }
+        rememberMobileThread(id, peer: hex)
+        let deletions = threadStore.fetch(id: id)?.agentMessageDeletionsData.map(ThreadStore.decodeAgentMessageDeletions)
+        let summary = mobileSessionSummary(for: id)
+        let page = await ThreadHistoryPage.transfer(active.messages ?? [], cached: cached)
+        let history = SnapshotPayload(
+            projects: [], sessions: summary.map { [$0] } ?? [], activeSessionID: id,
+            activeSessionMessages: active.messages == nil ? nil : page.messages, activeSessionHasMore: active.hasMore,
+            seq: nextMobileSnapshotSeq(), agentRelayRevision: revision,
+            activeSessionAgentMessageDeletions: deletions, historyOnly: true, historyOrder: page.order
+        )
+        if let fit = try? await history.fittingWithSize() {
+            await MobileSyncService.shared.send(.snapshot(fit.snapshot), toHex: hex, budgetBytes: fit.budgetBytes)
+        } else {
+            // Acknowledge the request without sending an oversized frame or clearing cached messages.
+            let missing = SnapshotPayload(projects: [], sessions: [], activeSessionID: id,
+                                          seq: history.seq, historyOnly: true)
+            await MobileSyncService.shared.send(.snapshot(missing), toHex: hex)
+        }
+    }
+
+    private func rememberMobileThread(_ id: String, peer: String) {
+        var opened = mobileOpenedThreads[peer, default: []]
+        opened.removeAll { $0 == id }
+        mobileOpenedThreads[peer] = opened.suffix(19) + [id]
+    }
+
+    func sendMobileSnapshot(toHex hex: String, activeSessionID: String?, stage: SyncTraffic.Stage = .prepareAction) async {
+        let sync = MobileSyncService.shared
+        if stage == .prepareBroadcast, sync.deferWorkspaceIfReading(hex) { return }
+        // Sending or resuming in an existing chat already emits the message
+        // and status over its live subscription. New threads still need their ID.
+        if stage == .prepareAction, let activeSessionID, sync.readingPeers.contains(hex),
+           sync.subscribedSessions[hex] == activeSessionID { return }
+
+        // Startup, path promotion and foreground recovery can all request the
+        // same directory before the first Git sweep has completed.
+        let directoryOnly = stage == .prepareRequested && activeSessionID == nil && sync.compactPeers.contains(hex)
+        if directoryOnly, !sync.preparingRequestedWorkspaces.insert(hex).inserted { return }
+        defer { if directoryOnly { sync.preparingRequestedWorkspaces.remove(hex) } }
+        let start = ContinuousClock.now
         // A mobile picker uses this same Mac catalog. Keep the snapshot responsive
         // while expired providers load. The observer pushes any changed results.
         refreshLocalModelCatalogs()
-        await sendAgentHub(to: hex)
+        await sendAgentHub(to: hex, broadcast: stage == .prepareBroadcast)
         // Populate the OpenAI summarization model list so mobile's model
         // picker has options. Fetched at most once — a prior failure (no API
         // key, bad endpoint) is recorded in `openAISummarizationModelsError`
@@ -91,17 +149,20 @@ extension AppState {
         }
         let sessions = await mobileSessionSummaries()
         guard !Task.isCancelled else { return }
+        if stage == .prepareBroadcast, sync.deferWorkspaceIfReading(hex) { return }
         let knownProjectIDs = Set(projects.map(\.id))
         let deletions = active.id.flatMap { threadStore.fetch(id: $0)?.agentMessageDeletionsData }
             .map(ThreadStore.decodeAgentMessageDeletions)
+        let compact = MobileSyncService.shared.compactPeers.contains(hex)
+        let briefings = currentMobileBriefings()
         let fullPayload = SnapshotPayload(
             projects: projects,
             sessions: sessions,
-            branchBriefings: mobileBranchBriefings(),
+            branchBriefings: compact ? nil : briefings.branches,
             briefingPlans: briefingPlans.filter { knownProjectIDs.contains($0.projectID) },
             briefingDocuments: documentBriefings,
             usageDashboard: usageDashboard,
-            threadSummaries: mobileThreadSummaries(),
+            threadSummaries: briefings.threads,
             ciStatuses: mobileCIStatuses(),
             settings: mobileSettingsSnapshot(),
             activeSessionID: active.id,
@@ -119,31 +180,31 @@ extension AppState {
             seq: nextMobileSnapshotSeq(),
             voiceCalls: MobileSyncService.shared.voiceCalls.capabilities,
             agentRelayRevision: agentRelayFloor,
-            activeSessionAgentMessageDeletions: deletions
+            activeSessionAgentMessageDeletions: deletions,
+            briefingRevision: compact ? briefings.revision : nil
         )
-        if let activeID = active.id {
-            var opened = mobileOpenedThreads[hex, default: []]
-            opened.removeAll { $0 == activeID }
-            mobileOpenedThreads[hex] = opened.suffix(19) + [activeID]
-        }
+        if let activeID = active.id { rememberMobileThread(activeID, peer: hex) }
         let pagesThreads = MobileSyncService.shared.pairedDevices.first { $0.pubkeyHex == hex }?.pagesThreads == true
-        let payload = pagesThreads
+        let payload = compact || pagesThreads
             ? fullPayload.pagingThreads(opened: Set(mobileOpenedThreads[hex] ?? []))
             : fullPayload
         // The relay closes the socket on an oversized message. The phone then
         // reconnects and asks again, so sending one repeats this work forever.
-        let fitted: SnapshotPayload?
+        let fit: (snapshot: SnapshotPayload, budgetBytes: Int)?
         do {
-            fitted = try await payload.fitting()
+            fit = try await payload.fittingWithSize()
         } catch {
-            fitted = nil
+            fit = nil
             logger.error("[MobileSync] could not encode snapshot: \(error.localizedDescription, privacy: .public)")
         }
-        if let fitted {
+        SyncTraffic.shared.record(.snapshot(payload), stage: stage, path: sync.syncPath(for: hex),
+                                  since: start, outcome: fit == nil ? .failed : .ok)
+        if stage == .prepareBroadcast, sync.deferWorkspaceIfReading(hex) { return }
+        if let (fitted, bytes) = fit {
             if fitted.sessions.count < payload.sessions.count {
                 logger.info("[MobileSync] left \(payload.sessions.count - fitted.sessions.count, privacy: .public) older archived sessions out of the snapshot to fit the relay limit")
             }
-            await MobileSyncService.shared.send(.snapshot(fitted), toHex: hex)
+            await sync.send(.snapshot(fitted), toHex: hex, budgetBytes: bytes)
         } else {
             logger.error("[MobileSync] snapshot not sent: it does not fit the relay limit without archived sessions")
         }

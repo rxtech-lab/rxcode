@@ -144,7 +144,9 @@ struct MobileBriefingAssetSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let previewImage {
+                if let localURL, FilePreviewFormat.isVideo(asset.path) {
+                    VideoFilePreview(url: localURL)
+                } else if let previewImage {
                     Image(uiImage: previewImage).resizable().scaledToFit()
                 } else if let error {
                     ContentUnavailableView("Unable to Load File", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -158,7 +160,7 @@ struct MobileBriefingAssetSheet: View {
             .navigationTitle(asset.path)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { MobileHaptics.buttonTap(); dismiss() } }
                 if let localURL {
                     ToolbarItem(placement: .confirmationAction) { ShareLink(item: localURL) }
                 }
@@ -174,7 +176,7 @@ struct MobileBriefingAssetSheet: View {
                 return
             }
             localURL = url
-            previewImage = UIImage(contentsOfFile: url.path)
+            if !FilePreviewFormat.isVideo(asset.path) { previewImage = UIImage(contentsOfFile: url.path) }
         }
     }
 }

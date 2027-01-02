@@ -44,6 +44,7 @@ extension MobileAppState {
     func threadSummary(sessionID: String) -> MobileThreadSummary? {
         let resolved = resolveSessionID(sessionID)
         return threadSummaries.first { $0.sessionId == resolved }
+            ?? workspaceThreadSummaries.first { $0.sessionId == resolved }
     }
 
     @discardableResult
@@ -119,6 +120,15 @@ extension MobileAppState {
 
     func finishLoadingThreadMessages(for sessionID: String) {
         if pendingThreadMessageRequest?.sessionID == sessionID { pendingThreadMessageRequest = nil }
+    }
+
+    func recordHistoryWait(for sessionID: String, outcome: SyncTraffic.Outcome) {
+        guard let pending = pendingThreadMessageRequest, pending.sessionID == sessionID,
+              let start = historyRequestStart, start.id == pending.id else { return }
+        historyRequestStart = nil
+        SyncTraffic.shared.record(.subscribeSession(.init(sessionID: sessionID)), stage: .waitForHistory,
+                                  path: activePathByDesktop[pairedDesktopPubkey] ?? .relay,
+                                  since: start.time, outcome: outcome)
     }
 
     /// Mirror of the desktop's per-session queue, surfaced via `SessionSummary`.
@@ -385,7 +395,6 @@ extension MobileAppState {
         messagesBySession.removeValue(forKey: sessionID)
         restoredThreadHistories.remove(sessionID)
         agentRelayHistory.removeValue(forKey: sessionID)
-        automaticHistorySessions.remove(sessionID)
         dirtyThreadHistories.remove(sessionID)
         threadHistoryAnchors.removeValue(forKey: sessionID)
         if isPaired { agentHistoryCache.remove(peer: pairedDesktopPubkey, session: sessionID) }
@@ -499,12 +508,24 @@ extension MobileAppState {
         }
     }
 
-    func reportAssistantRepliesRead(_ receipts: [AssistantReplyReceipt], to peer: String) async {
-        guard !receipts.isEmpty, peer == pairedDesktopPubkey else { return }
-        try? await client.send(.assistantRepliesRead(.init(receipts: receipts)), toHex: peer)
+    func leavePairedChat(_ sessionID: String) {
+        guard activeSessionID == sessionID, !MobileDraftSessionID.isDraft(sessionID) else { return }
+        activeSessionID = nil
+        refreshStaleThreadPages()
+        if pendingThreadMessageRequest?.sessionID == sessionID {
+            pendingThreadMessageRequest = nil
+            historyRequestStart = nil
+        }
+        guard isPaired, briefingRevision != nil else { return }
+        let peer = pairedDesktopPubkey
+        Task { [weak self] in
+            guard let self, self.activeSessionID == nil, self.pairedDesktopPubkey == peer else { return }
+            try? await self.client.send(.subscribeSession(.init(sessionID: nil, compactSync: true, liveOnly: true, threadOnly: true)),
+                                        toHex: peer)
+        }
     }
 
-    func subscribe(to sessionID: String?, automaticallyLoadHistory: Bool = false) async {
+    func subscribe(to sessionID: String?) async {
         let sessionID = sessionID.map(resolveSessionID)
         activeSessionID = sessionID
         guard isPaired else {
@@ -513,26 +534,37 @@ extension MobileAppState {
         }
         let requestID = UUID()
         pendingThreadMessageRequest = sessionID.map { (requestID, $0) }
-        let finishIfPending: (MobileAppState) -> Void = { state in
-            if state.pendingThreadMessageRequest?.id == requestID { state.pendingThreadMessageRequest = nil }
+        let finishIfPending: (MobileAppState, SyncTraffic.Outcome?) -> Void = { state, outcome in
+            guard let pending = state.pendingThreadMessageRequest, pending.id == requestID else { return }
+            if let outcome { state.recordHistoryWait(for: pending.sessionID, outcome: outcome) }
+            state.pendingThreadMessageRequest = nil
         }
         if sessionID != nil {
-            scheduleTimeout(.seconds(30), perform: finishIfPending)
+            scheduleTimeout(.seconds(30)) { finishIfPending($0, .timeout) }
         }
         if let sessionID, !MobileDraftSessionID.isDraft(sessionID) {
-            if automaticallyLoadHistory { automaticHistorySessions.insert(sessionID) }
             let peer = pairedDesktopPubkey
             await restoreThreadHistory(session: sessionID, peer: peer)
             guard !Task.isCancelled, pairedDesktopPubkey == peer, activeSessionID == sessionID else {
-                finishIfPending(self)
+                finishIfPending(self, nil)
                 return
             }
         }
-        let payload = SubscribeSessionPayload(sessionID: sessionID)
+        let peer = pairedDesktopPubkey
+        let cached = await ThreadHistoryPage.fingerprints(sessionID.flatMap { messagesBySession[$0] } ?? [])
+        guard !Task.isCancelled, peer == pairedDesktopPubkey, activeSessionID == sessionID,
+              sessionID == nil || pendingThreadMessageRequest?.id == requestID else {
+            finishIfPending(self, nil)
+            return
+        }
+        let payload = SubscribeSessionPayload(sessionID: sessionID, compactSync: true,
+                                              needsWorkspace: !hasReceivedInitialSnapshot, threadOnly: true,
+                                              cachedMessages: cached.isEmpty ? nil : cached)
+        if pendingThreadMessageRequest?.id == requestID { historyRequestStart = (requestID, .now) }
         do {
             try await client.send(.subscribeSession(payload), toHex: pairedDesktopPubkey)
         } catch {
-            finishIfPending(self)
+            finishIfPending(self, .failed)
         }
     }
 }

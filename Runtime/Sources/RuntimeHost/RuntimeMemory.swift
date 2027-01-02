@@ -136,6 +136,7 @@ extension Runtime {
     func memoryBridge(for run: RuntimeRun, servers: [RuntimeResource], device: String? = nil) -> ToolBridge? {
         guard let serviceAdapter, run.submission.agent != nil || run.assignmentID != nil || !servers.isEmpty
         else { return nil }
+        guard state.whatsApp?.ticket.claim != run.submission.id else { return nil }
         let id = run.id
         let agent = run.submission.agent
         let chat = chatDefinitions(run, device: device)

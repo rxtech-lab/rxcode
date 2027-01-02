@@ -98,6 +98,9 @@ extension MobileAppState {
 
     func refreshBriefings() async {
         if let runtimeSession { await runtimeSession.refresh() }
-        else { await refreshSnapshot() }
+        else {
+            await refreshSnapshot()
+            await loadBriefingHistory()
+        }
     }
 }

@@ -20,6 +20,7 @@ extension MobileAppState {
     /// Reads ranges again that changed on the Mac outside the snapshot, such as
     /// an older thread that was deleted there.
     func refreshStaleThreadPages() {
+        guard activeSessionID == nil else { return }
         for project in loadedThreadPages.stale where !loadingThreadPages.contains(project) {
             guard let page = threadPages[project], let start = page.cursor,
                   let position = loadedThreadPages.positions[project] else { continue }

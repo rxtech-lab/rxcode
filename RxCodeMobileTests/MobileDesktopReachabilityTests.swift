@@ -1,5 +1,6 @@
 import CryptoKit
 import RxCodeSync
+import RxCodeCore
 import XCTest
 @testable import RxCodeMobile
 
@@ -14,6 +15,61 @@ final class MobileDesktopReachabilityTests: XCTestCase {
         app.connectionState = .connected
         app.hasReceivedInitialSnapshot = true
         return app
+    }
+
+    func testHistoryReplyDoesNotReplaceWorkspaceOrAdvanceWorkspaceSequence() {
+        let app = connectedWorkspace()
+        app.lastAppliedSnapshotSeq = 5
+        app.briefingRevision = "workspace"
+        app.pendingThreadMessageRequest = (UUID(), "thread")
+        func receive(_ seq: UInt64, hasMore: Bool) {
+            let history = SnapshotPayload(projects: [], sessions: [], activeSessionID: "thread",
+                                          activeSessionMessages: [], activeSessionHasMore: hasMore,
+                                          seq: seq, historyOnly: true)
+            app.handle(.inbound(.init(from: desktop.publicKey, fromHex: desktop.publicKeyHex,
+                                      payload: .snapshot(history))))
+        }
+        receive(8, hasMore: true)
+        receive(7, hasMore: false)
+        XCTAssertNil(app.pendingThreadMessageRequest)
+        XCTAssertEqual(app.lastAppliedSnapshotSeq, 5)
+        XCTAssertEqual(app.briefingRevision, "workspace")
+        XCTAssertEqual(app.lastHistorySequence["thread"], 8)
+        XCTAssertTrue(app.sessionsWithMoreMessages.contains("thread"))
+    }
+
+    func testCachedReplyAndNewMessageRestoreWithoutPagingOrLoadingDiffs() async {
+        let app = connectedWorkspace()
+        let session = "reading"
+        app.activeSessionID = session
+        app.restoredThreadHistories.insert(session)
+        let reply = ChatMessage(role: .assistant, content: "cached", isResponseComplete: true)
+        let next = ChatMessage(role: .user, content: "next")
+        app.messagesBySession[session] = [reply]
+        let snap = SnapshotPayload(projects: [], sessions: [], activeSessionID: session,
+                                   activeSessionMessages: [next], activeSessionHasMore: true, seq: 3,
+                                   historyOnly: true, historyOrder: [reply.id, next.id])
+        app.handle(.inbound(.init(from: desktop.publicKey, fromHex: desktop.publicKeyHex, payload: .snapshot(snap))))
+        XCTAssertEqual(app.messagesBySession[session], [reply, next])
+        XCTAssertTrue(app.hasMoreMessages(sessionID: session))
+        app.threadChanges = .init(clientRequestID: UUID(), sessionID: session, ok: true, turnEdits: [], uncommitted: [])
+        app.applySessionUpdate(.init(sessionID: session, kind: .statusChanged, fileEditsChanged: true))
+        XCTAssertNil(app.threadChanges)
+        await Task.yield()
+        XCTAssertFalse(app.isLoadingMoreMessages(sessionID: session))
+        XCTAssertFalse(app.isLoadingThreadChanges)
+    }
+
+    func testClosingChatOnlyUnsubscribesTheMatchingThread() {
+        let app = connectedWorkspace()
+        app.activeSessionID = "new"
+        app.pendingThreadMessageRequest = (UUID(), "new")
+        app.leavePairedChat("old")
+        XCTAssertEqual(app.activeSessionID, "new")
+        XCTAssertNotNil(app.pendingThreadMessageRequest)
+        app.leavePairedChat("new")
+        XCTAssertNil(app.activeSessionID)
+        XCTAssertNil(app.pendingThreadMessageRequest)
     }
 
     func testRelayRecoveryDoesNotWaitForThreadHistory() {

@@ -187,8 +187,7 @@ extension MobileAppState {
             // Older caches can have a valid replay cursor but no paging
             // anchor and only hidden activity. Recover from a fresh page.
             if relay.snapshotRevision != nil, history.nextPageBefore == nil,
-               !history.messages.contains(where: { $0.role == .user }),
-               ChatTranscriptListItem.items(for: history.messages, agentConversation: true).isEmpty {
+               hasNoVisibleAgentTurn(history.messages) {
                 relay.needsSnapshot = true
             }
             if let live = agentRelayHistory[session] {
@@ -249,8 +248,20 @@ extension MobileAppState {
         }
         setThreadHistoryAnchor(history.nextPageBefore, session: session)
         if changed { saveThreadHistory(session: session) }
-        if history.nextPageBefore != nil, activeSessionID == session,
-           automaticHistorySessions.contains(session) {
+        loadEarlierIfNoVisibleTurn(session: session)
+    }
+
+    private func hasNoVisibleAgentTurn(_ messages: [ChatMessage]) -> Bool {
+        !messages.contains(where: { $0.role == .user })
+            && ChatTranscriptListItem.items(for: messages, agentConversation: true).isEmpty
+    }
+
+    func loadEarlierIfNoVisibleTurn(session: String) {
+        // A page of hidden agent activity leaves no scroll target. Stop as
+        // soon as the user has a visible turn and can page by scrolling.
+        if threadHistoryAnchors[session] != nil, activeSessionID == session, let messages = messagesBySession[session],
+           agentHub.agents.contains(where: { $0.primarySessionId == session }),
+           hasNoVisibleAgentTurn(messages) {
             Task { if activeSessionID == session { await loadMoreMessages(sessionID: session) } }
         }
     }

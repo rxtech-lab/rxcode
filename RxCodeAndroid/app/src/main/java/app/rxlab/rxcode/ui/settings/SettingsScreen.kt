@@ -49,6 +49,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import app.rxlab.rxcode.relay.RelayEndpoint
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -563,6 +566,17 @@ private fun ConnectionCard(
                     )
                 }
                 ConnectionStateChip(connectionState)
+            }
+            if (connectionState == RelayClient.ConnectionState.CONNECTED) {
+                var summary by remember(relayUrl) { mutableStateOf("Measuring…") }
+                LaunchedEffect(relayUrl) {
+                    while (true) {
+                        summary = RelayEndpoint.check(relayUrl)
+                        delay(20_000)
+                    }
+                }
+                Text("Relay endpoint check · $summary", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (connectionState == RelayClient.ConnectionState.DISCONNECTED) {
                 OutlinedButton(

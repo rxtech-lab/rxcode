@@ -40,6 +40,41 @@ final class MobileSyncService: ObservableObject {
     var additionalEventTasks: [UUID: Task<Void, Never>] = [:]
     var browserViewers: [String: BrowserFeedSender] = [:]
     var browserGenerations: [String: UInt64] = [:]
+    // Capabilities are renegotiated on each connection, never inferred from a saved pairing.
+    var compactPeers = Set<String>()
+    var readingPeers = Set<String>()
+    var preparingRequestedWorkspaces = Set<String>()
+    var deferredWorkspaces = Set<String>()
+    var deferredHubs = Set<String>()
+
+    /// Keep only an invalidation while a peer is reading. Construct fresh data
+    /// once on leaving the chat, never a backlog of snapshots.
+    func deferWorkspaceIfReading(_ peer: String) -> Bool {
+        guard readingPeers.contains(peer) else { return false }
+        deferredWorkspaces.insert(peer)
+        return true
+    }
+
+    func finishReading(_ peer: String) {
+        readingPeers.remove(peer)
+        let workspace = deferredWorkspaces.remove(peer) != nil
+        let hub = deferredHubs.remove(peer) != nil
+        guard workspace || hub else { return }
+        NotificationCenter.default.post(name: .mobileSyncSnapshotRequested, object: nil,
+                                        userInfo: ["from": peer, "deferred": true, "hubOnly": !workspace])
+    }
+
+    var lastHubByPeer: [String: AgentHubUpdatePayload] = [:]
+
+    func clearSyncState(for peer: String) {
+        subscribedSessions[peer] = nil
+        compactPeers.remove(peer)
+        readingPeers.remove(peer)
+        deferredWorkspaces.remove(peer)
+        deferredHubs.remove(peer)
+        lastHubByPeer[peer] = nil
+    }
+
     var subscribedSessions: [String: String] = [:]
     lazy var voiceCalls = DesktopVoiceCallHost(sync: self)
     var eventTask: Task<Void, Never>?
@@ -443,7 +478,7 @@ final class MobileSyncService: ObservableObject {
         stopBrowserFeed(for: pubkeyHex)
         pairedDevices.removeAll { $0.pubkeyHex == pubkeyHex }
         savePairedDevices()
-        subscribedSessions.removeValue(forKey: pubkeyHex)
+        clearSyncState(for: pubkeyHex)
 
         // Notify mobile and clean up peer connection (best-effort, ignore failures)
         if let deviceClient = clientForDevice(device) {
@@ -484,8 +519,30 @@ final class MobileSyncService: ObservableObject {
         guard !targets.isEmpty else { return }
         await withTaskGroup(of: Void.self) { group in
             for target in targets {
+                let peer = target.pubkeyHex
+                if readingPeers.contains(peer) {
+                    switch payload {
+                    case .taskBoardUpdate:
+                        // The task view fetches its visible boards when it returns.
+                        continue
+                    case .runTaskUpdate:
+                        deferredWorkspaces.insert(peer)
+                        continue
+                    case .sessionUpdate(let update) where update.sessionID != subscribedSessions[peer]
+                            && update.previousSessionID == nil && update.summary?.attention == nil:
+                        if update.summary != nil { deferredWorkspaces.insert(peer) }
+                        continue
+                    default: break
+                    }
+                }
+                if case .sessionUpdate(let update) = payload, compactPeers.contains(target.pubkeyHex) {
+                    if let old = update.previousSessionID, subscribedSessions[target.pubkeyHex] == old {
+                        subscribedSessions[target.pubkeyHex] = update.sessionID
+                    }
+                    guard update.shouldDeliver(to: subscribedSessions[target.pubkeyHex]) else { continue }
+                }
                 group.addTask {
-                    try? await target.client.send(payload, toHex: target.pubkeyHex)
+                    try? await self.sendMeasured(payload, toHex: target.pubkeyHex, via: target.client)
                 }
             }
         }
@@ -600,6 +657,7 @@ final class MobileSyncService: ObservableObject {
             return false
         }
         if pairedDevices[idx].onlineState == .offline { return false }
+        lastHubByPeer[pubkeyHex] = nil
         pairedDevices[idx].onlineState = .offline
         pairedDevices[idx].lastOnlineTransitionAt = .now
         return true

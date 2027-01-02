@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RuntimeProtocol
 import RxMobilePairing
+import RxCodeCore
 
 nonisolated struct ExecutionMachine: Codable, Identifiable, Sendable {
     let id: String
@@ -106,6 +107,28 @@ private actor RuntimeConnection {
             } catch { if socket === task { close() } }
         }
         return task
+    }
+
+    /// Ping the established socket without delaying a runtime command or
+    /// including time spent running that command in the measurement.
+    func measureRelay() async -> RelayMeasurement {
+        guard let task = socket, task.state == .running else { return .init() }
+        let region = (task.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Relay-Region")
+        let (stream, continuation) = AsyncStream<Duration>.makeStream()
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(5))
+            continuation.finish()
+        }
+        defer { deadline.cancel() }
+        let start = ContinuousClock.now
+        task.sendPing { error in
+            if error == nil { continuation.yield(start.duration(to: .now)) }
+            continuation.finish()
+        }
+        var iterator = stream.makeAsyncIterator()
+        let elapsed = await iterator.next()
+        guard socket === task, task.state == .running else { return .init() }
+        return .init(region: region, elapsed: elapsed)
     }
 
     func close() {
@@ -271,6 +294,13 @@ final class RuntimeDirectory {
                 restoredAgents[machine.id] = try? JSONDecoder().decode([RuntimeAgent].self, from: data)
             }
         }
+    }
+
+    func measureRelay(for id: String) async -> RelayMeasurement {
+        guard routes[id] == "Encrypted relay", let connection = connections[id] else { return .init() }
+        let result = await connection.measureRelay()
+        guard routes[id] == "Encrypted relay", connections[id] === connection else { return .init() }
+        return result
     }
 
     private static func keychainIdentity(_ id: String) throws -> RuntimeIdentity {

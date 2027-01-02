@@ -154,7 +154,8 @@ extension SnapshotPayload {
             if selected.contains(session.id) { kept.insert(parent) }
         }
         return replacing(
-            sessions: sessions.filter { kept.contains($0.id) }, threadSummaries: threadSummaries,
+            sessions: sessions.filter { kept.contains($0.id) },
+            threadSummaries: briefingRevision == nil ? threadSummaries : threadSummaries?.filter { kept.contains($0.sessionId) },
             threadPages: pages.sorted { $0.projectId.uuidString < $1.projectId.uuidString }
         )
     }

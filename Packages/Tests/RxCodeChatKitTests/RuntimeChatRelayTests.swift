@@ -91,16 +91,26 @@ struct RuntimeChatRelayTests {
             #expect(history.last?.events.last?.text == "Welcome")
         }
         #expect(directory.routes[machine.id] == "Encrypted relay")
+        let reading = await directory.measureRelay(for: machine.id)
+        #expect(reading.region == "United States")
+        #expect(reading.milliseconds != nil)
         // The server drops the socket during this request. Never try HTTP as a fallback.
         await #expect(throws: URLError.self) { try await chat.chatRequest(.interrupt(turn.id)) }
         #expect(directAttempts.withLock { $0 } == before)
+        let offline = await directory.measureRelay(for: machine.id)
+        #expect(offline.region == nil && offline.milliseconds == nil)
     }
 
     private func listen(webSocket: Bool, accept: @escaping @Sendable (NWConnection) -> Void) async throws -> NWListener {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         if webSocket {
-            parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+            let options = NWProtocolWebSocket.Options()
+            options.autoReplyPing = true
+            options.setClientRequestHandler(.global()) { _, _ in
+                .init(status: .accept, subprotocol: nil, additionalHeaders: [("X-Relay-Region", "United States")])
+            }
+            parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
         }
         let listener = try NWListener(using: parameters)
         let ready = AsyncThrowingStream<Void, Error>.makeStream()
@@ -118,7 +128,13 @@ struct RuntimeChatRelayTests {
     }
 
     private nonisolated static func reply(on connection: NWConnection, server: RuntimeIdentity, turn: RuntimeRun) {
-        connection.receiveMessage { data, _, _, _ in
+        connection.receiveMessage { data, context, _, _ in
+            if let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition)
+                as? NWProtocolWebSocket.Metadata, metadata.opcode == .ping {
+                // Network automatically replied to the control frame.
+                Self.reply(on: connection, server: server, turn: turn)
+                return
+            }
             guard let data else { connection.cancel(); return }
             do {
                 let envelope = try JSONDecoder().decode(RuntimeEnvelope.self, from: data)

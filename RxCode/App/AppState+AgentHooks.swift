@@ -2,12 +2,20 @@ import Foundation
 import os
 import RxCodeCore
 import RxCodeSync
+import RuntimeProtocol
+import RxAuthSwift
 
 // MARK: - Agents: IDE events an agent chose to hear
 
 extension AppState {
     /// Adds RxCode's own hooks to the catalog. Runs once per workspace.
     func registerBuiltInAgentHooks() {
+        Task { [weak self] in
+            while !Task.isCancelled, self != nil {
+                await self?.pollWhatsAppAgents()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
         let petListener = PetCompanionHook()
         agentHookCenter.onOccurrence = { [weak self] event, completion in
             guard let self else { return }
@@ -513,5 +521,64 @@ extension AppState {
             .sorted { ($0.finishedAt ?? $0.createdAt) < ($1.finishedAt ?? $1.createdAt) }
         for job in unreported { await reportAgentJob(job) }
         await deliverPendingReports()
+    }
+}
+
+extension AppState {
+    static let whatsAppThreadLabel = "WhatsApp event"
+
+    func registeredWhatsAppHost(_ sessionKey: String) -> WhatsAppHost? {
+        guard isSignedIn, let account = rxUser?.id, agentToolRole(forSession: sessionKey) == .mainAgent,
+              let agent = agentContext(forSession: sessionKey)?.agent,
+              allSessionSummaries.first(where: { $0.id == resolveCurrentSessionId(sessionKey) })?.threadLabel != Self.whatsAppThreadLabel else { return nil }
+        let name = whatsappRegistration(account, agent.id)
+        guard UserDefaults.standard.bool(forKey: name),
+              let raw = KeychainHelper.read(service: "app.rxlab.flowcy.whatsapp", account: name),
+              let key = String(data: raw, encoding: .utf8) else { return nil }
+        return WhatsAppHost(agent: agent.id, key: key)
+    }
+
+    private func whatsappRegistration(_ account: String, _ id: UUID) -> String {
+        "whatsapp.host." + account + "." + id.uuidString
+    }
+
+    func registerWhatsApp(agent: AgentProfile, account: String) async throws {
+        let key = UUID().uuidString + UUID().uuidString
+        let name = whatsappRegistration(account, agent.id)
+        try KeychainHelper.save(Data(key.utf8), service: "app.rxlab.flowcy.whatsapp", account: name)
+        try await makeCloudAPI(accountID: account).registerWhatsAppHost(id: agent.id, name: agent.displayName, key: key)
+        UserDefaults.standard.set(true, forKey: name)
+    }
+
+    private func pollWhatsAppAgents() async {
+        guard isSignedIn, let account = rxUser?.id else { return }
+        for agent in agentProfiles {
+            let name = whatsappRegistration(account, agent.id)
+            guard UserDefaults.standard.bool(forKey: name),
+                  let raw = KeychainHelper.read(service: "app.rxlab.flowcy.whatsapp", account: name),
+                  let key = String(data: raw, encoding: .utf8) else { continue }
+            let host = WhatsAppHost(agent: agent.id, key: key)
+            do {
+                guard let ticket = try await host.pending(), rxUser?.id == account else { continue }
+                let message = try await host.claim(ticket)
+                try await host.processing(ticket)
+                guard isSignedIn, rxUser?.id == account, agentProfile(id: agent.id) != nil else { return }
+                try await ensureAgentWorkingDirectory(agent)
+                let config = resolvedAgentConfig(agent)
+                let result = try await sendCrossProject(projectId: agent.id, threadId: nil, prompt: message.prompt,
+                    displayText: "WhatsApp event", hidePrompt: true, messageID: ticket.claim, streamID: ticket.claim,
+                    agentProvider: config.provider, model: config.model, effort: config.effort,
+                    permissionMode: .default, waitForResponse: true, threadLabel: Self.whatsAppThreadLabel, skipHooks: true, includeIDEMCP: false)
+                guard result.done, rxUser?.id == account else { continue }
+                if let to = message.replyTo, let approved = message.approvedReply, result.error == nil,
+                   result.assistantText.trimmingCharacters(in: .whitespacesAndNewlines) == "REPLY" {
+                    do { try await host.reply(ticket, to: to, text: approved) }
+                    catch { try await host.finish(ticket, success: false); continue }
+                }
+                try await host.finish(ticket, success: result.error == nil)
+            } catch {
+                // Claimed events stay fenced for review if the turn is interrupted.
+            }
+        }
     }
 }

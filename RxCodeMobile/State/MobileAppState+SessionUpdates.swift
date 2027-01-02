@@ -133,7 +133,8 @@ extension MobileAppState {
         runTasks.sort { $0.startedAt > $1.startedAt }
     }
 
-    func applySessionUpdate(_ update: SessionUpdatePayload) {
+    @discardableResult
+    func applySessionUpdate(_ update: SessionUpdatePayload) -> SyncTraffic.Outcome {
         if let previous = update.previousSessionID, previous != update.sessionID {
             sessionIDRedirects[previous] = update.sessionID
             for (stale, target) in sessionIDRedirects where target == previous {
@@ -157,9 +158,6 @@ extension MobileAppState {
             agentRelayHistory.removeValue(forKey: previous)
             loadingMoreSessions.remove(previous)
             pendingLoadMoreRequests = pendingLoadMoreRequests.filter { $0.value.sessionID != previous }
-            if automaticHistorySessions.remove(previous) != nil {
-                automaticHistorySessions.insert(update.sessionID)
-            }
             if restoredThreadHistories.remove(previous) != nil {
                 restoredThreadHistories.insert(update.sessionID)
                 if let anchor = threadHistoryAnchors.removeValue(forKey: previous) {
@@ -187,7 +185,7 @@ extension MobileAppState {
             var history = agentRelayHistory[update.sessionID] ?? MobileAgentRelayHistory()
             if let message = update.message {
                 let hasMessage = messageIndex != nil
-                guard history.accepts(revision, for: message.id, replacing: hasMessage) else { return }
+                guard history.accepts(revision, for: message.id, replacing: hasMessage) else { return .stale }
                 if hasMessage || update.kind == .messageAppended {
                     history.messageRevisions[message.id] = revision
                 }
@@ -210,10 +208,10 @@ extension MobileAppState {
             setSessionThinking(sessionID: update.sessionID, isThinking: false)
         }
 
-        if update.fileEditsChanged == true,
-           activeSessionID == update.sessionID || threadChanges?.sessionID == update.sessionID {
-            Task { [weak self] in
-                await self?.requestThreadChanges(sessionID: update.sessionID)
+        if update.fileEditsChanged == true, threadChanges?.sessionID == update.sessionID {
+            threadChanges = nil
+            if visibleChangesSession == update.sessionID {
+                Task { [weak self] in await self?.requestThreadChanges(sessionID: update.sessionID) }
             }
         }
 
@@ -221,7 +219,7 @@ extension MobileAppState {
         case .messageAppended:
             if let m = update.message {
                 // A subscription snapshot can already contain this live append.
-                if messageIndex != nil { break }
+                if messageIndex != nil { return .duplicateMessage }
                 if restoredThreadHistories.contains(update.sessionID), messagesBySession[update.sessionID] == nil {
                     threadHistoryAnchors[update.sessionID] = m.id
                 }
@@ -233,10 +231,12 @@ extension MobileAppState {
             if var m = update.message, let idx = messageIndex,
                let previous = messagesBySession[update.sessionID]?[idx] {
                 m.mergeAgentBubbleDeletions(previous.deletedAgentBubbles)
-                guard previous != m else { break }
+                guard previous != m else { return .duplicateMessage }
                 if previous.isStreaming && !m.isStreaming { reactToMessage(m, session: update.sessionID) }
                 messagesBySession[update.sessionID]?[idx] = m
                 saveThreadHistoryAfterMessageUpdate(session: update.sessionID, isStreaming: m.isStreaming)
+            } else if update.message != nil {
+                return .missingMessage
             }
         case .streamingFinished:
             if dirtyThreadHistories.contains(update.sessionID) {
@@ -253,6 +253,7 @@ extension MobileAppState {
             // Surface as a flag on the relevant session row.
             break
         }
+        return .ok
     }
 
     func upsertSessionSummary(_ summary: SessionSummary) {

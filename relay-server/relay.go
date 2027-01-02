@@ -240,7 +240,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid pubkey", http.StatusBadRequest)
 		return
 	}
-	ws, err := upgrader.Upgrade(w, r, nil)
+	headers := http.Header{}
+	if region := relayRegion(); region != "" {
+		headers.Set("X-Relay-Region", region)
+	}
+	ws, err := upgrader.Upgrade(w, r, headers)
 	if err != nil {
 		log.Printf("upgrade: %v", err)
 		return

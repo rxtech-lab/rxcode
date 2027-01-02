@@ -16,7 +16,6 @@
 		0D740887C9054D44AE5D8294 /* CodingPlanUITests+History.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E1138E53AA4A919E8034DE /* CodingPlanUITests+History.swift */; };
 		0EF862940C435B752F3D90C2 /* RuntimeSidebarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */; };
 		0EF862940C435B752F3D90D2 /* RuntimeShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */; };
-		7A31C5E29B604D18A2F4E6B2 /* FlowcySetupLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */; };
 		0F83039C480744EE99863E3D /* CodingPlanUITests+Implementation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2891E80010814F33B0EADA68 /* CodingPlanUITests+Implementation.swift */; };
 		0FA17996BACE436FBB3E324A /* PetVoiceUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1D1CF0EDE34AD69E39EE41 /* PetVoiceUpdateTests.swift */; };
 		101010102FCB100000000002 /* AppStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101010102FCB100000000001 /* AppStateTests.swift */; };
@@ -34,6 +33,7 @@
 		2569DD8C95F343B79459BCCB /* RxMobileVoice in Frameworks */ = {isa = PBXBuildFile; productRef = C13F8E18BF0345438209F355 /* RxMobileVoice */; };
 		259E7FA928784521A0AF65A1 /* CodingPlanTests+Questions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2349B34E6B1A4919827E15DE /* CodingPlanTests+Questions.swift */; };
 		2FBF22AF79A6422F9F117113 /* PetMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF2B71F566E43C889B0A1C2 /* PetMediaTests.swift */; };
+		30B5CF48842A4597833F1522 /* RxAuthKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */; };
 		3360E7EF0F3240F69D206E73 /* DesktopCloudAgentVisualTests+Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A89D80D627040D9BCE08D64 /* DesktopCloudAgentVisualTests+Runtime.swift */; };
 		33993F0F87CF4DB09F2813A8 /* AppStateProjectSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */; };
 		36596E0C1F1F03A76E8EAC44 /* TaskRunQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82AB0A9F0F420072B6D65917 /* TaskRunQueueTests.swift */; };
@@ -68,6 +68,7 @@
 		729BC86B8AF319CBA1D27404 /* CodingPlanTests+Mobile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFDD306D39F028ED1355E6D3 /* CodingPlanTests+Mobile.swift */; };
 		75B71C21A05945FCBD7D3002 /* AgentPhotoToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B71C21A05945FCBD7D3001 /* AgentPhotoToolTests.swift */; };
 		7954664F56AE4899A7EF6CE0 /* DesktopCloudAgentFixtureProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED46BDA941DE491BBA07BBCE /* DesktopCloudAgentFixtureProtocol.swift */; };
+		7A31C5E29B604D18A2F4E6B2 /* FlowcySetupLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */; };
 		7A43B3191DD04E2FA037DC72 /* GitPullConflictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */; };
 		7A5C0001000000000000A002 /* MockAgentBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000A001 /* MockAgentBackend.swift */; };
 		7A5C0002000000000000A002 /* CrossProjectSendConcurrencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000000A001 /* CrossProjectSendConcurrencyTests.swift */; };
@@ -152,7 +153,6 @@
 		B81EF0012FD0000000000014 /* BriefingTimeFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81EF0012FD0000000000013 /* BriefingTimeFilterTests.swift */; };
 		B8B1DF41290C4F20951DAC31 /* IDETaskMutationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B1DF41290C4F20951DAC32 /* IDETaskMutationTests.swift */; };
 		BA0E00012FCB400000000002 /* BriefingNotificationStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0E00012FCB400000000001 /* BriefingNotificationStateTests.swift */; };
-		30B5CF48842A4597833F1522 /* RxAuthKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */; };
 		BB1100000000000000000001 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = BB1100000000000000000002 /* WebRTC */; };
 		BB1100000000000000000005 /* PairedVoiceAudioDeviceTests.m in Sources */ = {isa = PBXBuildFile; fileRef = BB1100000000000000000006 /* PairedVoiceAudioDeviceTests.m */; };
 		BB2200000000000000000002 /* RxMobileBridge in Frameworks */ = {isa = PBXBuildFile; productRef = BB2200000000000000000001 /* RxMobileBridge */; };
@@ -389,7 +389,6 @@
 		08E8362A4C375BE089BE79D4 /* AppStateTests+Usage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AppStateTests+Usage.swift"; sourceTree = "<group>"; };
 		0EF862940C435B752F3D90C1 /* RuntimeSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSidebarTests.swift; sourceTree = "<group>"; };
 		0EF862940C435B752F3D90D1 /* RuntimeShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeShareTests.swift; sourceTree = "<group>"; };
-		7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowcySetupLinkTests.swift; sourceTree = "<group>"; };
 		0FF2B71F566E43C889B0A1C2 /* PetMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetMediaTests.swift; sourceTree = "<group>"; };
 		101010102FCB100000000001 /* AppStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateTests.swift; sourceTree = "<group>"; };
 		101010112FCB100000000001 /* BranchBriefingPromptContextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BranchBriefingPromptContextTests.swift; sourceTree = "<group>"; };
@@ -412,6 +411,7 @@
 		308E9D66FBEB0549929D9E3A /* GlobalSessionPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSessionPersistenceTests.swift; sourceTree = "<group>"; };
 		308F126F79C712472865BC80 /* TaskBoardHookTests+TaskTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TaskBoardHookTests+TaskTools.swift"; sourceTree = "<group>"; };
 		30AB53C48FE613EB5F9184DE /* PetVoiceUpdateTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetVoiceUpdateTestSupport.swift; sourceTree = "<group>"; };
+		30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RxAuthKeychainTests.swift; sourceTree = "<group>"; };
 		4381E755142272EB2DAA9C96 /* AppStateProjectSwitchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStateProjectSwitchTests.swift; sourceTree = "<group>"; };
 		476016D970E644549F01D167 /* AgentExtensionDevelopmentTests+Installation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AgentExtensionDevelopmentTests+Installation.swift"; sourceTree = "<group>"; };
 		4D99B5A86FD84F02A6AC7536 /* CodingPlanTests+WebDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanTests+WebDesign.swift"; sourceTree = "<group>"; };
@@ -436,6 +436,7 @@
 		74060BF6EE92421880E90199 /* CodingPlanTests+WebDesignPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanTests+WebDesignPreview.swift"; sourceTree = "<group>"; };
 		75B71C21A05945FCBD7D3001 /* AgentPhotoToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentPhotoToolTests.swift; sourceTree = "<group>"; };
 		78181651EB484101B6914F5F /* Live2DArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Live2DArtworkTests.swift; sourceTree = "<group>"; };
+		7A31C5E29B604D18A2F4E6B1 /* FlowcySetupLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowcySetupLinkTests.swift; sourceTree = "<group>"; };
 		7A43B3191DD04E2FA037DC71 /* GitPullConflictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitPullConflictTests.swift; sourceTree = "<group>"; };
 		7A5C0001000000000000A001 /* MockAgentBackend.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MockAgentBackend.swift; sourceTree = "<group>"; };
 		7A5C0002000000000000A001 /* CrossProjectSendConcurrencyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CrossProjectSendConcurrencyTests.swift; sourceTree = "<group>"; };
@@ -513,7 +514,6 @@
 		B81EF0012FD0000000000013 /* BriefingTimeFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingTimeFilterTests.swift; sourceTree = "<group>"; };
 		B8B1DF41290C4F20951DAC32 /* IDETaskMutationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IDETaskMutationTests.swift; sourceTree = "<group>"; };
 		BA0E00012FCB400000000001 /* BriefingNotificationStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingNotificationStateTests.swift; sourceTree = "<group>"; };
-		30B5CF48842A4597833F1521 /* RxAuthKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RxAuthKeychainTests.swift; sourceTree = "<group>"; };
 		BB1100000000000000000006 /* PairedVoiceAudioDeviceTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PairedVoiceAudioDeviceTests.m; sourceTree = "<group>"; };
 		BBEE6EA593A74DFB90CC1F67 /* ThreadCompressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadCompressionTests.swift; sourceTree = "<group>"; };
 		BE7709000000000000000000 /* StudioServicesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioServicesTests.swift; sourceTree = "<group>"; };
@@ -2897,8 +2897,8 @@
 				CODE_SIGN_ENTITLEMENTS = RxCode/RxCode.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
-				DEAD_CODE_STRIPPING = YES;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = T7GYB573Y6;
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = T7GYB573Y6;
 				ENABLE_APP_SANDBOX = NO;
@@ -2927,8 +2927,8 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "RxCode/RxCode-Bridging-Header.h";
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -3106,7 +3106,7 @@
 			repositoryURL = "https://github.com/rxtech-lab/RxMobileBridge.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.1.2;
+				minimumVersion = 0.1.3;
 			};
 		};
 		DF06CCCF2FB4CAB5005991E1 /* XCRemoteSwiftPackageReference "ViewInspector" */ = {

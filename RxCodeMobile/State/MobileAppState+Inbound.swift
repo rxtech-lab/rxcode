@@ -13,6 +13,11 @@ import QuartzCore
 extension MobileAppState {
     // MARK: - Inbound events
 
+    private var canKeepWorkspaceOnPromotion: Bool {
+        hasReceivedInitialSnapshot && briefingRevision != nil && pendingThreadMessageRequest == nil
+            && !isResumingFromBackground && !desktopTaskUnavailable
+    }
+
     func handle(_ event: RelayClient.Event) {
         switch event {
         case .stateChanged(let state):
@@ -24,7 +29,10 @@ extension MobileAppState {
             case .connected:
                 voicePush.refresh(self)
                 MobileCallCoordinator.shared.reconcile()
-                if isPaired { Task { await self.requestSnapshot(reason: "relay_connected") } }
+                let onDirect = (activePathByDesktop[pairedDesktopPubkey] ?? .relay) != .relay
+                if isPaired && !(onDirect && canKeepWorkspaceOnPromotion) {
+                    Task { await self.requestSnapshot(reason: "relay_connected", forConnection: true) }
+                }
             case .connecting:
                 // Transient: keep showing the last snapshot while the socket
                 // comes back; a failed attempt reports `.reconnecting`.
@@ -54,21 +62,31 @@ extension MobileAppState {
             // report after `resetConnectionPaths()` is not a path switch.
             let previousPath = activePathByDesktop[peerHex] ?? .relay
             logger.info("[Direct] active path for desktopKey=\(String(peerHex.prefix(12)), privacy: .public) is now \(String(describing: path), privacy: .public) previous=\(String(describing: previousPath), privacy: .public)")
-            if previousPath != path { activePathByDesktop[peerHex] = path }
+            if previousPath != path {
+                activePathByDesktop[peerHex] = path
+                if peerHex == pairedDesktopPubkey { agentRelaySubscription?.caughtUp = false }
+            }
             if directRTTByDesktop[peerHex] != rttMillis { directRTTByDesktop[peerHex] = rttMillis }
             if previousPath != path, MobileCallCoordinator.shared.current?.host == peerHex {
                 MobileCallCoordinator.shared.lostConnection()
                 MobileCallCoordinator.shared.reconcile()
             }
-            // Re-sync only on a real path switch: data in flight on the old
-            // path may have been lost.
+            // The relay stays open during promotion. Recover on a dropped direct
+            // path, or while waiting for the initial workspace or requested history.
+            if previousPath == .relay, path != .relay, canKeepWorkspaceOnPromotion { return }
             if peerHex == pairedDesktopPubkey, previousPath != path, !relaySuspendedForBackground {
-                Task { await self.requestSnapshot(reason: "connection_path_changed") }
+                Task { await self.requestSnapshot(reason: "connection_path_changed", forConnection: true) }
             }
         }
     }
 
     func handleInbound(_ inbound: RelayClient.Inbound) {
+        let start = ContinuousClock.now
+        var outcome = SyncTraffic.Outcome.ok
+        defer {
+            SyncTraffic.shared.record(inbound.payload, stage: .handle, path: activePathByDesktop[inbound.fromHex] ?? .relay,
+                                      since: start, outcome: outcome, activeSessionID: activeSessionID)
+        }
         // A reply from the active Mac proves delivery has recovered even if
         // its full snapshot takes longer to arrive.
         if desktopTaskUnavailable, inbound.fromHex == pairedDesktopPubkey {
@@ -119,12 +137,28 @@ extension MobileAppState {
             MobileCallCoordinator.shared.receive(media, from: inbound.fromHex)
         case .snapshot(let snap):
             guard acceptsActiveDesktopPayload(from: inbound.fromHex, type: "snapshot") else { return }
+            if snap.historyOnly == true {
+                guard let active = snap.activeSessionID else { return }
+                if let seq = snap.seq, let last = lastHistorySequence[active], seq <= last {
+                    outcome = .stale
+                    return
+                }
+                if let summary = snap.sessions.first(where: { $0.id == active }),
+                   sessionSummary(sessionID: active).map({ $0.updatedAt <= summary.updatedAt }) ?? true {
+                    upsertSessionSummary(summary)
+                }
+                var changes = [String]()
+                applySnapshotHistory(snap, changedFields: &changes)
+                if active == activeSessionID, !relaySuspendedForBackground { isResumingFromBackground = false }
+                return
+            }
             // Drop out-of-order snapshots so a delayed older snapshot doesn't
             // overwrite a fresher one that already landed. The desktop stamps
             // `seq` monotonically per send; legacy desktops send `nil` and we
             // accept those unconditionally (no sequencing to enforce).
             if let incoming = snap.seq {
                 if let applied = lastAppliedSnapshotSeq, incoming <= applied {
+                    outcome = .stale
                     logger.warning("[MobileSync] dropped stale snapshot seq=\(incoming, privacy: .public) lastApplied=\(applied, privacy: .public) from desktopKey=\(String(inbound.fromHex.prefix(12)), privacy: .public)")
                     return
                 }
@@ -152,11 +186,25 @@ extension MobileAppState {
             apply(\.projects, snap.projects, "projects")
             apply(\.sessions, mergedSessions(from: snap), "sessions")
             refreshStaleThreadPages()
-            apply(\.branchBriefings, snap.branchBriefings ?? [], "branchBriefings")
+            apply(\.workspaceThreadSummaries, snap.threadSummaries ?? [], "workspaceThreadSummaries")
+            if briefingRevision != snap.briefingRevision { briefingRevision = snap.briefingRevision }
+            if snap.briefingRevision == nil {
+                loadedBriefingHistory = nil
+                apply(\.branchBriefings, snap.branchBriefings ?? [], "branchBriefings")
+                apply(\.threadSummaries, snap.threadSummaries ?? [], "threadSummaries")
+            } else if loadedBriefingHistory == nil {
+                apply(\.branchBriefings, [], "branchBriefings")
+                apply(\.threadSummaries, snap.threadSummaries ?? [], "threadSummaries")
+            } else if loadedBriefingHistory?.revision != snap.briefingRevision {
+                let projects = Set(snap.projects.map(\.id))
+                let visible = Set(snap.sessions.map(\.id))
+                let retained = threadSummaries.filter { projects.contains($0.projectId) && !visible.contains($0.sessionId) }
+                apply(\.threadSummaries, (snap.threadSummaries ?? []) + retained, "threadSummaries")
+                apply(\.branchBriefings, branchBriefings.filter { projects.contains($0.projectId) }, "branchBriefings")
+            }
             apply(\.briefingPlans, snap.briefingPlans ?? [], "briefingPlans")
             apply(\.briefingDocuments, snap.briefingDocuments ?? [], "briefingDocuments")
             apply(\.usageDashboard, snap.usageDashboard ?? UsageDashboard(), "usageDashboard")
-            apply(\.threadSummaries, snap.threadSummaries ?? [], "threadSummaries")
             apply(\.ciStatusByProject, Dictionary(uniqueKeysWithValues: (snap.ciStatuses ?? []).map { ($0.projectId, $0.status) }), "ciStatuses")
             apply(\.desktopSettings, snap.settings, "settings")
             apply(\.desktopUsage, snap.usage, "usage")
@@ -190,47 +238,7 @@ extension MobileAppState {
                     }
                 ), "projectDirty")
             }
-            if let active = snap.activeSessionID {
-                if let messages = snap.activeSessionMessages {
-                    // Open chats merge the refreshed page with their local
-                    // history. Unopened threads may have a live update already,
-                    // so an empty snapshot must also leave their messages intact.
-                    let existing = messagesBySession[active]?.count ?? 0
-                    if restoredThreadHistories.contains(active) {
-                        applyThreadHistoryPage(messages, hasMore: snap.activeSessionHasMore == true,
-                                               session: active, agentRelayRevision: snap.agentRelayRevision)
-                    } else if !messages.isEmpty || existing == 0 {
-                        if messagesBySession[active] != messages {
-                            messagesBySession[active] = messages
-                            changedFields.append("activeSessionMessages")
-                        }
-                        if snap.activeSessionHasMore == true {
-                            if !sessionsWithMoreMessages.contains(active) { sessionsWithMoreMessages.insert(active) }
-                        } else if sessionsWithMoreMessages.contains(active) {
-                            sessionsWithMoreMessages.remove(active)
-                        }
-                        if loadingMoreSessions.contains(active) { loadingMoreSessions.remove(active) }
-                    } else {
-                        logger.warning("[MobileSync] refused to overwrite \(existing) messages with empty page for session=\(active, privacy: .public)")
-                    }
-                }
-                if let deletions = snap.activeSessionAgentMessageDeletions {
-                    applyAgentMessageDeletions(deletions, session: active)
-                }
-                // A nil page acknowledges an unavailable transcript. Only a
-                // successful page (including []) establishes a history cache.
-                finishLoadingThreadMessages(for: active)
-                // The snapshot's activeSessionID is metadata that labels the
-                // carried activeSessionMessages — it must not be treated as a
-                // navigation command. Only adopt it when our local selection
-                // is the optimistic draft id produced by startNewSession and
-                // we're waiting for the desktop to assign a real id; otherwise
-                // a reconnect-driven snapshot would yank the user out of the
-                // thread they're currently reading.
-                if snap.activeSessionMessages != nil, let current = activeSessionID, MobileDraftSessionID.isDraft(current) {
-                    activeSessionID = active
-                }
-            }
+            applySnapshotHistory(snap, changedFields: &changedFields)
             if !hasReceivedInitialSnapshot { hasReceivedInitialSnapshot = true }
             if isResumingFromBackground, !relaySuspendedForBackground {
                 logger.info("[MobileSync] fresh snapshot after foreground resume; workspace is live again")
@@ -238,6 +246,11 @@ extension MobileAppState {
             }
             if !cachedDesktopTaskProjects.isEmpty { cachedDesktopTaskProjects = [] }
             let applyMillis = Int(Date().timeIntervalSince(applyStart) * 1000)
+            // A restored thread can merge history outside the tracked field list.
+            if snap.activeSessionID == nil {
+                if changedFields.isEmpty { outcome = .noTrackedChanges }
+                if changedFields == ["hostMetrics"] { outcome = .metricsOnly }
+            }
             logger.info("PERFORMANCE: [MobileSync] applied snapshot seq=\(snap.seq ?? 0, privacy: .public) in \(applyMillis, privacy: .public)ms changed=[\(changedFields.joined(separator: ","), privacy: .public)]")
             // Task boards schedule their own saves. Other snapshot fields
             // (including timestamped host metrics) are absent from this cache.
@@ -265,7 +278,7 @@ extension MobileAppState {
             }
             #endif
             let previousJobCount = sessionListIndex.streamingSessionIDs.count
-            applySessionUpdate(update)
+            outcome = applySessionUpdate(update)
             // Chat tokens do not affect widget content. Saving every token
             // writes App Group defaults and requests WidgetKit timeline reloads
             // on the main actor while the user is scrolling the transcript.
@@ -313,6 +326,11 @@ extension MobileAppState {
             threadChanges = result
         case .remoteFileResult(let result):
             guard acceptsActiveDesktopPayload(from: inbound.fromHex, type: "remote_file_result") else { return }
+            if let request = videoRequests.removeValue(forKey: result.clientRequestID) {
+                request.yield(result)
+                request.finish()
+                return
+            }
             guard let pending = pendingRemoteFileID, result.clientRequestID == pending else { return }
             pendingRemoteFileID = nil
             isLoadingRemoteFile = false
@@ -461,7 +479,10 @@ extension MobileAppState {
             applyTaskBoardResult(result)
         case .agentHubUpdate(let update):
             guard isPaired, inbound.fromHex == pairedDesktopPubkey else { return }
-            if let seq = update.seq, let previous = agentHubSequence, seq <= previous { return }
+            if let seq = update.seq, let previous = agentHubSequence, seq <= previous {
+                outcome = .stale
+                return
+            }
             agentHubSequence = update.seq
             if !receivedLiveAgentHub || agentHub != update.snapshot {
                 for agent in update.snapshot.agents {
@@ -472,6 +493,8 @@ extension MobileAppState {
                 }
                 agentHub = update.snapshot
                 agentHistoryCache.save(update.snapshot, peer: inbound.fromHex)
+            } else {
+                outcome = .unchangedHub
             }
             receivedLiveAgentHub = true
             synchronizePets(from: inbound.fromHex)
@@ -501,13 +524,111 @@ extension MobileAppState {
         }
     }
 
+    private func applySnapshotHistory(_ snap: SnapshotPayload, changedFields: inout [String]) {
+        guard let active = snap.activeSessionID else { return }
+        var page = snap.activeSessionMessages
+        if let order = snap.historyOrder {
+            guard let restored = ThreadHistoryPage.restore(page ?? [], order: order, cached: messagesBySession[active] ?? []) else {
+                // Cache was cleared while the request was in flight. Retry without hints.
+                if activeSessionID == active {
+                    Task { await self.requestThreadMessages(sessionID: active) }
+                }
+                return
+            }
+            page = restored
+        }
+        if let seq = snap.seq {
+            if let last = lastHistorySequence[active], last >= seq { return }
+            lastHistorySequence[active] = seq
+        }
+        if let messages = page {
+            // Open chats merge the refreshed page with their local
+            // history. Unopened threads may have a live update already,
+            // so an empty snapshot must also leave their messages intact.
+            let existing = messagesBySession[active]?.count ?? 0
+            if restoredThreadHistories.contains(active) {
+                applyThreadHistoryPage(messages, hasMore: snap.activeSessionHasMore == true,
+                                       session: active, agentRelayRevision: snap.agentRelayRevision)
+            } else if !messages.isEmpty || existing == 0 {
+                if messagesBySession[active] != messages {
+                    messagesBySession[active] = messages
+                    changedFields.append("activeSessionMessages")
+                }
+                if snap.activeSessionHasMore == true {
+                    if !sessionsWithMoreMessages.contains(active) { sessionsWithMoreMessages.insert(active) }
+                } else if sessionsWithMoreMessages.contains(active) {
+                    sessionsWithMoreMessages.remove(active)
+                }
+                if loadingMoreSessions.contains(active) { loadingMoreSessions.remove(active) }
+            } else {
+                logger.warning("[MobileSync] refused to overwrite \(existing) messages with empty page for session=\(active, privacy: .public)")
+            }
+        }
+        if let deletions = snap.activeSessionAgentMessageDeletions {
+            applyAgentMessageDeletions(deletions, session: active)
+        }
+        // A nil page acknowledges an unavailable transcript. Only a
+        // successful page (including []) establishes a history cache.
+        recordHistoryWait(for: active, outcome: snap.activeSessionMessages == nil ? .failed : .ok)
+        finishLoadingThreadMessages(for: active)
+        // The snapshot's activeSessionID is metadata that labels the
+        // carried activeSessionMessages — it must not be treated as a
+        // navigation command. Only adopt it when our local selection
+        // is the optimistic draft id produced by startNewSession and
+        // we're waiting for the desktop to assign a real id; otherwise
+        // a reconnect-driven snapshot would yank the user out of the
+        // thread they're currently reading.
+        if snap.activeSessionMessages != nil, let current = activeSessionID, MobileDraftSessionID.isDraft(current) {
+            activeSessionID = active
+        }
+    }
+
+    /// History is fetched only while the briefing timeline is in use. A second
+    /// window or a peer change must not apply an obsolete or partial transfer.
+    func loadBriefingHistory(older: Bool = false) async {
+        guard runtimeSession == nil, isPaired, activeSessionID == nil, let revision = briefingRevision,
+              (older || loadedBriefingHistory?.revision != revision), loadingBriefingRevision != revision else { return }
+        let peer = pairedDesktopPubkey
+        let previous = loadedBriefingHistory
+        let days = (previous?.days ?? 3) + (older ? 7 : 0)
+        loadingBriefingRevision = revision
+        defer { if loadingBriefingRevision == revision { loadingBriefingRevision = nil } }
+        do {
+            var data = Data()
+            while true {
+                guard peer == pairedDesktopPubkey, revision == briefingRevision, activeSessionID == nil else { return }
+                let request = BriefingHistoryRequest(baseline: previous?.revision, revision: revision, offset: data.count,
+                                                     days: days, baselineDays: previous?.days)
+                let result = try await autopilotCall(.project, .briefingHistory, bodyData: JSONEncoder().encode(request))
+                guard result.ok, let chunk = result.body, chunk.count <= BriefingHistoryTransfer.chunkBytes,
+                      data.count + chunk.count <= 64 * 1024 * 1024 else { throw AutopilotRemoteError.emptyResponse }
+                data.append(chunk)
+                if chunk.count < BriefingHistoryTransfer.chunkBytes { break }
+            }
+            let history = try await BriefingHistory.decode(data, over: previous)
+            guard peer == pairedDesktopPubkey, revision == briefingRevision, history.revision == revision else { return }
+            loadedBriefingHistory = history
+            if branchBriefings != history.branches { branchBriefings = history.branches }
+            if threadSummaries != history.threads { threadSummaries = history.threads }
+        } catch {
+            logger.warning("[MobileSync] Briefing history refresh failed")
+        }
+    }
+
     func refreshFromDesktop(reason: String) async {
         await requestSnapshot(reason: reason)
     }
 
-    func requestSnapshot(reason: String = "manual") async {
+    func requestSnapshot(reason: String = "manual", forConnection: Bool = false) async {
         guard isPaired else {
             logger.info("[MobileSync] snapshot request skipped reason=\(reason, privacy: .public): mobile is not paired")
+            return
+        }
+        // A reconnect needs just the active history. Keep explicit workspace
+        // requests independent so coalescing cannot discard an explicit refresh.
+        if forConnection, hasReceivedInitialSnapshot, briefingRevision != nil,
+           let session = activeSessionID, !MobileDraftSessionID.isDraft(session) {
+            await subscribe(to: session)
             return
         }
         // Coalesce bursts (relay reconnect + path change + view refreshes all
@@ -527,14 +648,16 @@ extension MobileAppState {
                     guard let self, !Task.isCancelled else { return }
                     self.trailingSnapshotRequestTask = nil
                     self.lastSnapshotRequestAt = nil
-                    await self.requestSnapshot(reason: "\(reason)+coalesced")
+                    await self.requestSnapshot(reason: "\(reason)+coalesced", forConnection: forConnection)
                 }
                 return
             }
         }
         lastSnapshotRequestAt = Date()
-        let snapshotSession = hasActiveAgentRelayReplay ? nil : activeSessionID
-        let payload = RequestSnapshotPayload(activeSessionID: snapshotSession, voiceCalls: voicePush.capabilities(for: activePairedDesktop), pagesThreads: true)
+        let snapshotSession = briefingRevision != nil || hasActiveAgentRelayReplay ? nil : activeSessionID
+        let payload = RequestSnapshotPayload(activeSessionID: snapshotSession, voiceCalls: voicePush.capabilities(for: activePairedDesktop),
+                                             pagesThreads: true, compactSync: true, subscribedSessionID: activeSessionID,
+                                             knownHubSequence: agentHubSequence)
         do {
             try await client.send(.requestSnapshot(payload), toHex: pairedDesktopPubkey)
             logger.info("[MobileSync] requested snapshot reason=\(reason, privacy: .public) activeSession=\(snapshotSession ?? "<nil>", privacy: .public) desktopKey=\(String(self.pairedDesktopPubkey.prefix(12)), privacy: .public)")

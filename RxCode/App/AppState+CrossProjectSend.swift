@@ -67,7 +67,7 @@ extension AppState {
         // A thread's placeholder id stays usable after the agent names its session.
         if let projectId, agentsClearingMessages.contains(projectId) { throw AgentHubError.clearingMessages }
         var threadId = threadId.map(resolveCurrentSessionId)
-        if threadId == nil, newThreadWorktree == nil, let projectId, threadLabel != AgentJob.collaborationThreadLabel,
+        if threadId == nil, newThreadWorktree == nil, threadLabel != Self.whatsAppThreadLabel, let projectId, threadLabel != AgentJob.collaborationThreadLabel,
            let owner = agentOwning(projectId: projectId), owner.role == .conversation,
            let summary = agentConversationSummary(owner.agent) {
             let sessionId = resolveCurrentSessionId(summary.id)

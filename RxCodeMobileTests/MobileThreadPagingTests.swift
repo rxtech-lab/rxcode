@@ -73,6 +73,20 @@ final class MobileThreadPagingTests: XCTestCase {
         try await wait("The refresh ends") { state.loadingThreadPages.isEmpty }
     }
 
+    func testReadingDefersDirectoryRefreshUntilLeavingChat() async throws {
+        let state = makeState()
+        await state.loadOlderThreads(in: project.id)
+        state.activeSessionID = "t114"
+        threads.removeAll { $0.id == "t60" }
+        sendSnapshot(to: state)
+        await Task.yield()
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertTrue(state.loadedThreadPages.stale.contains(project.id))
+        state.leavePairedChat("t114")
+        try await wait("The stale page refreshes after closing chat") { !state.sessions.contains { $0.id == "t60" } }
+        XCTAssertEqual(requests.count, 2)
+    }
+
     func testAFailedPageCanBeLoadedAgain() async {
         let state = makeState()
         isOffline = true

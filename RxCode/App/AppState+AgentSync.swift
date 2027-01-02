@@ -5,7 +5,11 @@ import RxCodeCore
 import RxCodeSync
 
 extension AppState {
-    func sendAgentHub(to peer: String) async {
+    func sendAgentHub(to peer: String, broadcast: Bool = false) async {
+        if broadcast, MobileSyncService.shared.readingPeers.contains(peer) {
+            MobileSyncService.shared.deferredHubs.insert(peer)
+            return
+        }
         guard agentHubLoaded, !mobileSyncObservers.isEmpty, MobileSyncService.shared.isPairedPeer(peer) else { return }
         let agents = agentProfiles.map { profile in
             let conversation = agentConversationSummary(profile)
@@ -42,8 +46,12 @@ extension AppState {
         hub.apps = agentApps.apps
         hub.projectGroups = localGroups
         hub.groupContacts = groupContacts
-        MobileSyncService.shared.agentHubSyncSeq &+= 1
-        await MobileSyncService.shared.send(.agentHubUpdate(.init(snapshot: hub, seq: MobileSyncService.shared.agentHubSyncSeq)), toHex: peer)
+        let sync = MobileSyncService.shared
+        if sync.compactPeers.contains(peer), sync.lastHubByPeer[peer]?.snapshot == hub { return }
+        sync.agentHubSyncSeq &+= 1
+        let update = AgentHubUpdatePayload(snapshot: hub, seq: sync.agentHubSyncSeq)
+        if sync.compactPeers.contains(peer) { sync.lastHubByPeer[peer] = update }
+        await sync.send(.agentHubUpdate(update), toHex: peer)
     }
 
     func scheduleAgentHubBroadcast() {
@@ -51,7 +59,7 @@ extension AppState {
         agentHubBroadcastTask = Task {
             try? await Task.sleep(for: .milliseconds(250))
             agentHubBroadcastTask = nil
-            for device in MobileSyncService.shared.pairedDevices { await sendAgentHub(to: device.pubkeyHex) }
+            for device in MobileSyncService.shared.pairedDevices where device.onlineState != .offline { await sendAgentHub(to: device.pubkeyHex, broadcast: true) }
         }
     }
 
@@ -79,7 +87,11 @@ extension AppState {
         case .screenFrameAck(let ack): screenShareService.acknowledge(ack, from: peer)
         case .remoteInput(let event): screenShareService.input(event, from: peer)
         case .agentRequest(let request):
-            if request.operation == .refresh { await sendAgentHub(to: peer); return }
+            if request.operation == .refresh {
+                MobileSyncService.shared.lastHubByPeer[peer] = nil
+                await sendAgentHub(to: peer)
+                return
+            }
             let result: AgentResultPayload
             do {
                 if request.operation == .avatarStudio {

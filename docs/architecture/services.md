@@ -37,6 +37,49 @@ search, sync, Git, updates, and platform integrations.
 | `UpdateService` | Sparkle-based update manager. |
 | `BashSafety` | Read-only command validation for agent-exposed shell helpers. |
 
+## Diagnosing paired sync delays
+
+On the Mac, start this stream before reproducing the delay. For iOS, select
+the phone in Console and filter by the `SyncTraffic` category. Both Debug
+and Release emit notice-level summaries for each active 10-second window.
+
+```sh
+log stream --style compact --predicate 'subsystem == "app.rxlab.flowcy.code" AND category == "SyncTraffic"'
+```
+
+- Compare `count` and `est_json_bytes` by payload type and path. Each desktop
+  send counts once per recipient. Snapshots reuse their JSON size budget.
+  Other send sizes are extrapolated from `samples` off-main encodes. Missing
+  sizes mean no sample was available. Encryption and framing add more bytes.
+- Compare `avg_ms` and `max_ms` across stages. Snapshot preparation includes
+  the preceding agent hub send. The `send` stage ends at local transport
+  completion. The `handle` stage measures synchronous inbound processing.
+  On iOS, `waitForHistory` measures from subscribing until the matching
+  thread snapshot is applied, the send fails or the request times out.
+- Look for frequent background message updates, `duplicateMessage`,
+  `missingMessage`, `unchangedHub`, or workspace snapshots with
+  `noTrackedChanges` or `metricsOnly`. These are candidates for investigation.
+  An unchanged message can still carry a useful session status change.
+
+With compact sync, opening a chat requests just that thread's history.
+Workspace snapshots carry summaries for the included threads. Opening the
+briefing timeline requests full history once, then changes when the Mac still
+has the previous revision. Older clients continue receiving full snapshots.
+
+To compare device runs, start before launching the phone app and include
+the end of the connections in each capture. Use the same actions and duration.
+
+```sh
+/usr/bin/log show --archive phone.logarchive --style ndjson --info --debug \
+  --predicate 'process == "RxCodeMobile"' | python3 scripts/sync_traffic_report.py
+```
+
+The report adds incoming and outgoing connection counters once per process
+and connection ID. These are lifetime totals for completed Bonjour TCP and
+WebSocket connections. Open sockets and missing network summaries can cause
+undercounts. Other WebSockets in the app can increase the total. Use the
+`SyncTraffic` events to attribute changes to specific operations.
+
 ## Implementation guidelines
 
 - Prefer existing services, models, theme tokens, and helpers over new abstractions.

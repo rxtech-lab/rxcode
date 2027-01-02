@@ -162,6 +162,12 @@ private actor Worker {
                     try? await worker.runtime.automaticCheck()
                 }
             }
+            Task {
+                while !Task.isCancelled {
+                    await worker.runtime.pollWhatsApp()
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
             // Keep stdin off the cooperative executor.
             await withCheckedContinuation { (end: CheckedContinuation<Void, Never>) in
                 DispatchQueue.global().async {

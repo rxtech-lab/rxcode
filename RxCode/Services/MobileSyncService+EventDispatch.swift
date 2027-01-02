@@ -92,6 +92,10 @@ extension MobileSyncService {
     }
 
     private func handleInbound(_ inbound: RelayClient.Inbound, viaClient: SyncClient?) {
+        let start = ContinuousClock.now
+        defer {
+            SyncTraffic.shared.record(inbound.payload, stage: .handle, path: syncPath(for: inbound.fromHex), since: start)
+        }
         let activeClient = viaClient ?? client
         // Any decrypted inbound proves the peer is currently reachable on the
         // relay socket. Flip the cached online state so the next broadcast
@@ -224,6 +228,20 @@ extension MobileSyncService {
             Task { await agentPayloadHandler?(inbound.payload, inbound.fromHex) }
         case .requestSnapshot(let req):
             guard acceptPairedOnlyPayload(from: inbound.fromHex, type: "request_snapshot") else { return }
+            if req.compactSync == true {
+                compactPeers.insert(inbound.fromHex)
+                if req.historyOnly != true {
+                    subscribedSessions[inbound.fromHex] = req.subscribedSessionID
+                    if req.subscribedSessionID == nil { readingPeers.remove(inbound.fromHex) }
+                    deferredWorkspaces.remove(inbound.fromHex)
+                    deferredHubs.remove(inbound.fromHex)
+                    if req.knownHubSequence != lastHubByPeer[inbound.fromHex]?.seq {
+                        lastHubByPeer[inbound.fromHex] = nil
+                    }
+                }
+            } else {
+                clearSyncState(for: inbound.fromHex)
+            }
             if let index = pairedDevices.firstIndex(where: { $0.pubkeyHex == inbound.fromHex }),
                pairedDevices[index].voiceCalls != req.voiceCalls || pairedDevices[index].pagesThreads != req.pagesThreads {
                 pairedDevices[index].voiceCalls = req.voiceCalls
@@ -235,6 +253,7 @@ extension MobileSyncService {
             // and replies. Stub for now — wired up by AppState bridge.
             var userInfo: [String: Any] = ["from": inbound.fromHex]
             userInfo["activeSessionID"] = req.activeSessionID
+            userInfo["historyOnly"] = req.compactSync == true && req.historyOnly == true
             NotificationCenter.default.post(
                 name: .mobileSyncSnapshotRequested,
                 object: nil,
@@ -329,9 +348,22 @@ extension MobileSyncService {
             NotificationService.shared.markAssistantRepliesRead(payload.receipts)
         case .subscribeSession(let sub):
             guard acceptPairedOnlyPayload(from: inbound.fromHex, type: "subscribe_session") else { return }
+            if sub.compactSync == true, sub.threadOnly == true, sub.sessionID != nil {
+                readingPeers.insert(inbound.fromHex)
+            } else {
+                finishReading(inbound.fromHex)
+            }
             subscribedSessions[inbound.fromHex] = sub.sessionID ?? ""
+            if sub.compactSync == true {
+                compactPeers.insert(inbound.fromHex)
+                if sub.liveOnly == true { return }
+            } else {
+                compactPeers.remove(inbound.fromHex)
+            }
             var userInfo: [String: Any] = ["from": inbound.fromHex]
             userInfo["activeSessionID"] = sub.sessionID
+            userInfo["cachedMessages"] = sub.cachedMessages
+            userInfo["historyOnly"] = sub.compactSync == true && sub.needsWorkspace != true
             NotificationCenter.default.post(
                 name: .mobileSyncSnapshotRequested,
                 object: nil,
@@ -532,7 +564,7 @@ extension MobileSyncService {
         stopBrowserFeed(for: pubkeyHex)
         pairedDevices.removeAll { $0.pubkeyHex == pubkeyHex }
         savePairedDevices()
-        subscribedSessions.removeValue(forKey: pubkeyHex)
+        clearSyncState(for: pubkeyHex)
         logger.info("[MobileSync] removed paired device after remote unpair")
         Task { await client.removePeer(pubkeyHex) }
     }
@@ -540,12 +572,35 @@ extension MobileSyncService {
     /// Send a payload to a single peer (used by AppState when replying to
     /// `request_snapshot` etc).
     func send(_ payload: Payload, toHex hex: String) async {
-        let targetClient = clientForPeer(hex)
+        await send(payload, toHex: hex, budgetBytes: nil)
+    }
+
+    func send(_ payload: Payload, toHex hex: String, budgetBytes: Int?) async {
         do {
-            try await targetClient.send(payload, toHex: hex)
+            try await sendMeasured(payload, toHex: hex, via: clientForPeer(hex), budgetBytes: budgetBytes)
             logger.debug("[MobileSync] sent type=\(payload.logName, privacy: .public) to mobileKey=\(String(hex.prefix(12)), privacy: .public)")
         } catch {
+            if case .agentHubUpdate(let hub) = payload, lastHubByPeer[hex]?.seq == hub.seq {
+                lastHubByPeer[hex] = nil
+            }
             logger.error("[MobileSync] send failed type=\(payload.logName, privacy: .public) to mobileKey=\(String(hex.prefix(12)), privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    func syncPath(for hex: String) -> ConnectionPathKind {
+        pairedDevices.first { $0.pubkeyHex == hex }?.activePath ?? .relay
+    }
+
+    func sendMeasured(_ payload: Payload, toHex hex: String, via client: SyncClient, budgetBytes: Int? = nil) async throws {
+        let path = syncPath(for: hex)
+        let subscription = subscribedSessions[hex]
+        let start = ContinuousClock.now
+        var outcome = SyncTraffic.Outcome.failed
+        defer {
+            SyncTraffic.shared.record(payload, stage: .send, path: path, since: start, outcome: outcome,
+                                      activeSessionID: subscription, budgetBytes: budgetBytes)
+        }
+        try await client.send(payload, toHex: hex)
+        outcome = .ok
     }
 }

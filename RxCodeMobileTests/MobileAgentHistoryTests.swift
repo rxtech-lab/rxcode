@@ -60,7 +60,7 @@ final class MobileAgentHistoryTests: XCTestCase {
         XCTAssertEqual(state.activeSessionID, "other-thread")
         XCTAssertNil(state.agentHistoryKey(for: agent.id))
 
-        await state.subscribe(to: session, automaticallyLoadHistory: true)
+        await state.subscribe(to: session)
         state.applyThreadHistoryPage([], hasMore: false, session: session)
         XCTAssertEqual(state.messages(sessionID: session), [old, live])
         let next = ChatMessage(role: .user, content: "Follow-up")

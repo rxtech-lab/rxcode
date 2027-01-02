@@ -161,7 +161,9 @@ struct RuntimeFilePreview: View {
     }
 
     @ViewBuilder private func preview(_ file: URL) -> some View {
-        if let source, FilePreviewFormat(fileName: reference.name) == .markdown, reference.line == nil {
+        if FilePreviewFormat.isVideo(reference.name) {
+            VideoFilePreview(url: file)
+        } else if let source, FilePreviewFormat(fileName: reference.name) == .markdown, reference.line == nil {
             ScrollView {
                 RuntimeMarkdown(text: source.text, machineID: machine.id, workspace: reference.workspace,
                                 directory: reference.directory)

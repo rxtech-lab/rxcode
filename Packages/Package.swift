@@ -24,7 +24,7 @@ let package = Package(
         .package(url: "https://github.com/nalexn/ViewInspector", from: "0.10.0"),
         .package(url: "https://github.com/rxtech-lab/RxAgentSDK.git", exact: "1.11.2"),
         .package(url: "https://github.com/SDWebImage/libwebp-Xcode", from: "1.5.0"),
-        .package(url: "https://github.com/rxtech-lab/RxMobileBridge.git", from: "0.1.2"),
+        .package(url: "https://github.com/rxtech-lab/RxMobileBridge.git", from: "0.1.3"),
     ],
     targets: [
         .target(name: "RxCodeExtensionSDK", resources: [.process("Resources")]),

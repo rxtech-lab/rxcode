@@ -315,10 +315,14 @@ extension MobileAppState {
             catch { return MobileTaskRefreshFailure(error) }
         }
         guard !Task.isCancelled else { return nil }
-        let projectIDs = taskProjects.map(\.id)
+        return await loadTaskBoards(projectIDs: taskProjects.map(\.id))
+    }
+
+    func loadTaskBoards(projectIDs: [UUID]) async -> MobileTaskRefreshFailure? {
         return await withTaskGroup(of: MobileTaskRefreshFailure?.self) { group in
             for projectID in projectIDs {
                 group.addTask { @MainActor in
+                    guard !Task.isCancelled else { return nil }
                     do {
                         try await self.loadTaskBoard(projectID: projectID)
                         return nil

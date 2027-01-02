@@ -9,10 +9,38 @@ import RxCodeSync
 final class MobileSessionListIndexTests: XCTestCase {
     private let projectID = UUID()
 
-    func testLateFileEditsRefreshActiveThreadWithoutStreamingTransition() async {
+    func testSessionTrafficReportsRedundantMessageWork() {
+        let state = MobileAppState()
+        let message = ChatMessage(role: .assistant, content: "Live")
+        let update = SessionUpdatePayload(sessionID: "chat", kind: .messageUpdated, message: message)
+        let append = SessionUpdatePayload(sessionID: "chat", kind: .messageAppended, message: message)
+        XCTAssertEqual(state.applySessionUpdate(update), .missingMessage)
+        XCTAssertEqual(state.applySessionUpdate(append), .ok)
+        XCTAssertEqual(state.applySessionUpdate(append), .duplicateMessage)
+        XCTAssertEqual(state.applySessionUpdate(update), .duplicateMessage)
+        XCTAssertEqual(state.messages(sessionID: "chat"), [message])
+    }
+
+    func testHistoryTimingIgnoresOtherThreadsAndReplacedRequests() {
+        let state = MobileAppState()
+        let id = UUID()
+        state.historyRequestStart = (id, .now)
+        state.pendingThreadMessageRequest = (UUID(), "chat")
+        state.recordHistoryWait(for: "chat", outcome: .ok)
+        XCTAssertEqual(state.historyRequestStart?.id, id)
+        state.pendingThreadMessageRequest = (id, "chat")
+        state.recordHistoryWait(for: "other", outcome: .ok)
+        XCTAssertEqual(state.historyRequestStart?.id, id)
+        state.recordHistoryWait(for: "chat", outcome: .ok)
+        XCTAssertNil(state.historyRequestStart)
+    }
+
+    func testLateFileEditsRefreshVisibleChangesSheetWithoutStreamingTransition() async {
         let state = MobileAppState()
         state.isPaired = true
         state.activeSessionID = "chat"
+        state.visibleChangesSession = "chat"
+        state.threadChanges = .init(clientRequestID: UUID(), sessionID: "chat", ok: true, turnEdits: [], uncommitted: [])
         let refresh = expectation(description: "Late file edits request a fresh change overview")
         withObservationTracking {
             _ = state.isLoadingThreadChanges

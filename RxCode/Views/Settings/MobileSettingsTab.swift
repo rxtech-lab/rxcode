@@ -150,6 +150,13 @@ struct MobileSettingsTab: View {
                     connectionStatusText(for: connectionState)
                         .font(.caption)
                 }
+                if server.isEnabled, isConnected, let url = URL(string: server.url) {
+                    RelayStatusLabel(endpoint: url)
+                        .id(url)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
 

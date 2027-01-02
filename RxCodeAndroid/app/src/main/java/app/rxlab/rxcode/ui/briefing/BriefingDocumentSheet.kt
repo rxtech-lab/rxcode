@@ -1,6 +1,14 @@
 package app.rxlab.rxcode.ui.briefing
 
 import android.text.Html
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.Surface
+import app.rxlab.rxcode.ui.util.HapticEvent
+import app.rxlab.rxcode.ui.util.rememberHaptics
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +46,8 @@ fun BriefingDocumentSheet(
     viewModel: MobileAppState,
 ) {
     val context = LocalContext.current
+    val haptics = rememberHaptics()
+    var video by remember(document.id, state.activeDesktopId) { mutableStateOf<String?>(null) }
     var content by remember(document.id) { mutableStateOf<String?>(null) }
     var assets by remember(document.id) { mutableStateOf<List<MobileBriefingAsset>>(emptyList()) }
     var error by remember(document.id) { mutableStateOf<String?>(null) }
@@ -74,6 +84,9 @@ fun BriefingDocumentSheet(
                 error = result.errorMessage ?: "The briefing is unavailable."
             }
         } else if (result.assetPath == selectedAsset?.path) {
+            if (result.ok && result.assetPath.substringAfterLast('.').lowercase() in setOf("mov", "mp4", "m4v", "webm", "mkv")) {
+                video = state.briefingAssetFilePath
+            }
             error = if (result.ok && state.briefingAssetFilePath != null) null
                 else result.errorMessage ?: "The file is unavailable."
         }
@@ -98,6 +111,7 @@ fun BriefingDocumentSheet(
             Text("Files", style = MaterialTheme.typography.titleMedium)
             assets.forEach { asset ->
                 Button(onClick = {
+                    haptics.play(HapticEvent.Selection)
                     selectedAsset = asset
                     error = null
                     viewModel.requestBriefingContent(document.id, asset.path)
@@ -111,6 +125,34 @@ fun BriefingDocumentSheet(
                     saveFile.launch(selectedAsset!!.path.substringAfterLast('/'))
                 }) { Text("Save ${selectedAsset!!.path.substringAfterLast('/')}") }
                 error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    video?.let { path ->
+        var failed by remember(path) { mutableStateOf(false) }
+        Dialog(onDismissRequest = { video = null }) {
+            Surface(shape = MaterialTheme.shapes.large) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(selectedAsset?.path?.substringAfterLast('/').orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    if (failed) {
+                        Text("This video could not be played.")
+                    } else {
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    setMediaController(MediaController(ctx))
+                                    setOnErrorListener { _, _, _ -> failed = true; true }
+                                    setOnPreparedListener { seekTo(1) }
+                                    setVideoPath(path)
+                                }
+                            },
+                            onReset = null,
+                            onRelease = { it.stopPlayback() },
+                        )
+                    }
+                    Button(onClick = { haptics.play(HapticEvent.LightTap); video = null }) { Text("Done") }
+                }
             }
         }
     }

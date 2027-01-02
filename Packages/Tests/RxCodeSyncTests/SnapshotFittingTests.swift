@@ -44,8 +44,9 @@ struct SnapshotFittingTests {
         )
         let limit = 100_000
         #expect(try size(payload) > limit)
-        let fitted = try #require(try await payload.fitting(maximumBytes: limit))
+        let (fitted, budgetBytes) = try #require(try await payload.fittingWithSize(maximumBytes: limit))
         let fittedSize = try size(fitted)
+        #expect((fittedSize...fittedSize + 2).contains(budgetBytes))
         #expect(fittedSize <= limit)
         #expect(fittedSize > limit - 2_000)
         let kept = fitted.sessions.filter { $0.isArchived && !$0.isPinned }.map(\.id)

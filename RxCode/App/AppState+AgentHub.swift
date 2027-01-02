@@ -1,4 +1,5 @@
 import Foundation
+import AgentMemory
 import os
 import RxCodeChatKit
 import RxCodeCore
@@ -593,7 +594,10 @@ extension AppState {
         // A teammate's reply thread answers another agent, not the user.
         let chatsWithUser = allSessionSummaries.first(where: { $0.id == resolved || $0.id == sessionKey })?.threadLabel
             != AgentJob.collaborationThreadLabel
-        return IDEToolRegistry.agentHubTools(
+        let messaging: [IDETool] = registeredWhatsAppHost(sessionKey) == nil ? [] : WhatsAppTools.definitions.map {
+            IDETool(name: $0.name, description: $0.description, visibility: .alwaysIDEOnly, inputSchema: $0.inputSchema)
+        }
+        return messaging + IDEToolRegistry.agentHubTools(
             isConversation: owner.role == .conversation,
             notifiesPhone: owner.agent.notifiesPhone,
             computerUse: owner.agent.computerUse.resolvedDriver(provider: session.provider, model: session.model),

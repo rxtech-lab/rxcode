@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxMobileBridge.git",
       "state" : {
-        "revision" : "eeb40622386fb9c42f1507b518fdbe725713e337",
-        "version" : "0.1.2"
+        "revision" : "0f74757832811ccb63fd852365a66753e17930c7",
+        "version" : "0.1.3"
       }
     },
     {

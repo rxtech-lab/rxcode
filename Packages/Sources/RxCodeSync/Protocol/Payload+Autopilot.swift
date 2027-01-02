@@ -156,6 +156,7 @@ public enum AutopilotOp: String, Codable, Sendable {
     case searchThreadsAndDocs
 
     /// One page of a project's open or archived threads.
+    case briefingHistory
     case threadPage
 }
 

@@ -492,6 +492,10 @@ extension AppState {
                 openURL: result.openURL?.absoluteString
             ))
 
+        case .briefingHistory:
+            let page = try decodeAutopilotBody(request, as: BriefingHistoryRequest.self)
+            return try await mobileBriefingTransfer.chunk(page, history: currentMobileBriefings())
+
         case .threadPage:
             let body = try decodeAutopilotBody(request, as: ThreadPageRequest.self)
             return try encoder.encode(await mobileThreadPage(body))

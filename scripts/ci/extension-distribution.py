@@ -119,7 +119,7 @@ def package(cli, provider, workspace, archive, signer):
     bundle = workspace / "Contributor.app"
     run(cli, "build", SOURCE / ADAPTERS.get(provider, provider), "--output", bundle, "--sign", signer)
     if signer != "-":
-        require("T7GYB573Y6" in signer, "Unexpected Developer ID team")
+        run(cli, "verify-developer-id", bundle)
         pre_staple = workspace / "submit.zip"
         run("ditto", "-c", "-k", "--keepParent", bundle, pre_staple)
         run("xcrun", "notarytool", "submit", pre_staple, "--keychain-profile", "rxcode-extension-notary", "--wait")

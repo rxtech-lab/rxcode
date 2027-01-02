@@ -1,11 +1,33 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
-import RxCodeExtensionBuild
+@testable import RxCodeExtensionBuild
+import Security
 import RxCodeExtensionDistribution
 import Testing
 
 @Suite struct ExtensionArchiveTests {
+    @Test(arguments: ["AB12CD34EF", "X9Y8Z7W6V5"])
+    func scenePinsServiceHashAndVerifiedDeveloper(team: String) throws {
+        let developer = try ExtensionServiceIdentity.DeveloperID(teamID: team)
+        let hash = Data(repeating: 0xab, count: 20)
+        let requirement = ExtensionServiceIdentity.sceneRequirement(hash: hash, developer: developer)
+        #expect(requirement.contains("cdhash H\"\(String(repeating: "ab", count: 20))\""))
+        #expect(requirement.contains("anchor apple generic"))
+        #expect(requirement.contains("certificate leaf[subject.OU] = \"\(team)\""))
+        #expect(requirement.contains("certificate leaf[field.1.2.840.113635.100.6.1.13] exists"))
+        var compiled: SecRequirement?
+        #expect(SecRequirementCreateWithString(requirement as CFString, [], &compiled) == errSecSuccess)
+    }
+
+    @Test func rejectsMissingOrMalformedDeveloperTeam() {
+        for team in [nil, "", "AB12CD34E", "AB12CD34EFG", "ab12cd34ef", "AB12CD34EF\n", "AB12\"D34EF"] {
+            #expect(throws: ExtensionBuildError.self) {
+                try ExtensionServiceIdentity.DeveloperID(teamID: team)
+            }
+        }
+    }
+
     @Test func stageRequiresMatchingManifestsSandboxAndBothSignedCodeHashes() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -53,6 +75,13 @@ import Testing
                                        keys: trusted, revocations: nil, requiresDeveloperID: requiresDeveloperID)
         }
         let installed = try stage(archive, initial)
+        let identity = try ExtensionServiceIdentity.verify(in: installed, requiresDeveloperID: false)
+        #expect(identity.identifier == metadata.id + ".service")
+        #expect(identity.developerTeamID == nil)
+        #expect(identity.sceneRequirement == "cdhash H\"\(identity.codeHash.map { String(format: "%02x", $0) }.joined())\"")
+        #expect(throws: ExtensionBuildError.self) {
+            try ExtensionServiceIdentity.verify(in: installed, requiresDeveloperID: true)
+        }
         #expect(throws: ExtensionBuildError.self) { try stage(archive, initial, requiresDeveloperID: true) }
         let resource = "Contents/Resources/RxCodeExtension.json"
         #expect(try String(contentsOf: installed.appending(path: resource), encoding: .utf8) == manifest)

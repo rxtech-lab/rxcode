@@ -131,6 +131,7 @@ extension Runtime {
               mode.intValue & 0o077 == 0, let bytes = try? Data(contentsOf: file),
               var host = try? JSONDecoder().decode(WhatsAppHost.self, from: bytes),
               let serviceAdapter else { return nil }
+        host.historyRoot = root.appendingPathComponent("whatsapp-history")
         host.transport = { url, method, headers, body in
             try await Self.requestJSON(url, method: method, headers: headers, body: body, adapter: serviceAdapter)
         }

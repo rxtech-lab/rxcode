@@ -1044,6 +1044,16 @@
         }
       }
     },
+    "%@ You can open %@ in Safari. Sign-in stays in Safari." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ You can open %2$@ in Safari. Sign-in stays in Safari."
+          }
+        }
+      }
+    },
     "%@, %@" : {
       "localizations" : {
         "en" : {
@@ -7761,6 +7771,9 @@
     "Choose the model for Design Studio" : {
 
     },
+    "Choose the passkey option on the website. Reload the page if the option is missing." : {
+
+    },
     "Choose the project, prompt, agent, and timing." : {
       "localizations" : {
         "zh-Hans" : {
@@ -11555,6 +11568,9 @@
     "Default Flowcy Tools" : {
 
     },
+    "Default follows language and project conventions. Any skips this check. Path overrides apply last." : {
+
+    },
     "Default for projects" : {
       "localizations" : {
         "zh-Hans" : {
@@ -13967,6 +13983,9 @@
 
     },
     "Edit Plan" : {
+
+    },
+    "Edit Presets…" : {
 
     },
     "Edit Relationship…" : {
@@ -19080,6 +19099,9 @@
     "Language default" : {
 
     },
+    "Language Presets" : {
+
+    },
     "Language Servers" : {
 
     },
@@ -19920,6 +19942,9 @@
       }
     },
     "Loading nodes…" : {
+
+    },
+    "Loading page" : {
 
     },
     "Loading photo…" : {
@@ -25106,6 +25131,9 @@
     "Open in Right Sidebar" : {
 
     },
+    "Open in Safari" : {
+
+    },
     "Open in Sheet" : {
 
     },
@@ -25991,6 +26019,18 @@
           }
         }
       }
+    },
+    "Passkey access for Flowcy is turned off in macOS." : {
+
+    },
+    "Passkeys are unavailable for this page in Flowcy." : {
+
+    },
+    "Passkeys available" : {
+
+    },
+    "Passkeys…" : {
+
     },
     "Password" : {
 
@@ -38822,6 +38862,9 @@
           }
         }
       }
+    },
+    "Use a passkey in Safari?" : {
+
     },
     "Use a test password only." : {
 

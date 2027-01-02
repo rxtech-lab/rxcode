@@ -91,12 +91,15 @@ jobs:
       - name: Configure notarization on the ephemeral runner
         if: steps.signing.outputs.mode == 'developerID'
         env:
+          NOTARY_TEAM_ID: ${{ vars.DEVELOPER_ID_TEAM_ID || secrets.APPLE_TEAM_ID }}
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID || secrets.APPLE_ID }}
           NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD || secrets.APPLE_ID_PWD }}
         run: |
           NOTARY_APPLE_ID=$(printf %s "$NOTARY_APPLE_ID" | tr -d '\r\n')
           NOTARY_PASSWORD=$(printf %s "$NOTARY_PASSWORD" | tr -d '\r\n')
-          xcrun notarytool store-credentials rxcode-extension-notary --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id T7GYB573Y6
+          NOTARY_TEAM_ID=$(printf %s "$NOTARY_TEAM_ID" | tr -d '\r\n')
+          [[ "$NOTARY_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Set DEVELOPER_ID_TEAM_ID or APPLE_TEAM_ID for notarization."; exit 1; }
+          xcrun notarytool store-credentials rxcode-extension-notary --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM_ID"
       - name: Build requested discovery probe
         if: github.event_name == 'workflow_dispatch' && inputs.target == 'probe'
         env:

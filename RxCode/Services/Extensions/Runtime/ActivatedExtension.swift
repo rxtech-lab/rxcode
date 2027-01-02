@@ -1,6 +1,7 @@
 import ExtensionFoundation
 import Foundation
 import RxCodeCore
+import RxCodeExtensionBuild
 import RxCodeExtensionSDK
 
 typealias ExtensionEnablementHandler = @MainActor @Sendable (_ isEnabled: @MainActor () -> Bool) async throws -> Void
@@ -12,8 +13,8 @@ struct ActivatedExtension: Identifiable {
     let permissionIdentity: String
     let manifest: ExtensionManifest
     let generation: String
-    let codeHash: Data
-    var requiresDeveloperID = false
+    let signingIdentity: ExtensionServiceIdentity
+    var requiresDeveloperID: Bool { signingIdentity.developerTeamID != nil }
     let workspace: URL
     let broker: ExtensionBroker
     let project: Project?

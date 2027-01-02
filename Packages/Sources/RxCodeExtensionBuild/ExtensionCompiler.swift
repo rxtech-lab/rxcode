@@ -85,15 +85,9 @@ public enum ExtensionCompiler {
         }
     }
 
-    /// Apply the same signing requirement to a staged release and to its installed copy.
+    /// Staging, installed releases and runtime activation all use the same verifier.
     public static func verifyContainer(_ container: URL, requiresDeveloperID: Bool) throws {
-        var options = ["--verify", "--all-architectures", "--strict", "--deep"]
-        if requiresDeveloperID {
-            let requirement = #"=anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
-            options += ["-R", requirement]
-            try run("/usr/bin/codesign", options + [container.appending(path: "Contents/Extensions/Service.appex").path])
-        }
-        try run("/usr/bin/codesign", options + [container.path])
+        _ = try ExtensionServiceIdentity.verify(in: container, requiresDeveloperID: requiresDeveloperID)
     }
 
     public static func signingInformation(of code: SecStaticCode) throws -> [String: Any] {

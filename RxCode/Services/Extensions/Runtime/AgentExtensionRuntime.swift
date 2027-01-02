@@ -6,7 +6,6 @@ import Observation
 import os
 import RxCodeCore
 import RxCodeExtensionSDK
-import Security
 import RxCodeExtensionBuild
 import XPC
 
@@ -122,7 +121,7 @@ final class AgentExtensionRuntime {
             }
         }
         if distributed {
-            let observedHash = validation.hash.map { String(format: "%02x", $0) }.joined()
+            let observedHash = validation.identity.codeHash.map { String(format: "%02x", $0) }.joined()
             guard let revalidate, observedHash == expectedCodeHash else { throw ExtensionCallError.extensionBlocked }
             try await revalidate()
         }
@@ -190,9 +189,7 @@ final class AgentExtensionRuntime {
         let session = DevelopmentSession(identity: identity, monitor: monitor, requirement: validation.requirement,
                                          manifest: manifest, broker: broker)
         if manifest?.contributes.sceneIDs.isEmpty == false {
-            let hash = validation.hash.map { String(format: "%02x", $0) }.joined()
-            session.sceneRequirement = "cdhash H\"\(hash)\"" + (requiresDeveloperID
-                ? #" and anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6""# : "")
+            session.sceneRequirement = validation.identity.sceneRequirement
         }
         sessions[key] = session
         session.onClose = { [weak self, weak session] in
@@ -213,7 +210,7 @@ final class AgentExtensionRuntime {
             else { loadedBuilds[bundleIdentifier] = (workspace, generation, usesManifest) }
             if let manifest, let broker {
                 panels.append(ActivatedExtension(identity: identity, permissionIdentity: distributed ? manifest.id : bundleIdentifier, manifest: manifest, generation: generation,
-                                                 codeHash: validation.hash, requiresDeveloperID: requiresDeveloperID, workspace: key.workspace, broker: broker, project: project,
+                                                 signingIdentity: validation.identity, workspace: key.workspace, broker: broker, project: project,
                                                  revalidate: distributed ? revalidate : nil))
             }
         } catch {
@@ -320,7 +317,10 @@ final class AgentExtensionRuntime {
 
     /// Read the product from disk each time; Bundle can cache metadata across rebuilds.
     nonisolated static func validateBuild(container: URL, bundleIdentifier: String,
-                                             generation: String, uiPoint: String, servicePoint: String, distributed: Bool, requiresDeveloperID: Bool) throws -> (requirement: XPCPeerRequirement, hash: Data, manifest: ExtensionManifest?, usesUIHost: Bool) {
+                                           generation: String, uiPoint: String, servicePoint: String,
+                                           distributed: Bool, requiresDeveloperID: Bool) throws -> (
+        requirement: XPCPeerRequirement, identity: ExtensionServiceIdentity, manifest: ExtensionManifest?, usesUIHost: Bool
+    ) {
         let service = container.appending(path: "Contents/Extensions/Service.appex")
         let infoData = try Data(contentsOf: service.appending(path: "Contents/Info.plist"))
         let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any]
@@ -330,19 +330,11 @@ final class AgentExtensionRuntime {
             throw ExtensionRuntimeError("The built extension identifier, extension point, or generation does not match the requested build.")
         }
 
-        var product: SecStaticCode?
-        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures)
-        guard SecStaticCodeCreateWithPath(container as CFURL, [], &product) == errSecSuccess,
-              let product, SecStaticCodeCheckValidity(product, flags, nil) == errSecSuccess else {
-            throw ExtensionRuntimeError("The contributor app or an embedded component has an invalid code signature.")
+        let identity = try ExtensionServiceIdentity.verify(in: container, requiresDeveloperID: requiresDeveloperID)
+        guard identity.identifier == bundleIdentifier else {
+            throw ExtensionRuntimeError("The signed extension identifier does not match the requested build.")
         }
-        var executable: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(service as CFURL, [], &executable) == errSecSuccess, let executable,
-              let values = try? ExtensionCompiler.signingInformation(of: executable),
-              values[kSecCodeInfoIdentifier as String] as? String == bundleIdentifier,
-              let hash = values[kSecCodeInfoUnique as String] as? Data, !hash.isEmpty else {
-            throw ExtensionRuntimeError("Cannot identify the signed extension executable.")
-        }
+        let hash = identity.codeHash
         var manifest: ExtensionManifest?
         if let api = info?[ExtensionPluginAPI.infoPlistKey] as? String, ExtensionManifest.supportedVersions.contains(api) {
             _ = try ExtensionCompiler.codeHashes(of: service)
@@ -362,16 +354,14 @@ final class AgentExtensionRuntime {
         guard attributes?["EXExtensionPointIdentifier"] as? String == point else {
             throw ExtensionRuntimeError("Rebuild or update the extension. Its extension point does not match its declared scenes.")
         }
-        if requiresDeveloperID {
-            guard values[kSecCodeInfoTeamIdentifier as String] as? String == "T7GYB573Y6" else {
-                throw ExtensionRuntimeError("The distributed extension requires the rxlab Developer ID.")
-            }
+        if let team = identity.developerTeamID {
             return (try .codeRequirement(.allOf {
                 CodeDirectoryHash(hash)
-                TeamIdentifier("T7GYB573Y6")
-            }), hash, manifest, usesUIHost)
+                TeamIdentifier(team)
+                ValidationCategory(.developerID)
+            }), identity, manifest, usesUIHost)
         }
-        return (try .codeRequirement(.allOf { CodeDirectoryHash(hash) }), hash, manifest, usesUIHost)
+        return (try .codeRequirement(.allOf { CodeDirectoryHash(hash) }), identity, manifest, usesUIHost)
     }
 }
 

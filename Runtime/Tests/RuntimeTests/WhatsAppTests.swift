@@ -1,5 +1,6 @@
+import AgentMemory
 import Foundation
-import RuntimeProtocol
+@testable import RuntimeProtocol
 import Testing
 
 @testable import RuntimeHost
@@ -270,4 +271,27 @@ func whatsAppTurnsCannotUseACommandOrSendWhatOneRead(provider: RuntimeProvider, 
     #expect(status?.supports(.whatsApp) == false)
     let agent = try await f.agent(.codex)
     await #expect(throws: RuntimeFailure.self) { try await f.runtime.execute(.prepareWhatsApp(agent: agent.id)) }
+}
+
+@Test func whatsAppLocalHistoryIsSealedAndScopedToOneChat() async throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let agent = UUID(), chat = UUID(), event = UUID()
+    let store = WhatsAppHistory.Store(root: base, agent: agent, chat: chat, secret: "test key")
+    let history = WhatsAppHistory()
+    let request: JSONValue = .string("private question")
+    let reply: JSONValue = .string("private answer")
+    #expect(try await history.record([request], event: event, outgoing: false, in: store).isEmpty)
+    #expect(try await history.record([request], event: event, outgoing: false, in: store).isEmpty)
+    _ = try await history.record([reply], event: event, outgoing: true, in: store)
+    let saved = try FileManager.default.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: nil)
+    #expect(saved.count == 2)
+    for file in saved {
+        let data = try Data(contentsOf: file)
+        #expect(data.range(of: Data("private".utf8)) == nil)
+    }
+    let next = try await WhatsAppHistory().record([.string("hi")], event: UUID(), outgoing: false, in: store)
+    #expect(next.count == 2 && next.contains(request) && next.contains(reply))
+    let other = WhatsAppHistory.Store(root: base, agent: agent, chat: UUID(), secret: "test key")
+    #expect(try await history.record([request], event: UUID(), outgoing: false, in: other).isEmpty)
 }

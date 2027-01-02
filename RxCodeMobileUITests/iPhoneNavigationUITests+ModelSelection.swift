@@ -23,13 +23,12 @@ extension iPhoneNavigationUITests {
                             .init(id: "codex", title: "Codex", provider: .codex, models: [codex]),
                             .init(id: "acp:agy", title: "Google Antigravity", provider: .acp, models: [gemini])]
         )
-        let session = try UITestRunner.launch(.phone, on: self, settings: settings)
-        let r = session.robot
         let id = "sess-alpha-2"
-        session.server.setThreadEdits([
+        let session = try UITestRunner.launch(.phone, on: self, settings: settings, editsBySession: [id: [
             SyncFileEdit(path: "App.swift", name: "App.swift", containsWrite: false,
                          hunks: [.init(oldString: "let count = 1", newString: "let count = 2")])
-        ], for: id)
+        ]])
+        let r = session.robot
         r.tap(r.projectsTab, "Projects tab")
         r.tap(r.app.buttons["project-row-A0000000-0000-0000-0000-000000000001"], "Project Alpha")
         r.tap(r.app.buttons["thread-row-\(id)"].firstMatch, "Alpha Thread Two")

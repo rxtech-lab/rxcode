@@ -317,7 +317,7 @@ struct PetInteractionTests {
         // Start idle so the assertion below proves startup never begins playback.
         player.isPlaying = false
         let checks = Mutex(0)
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
             notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized }, requestAuthorization: {
                 Issue.record("Startup must not request authorization"); return false
             }, checkConnection: { checks.withLock { $0 += 1 }; return true })
@@ -336,7 +336,7 @@ struct PetInteractionTests {
     func musicRefreshSingleFlight() async {
         let controller = PetController()
         let checks = Mutex(0)
-        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(),
+        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(), volumeController: VolumeTestDevice(),
             notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized }, requestAuthorization: {
                 Issue.record("Refresh must not prompt"); return false
             }, checkConnection: {
@@ -361,7 +361,7 @@ struct PetInteractionTests {
     func musicRefreshRevocation() async {
         let controller = PetController()
         let authorization = Mutex<MusicAuthorization.Status>(.authorized)
-        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(),
+        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(), volumeController: VolumeTestDevice(),
             notificationCenter: NotificationCenter(), currentAuthorizationStatus: { authorization.withLock { $0 } },
             requestAuthorization: { Issue.record("Must not prompt"); return false },
             checkConnection: { try? await Task.sleep(for: .milliseconds(40)); return true })
@@ -383,7 +383,7 @@ struct PetInteractionTests {
         let controller = PetController(defaults: defaults)
         controller.configuration.isEnabled = false
         let player = TestPetMusicPlayer()
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized },
                              requestAuthorization: { true }, checkConnection: { false })
         let result = try await music.handle(.object(["action": .string("connect")]))
@@ -403,7 +403,7 @@ struct PetInteractionTests {
     func failedMusicConnection() async {
         let controller = PetController()
         let player = TestPetMusicPlayer()
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized },
                              requestAuthorization: { true }, checkConnection: {
             throw URLError(.userAuthenticationRequired)
@@ -424,7 +424,7 @@ struct PetInteractionTests {
     @MainActor
     func deniedMusicLinking() async {
         let controller = PetController()
-        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(),
+        let music = PetMusic(controller: controller, player: TestPetMusicPlayer(), volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .denied },
                              requestAuthorization: { false }, checkConnection: {
             Issue.record("Account check should not run without authorization")
@@ -453,7 +453,7 @@ struct PetInteractionTests {
     func musicOwnership() async throws {
         let controller = PetController()
         let player = TestPetMusicPlayer()
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized })
         _ = await music.off()
         #expect(player.stopCount == 0)
@@ -479,7 +479,7 @@ struct PetInteractionTests {
         let controller = PetController(defaults: defaults)
         controller.configuration.isEnabled = true
         let player = TestPetMusicPlayer()
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized }, requestAuthorization: { true })
         music.ownsQueue = true
         let (started, signal) = AsyncStream<Void>.makeStream()
@@ -497,7 +497,7 @@ struct PetInteractionTests {
     func musicExternalUpdates() {
         let controller = PetController()
         let player = TestPetMusicPlayer()
-        let music = PetMusic(controller: controller, player: player,
+        let music = PetMusic(controller: controller, player: player, volumeController: VolumeTestDevice(),
                              notificationCenter: NotificationCenter(), currentAuthorizationStatus: { .authorized })
         player.title = "Changed by system controls"
         player.isPlaying = false

@@ -19,6 +19,7 @@ nonisolated struct MockFixtures: Sendable {
     let messagesBySession: [String: [ChatMessage]]
     var voiceCalls: VoiceCallCapabilities?
     var agentHub: AgentHubSnapshot?
+    var editsBySession: [String: [SyncFileEdit]] = [:]
     var projectMenus: [UUID: [MenuItem]] = [:]
 
     static func backupPlan() -> ([DebatePlanVersion], [DebateMessage]) {
@@ -76,7 +77,8 @@ nonisolated struct MockFixtures: Sendable {
     }
 
     /// The standard fixture set used by every UI test.
-    static func standard(includeToolActivity: Bool = false, includePlan: Bool = false, supportsCalls: Bool = false, linkedRepository: Bool = false) -> MockFixtures {
+    static func standard(includeToolActivity: Bool = false, includePlan: Bool = false, supportsCalls: Bool = false,
+                         linkedRepository: Bool = false, editsBySession: [String: [SyncFileEdit]] = [:]) -> MockFixtures {
         let projectAlpha = UUID(uuidString: "A0000000-0000-0000-0000-000000000001")!
         let projectBeta = UUID(uuidString: "B0000000-0000-0000-0000-000000000002")!
         let branch = "main"
@@ -108,7 +110,8 @@ nonisolated struct MockFixtures: Sendable {
                 title: spec.title,
                 updatedAt: now,
                 isPinned: false,
-                isArchived: false, voiceProvider: supportsCalls ? .codex : nil,
+                isArchived: false, changedFileCount: editsBySession[spec.sessionId]?.count,
+                voiceProvider: supportsCalls ? .codex : nil,
                 pullRequestURL: linkedRepository && spec.sessionId == "sess-alpha-1" ? "https://github.com/example/alpha/pull/42" : nil
             )
         }
@@ -205,7 +208,8 @@ nonisolated struct MockFixtures: Sendable {
             briefingPlans: briefingPlans,
             briefingDocuments: briefingDocuments,
             threadSummaries: threadSummaries,
-            messagesBySession: messagesBySession, voiceCalls: supportsCalls ? .init(outgoing: true, incoming: false) : nil
+            messagesBySession: messagesBySession, voiceCalls: supportsCalls ? .init(outgoing: true, incoming: false) : nil,
+            editsBySession: editsBySession
         )
     }
 }

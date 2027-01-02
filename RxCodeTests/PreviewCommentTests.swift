@@ -282,7 +282,9 @@ final class PreviewCommentTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "clip.mp4")
-        try await AVIToMP4Converter.convert(avi: LocalModelTests.writeAVIFixture(in: directory), to: url)
+        // Even a silent audio track makes AVPlayer wait for a working output device.
+        let avi = try LocalModelTests.writeAVIFixture(in: directory, includeAudio: false)
+        try await AVIToMP4Converter.convert(avi: avi, to: url)
 
         let preview = FileInspectorView(filePath: url.path, fileName: url.lastPathComponent, onClose: {}) {
             FilePreviewTitle(fileName: url.lastPathComponent)
@@ -303,12 +305,18 @@ final class PreviewCommentTests: XCTestCase {
             return nil
         }
         let deadline = ContinuousClock.now + .seconds(10)
-        while videoView(in: host)?.player?.currentItem?.status != .readyToPlay && ContinuousClock.now < deadline {
+        while videoView(in: host)?.player?.currentItem == nil && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         let view = try XCTUnwrap(videoView(in: host))
         let player = try XCTUnwrap(view.player)
-        XCTAssertEqual(player.currentItem?.status, .readyToPlay)
+        player.sourceClock = CMClockGetHostTimeClock()
+        let item = try XCTUnwrap(player.currentItem)
+        let readyDeadline = ContinuousClock.now + .seconds(10)
+        while item.status == .unknown && ContinuousClock.now < readyDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(item.status, .readyToPlay, item.error?.localizedDescription ?? "Player did not become ready")
         let capture = PreviewCapture()
         capture.view = view
         let frame = await capture.snapshot(for: url)

@@ -171,7 +171,7 @@ extension LocalModelTests {
 }
 
 extension LocalModelTests {
-    static func writeAVIFixture(in directory: URL) throws -> URL {
+    static func writeAVIFixture(in directory: URL, includeAudio: Bool = true) throws -> URL {
         // A 64×32 red JPEG frame.
         let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
@@ -182,7 +182,7 @@ extension LocalModelTests {
         CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
 
-        // sd-cli's layout: hdrl with a video and an audio strl, then movi.
+        // sd-cli's layout: hdrl with a video and an optional audio strl, then movi.
         func le32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
         func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
         func chunk(_ id: String, _ body: Data) -> Data {
@@ -196,10 +196,10 @@ extension LocalModelTests {
         let audioFormat = chunk("strf", le16(1) + le16(2) + le32(32_000) + le32(128_000) + le16(4) + le16(16))
         let hdrl = list("hdrl", chunk("avih", Data(count: 56))
             + list("strl", strh("vids", scale: 1, rate: 24) + videoFormat)
-            + list("strl", strh("auds", scale: 1, rate: 32_000) + audioFormat))
+            + (includeAudio ? list("strl", strh("auds", scale: 1, rate: 32_000) + audioFormat) : Data()))
         var movi = Data()
         for _ in 0..<12 { movi += chunk("00dc", jpeg as Data) }
-        movi += chunk("01wb", Data(count: 32_000 / 2 * 4)) // half a second of silence
+        if includeAudio { movi += chunk("01wb", Data(count: 32_000 / 2 * 4)) } // half a second of silence
         let body = Data("AVI ".utf8) + hdrl + list("movi", movi)
         let avi = directory.appending(path: "clip.avi")
         try (Data("RIFF".utf8) + le32(body.count) + body).write(to: avi)

@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +15,57 @@ URL = "https://example.test/extensions/provider/download"
 
 def failure(code):
     return HTTPError(URL, code, "Download failed", {}, io.BytesIO())
+
+
+class ExtensionReleaseSelectionTests(unittest.TestCase):
+    def setUp(self):
+        repo = tempfile.TemporaryDirectory()
+        self.addCleanup(repo.cleanup)
+        self.root = Path(repo.name)
+        root = patch.object(distribution, "ROOT", self.root)
+        root.start()
+        self.addCleanup(root.stop)
+        self.git("init", "-q")
+        self.manifest("neon", "1.0.0")
+        self.manifest("adapter/wan", "1.0.0")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return distribution.run("git", "-C", self.root, *args).decode().strip()
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.test",
+                 "commit", "--no-gpg-sign", "-qm", "Fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def manifest(self, folder, version, **fields):
+        path = self.root / "Extensions" / folder / "extension.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        distribution.write(path, dict(fields, version=version))
+
+    def test_sdk_and_provider_edits_without_new_versions_do_not_publish(self):
+        sdk = self.root / "Packages/Sources/RxCodeExtensionSDK"
+        sdk.mkdir(parents=True)
+        (sdk / "PlanServices.swift").touch()
+        (self.root / "Extensions/neon/Provider.swift").touch()
+        self.manifest("neon", "1.0.0", name="Updated")
+        self.commit()
+        self.assertEqual(distribution.releases_since(self.base, distribution.EXTENSIONS), set())
+
+    def test_new_and_bumped_versions_respect_adapter_paths_and_provider_filter(self):
+        self.manifest("adapter/wan", "1.0.1")
+        self.manifest("turso", "1.0.0")
+        self.manifest("neon", "1.0.0", name="Updated")
+        self.commit()
+        self.assertEqual(distribution.releases_since(self.base, distribution.EXTENSIONS),
+                         {"wan-video-adapter", "turso"})
+        self.assertEqual(distribution.releases_since(self.base, {"neon", "turso"}), {"turso"})
+
+    def test_missing_base_cannot_trigger_bulk_publication(self):
+        self.assertEqual(distribution.releases_since("0" * 40, distribution.EXTENSIONS), set())
+        with self.assertRaisesRegex(ValueError, "Invalid base commit"):
+            distribution.releases_since("", distribution.EXTENSIONS)
 
 
 class ExtensionDownloadTests(unittest.TestCase):

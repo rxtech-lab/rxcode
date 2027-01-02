@@ -155,4 +155,6 @@ Set the launch environment variable `RXCODE_SIGNED_VIDEO_ADAPTERS=1` to exercise
 
 The protected publishing job reads `active`, `backup`, `keys`, `revocationKey` and `appleSigning` from `Packages/Sources/RxCodeExtensionDistribution/Resources/production-trust.json`. Set the provisional `adHoc` or `developerID` mode for the discovery-probe candidate. Confirm the production choice on both release machines before publishing the usage providers. Under the Developer ID fallback, set the protected environment’s `DEVELOPER_ID_IDENTITY`, `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_APPLE_ID` and `NOTARY_PASSWORD`. CI staples each contributor before measuring its final archive and code hashes.
 
+On pushes to main, CI publishes extensions with a new manifest or a changed `version` in `extension.json`. To ship provider or shared SDK changes, bump the version of each affected extension. CI still builds and verifies Debug archives for unchanged versions. Flowcy reserves each release version and rejects a different archive for the same version.
+
 After publishing, record each exact ID, version and SHA-256 value in the array in `Extensions/bundled.lock.json`. The Release app build downloads the pinned bytes and signed revocation baseline from Flowcy and verifies every archive before code signing the app.

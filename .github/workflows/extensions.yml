@@ -44,6 +44,8 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
+      - name: Test extension release selection and downloads
+        run: python3 -m unittest discover -s scripts/ci -p test_extension_distribution.py -v
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable

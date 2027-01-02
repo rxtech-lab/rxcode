@@ -108,10 +108,13 @@ extension InspectorSplitTests {
         try git(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
                  "commit", "--allow-empty", "-qm", "Initial"])
         try git(["branch", "topic"])
-        for path in ["stage-one", "stage-two", "unstage-one", "unstage-two"] {
+        // Both lists must extend well beyond the viewport.
+        let stagedPaths = (0..<128).map { "stage-\($0)" }
+        let unstagedPaths = (0..<128).map { "unstage-\($0)" }
+        for path in stagedPaths + unstagedPaths {
             try Data("changed\n".utf8).write(to: project.appending(path: path))
         }
-        try git(["add", "stage-one", "stage-two"])
+        try git(["add"] + stagedPaths)
 
         let app = try launchInspector(project: project)
         let openGit = app.buttons["sidebar-git-window"]
@@ -126,20 +129,26 @@ extension InspectorSplitTests {
         XCTAssertTrue(window.buttons["Unstage All"].exists)
 
         let staged = window.descendants(matching: .any).matching(identifier: "git-staged-files").firstMatch
-        staged.descendants(matching: .any).matching(identifier: "git-file-stage-one").firstMatch.click()
+        staged.scroll(byDeltaX: 0, deltaY: -5000)
+        staged.descendants(matching: .any).matching(identifier: "git-file-stage-127").firstMatch.click()
         app.typeKey("a", modifierFlags: .command)
         XCTAssertTrue(window.buttons["Stage All"].waitForExistence(timeout: 5))
+        let selected = NSPredicate(format: "selected == YES")
+        XCTAssertEqual(staged.outlineRows.matching(selected).count, stagedPaths.count)
+        let screenshot = XCTAttachment(screenshot: window.screenshot())
+        screenshot.name = "Staged files selected after scrolling"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         window.buttons["Unstage"].click()
-        XCTAssertTrue(staged.descendants(matching: .any).matching(identifier: "git-file-stage-two").firstMatch
-            .waitForNonExistence(timeout: 10))
+        XCTAssertTrue(window.staticTexts["No staged files"].waitForExistence(timeout: 10))
 
         let unstaged = window.descendants(matching: .any).matching(identifier: "git-unstaged-files").firstMatch
-        unstaged.descendants(matching: .any).matching(identifier: "git-file-unstage-one").firstMatch.click()
+        unstaged.scroll(byDeltaX: 0, deltaY: -10000)
+        unstaged.descendants(matching: .any).matching(identifier: "git-file-unstage-127").firstMatch.click()
         app.typeKey("a", modifierFlags: .command)
+        XCTAssertEqual(unstaged.outlineRows.matching(selected).count, stagedPaths.count + unstagedPaths.count)
         window.buttons["Stage"].click()
-        XCTAssertTrue(staged.descendants(matching: .any).matching(identifier: "git-file-unstage-two").firstMatch
-            .waitForExistence(timeout: 10))
-        XCTAssertTrue(staged.descendants(matching: .any).matching(identifier: "git-file-stage-two").firstMatch.exists)
+        XCTAssertTrue(window.staticTexts["No unstaged files"].waitForExistence(timeout: 10))
     }
 
     func testGitShowsMainWorktreeOnlyFromLinkedWorktree() throws {

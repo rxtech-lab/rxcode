@@ -13,7 +13,11 @@ struct GitCommitSheet: View {
     @State private var operation: LocalizedStringResource?
     @State private var error: String?
     @State private var commitFailure: GitOperationFailure?
-    @State private var editingHooks = false
+    private enum HookEditor: Identifiable {
+        case global, project
+        var id: Self { self }
+    }
+    @State private var editingHooks: HookEditor?
     @State private var hookRun: GitCommitHookRun?
     @State private var checkTask: Task<Void, Never>?
     @FocusState private var editingMessage: Bool
@@ -24,11 +28,11 @@ struct GitCommitSheet: View {
 
     private var commitHooks: [HookProfile] {
         guard let project else { return [] }
-        return appState.hookProfiles(for: project.id).filter { $0.trigger == .beforeCommit && $0.enabled }
+        return appState.enabledHookProfiles(projectId: project.id, trigger: .beforeCommit)
     }
 
     private var canCommit: Bool {
-        if let project, appState.hookProfilesByProject[project.id] == nil { return false }
+        if let project, !appState.hooksReadyForExecution(projectId: project.id) { return false }
         if let amend, message == amend.message { return true }
         return (amend != nil || !tree.changes.staged.isEmpty)
             && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -58,10 +62,15 @@ struct GitCommitSheet: View {
                         .truncationMode(.middle)
                     Spacer()
                     if project != nil {
-                        Button("Before Commit (\(commitHooks.count))", systemImage: "checklist") { editingHooks = true }
+                        Button("Before Commit (\(commitHooks.count))", systemImage: "checklist") { editingHooks = .project }
                             .controlSize(.small)
-                            .help("Configure project hooks for commits and amends")
+                            .help("Edit project checks for commits and amends")
                             .accessibilityIdentifier("git-commit-hooks")
+                        Button("Global Hooks", systemImage: "globe") { editingHooks = .global }
+                            .labelStyle(.iconOnly)
+                            .controlSize(.small)
+                            .help("Edit global checks for commits and amends")
+                            .accessibilityIdentifier("git-global-commit-hooks")
                     }
                 }
                 messageHeader
@@ -102,13 +111,13 @@ struct GitCommitSheet: View {
             }
         }
         .task(id: project?.id) {
-            if let project { await appState.ensureHookProfilesLoaded(for: project.id) }
+            if let project { await appState.loadHooksForExecution(projectId: project.id) }
         }
         .onDisappear { checkTask?.cancel() }
-        .sheet(isPresented: $editingHooks) {
+        .sheet(item: $editingHooks) { scope in
             if let project {
                 NavigationStack {
-                    HookConfigurationsView(project: project, commitOnly: true) { editingHooks = false }
+                    HookConfigurationsView(project: scope == .global ? nil : project, commitOnly: true) { editingHooks = nil }
                 }
                 .frame(minWidth: 760, idealWidth: 820, maxWidth: .infinity,
                        minHeight: 560, idealHeight: 620, maxHeight: .infinity)
@@ -334,6 +343,9 @@ private struct GitCommitHookProgress: View {
                     icon(at: index).frame(width: 18, height: 18)
                     Text(verbatim: hook.name.isEmpty ? hook.action.displayName : hook.name)
                         .fontWeight(index == run.index ? .semibold : .regular)
+                    if hook.projectId == HookProfile.globalScopeID {
+                        Text("Global").font(.caption).foregroundStyle(ClaudeTheme.textSecondary)
+                    }
                     Spacer()
                     if index == run.index, run.failure == nil {
                         Text(run.started, style: .timer).monospacedDigit().foregroundStyle(ClaudeTheme.textSecondary)

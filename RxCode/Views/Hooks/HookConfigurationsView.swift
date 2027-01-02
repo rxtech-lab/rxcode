@@ -1,11 +1,12 @@
 import RxCodeCore
 import SwiftUI
 
-/// Edits the selected project's hooks in a draft until Apply is pressed.
+/// Edits one scope's hooks in a draft until Apply is pressed.
 struct HookConfigurationsView: View {
     @Environment(AppState.self) private var appState
 
-    let project: Project
+    let project: Project?
+    private var scopeID: UUID { project?.id ?? HookProfile.globalScopeID }
     var commitOnly = false
     let closeSheet: () -> Void
 
@@ -23,9 +24,9 @@ struct HookConfigurationsView: View {
             if loading {
                 ProgressView()
                     .task {
-                        await appState.ensureHookProfilesLoaded(for: project.id)
+                        await appState.ensureHookProfilesLoaded(for: scopeID)
                         guard !Task.isCancelled else { return }
-                        draft = appState.hookProfiles(for: project.id).filter { !commitOnly || $0.trigger == .beforeCommit }
+                        draft = appState.hookProfiles(for: scopeID).filter { !commitOnly || $0.trigger == .beforeCommit }
                         selectedId = draft.first?.id
                         loading = false
                     }
@@ -33,7 +34,9 @@ struct HookConfigurationsView: View {
                 ContentUnavailableView {
                     Label(commitOnly ? "No Before Commit Hooks" : "No hooks yet", systemImage: "bolt.horizontal.circle")
                 } description: {
-                    if commitOnly {
+                    if project == nil {
+                        Text("Global hooks apply to every project in this workspace, including projects you add later.")
+                    } else if commitOnly {
                         Text("Run checks in order when you commit or amend in Flowcy’s Git dialog. A failed check stops the commit.")
                     }
                 } actions: {
@@ -47,19 +50,21 @@ struct HookConfigurationsView: View {
                     detailPane.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
+                // The native split view extends behind the sheet's title on macOS 27.
+                // Inset its panes so the divider still reaches the title bar.
                 HSplitView {
                     hookList
+                        .padding(.top, 48)
                         .frame(minWidth: 220, idealWidth: 240, maxWidth: 280, maxHeight: .infinity)
                     detailPane
+                        .padding(.top, 48)
                         .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
                 }
-                // The native split view extends behind the sheet's title on macOS 27.
-                .padding(.top, 52)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(project.name)
-        .navigationSubtitle(commitOnly ? "Before Commit" : "Project Hooks")
+        .navigationTitle(project?.name ?? String(localized: "Global Hooks"))
+        .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel", action: closeSheet)
@@ -69,6 +74,13 @@ struct HookConfigurationsView: View {
                     .disabled(loading)
             }
         }
+    }
+
+    private var subtitle: String {
+        if project == nil {
+            return commitOnly ? String(localized: "Before Commit · All projects") : String(localized: "All projects in this workspace")
+        }
+        return commitOnly ? String(localized: "Before Commit") : String(localized: "Project Hooks")
     }
 
     // MARK: - Sections
@@ -231,7 +243,7 @@ struct HookConfigurationsView: View {
 
     private func addHook(action: HookAction, trigger: HookTrigger) {
         let new = HookProfile(
-            projectId: project.id,
+            projectId: scopeID,
             name: action == .command ? (trigger == .beforeCommit ? "Bash" : "New Hook") : action.displayName,
             trigger: action.fixedTrigger ?? trigger,
             action: action,
@@ -274,8 +286,8 @@ struct HookConfigurationsView: View {
             h.updatedAt = now
             return h
         }
-        let preserved = commitOnly ? appState.hookProfiles(for: project.id).filter { $0.trigger != .beforeCommit } : []
-        appState.setHookProfiles(preserved + stamped, for: project.id)
+        let preserved = commitOnly ? appState.hookProfiles(for: scopeID).filter { $0.trigger != .beforeCommit } : []
+        appState.setHookProfiles(preserved + stamped, for: scopeID)
         closeSheet()
     }
 }

@@ -1,65 +1,55 @@
-# Project Hooks
+# Global and Project Hooks
 
-Hooks run commands or built-in actions at key points in a chat session's lifecycle.
-Use them to inject context when a thread starts (for example, the current git
-status, open TODOs, or environment notes) and to run cleanup or notification
-commands when a turn finishes. Hooks are configured **per project**.
+Hooks run commands or built-in actions when a chat session starts or stops, or
+before you commit changes in the Git dialog.
 
 ## Where to configure
 
-Open **Settings → General → Hooks** and click **Manage Hooks…**. Select a
-project by name or path. Choose **Add Hook** to create the first hook, or
-select an existing hook on the left to edit it. Click **Apply** to save
-your changes for that project.
+Open **Settings → General → Hooks → Manage Hooks…**. Choose **Global Hooks**
+to apply a hook to every current and future project in this workspace. You can
+do this before adding your first project. Choose a project by name or path to
+manage hooks for that project alone.
 
-Each hook has a name, an
-**Enabled** toggle, a **trigger**, and an **action**. Command hooks also have
-a shell **command**, an optional **working
-directory**, and reusable **environment presets** (manual key/value pairs or a
-loaded `.env` file).
+Choose **Add Hook** to create a hook, or select an existing hook to edit it.
+**Apply** saves changes only for the selected scope. **Cancel** discards them.
+Disable a hook to keep its configuration without running it.
 
-Commands run with `/bin/zsh -lc`, so your login `PATH` (bun, pnpm, pyenv, …) is
-available, just like the integrated terminal.
+## How the scopes work together
 
-## Clear Thread Temporary Files
-
-Choose **+ → Clear Thread Temporary Files** and click **Apply** to enable
-automatic cleanup for the project. After a successful turn with no queued
-messages or background tasks, Flowcy permanently deletes the thread's managed
-scratch folders and all their contents, including files from earlier turns.
-This cannot be undone. Keep anything you want to save outside those folders.
-
-Cancelled and failed turns skip cleanup. Older temporary paths mentioned in
-shell commands remain available for manual review.
+- For each trigger, global commands run first, followed by project commands.
+  The same order applies to all Before Commit checks. Each list keeps its own order.
+- Code Review, Commit & Push, Send Message, and Clear Thread Temporary Files
+  each run at most once per stop. If both scopes enable the same action, the
+  project configuration takes precedence.
+- Relative paths use the project root for session commands and the selected
+  checkout for commit checks. An absolute path points to the same location
+  in every project. Check the command and any environment presets before
+  enabling them globally.
 
 ## Triggers
 
-There are three triggers:
+- **Before Session Start** runs once on the first turn of a new thread.
+  Command output becomes context for the agent.
+- **Before Session Stop** runs when streaming stops. A command that exits
+  with a nonzero status can send its output back to the agent for up to three
+  attempts to fix the problem.
+- **After Session Stop** runs after the thread is finalized. Command output
+  appears in chat without starting another turn.
+- **Before Commit** runs when you commit or amend in Flowcy’s Git dialog.
+  The first failed check stops the commit. Click **Before Commit** to edit
+  project checks or the globe button beside it to edit global checks.
 
-- **Before Session Start** — fires once, only when a brand-new thread begins its
-  first turn. The command's standard output is **injected into the agent's
-  context** for that turn, so the agent can use it as background information.
-- **Before Session Stop** — fires when streaming stops (the agent finishes
-  responding, or you cancel). Its output is **shown in the chat and saved** with
-  the thread as a context block. It does not start a new agent turn.
-- **After Session Stop** — fires after streaming stops, once the thread has been
-  finalized. Its output is **shown only** — nothing is passed back to the
-  session.
+Session commands use `/bin/zsh -lc`. Their cards show progress, output, and
+success or failure in chat on desktop and mobile.
 
-## Status in chat
+## Clear Thread Temporary Files
 
-Every hook run appears inline in the message list on both desktop and mobile as
-a card: a spinner while it runs, then a success or error badge. Expand the card
-to see the command's output. A non-zero exit code is marked as an error but does
-not block the session.
+Choose **Add Hook → Clear Thread Temporary Files** and click **Apply** to enable
+automatic cleanup. After a successful turn with no queued messages or background
+tasks, Flowcy permanently deletes the thread's managed scratch folders and all
+their contents, including files from earlier turns. A global cleanup hook does
+this for every project in the workspace. This cannot be undone. Keep anything
+you want to save outside those folders.
 
-## Notes
-
-- Disabled hooks never run.
-- "Before Session Start" only runs for new threads — sending more messages in an
-  existing thread does not re-run it, while the stop hooks run every time a turn
-  ends.
-- For Claude Code threads, hook cards are shown during the live session; thread
-  history for Claude is owned by the CLI, so reopened Claude threads may not
-  display past hook cards. The start-hook context injection still applies to
-  every provider.
+Cancelled and failed turns skip cleanup. Older temporary paths mentioned in
+shell commands remain available for manual review.

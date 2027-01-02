@@ -13,10 +13,10 @@ extension AppState {
         } else if let model = codingModelSections.lazy.flatMap(\.models).first(where: { $0.key == config.model }) {
             selection = (model.provider, model.id)
         } else {
-            throw GitCommitHookError("The selected agent model is unavailable. Choose another model in Project Hooks.")
+            throw GitCommitHookError("The selected agent model is unavailable. Choose another model in Manage Hooks.")
         }
         guard selection.provider != .remote, !localStudioKind(selection.model, provider: selection.provider).isStudio else {
-            throw GitCommitHookError("Choose a coding model that can review this checkout in Project Hooks.")
+            throw GitCommitHookError("Choose a coding model that can review this checkout in Manage Hooks.")
         }
 
         let prompt = try await snapshot.reviewPrompt(instructions: instructions, message: message)

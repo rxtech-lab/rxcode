@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import RxCodeCore
 
@@ -186,8 +185,7 @@ final class GitWorkflowStore {
         set { sidebarSelection = [newValue] }
     }
     var selectedCommitID: String?
-    var selectAllFilesInStagedPane: Bool?
-    @ObservationIgnored weak var stagedFileList: NSView?
+    var selectAllFilesRequest: GitFileSelectAllRequest?
 
     var operation: LocalizedStringResource?
     var failure: GitOperationFailure?

@@ -14,21 +14,76 @@ final class HooksSettingsTests: XCTestCase {
         try await exerciseEditor(apply: false, appearance: .aqua)
     }
 
-    private func exerciseEditor(apply: Bool, appearance: NSAppearance.Name) async throws {
+    func testGlobalEditorWorksWithoutProjects() async throws {
+        try await exerciseEditor(apply: true, appearance: .darkAqua, global: true)
+    }
+
+    func testGlobalHooksRunInEachProjectWithoutChangingLocalProfiles() async throws {
+        let f = try await CommitHookFixture.make(in: self)
+        let globalID = HookProfile.globalScopeID
+        let context = HookProfile(projectId: globalID, name: "Context", bash: .init(command: "basename \"$PWD\""))
+        let disabled = HookProfile(projectId: globalID, name: "Disabled", enabled: false, bash: .init(command: "exit 1"))
+        let review = HookProfile(projectId: globalID, name: "Review", trigger: .afterSessionStop, action: .codeReview)
+        let local = HookProfile(projectId: f.project.id, name: "Local", bash: .init(command: "echo local"))
+        let custom = HookProfile(projectId: f.project.id, name: "Custom", trigger: .afterSessionStop, action: .codeReview)
+        try await f.app.persistence.saveHookProfiles([context, disabled, review], projectId: globalID)
+        try await f.app.persistence.saveHookProfiles([local, custom], projectId: f.project.id)
+
+        let manager = HookManager(controller: f.app.hookController)
+        manager.register(UserAddedHook())
+        let first = await manager.dispatchSessionStart(.init(project: f.project, sessionKey: UUID().uuidString))
+        XCTAssertFalse(first.hasError)
+        XCTAssertEqual(first.combinedOutput, "### Hook: Context\n\(f.root.lastPathComponent)\n\n### Hook: Local\nlocal")
+        XCTAssertEqual(f.app.hookProfiles(for: f.project.id), [local, custom])
+        XCTAssertEqual(f.app.enabledHookProfiles(projectId: f.project.id, trigger: .afterSessionStop), [custom])
+
+        let directory = f.root.appending(path: "AnotherProject")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let second = Project(name: "Added later", path: directory.path)
+        f.app.projects.append(second)
+        let next = await manager.dispatchSessionStart(.init(project: second, sessionKey: UUID().uuidString))
+        XCTAssertEqual(next.combinedOutput, "### Hook: Context\nAnotherProject")
+        XCTAssertEqual(f.app.enabledHookProfiles(projectId: second.id, trigger: .afterSessionStop), [review])
+        XCTAssertTrue(f.app.enabledHookProfiles(projectId: Project.globalChatID, trigger: .beforeSessionStart).isEmpty)
+        f.app.setHookProfiles([], for: globalID)
+        XCTAssertEqual(f.app.enabledHookProfiles(projectId: f.project.id, trigger: .beforeSessionStart), [local])
+        XCTAssertTrue(f.app.enabledHookProfiles(projectId: second.id, trigger: .beforeSessionStart).isEmpty)
+    }
+
+    func testGlobalCommitCheckBlocksProjectChecks() async throws {
+        let f = try await CommitHookFixture.make(in: self)
+        var global = f.bash("Global check", "echo stopped; exit 1")
+        global.projectId = HookProfile.globalScopeID
+        let local = f.bash("Local check", "exit 0")
+        try await f.app.persistence.saveHookProfiles([global], projectId: global.projectId)
+        f.app.setHookProfiles([local], for: f.project.id)
+        XCTAssertFalse(f.app.hooksReadyForExecution(projectId: f.project.id))
+        await f.app.loadHooksForExecution(projectId: f.project.id)
+        XCTAssertTrue(f.app.hooksReadyForExecution(projectId: f.project.id))
+        let run = GitCommitHookRun(hooks: f.app.enabledHookProfiles(projectId: f.project.id, trigger: .beforeCommit))
+        XCTAssertEqual(run.hooks, [global, local])
+        let passed = await f.run(run)
+        XCTAssertFalse(passed)
+        XCTAssertEqual(run.index, 0)
+        XCTAssertTrue(run.failure?.contains("stopped") == true)
+    }
+
+    private func exerciseEditor(apply: Bool, appearance: NSAppearance.Name, global: Bool = false) async throws {
         let persistence = MockAppStatePersistence()
         let state = AppState(persistence: persistence, startBackgroundServices: false)
         let first = Project(name: "Film Studio", path: "/Projects/film-studio")
         let selected = Project(name: "RxCode", path: "/Projects/RxCode")
-        state.projects = [first, selected,
+        state.projects = global ? [] : [first, selected,
                           Project(name: "Lyric Studio", path: "/Projects/lyrics-translation"),
                           Project(name: "FineText", path: "/Projects/fine-text")]
+        let scopeID = global ? HookProfile.globalScopeID : selected.id
         let hooks = [
-            HookProfile(projectId: selected.id, name: "Lint", trigger: .beforeSessionStop),
-            HookProfile(projectId: selected.id, name: "Project context"),
-            HookProfile(projectId: selected.id, name: "Code Review", trigger: .afterSessionStop, action: .codeReview),
-            HookProfile(projectId: selected.id, name: "Send Message", enabled: false, trigger: .afterSessionStop, action: .sendMessage)
+            HookProfile(projectId: scopeID, name: "Lint", trigger: .beforeSessionStop, bash: .init(command: "git diff --check")),
+            HookProfile(projectId: scopeID, name: "Project context"),
+            HookProfile(projectId: scopeID, name: "Code Review", trigger: .afterSessionStop, action: .codeReview),
+            HookProfile(projectId: scopeID, name: "Send Message", enabled: false, trigger: .afterSessionStop, action: .sendMessage)
         ]
-        try await persistence.saveHookProfiles(hooks, projectId: selected.id)
+        try await persistence.saveHookProfiles(hooks, projectId: scopeID)
         let previousTheme = ThemeStore.shared.current
         ThemeStore.shared.current = .claude
         defer { ThemeStore.shared.current = previousTheme }
@@ -59,16 +114,16 @@ final class HooksSettingsTests: XCTestCase {
         sheet.makeKey()
         XCTAssertTrue(state.hookProfilesByProject.isEmpty)
         XCTAssertGreaterThanOrEqual(sheet.frame.height, 560)
-        if apply { try await capture(sheet, name: "Hook projects") }
-        let choose = try await button("hook-project-\(selected.id)", in: window, sheet: true)
+        if apply && !global { try await capture(sheet, name: "Hook scopes") }
+        let choose = try await button(global ? "hook-global" : "hook-project-\(selected.id)", in: window, sheet: true)
         XCTAssertEqual(choose.accessibilityPerformPress?(), true)
-        try await capture(sheet, name: apply ? "Hook editor dark" : "Hook editor light")
+        try await capture(sheet, name: global ? "Global hook editor" : (apply ? "Hook editor dark" : "Hook editor light"))
         let duplicate = try await button(String(localized: "Duplicate Hook"), in: window, sheet: true)
         let frame = try XCTUnwrap(duplicate.accessibilityFrame?())
         XCTAssertGreaterThan(sheet.frame.maxY - frame.midY, 48)
-        XCTAssertEqual(state.hookProfiles(for: selected.id), hooks)
+        XCTAssertEqual(state.hookProfiles(for: scopeID), hooks)
         XCTAssertEqual(duplicate.accessibilityPerformPress?(), true)
-        XCTAssertEqual(state.hookProfiles(for: selected.id), hooks)
+        XCTAssertEqual(state.hookProfiles(for: scopeID), hooks)
         let action = try await button(apply ? String(localized: "Apply") : String(localized: "Cancel"), in: window, sheet: true)
         XCTAssertEqual(action.accessibilityPerformPress?(), true)
         let deadline = ContinuousClock.now + .seconds(4)
@@ -77,10 +132,11 @@ final class HooksSettingsTests: XCTestCase {
         }
         XCTAssertNil(window.attachedSheet)
         XCTAssertNil(state.hookProfilesByProject[first.id])
-        let result = state.hookProfiles(for: selected.id)
+        XCTAssertNil(state.hookProfilesByProject[global ? selected.id : HookProfile.globalScopeID])
+        let result = state.hookProfiles(for: scopeID)
         if apply {
             XCTAssertEqual(result.count, hooks.count + 1)
-            XCTAssertTrue(result.allSatisfy { $0.projectId == selected.id })
+            XCTAssertTrue(result.allSatisfy { $0.projectId == scopeID })
             XCTAssertTrue(result.contains { $0.name == "Lint (copy)" })
         } else {
             XCTAssertEqual(result, hooks)
@@ -142,7 +198,12 @@ extension HooksSettingsTests {
         let lint = HookProfile(projectId: f.project.id, name: "Flowcy Lint", trigger: .beforeCommit, action: .lint)
         let chat = HookProfile(projectId: f.project.id, name: "Agent Chat", trigger: .beforeCommit, action: .agentChat, agentChat: .init())
         let session = HookProfile(projectId: f.project.id, name: "Session context")
-        f.app.setHookProfiles([session, first, second, lint, chat], for: f.project.id)
+        let globalID = HookProfile.globalScopeID
+        let globalSession = HookProfile(projectId: globalID, name: "Workspace context")
+        var globalCheck = first
+        globalCheck.projectId = globalID
+        f.app.setHookProfiles([globalSession, globalCheck], for: globalID)
+        f.app.setHookProfiles([session, second, lint, chat], for: f.project.id)
         let root = Color.clear.frame(width: 1000, height: 760)
             .sheet(isPresented: Bindable(draft).presented) {
                 GitCommitSheet(tree: f.tree, message: Bindable(draft).message, inspectorProject: f.project)
@@ -156,9 +217,17 @@ extension HooksSettingsTests {
         var role: CFTypeRef?
         AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role)
         draft.presented = true
-        let edit = try await button("git-commit-hooks", in: window, sheet: true)
+        let globalEdit = try await button("git-global-commit-hooks", in: window, sheet: true)
         let sheet = try XCTUnwrap(window.attachedSheet)
         try await capture(sheet, name: "Commit dialog")
+        XCTAssertEqual(globalEdit.accessibilityPerformPress?(), true)
+        let save = try await button(String(localized: "Apply"), in: sheet, sheet: true)
+        try await capture(try XCTUnwrap(sheet.attachedSheet), name: "Global commit hooks")
+        XCTAssertEqual(save.accessibilityPerformPress?(), true)
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(f.app.hookProfiles(for: globalID).first, globalSession)
+        XCTAssertEqual(f.app.hookProfiles(for: f.project.id), [session, second, lint, chat])
+        let edit = try await button("git-commit-hooks", in: window, sheet: true)
         XCTAssertEqual(edit.accessibilityPerformPress?(), true)
         let apply = try await button(String(localized: "Apply"), in: sheet, sheet: true)
         let editor = try XCTUnwrap(sheet.attachedSheet)
@@ -180,7 +249,7 @@ extension HooksSettingsTests {
         XCTAssertNil(before)
         XCTAssertEqual(draft.message, "feat: add a search result limit")
         XCTAssertEqual(back.accessibilityPerformPress?(), true)
-        f.app.setHookProfiles([session, first], for: f.project.id)
+        f.app.setHookProfiles([session], for: f.project.id)
         try await Task.sleep(for: .milliseconds(250))
         let retry = try await button("git-commit-submit", in: window, sheet: true)
         XCTAssertEqual(retry.accessibilityPerformPress?(), true)

@@ -38,6 +38,15 @@ nonisolated struct BranchStatusSnapshot: Codable, Sendable {
     var threadHistory: ThreadPullRequestHistory?
 }
 
+struct CIFixConfirmation: Identifiable {
+    let id = UUID()
+    let projectID: UUID
+    let projectName: String
+    let branch: String
+    let signature: String
+    let workflows: [String]
+}
+
 extension AppState {
 
     /// How often the CI poller refreshes GitHub Actions status for open projects.
@@ -76,6 +85,7 @@ extension AppState {
         ciStatusPollerTask?.cancel()
         ciStatusPollerTask = nil
         ciStatusRequestID = nil
+        ciFixConfirmations.removeAll()
     }
 
     /// While sign-in is being restored, the local workspace can display its
@@ -317,7 +327,7 @@ extension AppState {
         for pair in pairs {
             guard isCurrentRequest() else { return }
             if let status = next[pair.project.id] {
-                await handleCITransition(for: pair.project, status: status)
+                await handleCITransition(for: pair.project, status: status, checkout: pair.query.branch)
             }
         }
     }
@@ -466,7 +476,7 @@ extension AppState {
 
     /// Announce each newly observed failed run once. Auto-fix retains its
     /// separate per-commit signature so multiple workflows do not spawn fixes.
-    private func handleCITransition(for project: Project, status: ProjectCIStatus) async {
+    private func handleCITransition(for project: Project, status: ProjectCIStatus, checkout: String?) async {
         guard status.overallState == .failure else {
             // Reset so a future failure on this project fires again.
             if lastHandledCIFailureSignature[project.id] != nil {
@@ -492,18 +502,50 @@ extension AppState {
             ))
         }
 
+        // A repository-only fallback can report a failure on a different tracked branch.
+        guard !Task.isCancelled, ciStatusByProject[project.id] == status,
+              let branch = status.branch, branch == checkout,
+              let action = ciFixSettings.action(for: status) else { return }
         let signature = Self.ciFailureSignature(status)
         guard lastHandledCIFailureSignature[project.id] != signature else { return }
         lastHandledCIFailureSignature[project.id] = signature
         persistHandledCIFailureSignatures()
-        if enableAutoCIFix {
-            await startAutoCIFix(for: project, status: status)
+        switch action {
+        case .automatic:
+            await startAutoCIFix(for: project, status: status, action: action)
+        case .confirm:
+            ciFixConfirmations.append(CIFixConfirmation(
+                projectID: project.id, projectName: project.name, branch: branch,
+                signature: signature, workflows: status.failing.compactMap(\.workflowName)
+            ))
         }
     }
 
+    func pruneCIFixConfirmations() {
+        ciFixConfirmations.removeAll { request in
+            guard let status = ciStatusByProject[request.projectID] else { return true }
+            return status.branch != request.branch || ciFixSettings.action(for: status) != .confirm
+                || Self.ciFailureSignature(status) != request.signature
+        }
+    }
+
+    func resolveCIFix(_ request: CIFixConfirmation, approved: Bool) {
+        guard ciFixConfirmations.first?.id == request.id else { return }
+        ciFixConfirmations.removeFirst()
+        guard approved, let project = projects.first(where: { $0.id == request.projectID }),
+              let status = ciStatusByProject[project.id] else { return }
+        Task { await startAutoCIFix(for: project, status: status, action: .confirm) }
+    }
+
     /// Fire-and-forget fix thread using the project's default agent/model/permission.
-    private func startAutoCIFix(for project: Project, status: ProjectCIStatus) async {
-        let prompt = Self.ciFixPrompt(status: status, fallbackBranch: status.branch)
+    private func startAutoCIFix(for project: Project, status: ProjectCIStatus, action: CIFixSettings.Automation) async {
+        // The checkout or failure may have changed while the user was deciding.
+        guard let branch = status.branch, await GitHelper.currentBranch(at: project.path) == branch,
+              !Task.isCancelled, isSignedIn, projects.contains(where: { $0.id == project.id && $0.path == project.path }),
+              let current = ciStatusByProject[project.id], current.branch == branch,
+              Self.ciFailureSignature(current) == Self.ciFailureSignature(status),
+              ciFixSettings.action(for: current) == action else { return }
+        let prompt = Self.ciFixPrompt(status: current, fallbackBranch: branch)
         do {
             _ = try await sendCrossProject(
                 projectId: project.id,

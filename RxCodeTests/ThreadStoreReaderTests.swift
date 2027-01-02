@@ -36,12 +36,16 @@ final class ThreadStoreReaderTests: XCTestCase {
     func testWorkspaceStorageLockExcludesOnlyTheSameDirectoryAndReleasesOnClose() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        try withExtendedLifetime(WorkspaceStorageLock(directory: root)) {
+        let inherited = try withExtendedLifetime(WorkspaceStorageLock(directory: root)) { lock in
             XCTAssertThrowsError(try WorkspaceStorageLock(directory: root)) { error in
                 XCTAssertEqual((error as? POSIXError)?.code, .EAGAIN)
             }
             XCTAssertNoThrow(try WorkspaceStorageLock(directory: root.appendingPathComponent("isolated")))
+            // Model a descriptor inherited by a child that has not yet called exec.
+            return fcntl(lock.descriptor, F_DUPFD_CLOEXEC, 0)
         }
+        guard inherited >= 0 else { return XCTFail("Could not duplicate the lock descriptor") }
+        defer { close(inherited) }
         XCTAssertNoThrow(try WorkspaceStorageLock(directory: root))
     }
 

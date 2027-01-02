@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 struct ProfileCommandSections: View {
     /// Used only to scope detection cache keys to the edited profile/hook.
     let profileID: UUID
-    let project: Project
+    let project: Project?
     @Binding var type: RunProfileType
     @Binding var bash: BashRunConfig
     @Binding var xcode: XcodeRunConfig?
@@ -85,7 +85,7 @@ struct ProfileCommandSections: View {
                         .strokeBorder(ClaudeTheme.borderSubtle, lineWidth: 0.5)
                 )
             HStack {
-                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project.path))
+                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project?.path ?? String(localized: "Project root")))
                 Button("Browse…") {
                     pickDirectory { picked in
                         bash.workingDirectory = picked
@@ -201,7 +201,7 @@ struct ProfileCommandSections: View {
             )
             .font(.system(.body, design: .monospaced))
             HStack {
-                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project.path))
+                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project?.path ?? String(localized: "Project root")))
                 Button("Browse…") {
                     pickDirectory { picked in
                         bash.workingDirectory = picked
@@ -231,7 +231,7 @@ struct ProfileCommandSections: View {
     }
 
     func refreshMakeTargets() async -> [String] {
-        let projectRoot = project.path
+        guard let projectRoot = project?.path else { return [] }
         let makefile = make?.makefile ?? ""
         let workingDirRaw = bash.workingDirectory
         return await Task.detached { () -> [String] in
@@ -334,7 +334,7 @@ struct ProfileCommandSections: View {
             )
             .font(.system(.body, design: .monospaced))
             HStack {
-                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project.path))
+                TextField("Working Directory", text: $bash.workingDirectory, prompt: Text(project?.path ?? String(localized: "Project root")))
                 Button("Browse…") {
                     pickDirectory { picked in
                         bash.workingDirectory = picked
@@ -375,7 +375,7 @@ struct ProfileCommandSections: View {
     }
 
     func refreshPackageScripts() async -> [String] {
-        let projectRoot = project.path
+        guard let projectRoot = project?.path else { return [] }
         let workingDirRaw = bash.workingDirectory
         return await Task.detached { () -> [String] in
             func resolve(_ p: String, against base: String) -> String {
@@ -440,7 +440,7 @@ struct ProfileCommandSections: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: project.path)
+        if let project { panel.directoryURL = URL(fileURLWithPath: project.path) }
         if panel.runModal() == .OK, let url = panel.url {
             onPick(displayPath(for: url))
         }
@@ -451,7 +451,7 @@ struct ProfileCommandSections: View {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: project.path)
+        if let project { panel.directoryURL = URL(fileURLWithPath: project.path) }
         if panel.runModal() == .OK, let url = panel.url {
             onPick(displayPath(for: url))
         }
@@ -462,31 +462,24 @@ struct ProfileCommandSections: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: project.path)
+        if let project { panel.directoryURL = URL(fileURLWithPath: project.path) }
         panel.allowedContentTypes = [
             UTType(filenameExtension: "xcodeproj") ?? .package,
             UTType(filenameExtension: "xcworkspace") ?? .package,
         ]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let name: String
-        let root = (project.path as NSString).standardizingPath
-        let std = (url.path as NSString).standardizingPath
-        if std.hasPrefix(root + "/") {
-            name = String(std.dropFirst(root.count + 1))
-        } else {
-            name = std
-        }
+        let name = displayPath(for: url, prefix: "")
         onPick(name, url.pathExtension == "xcworkspace")
     }
 
     /// If the picked URL is inside the project root, return a project-relative
     /// path; otherwise return the absolute path.
-    private func displayPath(for url: URL) -> String {
-        let absolute = url.path
+    private func displayPath(for url: URL, prefix: String = "./") -> String {
+        guard let project else { return url.path }
         let root = (project.path as NSString).standardizingPath
-        let std = (absolute as NSString).standardizingPath
+        let std = (url.path as NSString).standardizingPath
         if std.hasPrefix(root + "/") {
-            return "./" + String(std.dropFirst(root.count + 1))
+            return prefix + String(std.dropFirst(root.count + 1))
         }
         return std
     }

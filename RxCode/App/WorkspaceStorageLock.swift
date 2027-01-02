@@ -4,7 +4,7 @@ import Foundation
 /// SwiftData may migrate a store even when another build still has it open.
 /// Keep one lock per data directory, shared by all windows in this process.
 nonisolated final class WorkspaceStorageLock {
-    private let descriptor: Int32
+    let descriptor: Int32
 
     init(directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -15,6 +15,9 @@ nonisolated final class WorkspaceStorageLock {
     }
 
     deinit {
+        // A child can still hold a duplicate until exec. Release the lock now
+        // instead of waiting for the last copy of the descriptor to close.
+        flock(descriptor, LOCK_UN)
         // Leave the file in place so contenders always lock the same inode.
         close(descriptor)
     }

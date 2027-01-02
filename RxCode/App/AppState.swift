@@ -463,14 +463,14 @@ final class AppState: IDEToolHandling {
 
     // MARK: - GitHub Actions CI
 
-    /// When enabled, a failing CI run on a project's current branch silently
-    /// spawns a fix thread (via `sendCrossProject`) so an agent starts repairing
-    /// it on the user's behalf. The failure notification fires regardless of this
-    /// toggle — only the auto-fix behavior is gated. Off by default (spends tokens
-    /// unprompted).
-    var enableAutoCIFix: Bool = false {
-        didSet { workspaceDefaults.set(enableAutoCIFix, for: "enableAutoCIFix") }
+    var ciFixSettings = CIFixSettings() {
+        didSet {
+            ciFixSettings.save(to: workspaceDefaults)
+            pruneCIFixConfirmations()
+        }
     }
+
+    var ciFixConfirmations: [CIFixConfirmation] = []
 
     /// Per-project working-tree dirty flag (`git status` non-empty), refreshed by
     /// `refreshProjectGitDirty()`. Gates the project-level "Commit All Changes"
@@ -481,7 +481,9 @@ final class AppState: IDEToolHandling {
 
     /// Latest CI status per project (current branch), refreshed by the poller in
     /// `AppState+CIStatus.swift`. Held in memory only.
-    var ciStatusByProject: [UUID: ProjectCIStatus] = [:]
+    var ciStatusByProject: [UUID: ProjectCIStatus] = [:] {
+        didSet { pruneCIFixConfirmations() }
+    }
 
     /// Branch and thread badges restored with the sidebar and refreshed by the CI poller.
     var branchStatus = BranchStatusSnapshot(accountID: nil)
@@ -997,7 +999,7 @@ final class AppState: IDEToolHandling {
     /// Loaded lazily per project. Keyed by `Project.id`.
     var runProfilesByProject: [UUID: [RunProfile]] = [:]
 
-    /// Lifecycle hooks loaded lazily per project. Keyed by `Project.id`.
+    /// Lazily loaded by project ID or `HookProfile.globalScopeID`.
     var hookProfilesByProject: [UUID: [HookProfile]] = [:]
 
     /// Streams whose session-stop hooks have already fired, so the `.result`

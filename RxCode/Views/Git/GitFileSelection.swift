@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+struct GitFileSelectAllRequest: Equatable {
+    weak var table: NSTableView?
+}
+
 /// Intercept Select All before AppKit applies it to the sidebar or history list.
 struct GitFileSelectAllMonitor: NSViewRepresentable {
     let store: GitWorkflowStore
@@ -36,9 +40,9 @@ struct GitFileSelectAllMonitor: NSViewRepresentable {
                       event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return event }
                 if let editor = window.firstResponder as? NSTextView, editor.isEditable { return event }
                 guard store.operation == nil else { return nil }
-                let staged = store.selection == .localChanges && isStagedListFocused(in: window)
+                let table = store.selection == .localChanges ? window.firstResponder as? NSTableView : nil
                 if store.selection != .localChanges { store.selection = .localChanges }
-                store.selectAllFilesInStagedPane = staged
+                store.selectAllFilesRequest = GitFileSelectAllRequest(table: table)
                 return nil
             }
         }
@@ -47,30 +51,5 @@ struct GitFileSelectAllMonitor: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
         }
-
-        private func isStagedListFocused(in window: NSWindow) -> Bool {
-            guard let anchor = store.stagedFileList, anchor.window === window,
-                  let responder = window.firstResponder as? NSView else { return false }
-            // The table may be scrolled, so use its viewport to identify its pane.
-            let focus = responder.enclosingScrollView ?? responder
-            let area = anchor.convert(anchor.bounds, to: nil).insetBy(dx: -2, dy: -2)
-            let focusedArea = focus.convert(focus.visibleRect, to: nil)
-            // In a split view SwiftUI's scroll view can extend underneath the
-            // sidebar. Its trailing edge still lines up with the file pane.
-            let trailingPoint = CGPoint(x: focusedArea.maxX - 1, y: focusedArea.midY)
-            return !focusedArea.isEmpty && area.contains(trailingPoint) && focusedArea.height <= area.height
-        }
     }
-}
-
-struct GitStagedFileListAnchor: NSViewRepresentable {
-    let store: GitWorkflowStore
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        store.stagedFileList = view
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
 }

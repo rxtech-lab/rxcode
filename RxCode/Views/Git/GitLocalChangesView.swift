@@ -1,12 +1,16 @@
+import AppKit
 import RxCodeChatKit
 import RxCodeCore
 import SwiftUI
 
 /// Working tree changes: stage, unstage, discard, stash, and commit.
 struct GitLocalChangesView: View {
+    private enum FilePane { case unstaged, staged }
+
     let store: GitWorkflowStore
     @Environment(RepositoryStatus.self) private var repository
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focusedPane: FilePane?
     @State private var unstagedSelection = Set<String>()
     @State private var stagedSelection = Set<String>()
     @State private var detailMode: GitFileDetailMode = .diff
@@ -173,9 +177,14 @@ struct GitLocalChangesView: View {
         .onChange(of: lists.unstaged.id) { unstagedSelection.formIntersection(lists.unstaged.tags) }
         .onChange(of: lists.staged.id) { stagedSelection = stagedSelection.filter { $0.hasPrefix("c:") || lists.staged.tags.contains($0) } }
         .onChange(of: draft?.changes.id) { stagedSelection = stagedSelection.filter { !$0.hasPrefix("c:") || draft?.changes.tags.contains($0) == true } }
-        .onChange(of: store.selectAllFilesInStagedPane, initial: true) { _, staged in
-            guard let staged else { return }
-            store.selectAllFilesInStagedPane = nil
+        .onChange(of: store.selectAllFilesRequest, initial: true) { _, request in
+            guard let request else { return }
+            store.selectAllFilesRequest = nil
+            let staged = focusedPane == .staged || (focusedPane == nil && unstaged.isEmpty)
+            // SwiftUI only synchronizes materialized rows into the native table.
+            // Select offscreen rows too, then limit the selection to changed files
+            // (including collapsed descendants, excluding folders and amend history).
+            if focusedPane != nil { request.table?.selectAll(nil) }
             unstagedSelection = staged ? [] : lists.unstaged.fileTags
             stagedSelection = staged ? lists.staged.fileTags : []
         }
@@ -272,9 +281,7 @@ struct GitLocalChangesView: View {
             }
             .listStyle(.inset)
             .accessibilityIdentifier(staged ? "git-staged-files" : "git-unstaged-files")
-            .background {
-                if staged { GitStagedFileListAnchor(store: store) }
-            }
+            .focused($focusedPane, equals: staged ? .staged : .unstaged)
             .animation(reduceMotion || flight == nil ? nil : .smooth(duration: 0.25), value: changes.id)
             .animation(reduceMotion || flight == nil ? nil : .smooth(duration: 0.25), value: original?.id)
             .overlay {

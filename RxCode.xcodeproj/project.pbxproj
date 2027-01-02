@@ -140,6 +140,7 @@
 		AE6271B42FBC9001008929A6 /* RxCodeMobileShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AE6271AB2FBC9001008929A6 /* RxCodeMobileShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AEC108FF599428109309AA11 /* CodingPlanUITests+Benchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC108FF599428109309AA12 /* CodingPlanUITests+Benchmark.swift */; };
 		AEC108FF599428109309AA21 /* AgentBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC108FF599428109309AA22 /* AgentBenchmarkTests.swift */; };
+		57A7A9900000000000000A02 /* AgentHookTests+WhatsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A7A9900000000000000A01 /* AgentHookTests+WhatsApp.swift */; };
 		AECEF70C2F1C4AEB9A5A7E18 /* AgentHookTests+Assignments.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */; };
 		AED80B54D4FB481585C6A00D /* ThreadCleanupTests+UI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A503CFF570B7488ABC33B39C /* ThreadCleanupTests+UI.swift */; };
 		B29AC48F246646E89A7DA932 /* FlowcyLintIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29AC48F246646E89A7DA931 /* FlowcyLintIntegrationTests.swift */; };
@@ -482,6 +483,7 @@
 		A9E1138E53AA4A919E8034DE /* CodingPlanUITests+History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CodingPlanUITests+History.swift"; sourceTree = "<group>"; };
 		A9E1F0C2B7D4436E8F2A1C01 /* PetAgentSelectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PetAgentSelectionTests.swift; sourceTree = "<group>"; };
 		A9E9EB82ED8D42BB8CD041D2 /* ThreadSchedulerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadSchedulerTests.swift; sourceTree = "<group>"; };
+		57A7A9900000000000000A01 /* AgentHookTests+WhatsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentHookTests+WhatsApp.swift"; sourceTree = "<group>"; };
 		AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentHookTests+Assignments.swift"; sourceTree = "<group>"; };
 		ABF11C292FCB100000000001 /* AgentFallbackDispatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentFallbackDispatchTests.swift; sourceTree = "<group>"; };
 		AC09FA8D93C0F1B406A95102 /* ACPModelDiscoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ACPModelDiscoveryTests.swift; sourceTree = "<group>"; };
@@ -1078,6 +1080,7 @@
 				29A0A94D17084476A9208254 /* AgentHookTests+ChatPriority.swift */,
 				29AE0D75EB5C41F0842FB672 /* AgentHookTests+JSONUIChat.swift */,
 				8F85DCCE8C2E446B86FA0DC4 /* ManualHookClock.swift */,
+				57A7A9900000000000000A01 /* AgentHookTests+WhatsApp.swift */,
 				AB66B35E5EA04310991DB837 /* AgentHookTests+Assignments.swift */,
 				AD3DA07D5F884B7A9F233FD1 /* AgentConfirmationAttentionTests.swift */,
 				EACDB8B99C8C47718D9AB3D1 /* FlowcyLintRunnerTests.swift */,
@@ -1980,6 +1983,7 @@
 				01FC1051DFAB4A7AB48C7086 /* AgentHookTests+ChatPriority.swift in Sources */,
 				02562E61287F49709E4AC3F2 /* AgentHookTests+JSONUIChat.swift in Sources */,
 				CBDBB581526941FD97811F72 /* ManualHookClock.swift in Sources */,
+				57A7A9900000000000000A02 /* AgentHookTests+WhatsApp.swift in Sources */,
 				AECEF70C2F1C4AEB9A5A7E18 /* AgentHookTests+Assignments.swift in Sources */,
 				C93BD2F51A0D4DCA8209E491 /* AgentConfirmationAttentionTests.swift in Sources */,
 				EACDB8B99C8C47718D9AB3D2 /* FlowcyLintRunnerTests.swift in Sources */,

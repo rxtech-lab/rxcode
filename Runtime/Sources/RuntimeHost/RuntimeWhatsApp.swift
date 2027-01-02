@@ -6,8 +6,8 @@ struct WhatsAppRun: Codable {
     let agent: UUID
     var launched = false
     var completion: Bool?
-    var replyTo: String?
-    var approvedReply: String?
+    /// Missing when nobody expects an answer.
+    var chat: WhatsAppHost.Message.Chat?
 }
 
 extension Runtime {
@@ -15,7 +15,68 @@ extension Runtime {
     public func pollWhatsApp() async {
         guard !paused else { return }
         guard let host = whatsAppHost(), let agent = state.agents[host.agent] else { return }
+        await reportWhatsAppTools(host, agent: agent)
         await processWhatsApp(host, agent: agent)
+    }
+
+    /// The WhatsApp turn of a submission. Other people can write to it, so it gets only the allowed servers.
+    func whatsAppRun(_ submission: RuntimeSubmission) -> WhatsAppRun? {
+        state.whatsApp.flatMap { $0.ticket.claim == submission.id ? $0 : nil }
+    }
+
+    /// Runs a command or opens a file for a WhatsApp turn. The owner's own chat works where the agent works: in its
+    /// container, or on this computer if Job Isolation is off. A group gets a new, empty container, or nothing.
+    func callComputer(_ tool: String, arguments: Data, id: UUID, device: String?) async throws -> String {
+        guard !paused, let run = runs[id], run.phase.active, let process = processes[id],
+              let chat = whatsAppRun(run.submission)?.chat else { throw RuntimeFailure("This turn ended.") }
+        try authorize(.submit(run.submission), device: device)
+        let computer: ChatComputer
+        if let open = chatComputers[id] {
+            computer = open
+        } else {
+            let own: ChatComputer.Place = process.container.map { .container($0.name, docker: $0.engine.docker) }
+                ?? .computer(in: process.directory)
+            computer = ChatComputer(tools: chat.computerTools) { [self] in
+                chat.group ? try await groupBox(id) : own
+            }
+            chatComputers[id] = computer
+        }
+        let fields = (try? JSONDecoder().decode([String: String].self, from: arguments)) ?? [:]
+        do { return try await computer.call(tool, fields) } catch let error as ChatComputer.Failure {
+            throw RuntimeFailure(error.message)
+        }
+    }
+
+    private func groupBox(_ id: UUID) async throws -> ChatComputer.Place {
+        guard let engine = try? await engine() else { throw ChatComputer.Failure(ChatComputer.noContainer) }
+        try Task.checkCancellation()
+        return try await ChatComputer.Box.docker(
+            engine.docker, image: engine.image, user: engine.user, name: "rxcode-chat-" + id.uuidString.lowercased(),
+            label: Container.label + "=" + identity.id).open()
+    }
+
+    /// Names only. Addresses and credentials stay on this runtime.
+    private func reportWhatsAppTools(_ host: WhatsAppHost, agent: RuntimeAgent) async {
+        let tools = activeServers(for: agent.provider).map {
+            WhatsAppHost.Tool(id: $0.id.uuidString.lowercased(), name: $0.name)
+        }
+        guard reportedWhatsAppTools?.agent != agent.id || reportedWhatsAppTools?.tools != tools else { return }
+        do {
+            try await host.report(tools)
+            reportedWhatsAppTools = (agent.id, tools)
+        } catch {
+            // Reported again on the next poll.
+        }
+    }
+
+    /// The agent's last words, without what it said while working. `nil` if it did anything besides talking
+    /// and using the allowed servers: then the answer may contain something it should never have read.
+    static func whatsAppAnswer(_ run: RuntimeRun) -> String? {
+        let events = run.events
+        guard events.compactMap(\.tool).allSatisfy({ ChatOnly.permits($0.name) }) else { return nil }
+        let start = events.lastIndex { $0.kind == .tool }.map { $0 + 1 } ?? 0
+        return events[start...].filter { $0.kind == .text && $0.fromUser != true }.map(\.text).joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func whatsAppHost() -> WhatsAppHost? {
@@ -24,8 +85,8 @@ extension Runtime {
               mode.intValue & 0o077 == 0, let bytes = try? Data(contentsOf: file),
               var host = try? JSONDecoder().decode(WhatsAppHost.self, from: bytes),
               let serviceAdapter else { return nil }
-        host.transport = { url, headers, body in
-            try await Self.requestJSON(url, headers: headers, body: body, adapter: serviceAdapter)
+        host.transport = { url, method, headers, body in
+            try await Self.requestJSON(url, method: method, headers: headers, body: body, adapter: serviceAdapter)
         }
         return host
     }
@@ -53,8 +114,7 @@ extension Runtime {
             }
             if !item.launched {
                 let message = try await host.claim(ticket)
-                item.replyTo = message.replyTo
-                item.approvedReply = message.approvedReply
+                item.chat = message.chat
                 try await host.processing(ticket)
                 var next = state
                 item.launched = true
@@ -69,14 +129,15 @@ extension Runtime {
                 try await host.processing(ticket)
                 return
             }
-            var success = run?.phase == .completed
-            if let run, success, let to = item.replyTo, let approved = item.approvedReply {
-                let result = run.events.filter { $0.kind == .text && $0.fromUser != true }.map(\.text).joined()
-                if result.trimmingCharacters(in: .whitespacesAndNewlines) == "REPLY" {
-                    do { try await host.reply(ticket, to: to, text: approved) }
-                    catch { success = false }
-                }
+            let text = run.flatMap { $0.phase == .completed ? Self.whatsAppAnswer($0) : nil }
+            if item.chat != nil, let text {
+                // The server completes the event with the answer. A lost response is repeated on the
+                // next poll, which doesn't send twice.
+                try await host.answer(ticket, text: text)
+                try clearWhatsApp()
+                return
             }
+            let success = text != nil
             // Once the outcome is known, a lost acknowledgement must only
             // retry the acknowledgement, even across a process restart.
             item.completion = success

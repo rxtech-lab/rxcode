@@ -1,5 +1,6 @@
 import Foundation
 import RxAgentCore
+import RuntimeProtocol
 import RxCodeCore
 
 nonisolated struct FlowcyCloudBackend: Sendable {
@@ -217,9 +218,9 @@ private actor FlowcyTransport {
         var messages = try transcript(history: request.history, prompt: turn.prompt)
         var seen = Set<String>()
         var round = 1
-        var questionEnabled = request.askUser != nil
+        var questionEnabled = request.askUser != nil && !request.toolPolicy.chatOnly
         let availableMCPTools = request.isEphemeral || request.planMode ? [] : (request.inProcessTools?.tools ?? []).filter {
-            (MCPRouter.handles($0.name) || $0.name == GroupTurnTools.name
+            (MCPRouter.handles($0.name) || (request.toolPolicy.chatOnly && ComputerTool.names.contains($0.name)) || $0.name == GroupTurnTools.name
                 || (request.toolPolicy.role == .mainAgent && $0.name == IDEToolRegistry.agentSendEmailTool.name))
                 && $0.inputSchema["type"]?.stringValue == "object"
         }
@@ -301,7 +302,7 @@ private actor FlowcyTransport {
         let isNewThread = request.clientSessionKey.hasPrefix("pending-")
         let sessionId = turn.resumeSessionID ?? UUID().uuidString
         let permissionSessionID = isNewThread ? sessionId : request.clientSessionKey
-        let terminalEnabled = !request.isEphemeral && request.cwd.hasPrefix("/") && !turn.planMode && turn.permissionMode != .plan
+        let terminalEnabled = !request.isEphemeral && !request.toolPolicy.chatOnly && request.cwd.hasPrefix("/") && !turn.planMode && turn.permissionMode != .plan
         if terminalEnabled && sessionId != permissionSessionID {
             // A thread switched from another provider keeps its original UI and permission key.
             await permission.registerSession(sid: permissionSessionID, projectKey: request.cwd, mode: request.permissionMode)

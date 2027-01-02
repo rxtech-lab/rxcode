@@ -53,7 +53,7 @@ public struct CloudAgentEventsView: View {
         Group {
             if let settings {
                 Form {
-                    WhatsAppEvents(api: api, agentID: agent.id)
+                    WhatsAppEvents(api: api, agentID: agent.id, agentName: agent.name)
                     Section {
                         source("github_pull_request", "Pull Requests", "Pull request updates from connected GitHub installations.", "arrow.triangle.pull")
                         source("github_issue", "Issues", "Issue updates from connected GitHub installations.", "exclamationmark.circle")

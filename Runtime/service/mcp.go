@@ -15,6 +15,7 @@ import (
 func mcpHTTP(input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	var call struct {
 		URL          string
+		Method       string
 		Headers      map[string]string
 		Body         []byte
 		Timeout      int
@@ -29,6 +30,11 @@ func mcpHTTP(input io.Reader, output io.Writer, transport http.RoundTripper) err
 	method := http.MethodGet
 	if call.Body != nil {
 		method = http.MethodPost
+	}
+	if call.Method == http.MethodPut && call.Body != nil && call.ReportStatus {
+		method = http.MethodPut
+	} else if call.Method != "" && call.Method != method {
+		return errors.New("invalid HTTP method")
 	}
 	req, err := http.NewRequest(method, call.URL, bytes.NewReader(call.Body))
 	if err != nil {

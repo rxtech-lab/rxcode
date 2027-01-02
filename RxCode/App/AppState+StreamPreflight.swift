@@ -1,6 +1,7 @@
 import Foundation
 import os
 import RxCodeChatKit
+import RuntimeProtocol
 import RxCodeCore
 import RxCodeSync
 import SwiftUI
@@ -152,8 +153,19 @@ extension AppState {
         #endif
         let isGroupTurn = assignment(forTurn: streamId)?.job.projectGroupID != nil
         let groupTools = isGroupTurn ? GroupTurnTools(state: self, attempt: streamId) : nil
-        let includeIDEMCP = includeIDEMCP && !isGroupTurn
-        let includePriorContext = includePriorContext && !isGroupTurn
+        // Other people can read a WhatsApp answer, so the turn sees only what it was given for that chat.
+        let whatsApp = whatsAppTurns[streamId]
+        if whatsApp != nil, !agentProvider.supportsChatOnly {
+            return StreamPreflight(
+                mcpCodexOverrides: [], acpMCPServers: [], resolvedPrompt: prompt, resolvedModel: model,
+                resolvedSendMode: .default, earlyStream: Self.failedStream(ChatOnly.unsupported, sessionId: cliSessionId),
+                toolPolicy: BackendToolPolicy(role: .mainAgent, chatOnly: true)
+            )
+        }
+        let whatsAppTools = whatsApp.flatMap { $0.hasTools ? WhatsAppTurnTools(state: self, stream: streamId) : nil }
+        let hasOwnTools = isGroupTurn || whatsApp != nil
+        let includeIDEMCP = includeIDEMCP && !hasOwnTools
+        let includePriorContext = includePriorContext && !hasOwnTools
         // Chat and agent projects have no repository; their folder may not exist yet.
         if projectId == Project.globalChatID || isAgentProject(projectId) {
             do {
@@ -196,7 +208,7 @@ extension AppState {
             return preflight
         }
         if agentProvider == .flowcy {
-            let context = toolRole == .mainAgent ? agentPromptContext(
+            let context = whatsApp != nil ? whatsAppContext(streamId, sessionKey: sessionKey) : toolRole == .mainAgent ? agentPromptContext(
                 projectId: projectId, sessionKey: sessionKey, provider: agentProvider,
                 model: model, hasIDETools: false, resumesNativeSession: cliSessionId != nil
             ) : ""
@@ -211,8 +223,8 @@ extension AppState {
             return StreamPreflight(
                 mcpCodexOverrides: [], acpMCPServers: [],
                 resolvedPrompt: Self.promptWithBackgroundContext([context], prompt: prompt), resolvedModel: model,
-                resolvedEffort: nil, resolvedSendMode: permissionMode, toolPolicy: BackendToolPolicy(role: toolRole),
-                inProcessTools: groupTools?.inProcess ?? bridge
+                resolvedEffort: nil, resolvedSendMode: permissionMode, toolPolicy: BackendToolPolicy(role: toolRole, chatOnly: whatsApp != nil),
+                inProcessTools: groupTools?.inProcess ?? whatsAppTools?.inProcess ?? bridge
             )
         }
 
@@ -258,7 +270,7 @@ extension AppState {
         let marketplace = self.marketplace
         let ideMCPServer = self.ideMCPServer
         let shouldIncludeIDEMCP = includeIDEMCP
-        let useGroupBridge = isGroupTurn && agentProvider != .flowcy && agentProvider != .localAgent
+        let useGroupBridge = (isGroupTurn || whatsAppTools != nil) && agentProvider != .flowcy && agentProvider != .localAgent
 
         func logPreflight(_ label: String, detail: String = "") {
             let elapsed = Date().timeIntervalSince(streamStart)
@@ -279,7 +291,7 @@ extension AppState {
             : []
         let callTools = voiceCallKey != nil && toolRole == .mainAgent
             ? AgentVoiceTools(app: self, agentID: projectId) : nil
-        let handler: (any IDEToolHandling)? = if let groupTools { groupTools } else { callTools }
+        let handler: (any IDEToolHandling)? = if let groupTools { groupTools } else if let whatsAppTools { whatsAppTools } else { callTools }
         async let idePortAsync: UInt16? = useGroupBridge || (shouldIncludeIDEMCP && agentProvider != .localAgent)
             ? ideMCPServer.allocate(
                 sessionKey: voiceCallKey ?? capturedSessionKey,
@@ -323,7 +335,7 @@ extension AppState {
             allowsCodexComputerUse = false
         }
         // Identity, personality, memory, jobs and tools of an Agents-tab agent.
-        let agentContext = isGroupTurn ? "" : agentPromptContext(
+        let agentContext = isGroupTurn ? "" : whatsApp != nil ? whatsAppContext(streamId, sessionKey: sessionKey) : agentPromptContext(
             projectId: projectId, sessionKey: sessionKey, provider: agentProvider,
             model: model, hasIDETools: shouldIncludeIDEMCP,
             // A thread whose model or provider changed starts a fresh native
@@ -373,12 +385,12 @@ extension AppState {
         let mcpClaudeConfigPath = agentProvider == .claudeCode
             ? await mcp.writeClaudeConfig(projectPath: cwd, bridgeCommand: bridge, role: toolRole)
             : nil
-        var taskProgressContext = isGroupTurn ? "" : Self.taskProgressPromptContext(
+        var taskProgressContext = hasOwnTools ? "" : Self.taskProgressPromptContext(
             for: agentProvider,
             hasIDEBridge: bridge != nil && (agentProvider != .claudeCode || mcpClaudeConfigPath != nil),
             planMode: permissionMode == .plan
         )
-        if !isGroupTurn, let messageID = sessionStates[sessionKey]?.messages.last(where: { $0.role == .user })?.id {
+        if !hasOwnTools, let messageID = sessionStates[sessionKey]?.messages.last(where: { $0.role == .user })?.id {
             let path = ThreadTemporaryFiles().workspace(for: messageID).path
             taskProgressContext += """
 
@@ -392,12 +404,13 @@ extension AppState {
             : ""
         let scope = managedMCPScope(sessionKey: sessionKey)
         let records = if let scope { await mcp.agentRecords(agentID: scope.agentID, projectPath: scope.projectPath) } else { [MCPServerRecord]() }
-        let toolPolicy = BackendToolPolicy(role: toolRole, allowsCodexComputerUse: allowsCodexComputerUse, isGroupTurn: isGroupTurn)
-        let assignmentContext = isGroupTurn ? "" : assignmentPromptContext(
+        let toolPolicy = BackendToolPolicy(role: toolRole, allowsCodexComputerUse: allowsCodexComputerUse, isGroupTurn: isGroupTurn,
+                                           chatOnly: whatsApp != nil)
+        let assignmentContext = hasOwnTools ? "" : assignmentPromptContext(
             turnID: streamId, provider: agentProvider, sessionKey: sessionKey,
             hasIDETools: bridge != nil || (agentProvider == .localAgent && shouldIncludeIDEMCP)
         )
-        if !records.isEmpty && !isGroupTurn && (bridge != nil || agentProvider == .localAgent) {
+        if !records.isEmpty && !hasOwnTools && (bridge != nil || agentProvider == .localAgent) {
             taskProgressContext += "\nFor Flowcy-managed integrations, use mcp_search_tools, inspect mcp_get_tool, then call mcp_use_tool with the exact server and tool names. Use tools provided by your client directly."
         }
         if shouldIncludeIDEMCP && prompt.contains("://thread/open?") {
@@ -411,7 +424,7 @@ extension AppState {
         let mentionContext = agentProvider == .codex && !shouldIncludeIDEMCP
             ? "" : Self.mcpMentionContext(in: prompt, names: mentionNames)
         let projectMentionContext = Self.projectMentionContext(for: referencedProjectIDs, projects: projects)
-        let browserContext = isGroupTurn ? "" : IDEToolRegistry.browserInstructions(for: agentProvider)
+        let browserContext = hasOwnTools ? "" : IDEToolRegistry.browserInstructions(for: agentProvider)
         let codexAndACPContext = [
             browserContext,
             agentContext, assignmentContext, mentionContext, projectMentionContext, taskProgressContext, extensionContext, skillContext, configuredPromptContext, briefingContext, resolvedMemoryContext, hookStartContext,
@@ -448,6 +461,9 @@ extension AppState {
             let codexSkillOverrides = await codexSkillOverridesAsync
             logPreflight("codexSkillOverrides", detail: "args=\(codexSkillOverrides.count)")
             mcpCodexOverrides += codexSkillOverrides
+            if whatsApp?.computer.isEmpty == false {
+                mcpCodexOverrides += ["-c", "mcp_servers.rxcode-ide.tool_timeout_sec=\(ChatOnly.toolTimeout)"]
+            }
             resolvedPrompt = Self.promptWithBackgroundContext(codexAndACPContext, prompt: resolvedPrompt)
             resolvedSendMode = registerMode
         case .flowcy, .remote:
@@ -548,7 +564,7 @@ extension AppState {
             ideBridgeCommand: bridge.map { MCPBridgeCommand(command: $0.command, args: $0.args) },
             toolPolicy: toolPolicy,
             inProcessTools: groupTools == nil && agentProvider == .localAgent && shouldIncludeIDEMCP
-                ? await inProcessAgentTools(sessionKey: sessionKey, role: toolRole, handler: callTools) : groupTools?.inProcess
+                ? await inProcessAgentTools(sessionKey: sessionKey, role: toolRole, handler: callTools) : groupTools?.inProcess ?? whatsAppTools?.inProcess
         )
     }
 }

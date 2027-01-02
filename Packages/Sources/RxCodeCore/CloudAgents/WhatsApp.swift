@@ -8,40 +8,32 @@ public struct WhatsAppState: Decodable, Sendable {
         public let online: Bool
         public let kind: String
         public let canSend: Bool
+        /// False until the app on that computer picked up the job. Missing from older servers.
+        public let registered: Bool?
     }
 
-    public struct Activity: Decodable, Identifiable, Sendable {
-        public let id, state, date, direction: String
-        public let preview, agent: String?
-        public let reviewed: Bool
+    /// The person who signed in from WhatsApp.
+    public struct Person: Decodable, Sendable {
+        public let name: String?
+        public let masked: String
     }
 
     public struct Counts: Decodable, Sendable {
         public let pending, processing: Int
     }
 
-    public struct Usage: Decodable, Sendable {
-        public let status: String
-        public let remaining, held, confirmed: Int?
-        public let resetsAt: String?
-    }
-
-    public struct Settings: Codable, Sendable {
-        public var direct, mentions, replies, autoReply, previews: Bool
-        public var groups, instructions, hostReply: String
-        public var selected: [String]
-    }
-
-    public let owner, state: String
-    public let masked, receiver, callback: String?
+    public let state: String
+    public let receiver, chatUrl: String?
     public let version: Int
-    public let configured, linked, sending, webhookReady: Bool
+    public let configured: Bool
+    public let person: Person?
     public let agents: [Agent]
     public let counts: Counts
-    public let activity: [Activity]
-    public let usage: Usage
-    public var settings: Settings
-    public let capabilities: [String]
+
+    /// The chosen agent, by either of its ids.
+    public func answers(_ agentID: String) -> Bool {
+        agents.contains { $0.id == receiver && ($0.id == agentID || $0.localId == agentID) }
+    }
 }
 
 public extension CloudAgentClient {

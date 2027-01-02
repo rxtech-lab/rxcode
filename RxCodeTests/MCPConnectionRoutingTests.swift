@@ -104,6 +104,30 @@ final class MCPConnectionRoutingTests: XCTestCase {
         XCTAssertEqual(AppState.mcpMentionContext(in: "dev@git @git/file @issues.v2.swift @unknown", names: names), "")
     }
 
+    func testScopeKeepsOnlyTheAllowedServers() async throws {
+        let records = await service.agentRecords(agentID: "claudeCode", projectPath: project)
+        let healthy = try XCTUnwrap(records.first { $0.name == "healthy" }?.stableID)
+        let scope = MCPService.ToolScope(agentID: "claudeCode", projectPath: project, servers: [healthy])
+        let nothing = await service.routedTools(in: .init(agentID: "claudeCode", projectPath: project, servers: []))
+        let something = await service.routedTools(in: scope)
+        XCTAssertTrue(nothing.isEmpty)
+        XCTAssertFalse(something.isEmpty)
+        let found = try await service.lookupTools(MCPRouter.search, input: [:], scope: scope)
+        XCTAssertFalse(String(describing: found).contains("broken"))
+        for operation in [MCPRouter.search, MCPRouter.get] {
+            do {
+                _ = try await service.lookupTools(operation, input: ["server": "broken", "tool": "any"], scope: scope)
+                XCTFail("\(operation) must not reach a server that isn't allowed")
+            } catch is IDEToolError {}
+        }
+        do {
+            _ = try await service.callRoutedTool(MCPRouter.use, arguments: ["server": "broken", "tool": "any", "arguments": .object([:])], in: scope) {
+                XCTFail("The call must stop before it starts")
+            }
+            XCTFail("A server that isn't allowed can't be used")
+        } catch is IDEToolError {}
+    }
+
     func testProjectDisableAndProviderBridgeConfig() async throws {
         try await service.setProjectOverride(name: "broken", projectPath: project, override: .disabled)
         try await assertRoutedNames(["healthy"])

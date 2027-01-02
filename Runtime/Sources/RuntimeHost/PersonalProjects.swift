@@ -2,9 +2,20 @@ import Foundation
 import RuntimeProtocol
 
 extension Runtime {
+    /// The owner's own chat reaches every project folder once commands or files are on. A group never does.
+    private func chatProjects(_ whatsApp: WhatsAppRun) -> (instructions: String, mounts: [Container.Mount]) {
+        guard let chat = whatsApp.chat, !chat.group, !chat.computerTools.isEmpty else { return ("", []) }
+        let paths = Set(state.folders.values).sorted().compactMap {
+            try? Workspace.folder($0, under: workspaces, create: false).path
+        }
+        guard !paths.isEmpty else { return ("", []) }
+        return ("\n\nProject folders of your owner:\n" + paths.joined(separator: "\n") + "\n", paths.map { .init($0, writable: true) })
+    }
+
     /// A personal chat keeps its own working directory. Only project names in a
     /// user prompt select working copies. Never scan model output or tool results.
     func personalProjects(for run: RuntimeRun) -> (instructions: String, mounts: [Container.Mount]) {
+        if let whatsApp = whatsAppRun(run.submission) { return chatProjects(whatsApp) }
         guard run.isAssignmentReport != true, run.isPersonalAgentMessage, !run.isVoiceCall, run.submission.taskID == nil else { return ("", []) }
         let folders = Set(state.folders.values).sorted().compactMap {
             try? Workspace.folder($0, under: workspaces, create: false)

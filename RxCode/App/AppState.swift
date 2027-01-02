@@ -1,6 +1,7 @@
 import AgentManagementUI
 import Foundation
 import os
+import RuntimeProtocol
 import RxAuthSwift
 import RxCodeChatKit
 import RxAgentClients
@@ -1032,6 +1033,12 @@ final class AppState: IDEToolHandling {
     // MARK: - MCP State
 
     var managedMCPBindings: [String: ManagedMCPBinding] = [:]
+    /// Running WhatsApp turns by stream.
+    var whatsAppTurns: [UUID: WhatsAppTurn] = [:]
+    @ObservationIgnored var whatsAppComputers: [UUID: ChatComputer] = [:]
+    /// Opens the container of a group turn. Commands from a group have no other place to run.
+    @ObservationIgnored var openWhatsAppBox: @Sendable () async throws -> ChatComputer.Place = { try await WhatsAppBox.open() }
+    var whatsAppSync = WhatsAppSync()
     var mcpServers: [MCPServerInfo] = []
     /// Keyed by `MCPServerInfo.id` (scope:projectPath:name) so rows with the same
     /// name across different scopes/projects don't collide.

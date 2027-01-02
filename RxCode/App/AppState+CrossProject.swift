@@ -138,7 +138,9 @@ extension AppState {
                 logger.info("\(debugLogPrefix, privacy: .public) phase=backendSendStart stream=\(streamId) after=\(String(format: "%.2f", preflightElapsed), privacy: .public)s provider=\(agentProvider.rawValue, privacy: .public) cwd=\(cwd, privacy: .public)")
             }
             let liveMode = sessionStates[sessionKey]?.permissionMode
-            let sendMode = agentProvider == .claudeCode && permissionMode == .plan
+            // Changing the thread's mode must not loosen a turn other people write to.
+            let chatOnly = preflight.toolPolicy.chatOnly
+            let sendMode = chatOnly || agentProvider == .claudeCode && permissionMode == .plan
                 ? preflight.resolvedSendMode
                 : liveMode ?? preflight.resolvedSendMode
             var request = BackendSendRequest(
@@ -172,7 +174,7 @@ extension AppState {
                 await turnBackend.cancel(streamId: attemptID)
                 return false
             }
-            if let latestMode = sessionStates[sessionKey]?.permissionMode, latestMode != sendMode {
+            if let latestMode = sessionStates[sessionKey]?.permissionMode, latestMode != sendMode, !chatOnly {
                 let resolved = await turnBackend.updatePermissionMode(streamId: attemptID, mode: latestMode)
                 clearAutoResolvedPermissions(resolved)
             }

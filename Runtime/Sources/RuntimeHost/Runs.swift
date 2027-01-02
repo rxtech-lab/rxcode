@@ -96,8 +96,14 @@ extension Runtime {
                 throw RuntimeFailure("Agent configuration changed. Reload its profile.")
             }
         }
-        var instructions = profile?.prompt ?? ""
-        if let profile { instructions += try memoryInstructions(profile.id) }
+        let whatsApp = whatsAppRun(submission)
+        if whatsApp != nil, !ChatOnly.supports(submission.provider) { throw RuntimeFailure(ChatOnly.unsupported) }
+        var readable = profile
+        // Others read along in a group, so the agent's notes stay out, including the older ones in its profile.
+        let hidesNotes = whatsApp?.chat?.group == true
+        if hidesNotes { readable?.memory = nil }
+        var instructions = readable?.prompt ?? ""
+        if let profile, !hidesNotes { instructions += try memoryInstructions(profile.id) }
         if let owner = submission.delegatedBy {
             guard let delegator = state.agents[owner], let profile, profile.id != owner,
                 submission.taskID == nil, !automated,
@@ -147,12 +153,13 @@ extension Runtime {
         let (executable, directory, instructions) = setup
         let submission = run.submission
         let (provider, account) = client(for: run)
-        // Unattended WhatsApp events deliberately have no IDE or terminal bridge.
-        let isWhatsAppEvent = state.whatsApp?.ticket.claim == submission.id
+        let whatsApp = whatsAppRun(submission)
         let resources = (state.resources ?? [:]).values.filter {
-            !isWhatsAppEvent && $0.enabled && $0.kind == .skill && $0.provider == provider
+            $0.enabled && $0.kind == .skill && $0.provider == provider && whatsApp == nil
         }
-        let servers = isWhatsAppEvent ? [] : activeServers(for: provider)
+        let servers = activeServers(for: provider).filter {
+            whatsApp == nil || whatsApp?.chat?.tools.contains($0.id.uuidString.lowercased()) == true
+        }
         // Agents see the paths of their container, and only the programs they need.
         let client = program(executable)
         var programs = [client.mount]
@@ -161,14 +168,14 @@ extension Runtime {
                 programs += Self.contained(server).1.filter { !programs.contains($0) }
             }
         }
-        let bridge = offer == nil && !isWhatsAppEvent ? terminalBridge(for: run) : nil
+        let bridge = offer == nil && whatsApp == nil ? terminalBridge(for: run) : nil
         if let bridge {
             programs += bridge.mounts
         }
         let memoryTools = memoryBridge(for: run, servers: servers, device: device)
-        let needsBridge = !servers.isEmpty || run.usesChatTools || run.assignmentID != nil
-            || (run.isWrittenAgentChat && serviceAdapter != nil)
-        if !isWhatsAppEvent && needsBridge && memoryTools == nil {
+        let usesComputer = whatsApp?.chat?.computerTools.isEmpty == false
+        let hasOwnTools = run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)
+        if (!servers.isEmpty || usesComputer || (hasOwnTools && whatsApp == nil)) && memoryTools == nil {
             try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Update the runtime service adapter.")
             return
         }
@@ -196,9 +203,10 @@ extension Runtime {
             programs.append(.init(github.client.path))
             if let serviceAdapter { programs.append(.init(serviceAdapter.path)) }
         }
+        let chatOnly = servers.isEmpty ? instructions : instructions + RuntimeMCP.instructions
         let process = AgentProcess(
             executable: isolation.enabled ? URL(fileURLWithPath: client.path) : executable, directory: directory, submission: submission,
-            instructions: instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
+            instructions: whatsApp != nil ? chatOnly + projects.instructions : instructions + projects.instructions + skills + run.browserInstructions + run.appInstructions
                 + (serviceAdapter == nil ? "" : github?.instructions ?? "")
                 + (bridge == nil ? "" : ToolBridge.terminalInstructions)
                 + (memoryTools == nil || (submission.agent == nil && run.assignmentID == nil) ? "" : ideInstructions(run, device: device))
@@ -206,6 +214,7 @@ extension Runtime {
                 + (context == nil ? recentCall(before: run) : ""),
             resume: resume ?? context?.session, reportPrompt: reportPrompt)
         process.priorMessages = context?.messages ?? ""
+        process.chatOnly = whatsApp != nil
         process.call = offer.map { .init(offer: $0, history: recentMessages(before: run)) }
         processes[run.id] = process
         do {
@@ -218,7 +227,7 @@ extension Runtime {
             try process.apply([bridge, memoryTools].compactMap { $0 }, provider: provider)
             // Codex otherwise stops waiting for the user after a minute.
             if let bridge { process.allow(bridge, provider: provider, timeout: 660) }
-            if let memoryTools { process.allow(memoryTools, provider: provider, timeout: servers.isEmpty ? nil : 720) }
+            if let memoryTools { process.allow(memoryTools, provider: provider, timeout: !servers.isEmpty ? 720 : usesComputer ? ChatOnly.toolTimeout : nil) }
             let id = run.id
             if let github, github.binding?.appGrant != nil, let serviceAdapter {
                 githubRenewals[id] = Task {
@@ -449,6 +458,7 @@ extension Runtime {
         processes.removeValue(forKey: id)?.stop()
         closeTerminals(of: id)
         memoryBridges.removeValue(forKey: id)?.stop()
+        chatComputers.removeValue(forKey: id)?.close()
         Self.cleanSkills(for: id, under: root)
         decisions.removeValue(forKey: id)?.resume(returning: false)
         guard var run = runs[id], run.phase.active else { return }

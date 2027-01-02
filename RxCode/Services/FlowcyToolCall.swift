@@ -1,5 +1,6 @@
 import Foundation
 import RxAgentHarness
+import RuntimeProtocol
 import RxCodeCore
 
 /// Client-executed Flowcy tools. A call must match a tool offered for this turn.
@@ -139,7 +140,9 @@ nonisolated struct FlowcyToolCall {
         case .managed(let name, let arguments):
             guard let tools = request.inProcessTools else { throw IDEToolError.notSupported("This turn has no MCP tools.") }
             // The agent mailbox handler confirms recipients outside the user's account.
-            if !MCPRouter.lookups.contains(name) && name != IDEToolRegistry.agentSendEmailTool.name && request.permissionMode != .bypassPermissions {
+            // Turning commands or files on for WhatsApp was already the owner's approval.
+            let approved = MCPRouter.lookups.contains(name) || request.toolPolicy.chatOnly && ComputerTool.names.contains(name)
+            if !approved && name != IDEToolRegistry.agentSendEmailTool.name && request.permissionMode != .bypassPermissions {
                 let decision = await permission.requestDecision(
                     toolUseId: localID, sessionId: sessionID, toolName: name, toolInput: arguments,
                     mode: request.permissionMode

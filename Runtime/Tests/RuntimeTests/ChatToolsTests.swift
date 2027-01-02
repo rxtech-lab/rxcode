@@ -43,7 +43,9 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity, mode: RuntimePermissi
         assert request["headers"]["X-WhatsApp-Host"] == "fixture"
         assert request["reportStatus"]
         operation = request["url"].split("/")[-1]
+        assert request["method"] == {"tools": "PUT", "events": "GET"}.get(operation, "POST")
         responses = {
+            "tools": {"ok": True},
             "events": {"events": [{"id": "12345678-1234-1234-1234-123456789abc", "version": 1}]},
             "claim": {"event": {"text": "Hello"}},
             "progress": {"state": "processing"},
@@ -58,6 +60,7 @@ private func chat(_ f: Fixture, _ device: RuntimeIdentity, mode: RuntimePermissi
     try JSONEncoder().encode(WhatsAppHost(agent: agent.id, key: "fixture")).write(to: registration)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: registration.path)
     await f.runtime.pollWhatsApp()
+    #expect(await f.runtime.reportedWhatsAppTools?.agent == agent.id)
     let run = try #require(try await f.runtime.execute(.runs).runs?.first)
     #expect(run.phase.active)
     #expect(await f.runtime.memoryBridges[run.id] == nil)

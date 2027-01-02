@@ -17,6 +17,8 @@ final class AgentProcess {
     /// Public messages missing from this client's session, kept out of system instructions and the journal.
     var priorMessages = ""
     var toolEvents = ToolEvents()
+    /// Other people can write to this turn. It talks and uses its bridge, nothing else.
+    var chatOnly = false
     /// Set for a live voice call, which has no written prompt.
     var call: CallRequest?
     private(set) var container: Container?
@@ -67,15 +69,17 @@ final class AgentProcess {
             // The container still provides isolation in place of the CLI sandbox.
             var client = CodexClient(
                 binaryPath: executable.path,
-                approvalPolicy: container == nil || projectAuto ? .onRequest : .untrusted,
-                sandbox: container == nil ? .workspaceWrite : .dangerFullAccess,
-                configOverrides: arguments, environment: environment)
+                approvalPolicy: chatOnly ? .untrusted : container == nil || projectAuto ? .onRequest : .untrusted,
+                sandbox: chatOnly ? .readOnly : container == nil ? .workspaceWrite : .dangerFullAccess,
+                configOverrides: arguments + (chatOnly ? ChatOnly.codexOverrides : []), environment: environment)
             client.processLauncher = launcher
             return client
         case .claude:
             var client = ClaudeCodeClient(
-                binaryPath: executable.path, extraArguments: arguments,
-                environment: environment, preapprovedTools: [])
+                binaryPath: executable.path,
+                extraArguments: arguments + (chatOnly ? ChatOnly.claudeArguments + ["--strict-mcp-config"] : []),
+                environment: chatOnly ? environment.merging(ChatOnly.claudeEnvironment) { $1 } : environment,
+                preapprovedTools: [])
             client.usesStdioPermissions = true
             client.processLauncher = launcher
             return client
@@ -101,7 +105,7 @@ final class AgentProcess {
             return
         }
         let client = makeClient()
-        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools)
+        let permissions = JobPermissions(runtime: runtime, id: id, approved: approvedTools, chatOnly: chatOnly)
         var context = instructions
         if projectAuto {
             context += """
@@ -253,8 +257,10 @@ private actor JobPermissions: PermissionResolving {
     private var closed = false
 
     private let approved: Set<String>
+    private let chatOnly: Bool
 
-    init(runtime: Runtime, id: UUID, approved: Set<String>) {
+    init(runtime: Runtime, id: UUID, approved: Set<String>, chatOnly: Bool) {
+        self.chatOnly = chatOnly
         self.approved = approved
         self.runtime = runtime
         self.id = id
@@ -278,6 +284,7 @@ private actor JobPermissions: PermissionResolving {
         }
         guard !closed, !Task.isCancelled, request.toolName != "AskUserQuestion" else { return .deny }
         if approved.contains(request.toolName) { return .allow }
+        if chatOnly { return .deny }
         // Native Auto has already had the opportunity to decide. Honor any
         // remaining escalation, including from ACP clients without Auto.
         let detail = request.command ?? request.toolInput["file_path"]?.stringValue

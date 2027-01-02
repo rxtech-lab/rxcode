@@ -44,6 +44,8 @@ public actor Runtime {
     var terminalBridges = [UUID: ToolBridge]()
     var mcpRefreshes = [UUID: (connection: UUID?, task: Task<RuntimeMCPCredentials, Error>)]()
     var memoryBridges = [UUID: ToolBridge]()
+    var chatComputers = [UUID: ChatComputer]()
+    var reportedWhatsAppTools: (agent: UUID, tools: [WhatsAppHost.Tool])?
     let memory: RuntimeMemory
     let agentHistory: AgentChatHistory
     /// The bundled rxcode-service handles terminals and HTTPS downloads.

@@ -165,7 +165,7 @@ private actor Worker {
             Task {
                 while !Task.isCancelled {
                     await worker.runtime.pollWhatsApp()
-                    try? await Task.sleep(for: .seconds(15))
+                    try? await Task.sleep(for: .seconds(5))
                 }
             }
             // Keep stdin off the cooperative executor.

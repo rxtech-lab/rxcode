@@ -136,11 +136,17 @@ extension Runtime {
     func memoryBridge(for run: RuntimeRun, servers: [RuntimeResource], device: String? = nil) -> ToolBridge? {
         guard let serviceAdapter, run.submission.agent != nil || run.assignmentID != nil || !servers.isEmpty
         else { return nil }
-        guard state.whatsApp?.ticket.claim != run.submission.id else { return nil }
+        let turn = whatsAppRun(run.submission)
+        let whatsApp = turn != nil
+        let computer = (turn?.chat?.computerTools ?? []).map {
+            ToolBridge.Tool(name: $0.rawValue, description: $0.description(group: turn?.chat?.group ?? true), schema: $0.schema,
+                            readOnly: $0 == .read || $0 == .list)
+        }
+        guard !whatsApp || !servers.isEmpty || !computer.isEmpty else { return nil }
         let id = run.id
         let agent = run.submission.agent
-        let chat = chatDefinitions(run, device: device)
-        let memory = agent == nil || run.assignmentID != nil ? [] : [AgentMemoryTools.notes] + AgentMemoryTools.database
+        let chat = whatsApp ? [] : chatDefinitions(run, device: device)
+        let memory = whatsApp || agent == nil || run.assignmentID != nil ? [] : [AgentMemoryTools.notes] + AgentMemoryTools.database
         let tools = (chat + memory).map { tool in
             ToolBridge.Tool(
                 name: tool.name, description: Self.runtimeDescription(tool, run: run),
@@ -150,10 +156,13 @@ extension Runtime {
         }
         let router = servers.isEmpty ? [] : RuntimeMCP.tools
         let bridge = try? ToolBridge(
-            name: ToolBridge.memoryName, socket: ToolBridge.memorySocket(id, under: root), adapter: serviceAdapter, tools: tools + router
+            name: ToolBridge.memoryName, socket: ToolBridge.memorySocket(id, under: root), adapter: serviceAdapter, tools: tools + computer + router
         ) { [self] tool, arguments in
             if router.contains(where: { $0.name == tool }) {
                 return try await callMCP(tool, arguments: arguments, servers: servers, id: id, device: device)
+            }
+            if computer.contains(where: { $0.name == tool }) {
+                return try await callComputer(tool, arguments: arguments, id: id, device: device)
             }
             if chat.contains(where: { $0.name == tool }) {
                 return try await callChatTool(tool, arguments: arguments, id: id, device: device)

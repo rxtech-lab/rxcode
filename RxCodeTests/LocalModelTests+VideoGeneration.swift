@@ -145,6 +145,33 @@ extension LocalModelTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
+        let avi = try Self.writeAVIFixture(in: directory)
+        let parsed = try AVIToMP4Converter.parse(Data(contentsOf: avi))
+        XCTAssertEqual(parsed.jpegFrames.count, 12)
+        XCTAssertEqual(parsed.framesPerSecond, 24)
+        XCTAssertEqual(parsed.audio, .init(sampleRate: 32_000, channels: 2, bitsPerSample: 16))
+
+        let mp4 = directory.appending(path: "clip.mp4")
+        try await AVIToMP4Converter.convert(avi: avi, to: mp4)
+        let asset = AVURLAsset(url: mp4)
+        let playable = try await asset.load(.isPlayable)
+        XCTAssertTrue(playable)
+        let kinds = try await asset.load(.tracks).map(\.mediaType)
+        XCTAssertEqual(Set(kinds), [.video, .audio])
+        let seconds = try await asset.load(.duration).seconds
+        XCTAssertEqual(seconds, 0.5, accuracy: 0.05)
+        let result = try await VideoGenerationResult.inspect(mp4, prompt: "Fixture", model: "Test",
+                                                             started: .now, sourcePath: nil)
+        XCTAssertEqual(result.frames, 12)
+        XCTAssertEqual(result.width, 64)
+        let decoded = try JSONDecoder().decode(VideoGenerationResult.self, from: Data(result.json.utf8))
+        XCTAssertEqual(decoded.frames, 12)
+        XCTAssertThrowsError(try AVIToMP4Converter.parse(Data("not a video".utf8)))
+    }
+}
+
+extension LocalModelTests {
+    static func writeAVIFixture(in directory: URL) throws -> URL {
         // A 64×32 red JPEG frame.
         let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
@@ -176,27 +203,6 @@ extension LocalModelTests {
         let body = Data("AVI ".utf8) + hdrl + list("movi", movi)
         let avi = directory.appending(path: "clip.avi")
         try (Data("RIFF".utf8) + le32(body.count) + body).write(to: avi)
-
-        let parsed = try AVIToMP4Converter.parse(Data(contentsOf: avi))
-        XCTAssertEqual(parsed.jpegFrames.count, 12)
-        XCTAssertEqual(parsed.framesPerSecond, 24)
-        XCTAssertEqual(parsed.audio, .init(sampleRate: 32_000, channels: 2, bitsPerSample: 16))
-
-        let mp4 = directory.appending(path: "clip.mp4")
-        try await AVIToMP4Converter.convert(avi: avi, to: mp4)
-        let asset = AVURLAsset(url: mp4)
-        let playable = try await asset.load(.isPlayable)
-        XCTAssertTrue(playable)
-        let kinds = try await asset.load(.tracks).map(\.mediaType)
-        XCTAssertEqual(Set(kinds), [.video, .audio])
-        let seconds = try await asset.load(.duration).seconds
-        XCTAssertEqual(seconds, 0.5, accuracy: 0.05)
-        let result = try await VideoGenerationResult.inspect(mp4, prompt: "Fixture", model: "Test",
-                                                             started: .now, sourcePath: nil)
-        XCTAssertEqual(result.frames, 12)
-        XCTAssertEqual(result.width, 64)
-        let decoded = try JSONDecoder().decode(VideoGenerationResult.self, from: Data(result.json.utf8))
-        XCTAssertEqual(decoded.frames, 12)
-        XCTAssertThrowsError(try AVIToMP4Converter.parse(Data("not a video".utf8)))
+        return avi
     }
 }

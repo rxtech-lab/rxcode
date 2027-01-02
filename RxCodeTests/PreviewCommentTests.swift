@@ -1,3 +1,4 @@
+import AVKit
 import PDFKit
 import RxCodeCore
 import SwiftUI
@@ -274,6 +275,54 @@ final class PreviewCommentTests: XCTestCase {
         XCTAssertEqual(pdf.highlightedSelections?.compactMap(\.string), ["First page", "Selected passage"])
         quote?.highlight?.hide()
         XCTAssertEqual(pdf.highlightedSelections?.compactMap(\.string), ["First page"])
+    }
+
+    func testFileInspectorPlaysVideoAndCapturesItsFrame() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "clip.mp4")
+        try await AVIToMP4Converter.convert(avi: LocalModelTests.writeAVIFixture(in: directory), to: url)
+
+        let preview = FileInspectorView(filePath: url.path, fileName: url.lastPathComponent, onClose: {}) {
+            FilePreviewTitle(fileName: url.lastPathComponent)
+        }
+        let bounds = NSRect(x: 0, y: 0, width: 900, height: 595)
+        let host = NSHostingView(rootView: preview.frame(width: bounds.width, height: bounds.height)
+            .environment(AppState(startBackgroundServices: false)).environment(WindowState()))
+        let window = NSWindow(contentRect: bounds, styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        func videoView(in view: NSView) -> AVPlayerView? {
+            if let player = view as? AVPlayerView { return player }
+            for child in view.subviews {
+                if let player = videoView(in: child) { return player }
+            }
+            return nil
+        }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while videoView(in: host)?.player?.currentItem?.status != .readyToPlay && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let view = try XCTUnwrap(videoView(in: host))
+        let player = try XCTUnwrap(view.player)
+        XCTAssertEqual(player.currentItem?.status, .readyToPlay)
+        let capture = PreviewCapture()
+        capture.view = view
+        let frame = await capture.snapshot(for: url)
+        let image = try XCTUnwrap(frame.image)
+        XCTAssertEqual(image.size, NSSize(width: 64, height: 32))
+        add(XCTAttachment(image: image))
+
+        player.play()
+        defer { player.pause() }
+        let playbackDeadline = ContinuousClock.now + .seconds(5)
+        while player.currentTime().seconds == 0 && ContinuousClock.now < playbackDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertGreaterThan(player.currentTime().seconds, 0)
     }
 
     func testVisualCommentQueuesTheCapturedFrameWithItsSourceInTheOriginatingThread() async throws {

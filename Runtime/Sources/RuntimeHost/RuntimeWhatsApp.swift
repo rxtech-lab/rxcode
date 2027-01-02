@@ -11,10 +11,53 @@ struct WhatsAppRun: Codable {
 }
 
 extension Runtime {
+    private var pendingHost: URL { root.appendingPathComponent("whatsapp.pending") }
+    private var activeHost: URL { root.appendingPathComponent("whatsapp.json") }
+
+    /// Only the digest goes back over the paired connection. The key stays outside agent workspaces.
+    func prepareWhatsApp(_ id: UUID) throws -> String {
+        guard serviceAdapter != nil else { throw RuntimeFailure("WhatsApp service unavailable") }
+        guard let agent = state.agents[id] else { throw RuntimeFailure("Unknown agent") }
+        guard ChatOnly.supports(agent.provider) else { throw RuntimeFailure(ChatOnly.unsupported) }
+        let key = UUID().uuidString + UUID().uuidString
+        let data = try JSONEncoder().encode(WhatsAppHost(agent: id, key: key))
+        let temporary = root.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw RuntimeFailure("Cannot save WhatsApp registration")
+        }
+        guard rename(temporary.path, pendingHost.path) == 0 else { throw RuntimeFailure("Cannot save WhatsApp registration") }
+        return Data(key.utf8).runtimeDigest
+    }
+
+    /// A lost relay reply or failed web assignment must leave the old worker registration intact.
+    func activateWhatsApp(check: @Sendable (WhatsAppHost) async throws -> Bool) async {
+        guard let host = readHost(pendingHost) else { return }
+        let selected: Bool
+        do {
+            selected = try await check(host)
+        } catch WhatsAppHost.Failure.stale {
+            selected = false
+        } catch {
+            // Retry when the server becomes reachable again.
+            return
+        }
+        // Another click can replace the pending key while the status request is in flight.
+        guard !paused, readHost(pendingHost)?.sameRegistration(as: host) == true else { return }
+        if selected, state.agents[host.agent] != nil {
+            if rename(pendingHost.path, activeHost.path) == 0 { reportedWhatsAppTools = nil }
+        } else if let date = try? pendingHost.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  date.timeIntervalSinceNow < -300 {
+            // A poll may arrive before registration, or between registration and assignment.
+            try? FileManager.default.removeItem(at: pendingHost)
+        }
+    }
+
     /// A single private registration per worker. The run journal deduplicates by submission ID.
     public func pollWhatsApp() async {
         guard !paused else { return }
-        guard let host = whatsAppHost(), let agent = state.agents[host.agent] else { return }
+        await activateWhatsApp { try await $0.isReceiver() }
+        guard !paused, let host = whatsAppHost(), let agent = state.agents[host.agent] else { return }
         await reportWhatsAppTools(host, agent: agent)
         await processWhatsApp(host, agent: agent)
     }
@@ -80,7 +123,10 @@ extension Runtime {
     }
 
     func whatsAppHost() -> WhatsAppHost? {
-        let file = root.appendingPathComponent("whatsapp.json")
+        readHost(activeHost)
+    }
+
+    private func readHost(_ file: URL) -> WhatsAppHost? {
         guard let mode = try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber,
               mode.intValue & 0o077 == 0, let bytes = try? Data(contentsOf: file),
               var host = try? JSONDecoder().decode(WhatsAppHost.self, from: bytes),

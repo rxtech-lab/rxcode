@@ -91,6 +91,14 @@ public struct WhatsAppHost: Codable, Sendable {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
+    package func sameRegistration(as other: WhatsAppHost) -> Bool {
+        agent == other.agent && key == other.key
+    }
+
+    package func isReceiver() async throws -> Bool {
+        try await call("status")["receiving"]?.boolValue == true
+    }
+
     public func pending() async throws -> Ticket? {
         let first = try await call("events")["events"]?.arrayValue?.first
         guard let raw = first?["id"]?.stringValue, let id = UUID(uuidString: raw),

@@ -1,6 +1,7 @@
 /// Features implemented by a runtime. A feature never grants access on its own:
 /// the paired device must also have the permissions required by the corresponding commands.
 public enum RuntimeCapability: String, CaseIterable, Sendable {
+    case whatsApp
     case agentTools, agentSharedFiles, fileRanges, agentInvites, voiceCalls
     case conversationHistory, agentFollowUps, agentModelSwitching, agentChatRecovery
     case agentApps, agentLiveBrowser, agentTerminals, toolDetails, permissionModes
@@ -17,6 +18,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
         case .modifyProjects, .modifyTaskBoards, .githubAccess: [.projects, .modify]
         case .agentTools, .toolDetails, .conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
              .agentLiveBrowser, .agentApps, .conversations, .voiceCalls: [.projects, .execute]
+        case .whatsApp: [.projects, .agents, .execute, .modify, .approve]
         // Typing into a terminal can run anything, like approving a command.
         case .agentTerminals: [.projects, .execute, .approve]
         case .modelRefresh: [.status, .execute]
@@ -38,7 +40,7 @@ extension RuntimeStatus {
         if let capabilities { return capabilities.contains(feature.rawValue) }
         // Before capability discovery, these were optional extensions to the base protocol.
         switch feature {
-        case .mcpProxy, .agentTools, .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps,
+        case .whatsApp, .mcpProxy, .agentTools, .agentSharedFiles, .fileRanges, .resourceRevisions, .skillBundles, .permissionModes, .agentFollowUps,
              .agentModelSwitching, .agentChatRecovery, .agentLiveBrowser, .agentApps, .agentTerminals, .voiceCalls,
              .docker, .kubernetes, .githubAccess: return false
         case .agentProfiles, .agentAutomation, .deleteAgents: return agentAutomation == true

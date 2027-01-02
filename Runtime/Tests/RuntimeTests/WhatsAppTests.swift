@@ -214,3 +214,60 @@ func whatsAppTurnsCannotUseACommandOrSendWhatOneRead(provider: RuntimeProvider, 
     #expect(ChatOnly.permits("mcp__rxcode-ide__computer_run") && !ChatOnly.permits("mcp__other__computer_run"))
     #expect(!ChatOnly.permits("mcp_read_file") && !ChatOnly.permits("mcp__other__mcp_use_tool") && !ChatOnly.permits("Edit"))
 }
+
+@Test func whatsAppPairingInstallsOnlyTheSelectedHost() async throws {
+    let f = try Fixture(terminalAdapter: """
+        #!/bin/sh
+        test "$1" = mcp-http || exit 1
+        grep -q 'status' || exit 1
+        echo '{"status":200,"session":"","stream":false}'
+        echo '{"receiving":true}'
+        """)
+    defer { f.cleanup() }
+    let device = RuntimeIdentity()
+    _ = try await f.runtime.bootstrap(device.id, setup: UUID())
+    let agent = try await f.agent(.claude)
+    let command = try JSONDecoder().decode(RuntimeCommand.self, from: Data(#"{"prepareWhatsApp":{"agent":"\#(agent.id)"}}"#.utf8))
+    let status = try await f.send(.status, from: device).status
+    #expect(status?.allows(.whatsApp) == true)
+    let reply = try await f.send(command, from: device)
+    let digest = try #require(reply.whatsAppHostHash)
+    let file = f.root.appendingPathComponent("whatsapp.json")
+    await f.runtime.activateWhatsApp { _ in throw WhatsAppHost.Failure.stale }
+    #expect(await f.runtime.whatsAppHost() == nil)
+    await f.runtime.activateWhatsApp { try await $0.isReceiver() }
+    #expect(await f.runtime.whatsAppHost()?.agent == agent.id)
+    let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: String]
+    let key = try #require(saved?["key"])
+    #expect(Data(key.utf8).runtimeDigest == digest)
+    #expect(!String(decoding: try JSONEncoder().encode(reply), as: UTF8.self).contains(key))
+    let other = try await f.agent(.codex)
+    _ = try await f.send(.prepareWhatsApp(agent: other.id), from: device)
+    await f.runtime.activateWhatsApp { _ in false }
+    #expect(await f.runtime.whatsAppHost()?.agent == agent.id)
+    // A status read between key registration and assignment must not discard the new key.
+    await f.runtime.activateWhatsApp { $0.agent == other.id }
+    #expect(await f.runtime.whatsAppHost()?.agent == other.id)
+    _ = try await f.send(command, from: device)
+    await f.runtime.activateWhatsApp { _ in
+        _ = try await f.send(.prepareWhatsApp(agent: other.id), from: device)
+        return true
+    }
+    #expect(await f.runtime.whatsAppHost()?.agent == other.id)
+    let unsupported = try await f.agent(.opencode)
+    #expect(try await f.send(.prepareWhatsApp(agent: unsupported.id), from: device).error != nil)
+    #expect(try await f.send(.prepareWhatsApp(agent: UUID()), from: device).error != nil)
+    _ = try await f.runtime.execute(.grant(device.id, RuntimePermission.invited))
+    #expect(try await f.send(command, from: device).error == "Device lacks permission")
+}
+
+@Test func whatsAppSetupRequiresBundledService() async throws {
+    let f = try Fixture()
+    defer { f.cleanup() }
+    let status = try await f.runtime.execute(.status).status
+    #expect(status?.supports(.whatsApp) == false)
+    let agent = try await f.agent(.codex)
+    await #expect(throws: RuntimeFailure.self) { try await f.runtime.execute(.prepareWhatsApp(agent: agent.id)) }
+}

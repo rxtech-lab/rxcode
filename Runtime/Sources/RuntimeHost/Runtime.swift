@@ -363,7 +363,7 @@ public actor Runtime {
             features.formUnion([.conversationHistory, .agentFollowUps, .agentModelSwitching, .agentChatRecovery,
                                 .toolDetails, .skillBundles, .permissionModes, .voiceCalls, .docker, .kubernetes])
             if canUpdate { features.insert(.maintenance) }
-            if serviceAdapter != nil { features.formUnion([.mcpProxy, .agentTerminals, .agentSharedFiles, .agentTools, .githubAccess]) }
+            if serviceAdapter != nil { features.formUnion([.whatsApp, .mcpProxy, .agentTerminals, .agentSharedFiles, .agentTools, .githubAccess]) }
             reply.status = .init(
                 name: info.hostName, system: info.operatingSystemVersionString, architecture: arch,
                 version: version, cores: info.processorCount, memory: info.physicalMemory,
@@ -390,6 +390,7 @@ public actor Runtime {
             next.disableRules(of: key)
             try commit(next)
             try processAssignments(revokedDevice: key)
+        case .prepareWhatsApp(let agent): reply.whatsAppHostHash = try prepareWhatsApp(agent)
         case .agents: reply.agents = state.agents.values.sorted { $0.name < $1.name }
         case .agentArtwork(let id, let revision):
             guard state.agents[id]?.avatarRevision == revision else { throw RuntimeFailure("Avatar unavailable") }
@@ -626,6 +627,7 @@ extension RuntimeCommand {
         case .terminal: RuntimeCapability.agentTerminals.permissions
         case .agentBrowserFrame: RuntimeCapability.agentLiveBrowser.permissions
         case .automations, .saveAutomation, .removeAutomation: RuntimeCapability.agentAutomation.permissions
+        case .prepareWhatsApp: RuntimeCapability.whatsApp.permissions
         case .agentMemory: RuntimeCapability.agentMemoryDatabase.permissions
         case .saveAgentMemory, .saveAgentProfile, .saveAgentWithArtwork, .saveAgentLook: [.projects, .agents]
         case .agentArtwork: RuntimeCapability.agentArtwork.permissions

@@ -34,6 +34,10 @@ struct AgentBrowserView: View {
     @ObservedObject var tab: WorkspaceBrowserTab
     @State private var frame: BrowserFrame?
 
+    // A windowless WebKit page suspends animation frames and media loading.
+    // Shared tabs already have a host in their owner's window.
+    private var showsLiveWebView: Bool { tab.engine == .webkit && !session.shared }
+
     init(session: AgentBrowserSession) {
         self.session = session
         self.tab = session.tab
@@ -58,6 +62,16 @@ struct AgentBrowserView: View {
             ZStack {
                 if let failure = tab.failure {
                     ContentUnavailableView("Couldn’t load page", systemImage: "globe", description: Text(failure))
+                } else if showsLiveWebView {
+                    Color.clear.overlay {
+                        BrowserWebView(webView: tab.webView)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        if let marked = session.feed.markedFrame, let marker = marked.marker {
+                            AgentBrowserMarkerView(marker).id(marked.frameNumber)
+                        }
+                    }
+                    .clipped()
                 } else if let frame {
                     AgentBrowserImage(frame: frame, showMarker: session.feed.markedFrame?.frameNumber == frame.frameNumber)
                 } else {
@@ -69,6 +83,7 @@ struct AgentBrowserView: View {
         }
         .task(id: session.id) {
             frame = nil
+            guard !showsLiveWebView else { return }
             for await next in session.feed.subscribe(to: session) {
                 guard !Task.isCancelled else { return }
                 frame = next

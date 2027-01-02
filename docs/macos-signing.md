@@ -18,6 +18,19 @@ External registrations also use the new identity:
 
 Signing material stays outside the repository. Never commit P12 exports, private keys, passwords, or provisioning profiles.
 
+## Workspace browser passkeys
+
+Passkeys for unrelated sites require Apple's [macOS browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential). The organization’s Account Holder must request approval for the app ID and regenerate the development and Developer ID profiles with that capability. Keep using the standard build until the relevant profile includes it.
+
+For an approved build, generate the signing files in a dedicated build directory and pass its absolute path to Xcode. Regenerate them after changing the app plist or entitlements.
+
+```bash
+bash scripts/browser-passkeys.sh "$PWD/build/browser-signing"
+xcodebuild -project RxCode.xcodeproj -scheme RxCode -configuration Debug FLOWCY_SIGNING_DIR="$PWD/build/browser-signing" build
+```
+
+The same setting applies to Release archives. This configuration adds HTTP and HTTPS handling and preserves Flowcy deep links. Verify the signed app with `codesign -d --entitlements - /path/to/Flowcy.app`. In a personal WebKit tab, open an HTTPS site, choose **Browser options → Passkeys**, grant access, then use the site's sign-in or registration action. Test cancellation and denial as well. A sign-in completed in a separate browser remains there.
+
 ## Downloadable components
 
 The signed app contains `RxCode/Resources/FlowcyComponents.json`. Each entry pins an immutable GitHub release asset by tag, version, size, and SHA-256. The installer checks the archive before extraction and verifies every native file again before launch. Components live in the app's Application Support directory, outside the signed bundle.

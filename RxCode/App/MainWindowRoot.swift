@@ -12,6 +12,7 @@ struct MainWindowRoot: View {
     @State private var browserLink: FlowcySetupLink?
     @State private var runtimeInvitation: RuntimePairingLink?
     @State private var missingRepository: String?
+    @State private var pendingBrowserURLs: [URL] = []
 
     private var appState: AppState { workspaceManager.appState(for: workspaceID) }
 
@@ -21,7 +22,8 @@ struct MainWindowRoot: View {
                 MainView()
                     .environment(workspaceManager)
                     .environment(chatBridge)
-                    .modifier(WorkspaceBrowserHost(appState: appState, windowState: windowState))
+                    .modifier(WorkspaceBrowserHost(appState: appState, windowState: windowState,
+                                                   pendingBrowserURLs: $pendingBrowserURLs))
                     .generatedVideoSheet(windowState)
                     .runtimeRepairTools()
                     .environment(\.runtimeSkillSources, appState.marketplaceCustomSources)
@@ -110,6 +112,8 @@ struct MainWindowRoot: View {
                 appState.secretsSetupRequest = request
             } else if let request = CIUpdateDeepLink.parse(url) {
                 appState.ciSetupRequest = request
+            } else if WorkspaceBrowser.isWebURL(url) {
+                pendingBrowserURLs.append(url)
             }
         }
         .onChange(of: appState.desktopChatDraft) { _, _ in
@@ -151,7 +155,7 @@ struct MainWindowRoot: View {
             "flowcy://widget/usage?workspace=\(workspaceID)",
         ]
         if workspaceManager.frontmostWorkspaceID == workspaceID {
-            events.formUnion(["flowcy://chat", "flowcy://thread", "flowcy://setup"])
+            events.formUnion(["flowcy://chat", "flowcy://thread", "flowcy://setup", "http://", "https://"])
         }
         return events
     }

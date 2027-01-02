@@ -149,7 +149,7 @@ struct GeneralSettingsTab: View {
                 ClaudeThemeDivider()
                 PetSettingsSection().id(SettingsSection.pet)
                 ClaudeThemeDivider()
-                githubActionsSection(isOn: $appState.enableAutoCIFix).id(SettingsSection.githubActions)
+                CIFixSettingsSection(settings: $appState.ciFixSettings).id(SettingsSection.githubActions)
                 ClaudeThemeDivider()
                 menuBarSection.id(SettingsSection.menuBar)
                 ClaudeThemeDivider()
@@ -328,32 +328,6 @@ struct GeneralSettingsTab: View {
         }
     }
 
-    // MARK: - Toggle Section
-
-    private func toggleSection(
-        title: LocalizedStringKey,
-        label: LocalizedStringKey,
-        detail: LocalizedStringKey,
-        isOn: Binding<Bool>
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-
-            Toggle(isOn: isOn) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(.system(size: ClaudeTheme.size(13)))
-                    Text(detail)
-                        .font(.system(size: ClaudeTheme.size(11)))
-                        .foregroundStyle(ClaudeTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .toggleStyle(.switch)
-        }
-    }
-
     // MARK: - Font Size Section
 
     private var fontSizeSection: some View {
@@ -417,17 +391,6 @@ struct GeneralSettingsTab: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ClaudeTheme.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - GitHub Actions Section
-
-    private func githubActionsSection(isOn: Binding<Bool>) -> some View {
-        toggleSection(
-            title: "GitHub Actions",
-            label: "Auto-fix CI failures",
-            detail: "When CI fails on a project's current branch, automatically start a thread so an agent can fix it. CI failure notifications are set in Notifications; this only controls the automatic fix.",
-            isOn: isOn
-        )
     }
 
     // MARK: - Theme Section

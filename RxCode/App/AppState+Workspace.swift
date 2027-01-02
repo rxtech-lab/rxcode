@@ -85,7 +85,7 @@ extension AppState {
         let hiddenMenuIDs = Set(workspaceDefaults.stringArray(for: "hiddenDefaultContextMenuActionIDs"))
         hiddenDefaultContextMenuActionIDs = workspaceDefaults.bool(for: "hideDefaultContextMenuActions", default: false)
             ? hiddenMenuIDs.union(BuiltInContextMenuAction.all.map(\.id)) : hiddenMenuIDs
-        enableAutoCIFix = workspaceDefaults.bool(for: "enableAutoCIFix", default: false)
+        ciFixSettings = CIFixSettings(defaults: workspaceDefaults)
         focusMode = workspaceDefaults.bool(for: "focusMode", default: false)
         streamingMessageDelivery = workspaceDefaults.string(for: "streamingMessageDelivery")
             .flatMap(StreamingMessageDelivery.init(rawValue:)) ?? .queue

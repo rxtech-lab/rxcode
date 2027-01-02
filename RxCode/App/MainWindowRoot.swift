@@ -50,6 +50,7 @@ struct MainWindowRoot: View {
         } message: {
             Text("Add a local checkout of \(missingRepository ?? "") to Flowcy, then open the link again.")
         }
+        .modifier(CIFixConfirmationPresenter(appState: appState))
         .browserLinkSheet($browserLink, appState: appState)
         .sheet(item: $runtimeInvitation) { RuntimePairingSheet($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -178,5 +179,32 @@ struct MainWindowRoot: View {
         }
         workspaceManager.appState(for: workspace).desktopThreadNotification = link
         openWindow(id: "workspace-window", value: WorkspaceWindowValue(workspaceID: workspace))
+    }
+}
+
+private struct CIFixConfirmationPresenter: ViewModifier {
+    let appState: AppState
+    @Environment(\.controlActiveState) private var activeState
+    @State private var presented: CIFixConfirmation?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: appState.ciFixConfirmations.first?.id, initial: true) { _, id in
+                if presented?.id != id { presented = nil }
+                if activeState == .key { presented = appState.ciFixConfirmations.first }
+            }
+            .onChange(of: activeState) { _, state in
+                if state == .key { presented = appState.ciFixConfirmations.first }
+            }
+            .alert(item: $presented) { request in
+                let workflows = request.workflows.joined(separator: ", ")
+                let detail = workflows.isEmpty ? "" : "\n\n\(workflows)"
+                return Alert(
+                    title: Text("Start a CI fix thread?"),
+                    message: Text("CI failed on \(request.branch) in \(request.projectName). Start a thread with the project’s default agent?\(detail)"),
+                    primaryButton: .default(Text("Start Fix")) { appState.resolveCIFix(request, approved: true) },
+                    secondaryButton: .cancel(Text("Skip")) { appState.resolveCIFix(request, approved: false) }
+                )
+            }
     }
 }

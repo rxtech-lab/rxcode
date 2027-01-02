@@ -78,11 +78,14 @@ extension MobileAgentConversationUITests {
         app.launchArguments = ["-uitest-cloud", "-uitest-flowcy", "-uitest-relay-url", server.relayURL,
                                "-uitest-desktop-pubkey", server.desktopPublicKeyHex, "-flowcy.assistant.selection", agent.id.uuidString]
         defer { app.terminate() }
-        func openChat(waitingFor anchor: UUID) {
+        func openChat() {
             app.launch()
             let tab = app.buttons["Agent"].firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 15))
             tab.tap()
+            XCTAssertTrue(app.textViews["chat-input"].waitForExistence(timeout: 10))
+        }
+        func waitForHistoryRequest(before anchor: UUID) {
             let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 server.requestedHistoryAnchor == anchor
             }, object: nil)
@@ -91,7 +94,8 @@ extension MobileAgentConversationUITests {
         }
         let progress = app.descendants(matching: .any)["agent-history-loading"].firstMatch
         let saved = app.staticTexts[prompt.content].firstMatch
-        openChat(waitingFor: hidden.id)
+        openChat()
+        waitForHistoryRequest(before: hidden.id)
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         keepScreenshot("Loading earlier agent messages", in: app)
         server.sendOlderMessages([prompt, reply])
@@ -104,10 +108,16 @@ extension MobileAgentConversationUITests {
         let followup = ChatMessage(role: .user, content: "Did the tests pass?")
         let latest = ChatMessage(role: .assistant, blocks: [.toolCall(ToolCall(id: "tests", name: "Read"))])
         server.setMessages([latest], for: thread)
-        openChat(waitingFor: latest.id)
+        openChat()
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertTrue(saved.isHittable)
         XCTAssertTrue(app.staticTexts[reply.content].firstMatch.isHittable)
+        XCTAssertFalse(progress.exists)
+        // Visible cached turns defer paging until the user scrolls to the top.
+        let list = app.descendants(matching: .any)["chat-message-list"].firstMatch
+        list.swipeDown()
+        waitForHistoryRequest(before: latest.id)
+        XCTAssertTrue(saved.isHittable)
         XCTAssertFalse(progress.exists)
         keepScreenshot("Saved agent messages during refresh", in: app)
         server.sendOlderMessages([prompt, reply, hidden, followup])

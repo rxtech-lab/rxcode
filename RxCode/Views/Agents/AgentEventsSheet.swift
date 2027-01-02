@@ -70,8 +70,13 @@ struct AgentEventsView: View {
 
     var body: some View {
         Group {
-            if let agent = state.agentProfile(id: agentID), !state.agentHookCatalog.isEmpty {
+            if let agent = state.agentProfile(id: agentID) {
                 Form {
+                    if state.isSignedIn, let account = state.rxUser?.id {
+                        WhatsAppEvents(api: state.makeCloudAPI(accountID: account), agentID: agentID.uuidString.lowercased()) {
+                            try await state.registerWhatsApp(agent: agent, account: account)
+                        }
+                    }
                     Section {
                         ForEach(state.agentHookCatalog) { hook in
                             AgentEventToggle(name: hook.name, title: hook.title, summary: hook.summary,

@@ -77,6 +77,9 @@ struct MachineOverview: View {
                 ) {
                     glassButton("Test Connection", action: test)
                 }
+                if route == "Encrypted relay" {
+                    RelayStatusLabel(machineID: machine.id).id(machine.id)
+                }
                 if let openTerminal {
                     RuntimeRow(symbol: "terminal", title: "SSH", detail: address) {
                         glassButton("Open SSH Terminal", action: openTerminal)

@@ -8,7 +8,7 @@ import SwiftUI
 extension AppState {
     /// Number of messages in one mobile history page. Mobile loads the most
     /// recent page on subscribe and requests older pages as the user scrolls up.
-    static let mobileMessagePageSize = 30
+    static let mobileMessagePageSize = ThreadHistoryPage.limit
 
     /// Encoded byte ceiling for the message slice carried in one sync frame.
     /// The relay caps a WebSocket frame at 10 MiB and the encrypted envelope
@@ -296,7 +296,7 @@ extension AppState {
         let path = URL(fileURLWithPath: request.path).standardizedFileURL.path
         let name = URL(fileURLWithPath: path).lastPathComponent
 
-        func reply(ok: Bool, error: String?, content: String? = nil, truncated: Bool = false) async {
+        func reply(ok: Bool, error: String?, content: String? = nil, truncated: Bool = false, video: RemoteVideoChunk? = nil) async {
             await MobileSyncService.shared.send(
                 .remoteFileResult(RemoteFileResultPayload(
                     clientRequestID: request.clientRequestID,
@@ -306,7 +306,7 @@ extension AppState {
                     ok: ok,
                     errorMessage: error,
                     content: content,
-                    truncated: truncated
+                    truncated: truncated, video: video
                 )),
                 toHex: hex
             )
@@ -318,6 +318,14 @@ extension AppState {
         }
 
         do {
+            if let offset = request.videoOffset {
+                let roots = projects.map(\.path)
+                let chunk = try await Task.detached {
+                    try RemoteVideoChunk.read(path: path, offset: offset, projects: roots)
+                }.value
+                await reply(ok: true, error: nil, video: chunk)
+                return
+            }
             let result = try await Task.detached {
                 try Self.readMobilePreviewFile(path: path)
             }.value

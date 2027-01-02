@@ -86,12 +86,14 @@ private final class MCPStream {
     private let output = Pipe()
     private var buffer = Data()
 
-    init(_ adapter: URL, _ url: URL, _ headers: [String: String], body: Data? = nil, deadline: Date) throws {
+    init(_ adapter: URL, _ url: URL, _ headers: [String: String], body: Data? = nil, deadline: Date,
+         reportStatus: Bool = false) throws {
         struct Request: Encodable {
             let url: URL
             let headers: [String: String]
             let body: Data?
             let timeout: Int
+            let reportStatus: Bool
         }
         let input = Pipe()
         process.executableURL = adapter
@@ -101,7 +103,8 @@ private final class MCPStream {
         process.standardError = FileHandle.nullDevice
         try process.run()
         do {
-            let request = Request(url: url, headers: headers, body: body, timeout: Int(deadline.timeIntervalSinceNow * 1000))
+            let request = Request(url: url, headers: headers, body: body,
+                                  timeout: Int(deadline.timeIntervalSinceNow * 1000), reportStatus: reportStatus)
             try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(request))
             try input.fileHandleForWriting.close()
             while !buffer.contains(10) {
@@ -153,6 +156,17 @@ private final class MCPStream {
 }
 
 extension Runtime {
+    @concurrent static func requestJSON(_ url: URL, headers: [String: String], body: Data?,
+                                       adapter: URL) async throws -> (Int, Data) {
+        let deadline = Date().addingTimeInterval(45)
+        let request = try MCPStream(adapter, url, headers, body: body, deadline: deadline, reportStatus: true)
+        defer { request.cancel() }
+        let status = request.response.status
+        guard status == 200 else { return (status, Data()) }
+        guard !request.response.stream else { throw MCPStream.invalid }
+        return (status, try request.next(until: deadline))
+    }
+
     func mcpCredentials(for item: RuntimeResource) async throws -> RuntimeMCPCredentials {
         guard let sealed = state.mcpSecrets?[item.id] else {
             guard item.mcpRequiresSignIn != true else { throw RuntimeFailure("Sign in to \(item.name).") }

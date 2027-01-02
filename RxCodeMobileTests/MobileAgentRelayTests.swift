@@ -157,6 +157,12 @@ final class MobileAgentRelayTests: XCTestCase {
         let queued = entry(offline, revision: 2)
         XCTAssertTrue(state.applyAgentRelayPage(page([queued]), to: subscription))
         XCTAssertTrue(state.hasActiveAgentRelayReplay)
+        XCTAssertEqual(state.agentRelaySubscription?.caughtUp, false)
+        XCTAssertTrue(state.applyAgentRelayPage(.init(entries: [], cursor: queued.cursor, gap: false), to: subscription))
+        XCTAssertEqual(state.agentRelaySubscription?.caughtUp, true)
+        state.relaySuspendedForBackground = true
+        state.handle(.pathChanged(peerHex: selected.peer, path: .directLAN, rttMillis: 5))
+        XCTAssertEqual(state.agentRelaySubscription?.caughtUp, false)
         XCTAssertEqual(state.messages(sessionID: selected.session), [baseline, offline])
 
         let reopened = makeState(cache, selected)

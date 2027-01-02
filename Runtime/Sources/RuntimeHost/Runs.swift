@@ -147,10 +147,12 @@ extension Runtime {
         let (executable, directory, instructions) = setup
         let submission = run.submission
         let (provider, account) = client(for: run)
+        // Unattended WhatsApp events deliberately have no IDE or terminal bridge.
+        let isWhatsAppEvent = state.whatsApp?.ticket.claim == submission.id
         let resources = (state.resources ?? [:]).values.filter {
-            $0.enabled && $0.kind == .skill && $0.provider == provider
+            !isWhatsAppEvent && $0.enabled && $0.kind == .skill && $0.provider == provider
         }
-        let servers = activeServers(for: provider)
+        let servers = isWhatsAppEvent ? [] : activeServers(for: provider)
         // Agents see the paths of their container, and only the programs they need.
         let client = program(executable)
         var programs = [client.mount]
@@ -159,12 +161,14 @@ extension Runtime {
                 programs += Self.contained(server).1.filter { !programs.contains($0) }
             }
         }
-        let bridge = offer == nil ? terminalBridge(for: run) : nil
+        let bridge = offer == nil && !isWhatsAppEvent ? terminalBridge(for: run) : nil
         if let bridge {
             programs += bridge.mounts
         }
         let memoryTools = memoryBridge(for: run, servers: servers, device: device)
-        if (!servers.isEmpty || run.usesChatTools || run.assignmentID != nil || (run.isWrittenAgentChat && serviceAdapter != nil)) && memoryTools == nil {
+        let needsBridge = !servers.isEmpty || run.usesChatTools || run.assignmentID != nil
+            || (run.isWrittenAgentChat && serviceAdapter != nil)
+        if !isWhatsAppEvent && needsBridge && memoryTools == nil {
             try finish(run.id, phase: .failed, failure: "The built-in rxcode-ide bridge is unavailable. Update the runtime service adapter.")
             return
         }

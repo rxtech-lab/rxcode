@@ -34,7 +34,7 @@ extension MobileAppState {
     /// reply, correlated by `clientRequestID`. Throws `AutopilotRemoteError`
     /// when not paired, on timeout, on desktop switch, or when the desktop
     /// reports failure.
-    private func autopilotCall(
+    func autopilotCall(
         _ domain: AutopilotDomain,
         _ op: AutopilotOp,
         bodyData: Data?
@@ -46,7 +46,7 @@ extension MobileAppState {
         }
         #endif
         // Project chats always run on the paired Mac, even with cloud task boards.
-        let requiresMac = domain == .debates || op == .chatReasoningLevels || op == .updateChatModel || op == .threadPage
+        let requiresMac = domain == .debates || op == .chatReasoningLevels || op == .updateChatModel || op == .threadPage || op == .briefingHistory
         if usesCloudTasks && !requiresMac {
             let request = AutopilotRequestPayload(domain: domain, operation: op, body: bodyData)
             let body = try await FlowcyDirectService().perform(op, request: request)

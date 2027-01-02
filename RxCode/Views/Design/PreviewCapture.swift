@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import PDFKit
 import QuickLookThumbnailing
 import RxCodeCore
@@ -60,6 +61,16 @@ final class PreviewCapture {
         let unavailable = Frame(url: url, image: nil, caption: "Image preview unavailable")
         guard let view, !view.visibleRect.isEmpty else { return unavailable }
         if let pdf = view as? PDFView, pdf.document?.allowsCopying != true { return unavailable }
+        if let video = view as? AVPlayerView, let item = video.player?.currentItem {
+            let generator = AVAssetImageGenerator(asset: item.asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1600, height: 1600)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            if let frame = try? await generator.image(at: item.currentTime()) {
+                return Frame(url: url, image: NSImage(cgImage: frame.image, size: .zero))
+            }
+        }
         if let player = view as? WKWebView {
             // The video layer can be composited separately from WebKit's view snapshot.
             let frame = try? await player.callAsyncJavaScript("""

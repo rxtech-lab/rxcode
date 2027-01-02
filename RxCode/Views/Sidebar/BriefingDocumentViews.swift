@@ -228,6 +228,7 @@ struct BriefingDocumentSheet: View {
 
     @State private var content: String?
     @State private var assets: [BriefingAsset] = []
+    @State private var video: PreviewFile?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -259,6 +260,7 @@ struct BriefingDocumentSheet: View {
         }
         .frame(minWidth: 600, idealWidth: 760, minHeight: 420, idealHeight: 660)
         .background(ClaudeTheme.background)
+        .sheet(item: $video) { GeneratedVideoSheet(file: $0) }
         .task(id: document.updatedAt) {
             async let body = appState.briefingDocumentContent(document)
             async let files = appState.briefingDocumentAssets(document)
@@ -293,7 +295,12 @@ struct BriefingDocumentSheet: View {
             HStack(spacing: 8) {
                 ForEach(assets) { asset in
                     Button {
-                        NSWorkspace.shared.open(appState.briefingStore.assetURL(asset, in: document.id))
+                        let url = appState.briefingStore.assetURL(asset, in: document.id)
+                        if FilePreviewFormat.isVideo(asset.fileName) {
+                            video = PreviewFile(path: url.path, name: asset.fileName)
+                        } else {
+                            NSWorkspace.shared.open(url)
+                        }
                     } label: {
                         BriefingInfoChip(icon: Self.icon(for: asset.kind), text: asset.fileName)
                     }

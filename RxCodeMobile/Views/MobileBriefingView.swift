@@ -52,6 +52,7 @@ struct MobileBriefingView: View {
                                 card(for: entry)
                             }
                         }
+                        OlderBriefingsButton()
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding(.leading, horizontalPadding(for: proxy.size.width))
@@ -84,6 +85,7 @@ struct MobileBriefingView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: filters)
+        .task(id: state.activeSessionID == nil ? state.briefingRevision : nil) { await state.loadBriefingHistory() }
         .refreshable {
             await state.refreshBriefings()
         }
@@ -102,11 +104,6 @@ struct MobileBriefingView: View {
             MobileChatView(sessionID: sessionID, onClose: onCloseChat)
                 .id(sessionID)
                 .toolbar(.hidden, for: .tabBar)
-                .task(id: sessionID) {
-                    if !MobileDraftSessionID.isDraft(sessionID) {
-                        await state.subscribe(to: sessionID)
-                    }
-                }
         }
     }
 
@@ -273,6 +270,21 @@ struct MobileBriefingView: View {
     }
 }
 
+private struct OlderBriefingsButton: View {
+    @EnvironmentObject private var state: MobileAppState
+
+    var body: some View {
+        if state.runtimeSession == nil, state.loadedBriefingHistory?.hasOlder == true {
+            Button("Load older briefings") {
+                MobileHaptics.buttonTap()
+                Task { await state.loadBriefingHistory(older: true) }
+            }
+            .disabled(state.loadingBriefingRevision != nil)
+            .padding(.vertical)
+        }
+    }
+}
+
 // MARK: - Briefing List View (iPad Content Column)
 
 /// Timeline list for the iPad three-column layout content column, with
@@ -299,6 +311,7 @@ struct BriefingListView: View {
                     .padding(.trailing, sections.count > 3 ? 28 : 16)
                     .padding(.vertical, 12)
                 }
+                OlderBriefingsButton()
             }
             .overlay(alignment: .trailing) {
                 if sections.count > 3 {
@@ -317,8 +330,9 @@ struct BriefingListView: View {
             projectsWithData
         })
         .animation(.smooth(duration: 0.3), value: filters)
+        .task(id: state.activeSessionID == nil ? state.briefingRevision : nil) { await state.loadBriefingHistory() }
         .refreshable {
-            await state.refreshSnapshot()
+            await state.refreshBriefings()
         }
         .sheet(item: $selectedDocument) { document in
             NavigationStack {

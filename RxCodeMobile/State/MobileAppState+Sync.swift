@@ -19,7 +19,7 @@ extension MobileAppState {
         let payload = RequestSnapshotPayload(
             activeSessionID: resolved,
             voiceCalls: voicePush.capabilities(for: activePairedDesktop),
-            pagesThreads: true
+            pagesThreads: true, compactSync: true, historyOnly: true
         )
         try? await client.send(.requestSnapshot(payload), toHex: pairedDesktopPubkey)
     }
@@ -533,7 +533,6 @@ extension MobileAppState {
         restoredThreadHistories.removeAll()
         agentRelayHistory.removeAll()
         agentRelaySubscription = nil
-        automaticHistorySessions.removeAll()
         threadHistoryAnchors.removeAll()
         receivedLiveAgentHub = false
         sessionIDRedirects.removeAll()
@@ -548,11 +547,17 @@ extension MobileAppState {
         projects = []
         sessions = []
         resetThreadPages()
+        lastHistorySequence.removeAll()
+        briefingRevision = nil
+        loadedBriefingHistory = nil
+        loadingBriefingRevision = nil
         branchBriefings = []
         briefingPlans = []
         briefingDocuments = []
         usageDashboard = UsageDashboard()
         RxCodeWidgetStore.save(.empty)
+        for stream in videoRequests.values { stream.finish() }
+        videoRequests.removeAll()
         briefingContentResult = nil
         pendingBriefingContentID = nil
         isLoadingBriefingContent = false
@@ -562,6 +567,8 @@ extension MobileAppState {
         briefingAssetFileURL = nil
         briefingAssetBytesReceived = 0
         threadSummaries = []
+        workspaceThreadSummaries = []
+        visibleChangesSession = nil
         ciStatusByProject = [:]
         for transfer in petTransfers.values { transfer.cancel() }
         petTransfers.removeAll()
@@ -642,5 +649,30 @@ extension MobileAppState {
         for continuation in pendingTaskBoards.values {
             continuation.resume(throwing: AutopilotRemoteError.desktopChanged)
         }
+    }
+}
+
+extension MobileAppState {
+    func videoRange(path: String, offset: Int64, peer: String) async throws -> RemoteFileResultPayload {
+        try Task.checkCancellation()
+        guard isPaired, pairedDesktopPubkey == peer else { throw URLError(.notConnectedToInternet) }
+        let id = UUID()
+        let request = RemoteFileRequestPayload(clientRequestID: id, path: path, videoOffset: offset)
+        let (stream, continuation) = AsyncStream<RemoteFileResultPayload>.makeStream()
+        videoRequests[id] = continuation
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(30))
+            continuation.finish()
+        }
+        defer {
+            timeout.cancel()
+            videoRequests[id] = nil
+        }
+        try await client.send(.remoteFileRequest(request), toHex: peer)
+        var iterator = stream.makeAsyncIterator()
+        guard let result = await iterator.next() else { throw URLError(.timedOut) }
+        try Task.checkCancellation()
+        guard pairedDesktopPubkey == peer else { throw URLError(.networkConnectionLost) }
+        return result
     }
 }

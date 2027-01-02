@@ -142,6 +142,10 @@ final class MobileAppState: ObservableObject {
     /// Stands in for the Mac in tests.
     @ObservationIgnored var threadPageFixture: ((ThreadPageRequest) async throws -> ThreadPageResult)?
     #endif
+    var briefingRevision: String?
+    var loadedBriefingHistory: BriefingHistory?
+    var loadingBriefingRevision: String?
+    @ObservationIgnored var lastHistorySequence: [String: UInt64] = [:]
     var branchBriefings: [MobileBranchBriefing] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
@@ -212,6 +216,8 @@ final class MobileAppState: ObservableObject {
     var briefingAssetPendingURL: URL?
     var briefingAssetWriteHandle: FileHandle?
     var briefingAssetBytesReceived: Int64 = 0
+    // The workspace can include an open session older than the loaded briefing days.
+    var workspaceThreadSummaries: [MobileThreadSummary] = []
     var threadSummaries: [MobileThreadSummary] = [] {
         didSet { cachedBriefingGroups = nil; cachedBriefingTimeline = nil }
     }
@@ -227,7 +233,7 @@ final class MobileAppState: ObservableObject {
     var restoredThreadHistories: Set<String> = []
     var agentRelayHistory: [String: MobileAgentRelayHistory] = [:]
     var agentRelaySubscription: MobileAgentRelaySubscription?
-    var automaticHistorySessions: Set<String> = []
+    @ObservationIgnored var visibleChangesSession: String?
     var threadHistoryAnchors: [String: UUID] = [:]
     var dirtyThreadHistories: Set<String> = []
     var threadHistorySaveTask: Task<Void, Never>?
@@ -403,6 +409,7 @@ final class MobileAppState: ObservableObject {
     var loadingMoreSessions: Set<String> = []
     /// Only the selected thread is subscribed. Each attempt has its own timeout.
     var pendingThreadMessageRequest: (id: UUID, sessionID: String)?
+    @ObservationIgnored var historyRequestStart: (id: UUID, time: ContinuousClock.Instant)?
     /// Maps an outstanding load-more request ID to its session, so a late
     /// `more_messages` reply lands on the right thread.
     var pendingLoadMoreRequests: [UUID: LoadMoreMessagesRequestPayload] = [:]
@@ -463,6 +470,7 @@ final class MobileAppState: ObservableObject {
     var remoteFileResult: RemoteFileResultPayload?
     var isLoadingRemoteFile: Bool = false
     var pendingRemoteFileID: UUID?
+    @ObservationIgnored var videoRequests: [UUID: AsyncStream<RemoteFileResultPayload>.Continuation] = [:]
 
     var remoteFolderRoot: RemoteFolderNode?
     var remoteFolderIsLoading = false
@@ -701,7 +709,7 @@ final class MobileAppState: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             switch self.connectionState {
-            case .connected: await self.requestSnapshot(reason: "foreground_within_grace")
+            case .connected: await self.requestSnapshot(reason: "foreground_within_grace", forConnection: true)
             case .connecting: break // Connecting already requests a snapshot.
             case .disconnected, .reconnecting: await self.reconnectToDesktop()
             }
@@ -746,16 +754,17 @@ final class MobileAppState: ObservableObject {
         // The Mac's snapshot counter may have restarted while we were away;
         // accept whatever it sends next instead of dropping it as stale.
         lastAppliedSnapshotSeq = nil
+        lastHistorySequence.removeAll()
         trailingSnapshotRequestTask?.cancel()
         trailingSnapshotRequestTask = nil
         lastSnapshotRequestAt = nil
         logger.info("[MobileSync] resync after reconnect reason=\(reason, privacy: .public) activeSession=\(self.activeSessionID ?? "<nil>", privacy: .public)")
         if let sessionID = activeSessionID, !MobileDraftSessionID.isDraft(sessionID),
-           !hasActiveAgentRelayReplay {
+           !hasActiveAgentRelayReplay, briefingRevision == nil {
             // `subscribe_session` also makes the Mac send a snapshot.
             await subscribe(to: sessionID)
         } else {
-            await requestSnapshot(reason: reason)
+            await requestSnapshot(reason: reason, forConnection: true)
         }
     }
 
@@ -775,7 +784,7 @@ final class MobileAppState: ObservableObject {
         await client.start()
         // Re-request snapshot on every (re)start so we don't show stale state.
         if isPaired {
-            await requestSnapshot(reason: "client_start")
+            await requestSnapshot(reason: "client_start", forConnection: true)
             await reportAPNsTokenIfPending()
         }
     }

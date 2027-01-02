@@ -1,5 +1,5 @@
 {
-  "originHash" : "04d3260c0e0757d17f32a77ed04997777ca87cd0e0f6fbbcdb0c7b39c035e8e0",
+  "originHash" : "89b029771641370387a20b0f758b13f7159e4f192300643612e707286cb5c728",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -195,8 +195,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rxtech-lab/RxMobileBridge.git",
       "state" : {
-        "revision" : "eeb40622386fb9c42f1507b518fdbe725713e337",
-        "version" : "0.1.2"
+        "revision" : "0f74757832811ccb63fd852365a66753e17930c7",
+        "version" : "0.1.3"
       }
     },
     {

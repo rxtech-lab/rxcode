@@ -22,6 +22,17 @@ struct FilePreviewFormatTests {
         }
     }
 
+    @Test func videoUsesNativePreviewWithoutSourceDecoding() {
+        for name in ["clip.MP4", "a.mov", "a.m4v", "a.webm"] {
+            #expect(FilePreviewFormat.isVideo(name))
+            #expect(!FilePreviewFormat(fileName: name).canReadSource(fileName: name))
+        }
+        #expect(FilePreviewFormat.isVideo("cached", contentType: "video/mp4"))
+        for name in ["app.ts", "sound.m4a", "photo.png", "notes.mp4.md"] {
+            #expect(!FilePreviewFormat.isVideo(name))
+        }
+    }
+
     @Test func sourceAndUnknownFilesRemainReadable() {
         for name in ["app.swift", "app.ts", "config.yaml", ".env", "Dockerfile", "file.unknownextension"] {
             #expect(FilePreviewFormat(fileName: name) == .text)

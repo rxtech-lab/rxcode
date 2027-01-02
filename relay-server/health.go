@@ -26,6 +26,10 @@ func healthHandler(hub *Hub, apnsSender *PushSender, fcmSender *FCMSender) http.
 			"mode":       mode,
 			"version":    version,
 		}
+		if region := relayRegion(); region != "" {
+			status["region"] = region
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(status)

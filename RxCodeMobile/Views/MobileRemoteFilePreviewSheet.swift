@@ -10,6 +10,13 @@ struct MobileRemoteFilePreviewSheet: View {
     let link: LocalFileLink
     @State private var lineDisplay: DiffView.LineDisplay = .wrap
 
+    @State private var transfer: RemoteVideoDownload?
+    @State private var video: URL?
+    @State private var failure: String?
+    @State private var progress: Double?
+    @State private var attempt = 0
+    private var showsVideo: Bool { FilePreviewFormat.isVideo(fileName) }
+
     private var showsMarkdown: Bool {
         isAgentConversation && link.line == nil && FilePreviewFormat(fileName: fileName) == .markdown
     }
@@ -21,7 +28,7 @@ struct MobileRemoteFilePreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        if !showsMarkdown {
+                        if !showsMarkdown && !showsVideo {
                             Button {
                                 lineDisplay = (lineDisplay == .wrap) ? .scroll : .wrap
                             } label: {
@@ -30,18 +37,65 @@ struct MobileRemoteFilePreviewSheet: View {
                             .accessibilityLabel(lineDisplay == .wrap ? "Switch to horizontal scroll" : "Switch to wrap")
                         }
 
-                        Button("Done") { dismiss() }
+                        Button("Done") { MobileHaptics.buttonTap(); dismiss() }
                     }
                 }
         }
-        .task(id: link.id) {
-            await state.requestRemoteFile(path: link.path, line: link.line)
+        .task(id: attempt) {
+            if showsVideo {
+                await loadVideo()
+            } else {
+                await state.requestRemoteFile(path: link.path, line: link.line)
+            }
+        }
+        .onDisappear { video = nil; transfer = nil }
+    }
+
+    private func loadVideo() async {
+        failure = nil
+        progress = nil
+        let peer = state.pairedDesktopPubkey
+        let download = RemoteVideoDownload()
+        var offset: Int64 = 0
+        do {
+            while !Task.isCancelled {
+                let result = try await state.videoRange(path: link.path, offset: offset, peer: peer)
+                guard result.path == link.path, result.ok, let chunk = result.video else {
+                    failure = result.errorMessage ?? "Update Flowcy on your Mac to preview videos."
+                    MobileHaptics.connectionError()
+                    return
+                }
+                let url = try await download.append(chunk, name: fileName)
+                try Task.checkCancellation()
+                guard peer == state.pairedDesktopPubkey else { throw URLError(.networkConnectionLost) }
+                offset += Int64(chunk.bytes.count)
+                progress = Double(offset) / Double(chunk.total)
+                if let url {
+                    transfer = download
+                    video = url
+                    return
+                }
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = error.localizedDescription
+            MobileHaptics.connectionError()
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if state.isLoadingRemoteFile && state.remoteFileResult == nil {
+        if showsVideo {
+            if let video {
+                VideoFilePreview(url: video)
+            } else if let failure {
+                errorView(failure)
+            } else {
+                ProgressView(value: progress) { Text("Loading video…") }
+                    .frame(maxWidth: 280)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if state.isLoadingRemoteFile && state.remoteFileResult == nil {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let result = state.remoteFileResult, result.path == link.path {
@@ -91,7 +145,8 @@ struct MobileRemoteFilePreviewSheet: View {
             Text(message)
         } actions: {
             Button("Retry") {
-                Task { await state.requestRemoteFile(path: link.path, line: link.line) }
+                MobileHaptics.buttonTap()
+                attempt += 1
             }
         }
     }

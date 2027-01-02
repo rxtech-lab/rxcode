@@ -140,8 +140,8 @@ struct MobileTaskBoardView: View {
             viewFeedback = nil
         }
         .modifier(MobileTaskDestinations(isEnabled: isModal, onOpenChat: openChat))
-        .task(id: "\(state.taskSyncReloadKey)|\(scenePhase)|\(isTaskSyncSuspended)") {
-            guard !isTaskSyncSuspended else { return }
+        .task(id: "\(state.taskSyncReloadKey)|\(scenePhase)|\(isTaskSyncSuspended)|\(state.activeSessionID == nil)") {
+            guard !isTaskSyncSuspended, state.runtimeSession != nil || state.usesCloudTasks || state.activeSessionID == nil else { return }
             await state.restoreCloudTaskCacheIfNeeded()
             guard state.isTaskSyncReady, scenePhase == .active else { return }
             await load()

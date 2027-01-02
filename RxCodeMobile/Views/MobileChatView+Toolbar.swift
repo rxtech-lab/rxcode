@@ -400,7 +400,7 @@ extension MobileChatView {
         let stats = edits.map(\.diffStat)
         let added = stats.reduce(0) { $0 + $1.added }
         let removed = stats.reduce(0) { $0 + $1.removed }
-        let fileText = edits.count == 1 ? "1 file changed" : "\(edits.count) files changed"
+        let fileText = diffBannerCount == 1 ? "1 file changed" : "\(diffBannerCount) files changed"
 
         return Button {
             showingChanges = true

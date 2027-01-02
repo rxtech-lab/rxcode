@@ -4623,6 +4623,9 @@
     "Allow %@?" : {
 
     },
+    "Allow and Connect" : {
+
+    },
     "Allow Calendar Access…" : {
 
     },
@@ -7488,6 +7491,9 @@
           }
         }
       }
+    },
+    "Choose a Linux Runtime" : {
+
     },
     "Choose a look or design a Live2D avatar." : {
 
@@ -12813,6 +12819,9 @@
           }
         }
       }
+    },
+    "Direct browser access" : {
+
     },
     "Direct peer-to-peer connections" : {
       "extractionState" : "stale",
@@ -23375,6 +23384,9 @@
         }
       }
     },
+    "No Paired Runtimes" : {
+
+    },
     "No Personal Voice found. Create one in System Settings → Accessibility → Personal Voice." : {
 
     },
@@ -25812,6 +25824,9 @@
     "Pair a Device…" : {
 
     },
+    "Pair a Linux runtime in Settings → Devices & Runtime, then refresh." : {
+
+    },
     "Pair a new device" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -28165,6 +28180,9 @@
       }
     },
     "Refresh resources and metrics every 30 seconds" : {
+
+    },
+    "Refresh runtimes" : {
 
     },
     "Refresh setup" : {
@@ -37092,6 +37110,9 @@
           }
         }
       }
+    },
+    "This browser can read chats, edit files, run tasks, approve actions and manage agents, skills and MCP servers, even when this Mac is off." : {
+
     },
     "This chart version doesn't include a README." : {
 

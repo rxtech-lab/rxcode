@@ -87,6 +87,7 @@ missing file is non-fatal — the relay just uses whatever's in the process env.
 
 | Flag                | Env var            | Purpose                                              |
 | ------------------- | ------------------ | ---------------------------------------------------- |
+|                     | `RELAY_REGION` | Optional public location, e.g. `United States` or `us-west-2`. Defaults to AWS_REGION, AWS_DEFAULT_REGION or an AWS region embedded in RELAY_NODE_NAME. Omitted from the WebSocket upgrade and /healthz when unknown. |
 | `-addr`             | `RELAY_ADDR`       | Listen address (default `:8787`).                    |
 | `-apns-key`         | `APNS_KEY_PATH`    | Path to a `.p8` auth key file on disk.               |
 | *(none)*            | `APNS_KEY_B64`     | `.p8` contents base64-encoded — preferred for env.   |

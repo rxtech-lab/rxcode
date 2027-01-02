@@ -78,7 +78,6 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         }
     }
 
-    private var editsBySession: [String: [SyncFileEdit]] = [:]
     private(set) var chatSelections: [String: MobileChatModel] = [:]
     func chatSelection(in sessionID: String) -> MobileChatModel? { queue.sync { chatSelections[sessionID] } }
     private var newSessionRequest: NewSessionRequestPayload?
@@ -193,10 +192,6 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
 
     func setMessages(_ messages: [ChatMessage], for sessionID: String) {
         queue.sync { dynamicMessagesBySession[sessionID] = messages }
-    }
-
-    func setThreadEdits(_ edits: [SyncFileEdit], for sessionID: String) {
-        queue.sync { editsBySession[sessionID] = edits }
     }
 
     /// Ephemeral port the listener bound to. Valid after `start()` returns.
@@ -550,7 +545,7 @@ nonisolated final class MockRelayServer: @unchecked Sendable {
         case .threadChangesRequest(let request):
             send(.threadChangesResult(.init(
                 clientRequestID: request.clientRequestID, sessionID: request.sessionID, ok: true,
-                turnEdits: editsBySession[request.sessionID] ?? [], uncommitted: []
+                turnEdits: baseFixtures.editsBySession[request.sessionID] ?? [], uncommitted: []
             )), on: connection)
         case .loadMoreMessages(let request):
             if holdsOlderMessages {

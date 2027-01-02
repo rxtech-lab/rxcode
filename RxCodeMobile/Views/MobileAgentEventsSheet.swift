@@ -38,6 +38,7 @@ struct MobileAgentEventsListView: View {
 /// The events the paired Mac offers, with a switch for each one the agent
 /// follows. The Mac owns the choice, so a switch settles once it confirms.
 struct MobileAgentEventsView: View {
+    @Environment(FlowcyAgentState.self) private var cloud
     @EnvironmentObject private var state: MobileAppState
     let agentID: UUID
     /// Switches the user moved, until the Mac's next update shows them.
@@ -50,8 +51,11 @@ struct MobileAgentEventsView: View {
 
     var body: some View {
         Group {
-            if let profile, !hooks.isEmpty {
+            if let profile {
                 Form {
+                    if let api = cloud.cloudTransport as? CloudAgentClient {
+                        WhatsAppEvents(api: api, agentID: agentID.uuidString.lowercased())
+                    }
                     Section {
                         ForEach(hooks) { hook in
                             AgentEventToggle(name: hook.name, title: hook.title, summary: hook.summary,

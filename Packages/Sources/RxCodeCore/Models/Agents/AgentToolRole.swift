@@ -1,4 +1,5 @@
 import Foundation
+import AgentMemory
 
 /// What a turn may do, decided by who it works for.
 public enum AgentToolRole: String, Sendable, Codable, Hashable {
@@ -80,6 +81,7 @@ public enum AgentToolRoles {
 
     /// Why `role` may not use `name`, or `nil` when it may.
     public static func denial(of name: String, role: AgentToolRole) -> String? {
+        if WhatsAppTools.names.contains(name) { return role == .mainAgent ? nil : "WhatsApp requires a registered main agent." }
         if IDEToolRegistry.memoryDatabaseReadTools.contains(name) { return nil }
         if IDEToolRegistry.memoryDatabaseWriteTools.contains(name) {
             return role == .direct || role == .mainAgent ? nil : "This assignment has read-only access to the agent memory database."

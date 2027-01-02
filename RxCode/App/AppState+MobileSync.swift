@@ -76,11 +76,29 @@ extension AppState {
         ) { [weak self] notification in
             guard let fromHex = notification.userInfo?["from"] as? String else { return }
             let activeSessionID = notification.userInfo?["activeSessionID"] as? String
+            if notification.userInfo?["deferred"] as? Bool == true {
+                let hubOnly = notification.userInfo?["hubOnly"] as? Bool == true
+                Task { @MainActor [weak self] in
+                    guard MobileSyncService.shared.isPairedPeer(fromHex) else { return }
+                    if hubOnly { await self?.sendAgentHub(to: fromHex, broadcast: true) }
+                    else { await self?.sendMobileSnapshot(toHex: fromHex, activeSessionID: nil, stage: .prepareBroadcast) }
+                }
+                return
+            }
+            if notification.userInfo?["historyOnly"] as? Bool == true {
+                if let activeSessionID {
+                    let cached = notification.userInfo?["cachedMessages"] as? [String: String]
+                    Task { @MainActor [weak self] in
+                        await self?.sendMobileHistory(toHex: fromHex, sessionID: activeSessionID, cached: cached)
+                    }
+                }
+                return
+            }
             Task { @MainActor [weak self] in
                 if self?.isSignedIn == true { await self?.refreshFlowcyModels() }
             }
             Task { @MainActor [weak self] in
-                await self?.sendMobileSnapshot(toHex: fromHex, activeSessionID: activeSessionID)
+                await self?.sendMobileSnapshot(toHex: fromHex, activeSessionID: activeSessionID, stage: .prepareRequested)
             }
         }
         mobileSyncObservers.append(snapshotObserver)

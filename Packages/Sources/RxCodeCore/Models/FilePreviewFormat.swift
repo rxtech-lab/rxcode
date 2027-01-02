@@ -8,8 +8,17 @@ public enum FilePreviewFormat: Sendable, Equatable {
     case text
     case native
 
+    public static func isVideo(_ fileName: String, contentType: String? = nil) -> Bool {
+        if contentType?.lowercased().hasPrefix("video/") == true { return true }
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        if ["mp4", "mov", "m4v", "webm"].contains(ext) { return true }
+        guard ext != "ts", let type = UTType(filenameExtension: ext) else { return false }
+        return type.conforms(to: .movie) || type.conforms(to: .video)
+    }
+
     public init(fileName: String) {
         let ext = (fileName as NSString).pathExtension.lowercased()
+        if Self.isVideo(fileName) { self = .native; return }
         switch ext {
         case "md", "markdown", "mdown": self = .markdown
         case "html", "htm", "xhtml": self = .html

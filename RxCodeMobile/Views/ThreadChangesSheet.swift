@@ -51,7 +51,13 @@ struct ThreadChangesSheet: View {
                 }
             }
         }
-        .task { await load() }
+        .task {
+            state.visibleChangesSession = sessionID
+            await load()
+        }
+        .onDisappear {
+            if state.visibleChangesSession == sessionID { state.visibleChangesSession = nil }
+        }
         .onAppear {
             AnalyticsService.shared.log(.diffViewOpened, parameters: [
                 "session_id": sessionID,

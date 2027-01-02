@@ -36,6 +36,17 @@ final class MobileAgentFilePreviewTests: XCTestCase {
         }
     }
 
+    func testVideoRoutesByOriginalFilenameOrMIMEWithoutLoadingFile() async throws {
+        let url = URL.temporaryDirectory.appending(path: "cached")
+        for (name, mime) in [("Movie.MOV", "application/octet-stream"), ("Clip", "video/mp4; codecs=avc1")] {
+            let preview = try await MobileAgentFilePreview.open(url, filename: name, contentType: mime)
+            XCTAssertEqual(preview.video?.url, url)
+            XCTAssertEqual(preview.video?.name, name)
+            XCTAssertNil(preview.quickLook)
+            XCTAssertNil(preview.markdown)
+        }
+    }
+
     func testOtherFilesGoToQuickLookWithoutReadingContents() async throws {
         for name in ["Notes.txt", "Report.pdf", "Photo.png"] {
             let url = URL.temporaryDirectory.appending(path: name)

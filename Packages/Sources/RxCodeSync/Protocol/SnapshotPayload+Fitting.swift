@@ -8,6 +8,13 @@ extension SnapshotPayload {
     /// Returns a snapshot within `maximumBytes`, leaving out the oldest archived
     /// sessions and thread summaries first. Returns nil when the rest is too large.
     @concurrent public func fitting(maximumBytes: Int = maximumEncodedBytes) async throws -> SnapshotPayload? {
+        try await fittingWithSize(maximumBytes: maximumBytes)?.snapshot
+    }
+
+    /// Reuse the existing JSON budget calculation for diagnostics. This includes
+    /// conservative array separators but excludes the transport envelope.
+    @concurrent public func fittingWithSize(maximumBytes: Int = maximumEncodedBytes) async throws
+        -> (snapshot: SnapshotPayload, budgetBytes: Int)? {
         let encoder = JSONEncoder()
         let summaries = threadSummaries ?? []
         func isRequired(_ session: SessionSummary) -> Bool {
@@ -46,10 +53,11 @@ extension SnapshotPayload {
             guard take(try encoder.encode(summary).count + 1) else { break }
             keptSummaries.insert(summary.sessionId)
         }
-        return replacing(
+        let fitted = replacing(
             sessions: sessions.filter { keptSessions.contains($0.id) },
             threadSummaries: threadSummaries?.filter { keptSummaries.contains($0.sessionId) }
         )
+        return (fitted, maximumBytes - remaining)
     }
 
     func replacing(
@@ -78,7 +86,10 @@ extension SnapshotPayload {
             voiceCalls: voiceCalls,
             agentRelayRevision: agentRelayRevision,
             activeSessionAgentMessageDeletions: activeSessionAgentMessageDeletions,
-            threadPages: threadPages ?? self.threadPages
+            threadPages: threadPages ?? self.threadPages,
+            briefingRevision: briefingRevision,
+            historyOnly: historyOnly,
+            historyOrder: historyOrder
         )
     }
 }

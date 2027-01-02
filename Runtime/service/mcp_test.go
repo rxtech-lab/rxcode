@@ -2,11 +2,29 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestHTTPReportsStatusWithoutErrorBody(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable} {
+		var out bytes.Buffer
+		transport := attachmentTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("private error"))}, nil
+		})
+		input := `{"url":"https://example.org/","reportStatus":true,"timeout":1000}`
+		if err := mcpHTTP(strings.NewReader(input), &out, transport); err != nil {
+			t.Fatal(err)
+		}
+		var metadata struct{ Status int }
+		if err := json.Unmarshal(out.Bytes(), &metadata); err != nil || metadata.Status != status {
+			t.Fatalf("expected only metadata for status %d, got %q", status, out.String())
+		}
+	}
+}
 
 func TestMCPRejectsRedirectsAndErrors(t *testing.T) {
 	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusUnauthorized} {

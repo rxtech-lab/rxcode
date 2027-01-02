@@ -253,7 +253,18 @@ public struct RequestSnapshotPayload: Codable, Sendable {
     /// True when the phone can load older threads page by page. Older phones
     /// omit it and receive as many threads as fit in one snapshot.
     public let pagesThreads: Bool?
-    public init(activeSessionID: String? = nil, voiceCalls: VoiceCallCapabilities? = nil, pagesThreads: Bool? = nil) {
+    /// Negotiated separately from thread paging, which predates partial snapshots.
+    public let compactSync: Bool?
+    public let historyOnly: Bool?
+    public let subscribedSessionID: String?
+    public let knownHubSequence: UInt64?
+    public init(activeSessionID: String? = nil, voiceCalls: VoiceCallCapabilities? = nil, pagesThreads: Bool? = nil,
+                compactSync: Bool? = nil, historyOnly: Bool? = nil, subscribedSessionID: String? = nil,
+                knownHubSequence: UInt64? = nil) {
+        self.compactSync = compactSync
+        self.historyOnly = historyOnly
+        self.subscribedSessionID = subscribedSessionID
+        self.knownHubSequence = knownHubSequence
         self.activeSessionID = activeSessionID
         self.voiceCalls = voiceCalls
         self.pagesThreads = pagesThreads
@@ -395,6 +406,12 @@ public struct SnapshotPayload: Codable, Sendable {
     /// What this snapshot left out per project. Nil when it carries every thread
     /// the desktop could send, as older desktops do.
     public let threadPages: [ProjectThreadPages]?
+    /// Present when historical briefings are available on demand.
+    public let briefingRevision: String?
+    /// A transcript reply never replaces workspace state.
+    public let historyOnly: Bool?
+    /// Order of a history page with unchanged cached bodies omitted.
+    public let historyOrder: [UUID]?
     public init(
         projects: [Project],
         sessions: [SessionSummary],
@@ -418,8 +435,14 @@ public struct SnapshotPayload: Codable, Sendable {
         voiceCalls: VoiceCallCapabilities? = nil,
         agentRelayRevision: UInt64? = nil,
         activeSessionAgentMessageDeletions: [UUID: Set<String>]? = nil,
-        threadPages: [ProjectThreadPages]? = nil
+        threadPages: [ProjectThreadPages]? = nil,
+        briefingRevision: String? = nil,
+        historyOnly: Bool? = nil,
+        historyOrder: [UUID]? = nil
     ) {
+        self.historyOrder = historyOrder
+        self.briefingRevision = briefingRevision
+        self.historyOnly = historyOnly
         self.voiceCalls = voiceCalls
         self.projects = projects
         self.sessions = sessions
@@ -448,7 +471,7 @@ public struct SnapshotPayload: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case projects, sessions, branchBriefings, briefingPlans, briefingDocuments, usageDashboard, threadSummaries, ciStatuses, settings
         case activeSessionID, activeSessionMessages, activeSessionHasMore, agentRelayRevision, activeSessionAgentMessageDeletions, projectBranches
-        case usage, hostMetrics, runProfiles, runTasks, webProxy, seq, voiceCalls, threadPages
+        case usage, hostMetrics, runProfiles, runTasks, webProxy, seq, voiceCalls, threadPages, briefingRevision, historyOnly, historyOrder
     }
 
     public init(from decoder: Decoder) throws {
@@ -475,6 +498,9 @@ public struct SnapshotPayload: Codable, Sendable {
         webProxy = try c.decodeIfPresent(MobileWebProxyInfo.self, forKey: .webProxy)
         seq = try c.decodeIfPresent(UInt64.self, forKey: .seq)
         voiceCalls = try? c.decode(VoiceCallCapabilities.self, forKey: .voiceCalls)
+        briefingRevision = try c.decodeIfPresent(String.self, forKey: .briefingRevision)
+        historyOrder = try c.decodeIfPresent([UUID].self, forKey: .historyOrder)
+        historyOnly = try c.decodeIfPresent(Bool.self, forKey: .historyOnly)
         threadPages = try c.decodeIfPresent([ProjectThreadPages].self, forKey: .threadPages)
     }
 }

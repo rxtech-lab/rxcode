@@ -3,6 +3,7 @@ import Quartz
 import WebKit
 import UniformTypeIdentifiers
 import RxCodeChatKit
+import RxCodeCore
 
 struct NativeFilePreviewView: View {
     let fileURL: URL
@@ -14,7 +15,9 @@ struct NativeFilePreviewView: View {
 
     var body: some View {
         Group {
-            if let pdf {
+            if FilePreviewFormat.isVideo(fileURL.lastPathComponent) {
+                LocalVideoPreview(url: fileURL, capture: capture)
+            } else if let pdf {
                 PDFFilePreview(document: pdf, capture: capture)
             } else if isPDF && !finishedLoadingPDF {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)

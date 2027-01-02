@@ -259,11 +259,13 @@ struct GeneratedVideoToolView: View {
 #if os(macOS)
 struct ChatVideoPlayer: NSViewRepresentable {
     let player: AVPlayer
+    var onCreate: ((AVPlayerView) -> Void)?
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView(frame: .zero)
         view.controlsStyle = .inline
         view.player = player
+        onCreate?(view)
         return view
     }
 

@@ -37,6 +37,7 @@ enum UITestRunner {
         on testCase: XCTestCase,
         settings: MobileSettingsSnapshot? = nil,
         includePlan: Bool = false,
+        editsBySession: [String: [SyncFileEdit]] = [:],
         additionalLaunchArguments: [String] = []
     ) throws -> MockAppSession {
         testCase.continueAfterFailure = false
@@ -53,7 +54,7 @@ enum UITestRunner {
 
         let server = MockRelayServer(
             fixtures: .standard(includeToolActivity: additionalLaunchArguments.contains("-uitest-tool-activity"), includePlan: includePlan, supportsCalls: additionalLaunchArguments.contains("-uitest-voice-calls"),
-                                linkedRepository: additionalLaunchArguments.contains("-uitest-github")),
+                                linkedRepository: additionalLaunchArguments.contains("-uitest-github"), editsBySession: editsBySession),
             settings: settings
         )
         try server.start()

@@ -143,6 +143,12 @@ struct MobilePairedComputersView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(MobileConnectionPathBadge.tint(for: route))
                         .accessibilityIdentifier("paired-computer-connection-route")
+                    if case .relay = route {
+                        RelayStatusLabel(endpoint: state.relayURL)
+                            .id(state.relayURL)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if let relay = desktop.relayDisplayName {
                     Text(relay).font(.caption).foregroundStyle(.secondary)

@@ -8,7 +8,7 @@ import ViewInspector
 @testable import RxCode
 
 @MainActor
-private final class VolumeTestDevice: PetMusicVolumeControlling {
+final class VolumeTestDevice: PetMusicVolumeControlling {
     var state = PetMusicVolumeState(level: 40, canSet: true, deviceID: 1, deviceName: "Test output", muted: false)
     var writes: [Double] = []
     var rejectWrite = false

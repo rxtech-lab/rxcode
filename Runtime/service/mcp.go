@@ -14,10 +14,11 @@ import (
 // The worker reads a single metadata line, then the unmodified response body.
 func mcpHTTP(input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	var call struct {
-		URL     string
-		Headers map[string]string
-		Body    []byte
-		Timeout int
+		URL          string
+		Headers      map[string]string
+		Body         []byte
+		Timeout      int
+		ReportStatus bool
 	}
 	if err := json.NewDecoder(input).Decode(&call); err != nil {
 		return err
@@ -47,6 +48,13 @@ func mcpHTTP(input io.Reader, output io.Writer, transport http.RoundTripper) err
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		// A WhatsApp host must distinguish a stale claim from a retryable
+		// failure. Never forward error bodies or redirect destinations.
+		if call.ReportStatus {
+			return json.NewEncoder(output).Encode(map[string]any{
+				"status": res.StatusCode, "session": "", "stream": false,
+			})
+		}
 		return errors.New("MCP request failed")
 	}
 	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))

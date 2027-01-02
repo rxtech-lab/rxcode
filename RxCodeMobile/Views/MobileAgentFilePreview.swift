@@ -11,12 +11,22 @@ nonisolated struct MobileAgentFilePreview {
         var id: URL { url }
     }
 
+    struct Video: Identifiable {
+        let url: URL
+        let name: String
+        var id: URL { url }
+    }
+
+    var video: Video?
     var markdown: MarkdownFile?
     var quickLook: URL?
 
     @concurrent static func open(_ url: URL, filename: String, contentType: String? = nil) async throws -> Self {
         // The cache may shorten a long filename, including its extension.
         let mime = contentType?.split(separator: ";", maxSplits: 1).first?.lowercased()
+        if FilePreviewFormat.isVideo(filename, contentType: mime) {
+            return Self(video: Video(url: url, name: filename))
+        }
         guard FilePreviewFormat(fileName: filename) == .markdown || mime == "text/markdown" else {
             return Self(quickLook: url)
         }
@@ -31,6 +41,23 @@ nonisolated struct MobileAgentFilePreview {
 extension View {
     func mobileAgentFilePreview(_ preview: Binding<MobileAgentFilePreview>) -> some View {
         quickLookPreview(preview.quickLook)
+            .sheet(item: preview.video) { file in
+                NavigationStack {
+                    VideoFilePreview(url: file.url)
+                        .navigationTitle(file.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close", systemImage: "xmark") {
+                                    MobileHaptics.buttonTap()
+                                    preview.video.wrappedValue = nil
+                                }
+                            }
+                            ToolbarItem { ShareLink(item: file.url) }
+                        }
+                }
+                .mobileSheetPresentation([.large])
+            }
             .sheet(item: preview.markdown) { file in
                 NavigationStack {
                     MobileMarkdownFileContent(text: file.text)

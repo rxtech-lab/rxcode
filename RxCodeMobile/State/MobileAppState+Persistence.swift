@@ -90,6 +90,15 @@ extension MobileAppState {
         // misinterpreted as "stale" relative to the previous peer.
         if previousKey != newKey {
             lastAppliedSnapshotSeq = nil
+            lastHistorySequence.removeAll()
+            // Pairing can select a different Mac without a full mirror reset.
+            briefingRevision = nil
+            loadedBriefingHistory = nil
+            loadingBriefingRevision = nil
+            branchBriefings = []
+            threadSummaries = []
+            workspaceThreadSummaries = []
+            visibleChangesSession = nil
             restoreDesktopTaskCache()
             restoreAgentHub(for: newKey)
             Task { await agentOutbox.resume() }

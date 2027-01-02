@@ -27,7 +27,8 @@ extension Runtime {
         guard run.isWrittenAgentChat else { return [] }
         let messaging = run.usesChatTools ? AgentChatTools.messaging : [AgentChatTools.agentSendTextTool]
         // Listing projects and ordinary threads requires only the access already checked for chat.
-        return messaging + (allowed ? AgentChatTools.delegation : [AgentChatTools.projects, AgentChatTools.threads])
+        let whatsApp = allowed && run.submission.id != state.whatsApp?.ticket.claim && run.submission.agent != nil && whatsAppHost()?.agent == run.submission.agent
+        return (whatsApp ? WhatsAppTools.definitions : []) + messaging + (allowed ? AgentChatTools.delegation : [AgentChatTools.projects, AgentChatTools.threads])
     }
 
     static func runtimeDescription(_ tool: AgentToolDefinition, run: RuntimeRun) -> String {
@@ -104,6 +105,10 @@ extension Runtime {
             throw RuntimeFailure("This tool is unavailable for this turn.")
         }
         let args = try JSONDecoder().decode(JSONValue.self, from: arguments)
+        if WhatsAppTools.names.contains(tool), let host = whatsAppHost(), host.agent == run.submission.agent {
+            let result = try await host.invoke(tool, arguments: args)
+            return String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
+        }
         guard let kind = AgentChatTools.Kind(rawValue: tool) else {
             return try assignmentTool(tool, args, run: run, device: device)
         }

@@ -129,14 +129,12 @@ extension MobileChatView {
         return changes.turnEdits
     }
 
-    /// The diff banner stays hidden mid-turn so it doesn't flicker as edits
-    /// land; it reappears once the turn finishes and the overview refreshes.
-    var shouldShowDiffBanner: Bool {
-        !isStreaming && !diffBannerEdits.isEmpty
+    var diffBannerCount: Int {
+        guard !usesRuntime else { return 0 }
+        return state.sessionSummary(sessionID: resolvedSessionID)?.changedFileCount ?? diffBannerEdits.count
     }
 
-    func refreshDiffBanner() async {
-        guard !usesRuntime, !MobileDraftSessionID.isDraft(resolvedSessionID) else { return }
-        await state.requestThreadChanges(sessionID: resolvedSessionID)
+    var shouldShowDiffBanner: Bool {
+        !isStreaming && diffBannerCount > 0
     }
 }

@@ -27,14 +27,11 @@ extension MobileChatView {
 
     var regularChat: some View {
         activeThreadLayout
-            .task(id: visibleAssistantReply) {
-                guard let reply = visibleAssistantReply else { return }
-                // Coalesce text deltas before reporting the version on screen.
-                try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
-                await state.reportAssistantRepliesRead(reply.receipts, to: reply.peer)
+            .onChange(of: agentTabActivity?.isVisible) { _, visible in
+                if !usesRuntime, isAgentConversation, visible == false { state.leavePairedChat(resolvedSessionID) }
             }
             .onDisappear {
+                if !usesRuntime { state.leavePairedChat(resolvedSessionID) }
                 packageScrollRequestTask?.cancel()
                 packageScrollRequestTask = nil
                 viewportScrollTask?.cancel()
@@ -54,7 +51,6 @@ extension MobileChatView {
             .task(id: subscriptionSession) {
                 guard subscriptionSession != nil else { return }
                 await source.subscribe(agent: isAgentConversation)
-                if !isAgentConversation { await refreshDiffBanner() }
             }
             .task(id: activeAgentRelayTarget) {
                 guard let target = activeAgentRelayTarget else { return }
@@ -62,12 +58,6 @@ extension MobileChatView {
             }
             .onChange(of: isThreadLoadingMessages) { _, isLoading in
                 if !usesRuntime { handleThreadLoadingChange(isLoading) }
-            }
-            .onChange(of: isStreaming) { _, streaming in
-                // A finished turn may have edited files — refresh the diff
-                // banner so it reflects the latest thread changes.
-                guard !isAgentConversation, !streaming else { return }
-                Task { await refreshDiffBanner() }
             }
             .sheet(isPresented: $showingQueueSheet) {
                 QueuedMessagesSheet(

@@ -1132,6 +1132,9 @@ final class AppState: IDEToolHandling {
     /// increasing across app relaunches. Phones drop snapshots whose `seq` is
     /// not above the last one they applied, so restarting from 0 made every
     /// snapshot after a Mac relaunch look stale and froze the mobile mirror.
+    let mobileBriefingTransfer = BriefingHistoryTransfer()
+    @ObservationIgnored var mobileBriefingCache: BriefingHistory?
+    let mobileBriefingEpoch = UUID()
     var mobileSnapshotSeq = UInt64(Date().timeIntervalSince1970 * 1000)
 
     /// In-flight background file-edit detection tasks keyed by session id so

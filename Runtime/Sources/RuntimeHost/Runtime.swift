@@ -16,6 +16,7 @@ public actor Runtime {
         var image: String?
         var agents: [UUID: RuntimeAgent] = [:]
         var assignments: [UUID: ProjectAssignment]?
+        var whatsApp: WhatsAppRun?
         var automations: [UUID: AutomationState]?
         var folders: [UUID: String] = [:]
         var flowcyProjectIDs: [UUID: String]?

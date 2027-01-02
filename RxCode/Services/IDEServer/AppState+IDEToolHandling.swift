@@ -2,6 +2,7 @@ import Foundation
 import os
 import RxCodeCore
 import RxCodeSync
+import RuntimeProtocol
 
 // MARK: - IDEToolHandling Conformance
 //
@@ -141,6 +142,12 @@ extension AppState {
             return try await dispatchManagedMCP(name: name, arguments: arguments, sessionKey: sessionKey)
         }
         if !allowsScheduledEmail(name, sessionKey: sessionKey) { try checkToolRole(name, sessionKey: sessionKey) }
+        if name.hasPrefix("ide__whatsapp_") {
+            guard let host = registeredWhatsAppHost(sessionKey) else { throw IDEToolError.notSupported("Register WhatsApp in Agent Events.") }
+            let state = sessionStates[resolveCurrentSessionId(sessionKey)] ?? sessionStates[sessionKey]
+            guard state?.planMode != true && state?.permissionMode != .plan else { throw IDEToolError.notSupported("WhatsApp is disabled in Plan mode.") }
+            return jsonTextResult(try await host.invoke(name, arguments: arguments))
+        }
         if name.hasPrefix("ide__x_") {
             let turn = try extensionDevelopmentTurn(for: sessionKey)
             let result = try await ExtensionCatalogController.shared.callTool(name, arguments: arguments,

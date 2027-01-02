@@ -236,9 +236,31 @@ public struct SessionUpdatePayload: Codable, Sendable {
     }
 }
 
+public extension SessionUpdatePayload {
+    /// Background threads still publish lifecycle, attention and redirect events.
+    func shouldDeliver(to subscription: String?) -> Bool {
+        guard kind == .messageUpdated || kind == .messageAppended else { return true }
+        return subscription == sessionID || previousSessionID != nil || summary != nil || fileEditsChanged == true
+    }
+}
+
 public struct SubscribeSessionPayload: Codable, Sendable {
     public let sessionID: String?
-    public init(sessionID: String?) { self.sessionID = sessionID }
+    public let compactSync: Bool?
+    public let liveOnly: Bool?
+    public let needsWorkspace: Bool?
+    /// Opt in to deferring unrelated broadcasts while this chat is visible.
+    public let threadOnly: Bool?
+    public let cachedMessages: [String: String]?
+    public init(sessionID: String?, compactSync: Bool? = nil, liveOnly: Bool? = nil, needsWorkspace: Bool? = nil,
+                threadOnly: Bool? = nil, cachedMessages: [String: String]? = nil) {
+        self.threadOnly = threadOnly
+        self.cachedMessages = cachedMessages
+        self.needsWorkspace = needsWorkspace
+        self.liveOnly = liveOnly
+        self.sessionID = sessionID
+        self.compactSync = compactSync
+    }
 }
 
 public struct AssistantRepliesReadPayload: Codable, Sendable {
@@ -530,8 +552,11 @@ public struct RemoteFileRequestPayload: Codable, Sendable {
     public let path: String
     public let line: Int?
 
-    public init(clientRequestID: UUID, path: String, line: Int? = nil) {
+    public let videoOffset: Int64?
+
+    public init(clientRequestID: UUID, path: String, line: Int? = nil, videoOffset: Int64? = nil) {
         self.clientRequestID = clientRequestID
+        self.videoOffset = videoOffset
         self.path = path
         self.line = line
     }
@@ -548,6 +573,7 @@ public struct RemoteFileResultPayload: Codable, Sendable, Identifiable {
     public let errorMessage: String?
     public let content: String?
     public let truncated: Bool
+    public let video: RemoteVideoChunk?
 
     public init(
         clientRequestID: UUID,
@@ -557,7 +583,8 @@ public struct RemoteFileResultPayload: Codable, Sendable, Identifiable {
         ok: Bool,
         errorMessage: String? = nil,
         content: String? = nil,
-        truncated: Bool = false
+        truncated: Bool = false,
+        video: RemoteVideoChunk? = nil
     ) {
         self.clientRequestID = clientRequestID
         self.path = path
@@ -567,6 +594,7 @@ public struct RemoteFileResultPayload: Codable, Sendable, Identifiable {
         self.errorMessage = errorMessage
         self.content = content
         self.truncated = truncated
+        self.video = video
     }
 }
 

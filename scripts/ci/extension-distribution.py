@@ -230,6 +230,32 @@ def bundle(cli, folder, keys):
     shutil.copyfile(SOURCE / "bundled.lock.json", folder / "bundled.lock.json")
 
 
+def releases_since(base, providers):
+    require(re.fullmatch(r"[0-9a-f]{40}", base), "Invalid base commit")
+    if base == "0" * 40:
+        print("No previous commit to compare. Skipping automatic publication.")
+        return set()
+
+    # Rebuilding and notarizing the same version can produce different archive bytes.
+    # Only a new manifest or a version change requests an immutable Flowcy release.
+    changes = run("git", "-C", ROOT, "diff", "--name-status", "--no-renames", "--diff-filter=AM",
+                  base, "HEAD", "--", "Extensions").decode().splitlines()
+    statuses = {path: status for status, path in (line.split("\t", 1) for line in changes)}
+    selected = set()
+    for provider in sorted(providers):
+        path = f"Extensions/{ADAPTERS.get(provider, provider)}/extension.json"
+        if path not in statuses:
+            continue
+        if statuses[path] == "M":
+            previous = json.loads(run("git", "-C", ROOT, "show", f"{base}:{path}"))
+            if previous["version"] == read(ROOT / path)["version"]:
+                continue
+        selected.add(provider)
+    if not selected:
+        print("No new extension versions to publish. Bump extension.json to release changes.")
+    return selected
+
+
 def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, probe_version=None, prepared=None):
     if probe_artifacts is not None:
         require(providers == {"discovery-probe"}, "The gate workflow publishes only the discovery probe")
@@ -257,6 +283,9 @@ def publish(cli, scratch, keyfile, providers, signer, probe_artifacts=None, prob
             connection.request("POST", "/api/v1/admin/extensions/releases" + path, json.dumps(body),
                                {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             response = connection.getresponse()
+            if not path and response.status == 409:
+                raise ValueError(f"Flowcy returned HTTP 409 creating {body['id']} {body['version']}. "
+                                 "This version is reserved. Publish changes under a new version.")
             require(response.status in (200, 201), f"Flowcy returned HTTP {response.status} for {path or 'create'}")
             return json.loads(response.read(1024 * 1024))
         finally:
@@ -313,7 +342,7 @@ def main():
     parser.add_argument("--probe-artifacts", type=Path, help="Directory produced by build-probe.sh package")
     parser.add_argument("--probe-version", help="Exact version to publish in the manual gate workflow")
     parser.add_argument("--provider", choices=sorted(EXTENSIONS), action="append")
-    parser.add_argument("--since", help="Publish providers affected since this Git commit")
+    parser.add_argument("--since", help="Publish extension versions added or changed since this Git commit")
     parser.add_argument("--prepared", type=Path, help="Folder of notarized Usage provider apps for local publishing")
     parser.add_argument("--certificate", type=Path, help="Private Flowcy certificate for local publishing")
     parser.add_argument("--sign", default="-")
@@ -341,11 +370,8 @@ def main():
             return
         if args.mode == "publish":
             selected = set(args.provider or EXTENSIONS)
-            if args.since and args.since != "0" * 40:
-                require(re.fullmatch(r"[0-9a-f]{40}", args.since), "Invalid base commit")
-                files = run("git", "diff", "--name-only", args.since, "HEAD", "--").decode().splitlines()
-                if not any(f.startswith("Packages/Sources/RxCodeExtensionSDK/") for f in files):
-                    selected = {p for p in selected if any(f.startswith(f"Extensions/{ADAPTERS.get(p, p)}/") for f in files)}
+            if args.since is not None:
+                selected = releases_since(args.since, selected)
             if selected:
                 publish(cli, scratch, keys, selected, args.sign, prepared=args.prepared)
             return

@@ -112,10 +112,10 @@ final class MobileVoicePushRegistration {
     }
 
     private func advertise(_ desktop: PairedDesktop, app: MobileAppState) async {
-        if desktop.id == app.activePairedDesktop?.id {
+        if desktop.id == app.activePairedDesktop?.id, app.briefingRevision == nil {
             await app.requestSnapshot(reason: "voip_pair_registration")
         } else if PairedDesktop.normalizeRelay(desktop.relayURL) == PairedDesktop.normalizeRelay(app.relayURL.absoluteString) {
-            let payload = RequestSnapshotPayload(voiceCalls: capabilities(for: desktop), pagesThreads: true)
+            let payload = RequestSnapshotPayload(voiceCalls: capabilities(for: desktop), pagesThreads: true, compactSync: true, historyOnly: true)
             try? await app.client.send(.requestSnapshot(payload), toHex: desktop.pubkeyHex)
         }
     }

@@ -31,6 +31,7 @@ struct MobileAgentRelaySubscription {
     let target: MobileAgentRelayTarget
     let id = UUID()
     var readable = false
+    var caughtUp = false
 }
 
 nonisolated struct MobileAgentRelayHistory: Codable, Equatable, Sendable {
@@ -143,13 +144,17 @@ extension MobileAppState {
         let session = target.session
         let transport = client
         activeSessionID = session
-        automaticHistorySessions.insert(session)
         await restoreThreadHistory(session: session, peer: target.peer)
         guard !Task.isCancelled, isCurrentAgentRelay(subscription) else { return }
 
         var history = agentRelayHistory[session] ?? MobileAgentRelayHistory()
         history.select(target)
         agentRelayHistory[session] = history
+        if history.canResume, briefingRevision != nil {
+            loadEarlierIfNoVisibleTurn(session: session)
+            try? await transport.send(.subscribeSession(.init(sessionID: session, compactSync: true, liveOnly: true, threadOnly: true)),
+                                      toHex: target.peer)
+        }
         let clock = ContinuousClock()
         var nextSnapshotAttempt = clock.now
         var requestedFallback = false
@@ -157,18 +162,22 @@ extension MobileAppState {
         var didForceRefreshToken = false
         while !Task.isCancelled, isCurrentAgentRelay(subscription) {
             guard UIApplication.shared.applicationState == .active else {
+                agentRelaySubscription?.caughtUp = false
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
+            // Once replay has caught up the direct connection supplies live
+            // updates. Resume replay on a path loss, a gap or app activation.
             let checkpoint = agentRelayHistory[session]
+            if agentRelaySubscription?.caughtUp == true, checkpoint?.snapshotRevision != nil, checkpoint?.needsSnapshot == false,
+               (activePathByDesktop[target.peer] ?? .relay) != .relay, !desktopTaskUnavailable {
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
             if checkpoint?.snapshotRevision == nil || checkpoint?.needsSnapshot == true {
                 if clock.now >= nextSnapshotAttempt, await requestAgentRelayBaseline(for: subscription) {
                     nextSnapshotAttempt = clock.now.advanced(by: .seconds(30))
                 }
-            } else if hasMoreMessages(sessionID: session), !isLoadingMoreMessages(sessionID: session) {
-                // Resuming replay skips the subscription snapshot that would
-                // otherwise restart an interrupted history download.
-                await loadMoreMessages(sessionID: session)
             }
             guard !Task.isCancelled, isCurrentAgentRelay(subscription) else { return }
             let after = agentRelayHistory[session]?.cursor
@@ -219,7 +228,7 @@ extension MobileAppState {
         case .connecting, .offline:
             return false
         case .relay, .lan, .directInternet:
-            await subscribe(to: subscription.target.session, automaticallyLoadHistory: true)
+            await subscribe(to: subscription.target.session)
             return true
         }
     }
@@ -237,6 +246,7 @@ extension MobileAppState {
         history.select(subscription.target)
         let shouldSettleStreaming = history.apply(page, session: session, messages: &messages)
         agentRelaySubscription?.readable = true
+        agentRelaySubscription?.caughtUp = page.entries.isEmpty && !history.needsSnapshot && history.snapshotRevision != nil
         agentRelayHistory[session] = history
         if shouldSettleStreaming {
             updateSessionStreamingFlag(sessionID: session, isStreaming: false)

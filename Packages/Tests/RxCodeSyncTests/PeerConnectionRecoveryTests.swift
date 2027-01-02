@@ -161,20 +161,22 @@ struct PeerConnectionRecoveryTests {
         await manager.teardown()
     }
 
-    @Test("Peer using the relay drops a stale direct link (resume from background)")
-    func relayTrafficDropsStaleLink() async throws {
+    @Test("Delayed relay traffic and candidate offers verify the direct connection before fallback",
+          arguments: [false, true])
+    func relayTrafficVerifiesLink(candidateOffer: Bool) async throws {
         let (manager, _, _, _) = try await Self.makePromotedManager()
         let later = Date().addingTimeInterval(PeerConnectionManager.staleLinkGracePeriod + 1)
-        await manager.peerUsedRelay(now: later)
-        #expect(await manager.currentPath == .relay)
-        await manager.teardown()
-    }
-
-    @Test("Fresh candidate offer drops a stale direct link")
-    func candidateOfferDropsStaleLink() async throws {
-        let (manager, _, _, _) = try await Self.makePromotedManager()
-        let later = Date().addingTimeInterval(PeerConnectionManager.staleLinkGracePeriod + 1)
-        await manager.handleRelayICE(.iceCandidates(ICECandidatesPayload(sessionID: UUID(), candidates: [])), now: later)
+        if candidateOffer {
+            await manager.handleRelayICE(.iceCandidates(ICECandidatesPayload(sessionID: UUID(), candidates: [])), now: later)
+        } else {
+            await manager.peerUsedRelay(now: later)
+        }
+        #expect(await manager.currentPath == .directLAN)
+        // No live peer backs this test transport. The unanswered probe must time out.
+        for _ in 0..<100 {
+            if await manager.currentPath == .relay { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(await manager.currentPath == .relay)
         await manager.teardown()
     }

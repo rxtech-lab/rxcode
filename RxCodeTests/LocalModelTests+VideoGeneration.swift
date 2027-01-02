@@ -145,38 +145,7 @@ extension LocalModelTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        // A 64×32 red JPEG frame.
-        let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
-        let jpeg = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
-        XCTAssertTrue(CGImageDestinationFinalize(destination))
-
-        // sd-cli's layout: hdrl with a video and an audio strl, then movi.
-        func le32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
-        func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
-        func chunk(_ id: String, _ body: Data) -> Data {
-            Data(id.utf8) + le32(body.count) + body + (body.count % 2 == 1 ? Data([0]) : Data())
-        }
-        func list(_ type: String, _ body: Data) -> Data { chunk("LIST", Data(type.utf8) + body) }
-        func strh(_ type: String, scale: Int, rate: Int) -> Data {
-            chunk("strh", Data(type.utf8) + Data(count: 16) + le32(scale) + le32(rate) + Data(count: 24))
-        }
-        let videoFormat = chunk("strf", le32(40) + le32(64) + le32(32) + Data(count: 28))
-        let audioFormat = chunk("strf", le16(1) + le16(2) + le32(32_000) + le32(128_000) + le16(4) + le16(16))
-        let hdrl = list("hdrl", chunk("avih", Data(count: 56))
-            + list("strl", strh("vids", scale: 1, rate: 24) + videoFormat)
-            + list("strl", strh("auds", scale: 1, rate: 32_000) + audioFormat))
-        var movi = Data()
-        for _ in 0..<12 { movi += chunk("00dc", jpeg as Data) }
-        movi += chunk("01wb", Data(count: 32_000 / 2 * 4)) // half a second of silence
-        let body = Data("AVI ".utf8) + hdrl + list("movi", movi)
-        let avi = directory.appending(path: "clip.avi")
-        try (Data("RIFF".utf8) + le32(body.count) + body).write(to: avi)
-
+        let avi = try Self.writeAVIFixture(in: directory)
         let parsed = try AVIToMP4Converter.parse(Data(contentsOf: avi))
         XCTAssertEqual(parsed.jpegFrames.count, 12)
         XCTAssertEqual(parsed.framesPerSecond, 24)
@@ -198,5 +167,42 @@ extension LocalModelTests {
         let decoded = try JSONDecoder().decode(VideoGenerationResult.self, from: Data(result.json.utf8))
         XCTAssertEqual(decoded.frames, 12)
         XCTAssertThrowsError(try AVIToMP4Converter.parse(Data("not a video".utf8)))
+    }
+}
+
+extension LocalModelTests {
+    static func writeAVIFixture(in directory: URL, includeAudio: Bool = true) throws -> URL {
+        // A 64×32 red JPEG frame.
+        let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+        let jpeg = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+        // sd-cli's layout: hdrl with a video and an optional audio strl, then movi.
+        func le32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
+        func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
+        func chunk(_ id: String, _ body: Data) -> Data {
+            Data(id.utf8) + le32(body.count) + body + (body.count % 2 == 1 ? Data([0]) : Data())
+        }
+        func list(_ type: String, _ body: Data) -> Data { chunk("LIST", Data(type.utf8) + body) }
+        func strh(_ type: String, scale: Int, rate: Int) -> Data {
+            chunk("strh", Data(type.utf8) + Data(count: 16) + le32(scale) + le32(rate) + Data(count: 24))
+        }
+        let videoFormat = chunk("strf", le32(40) + le32(64) + le32(32) + Data(count: 28))
+        let audioFormat = chunk("strf", le16(1) + le16(2) + le32(32_000) + le32(128_000) + le16(4) + le16(16))
+        let hdrl = list("hdrl", chunk("avih", Data(count: 56))
+            + list("strl", strh("vids", scale: 1, rate: 24) + videoFormat)
+            + (includeAudio ? list("strl", strh("auds", scale: 1, rate: 32_000) + audioFormat) : Data()))
+        var movi = Data()
+        for _ in 0..<12 { movi += chunk("00dc", jpeg as Data) }
+        if includeAudio { movi += chunk("01wb", Data(count: 32_000 / 2 * 4)) } // half a second of silence
+        let body = Data("AVI ".utf8) + hdrl + list("movi", movi)
+        let avi = directory.appending(path: "clip.avi")
+        try (Data("RIFF".utf8) + le32(body.count) + body).write(to: avi)
+        return avi
     }
 }

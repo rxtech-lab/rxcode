@@ -1,10 +1,9 @@
 name: Linux runtime
 on:
   pull_request:
-    paths: ['Runtime/**', '.github/workflows/runtime.yaml']
+  merge_group:
   push:
     branches: [main]
-    paths: ['Runtime/**', '.github/workflows/runtime.yaml']
   workflow_dispatch:
     inputs:
       version:
@@ -17,8 +16,43 @@ on:
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.runtime.outputs.required }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name != 'release' && github.event_name != 'workflow_dispatch'
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            Runtime
+            .github/workflows
+      - id: runtime
+        name: Decide whether to build the runtime
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          SKIP_RELEASE: ${{ github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'v') }}
+        run: |
+          required=true
+          if [[ "$SKIP_RELEASE" == true ]]; then
+            required=false
+          elif [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
+            # PRs check out the merge commit. Fetch older bases for multi-commit pushes.
+            if ! git cat-file -e "$BASE^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASE"
+            fi
+            if git diff --quiet --no-renames "$BASE" HEAD -- Runtime/ .github/workflows/runtime.yaml; then
+              required=false
+            else
+              test "$?" -eq 1
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   build:
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    needs: changes
+    if: needs.changes.outputs.required == 'true'
     strategy:
       matrix:
         include:
@@ -64,6 +98,26 @@ jobs:
           tar -xzf rxcode-runtime-*.tar.gz
           ./rxcode self-check
           ./rxcode doctor
+
+  build-linux:
+    name: Build linux
+    if: always()
+    needs: [changes, build, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Linux build and smoke test results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          REQUIRED: ${{ needs.changes.outputs.required }}
+          BUILD: ${{ needs.build.result }}
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          echo "changes=$CHANGES required=$REQUIRED build=$BUILD smoke=$SMOKE"
+          case "$CHANGES:$REQUIRED:$BUILD:$SMOKE" in
+            success:false:skipped:skipped) echo "No Linux build required" ;;
+            success:true:success:success) echo "All Linux builds and smoke tests passed" ;;
+            *) exit 1 ;;
+          esac
 
   sign:
     needs: smoke

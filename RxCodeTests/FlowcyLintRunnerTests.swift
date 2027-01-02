@@ -233,6 +233,18 @@ final class FlowcyLintRunnerTests: XCTestCase {
         XCTAssertFalse(try decode(#","canReviewSplit":false"#).offersSplit)
     }
 
+    func testNamingPresetEditsPreserveOtherLanguagesAndRemoveEmptyEntries() {
+        let initial = LintNamingPresets(values: ["swift": ["folders": "PascalCase"]])
+        var draft = initial
+        draft.set("snake_case", for: "files", language: "python")
+        draft.set("any", for: "tests", language: "python")
+        draft.set("", for: "files", language: "python")
+        XCTAssertEqual(draft.values["python"], ["tests": "any"])
+        XCTAssertEqual(draft.values["swift"], initial.values["swift"])
+        draft.set("", for: "tests", language: "python")
+        XCTAssertEqual(draft, initial)
+    }
+
     func testInheritDeletesOnlySelectedOverride() {
         let workspace = LintWorkspace(root: "/")
         workspace.set("enabled", to: true)

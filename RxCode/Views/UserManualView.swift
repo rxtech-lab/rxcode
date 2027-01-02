@@ -155,7 +155,7 @@ private enum UserManualMenu: String, CaseIterable, Identifiable {
         case .settings: "Integrations and Settings"
         case .integrations: "MCP and ACP Clients"
         case .worktrees: "Git Worktrees"
-        case .hooks: "Project Hooks"
+        case .hooks: "Global and Project Hooks"
         case .customContextMenus: "Custom Context Menus"
         }
     }

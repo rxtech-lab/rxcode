@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// `.env` loading, and the manual key/value table.
 struct BashEnvironmentEditor: View {
     @Binding var bash: BashRunConfig
-    let projectPath: String
+    let projectPath: String?
 
     private var activePresetIndex: Int? {
         guard let id = bash.activePresetId ?? bash.environments.first?.id else { return nil }
@@ -174,13 +174,14 @@ struct BashEnvironmentEditor: View {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: projectPath)
+        if let projectPath { panel.directoryURL = URL(fileURLWithPath: projectPath) }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         onPick(relativePath(for: url))
     }
 
     /// Convert an absolute URL to a project-relative path when inside the root.
     private func relativePath(for url: URL) -> String {
+        guard let projectPath else { return url.path }
         let root = (projectPath as NSString).standardizingPath
         let std = (url.path as NSString).standardizingPath
         if std.hasPrefix(root + "/") {

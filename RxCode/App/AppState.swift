@@ -999,7 +999,7 @@ final class AppState: IDEToolHandling {
     /// Loaded lazily per project. Keyed by `Project.id`.
     var runProfilesByProject: [UUID: [RunProfile]] = [:]
 
-    /// Lifecycle hooks loaded lazily per project. Keyed by `Project.id`.
+    /// Lazily loaded by project ID or `HookProfile.globalScopeID`.
     var hookProfilesByProject: [UUID: [HookProfile]] = [:]
 
     /// Streams whose session-stop hooks have already fired, so the `.result`

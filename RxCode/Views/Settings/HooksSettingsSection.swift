@@ -9,7 +9,7 @@ struct HooksSettingsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Hooks")
                     .font(.system(size: ClaudeTheme.size(13), weight: .semibold))
-                Text("Run project hooks when a session starts or stops, or before committing in the Git dialog.")
+                Text("Run hooks for all projects or just one when a session starts or stops, or before a Git commit.")
                     .font(.system(size: ClaudeTheme.size(11)))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -19,16 +19,16 @@ struct HooksSettingsSection: View {
                 .accessibilityIdentifier("manage-hooks")
         }
         .sheet(isPresented: $showingHooks) {
-            ProjectHooksSheet()
+            HookScopeSheet()
         }
     }
 }
 
-private struct ProjectHooksSheet: View {
+private struct HookScopeSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
-    @State private var projectID: UUID?
+    @State private var scopeID: UUID?
     @State private var hoveredID: UUID?
 
     private var projects: [Project] {
@@ -43,8 +43,8 @@ private struct ProjectHooksSheet: View {
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Project Hooks").font(.headline)
-                        Text("Select a Project").font(.subheadline).foregroundStyle(ClaudeTheme.textSecondary)
+                        Text("Manage Hooks").font(.headline)
+                        Text("Choose where your hooks run.").font(.subheadline).foregroundStyle(ClaudeTheme.textSecondary)
                     }
                     Spacer()
                     if !appState.projects.isEmpty {
@@ -56,6 +56,9 @@ private struct ProjectHooksSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
                 ClaudeThemeDivider()
+                scopeRow(nil)
+                    .padding(10)
+                ClaudeThemeDivider()
                 projectList.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,8 +67,10 @@ private struct ProjectHooksSheet: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .navigationDestination(item: $projectID) { id in
-                if let project = appState.projects.first(where: { $0.id == id }) {
+            .navigationDestination(item: $scopeID) { id in
+                if id == HookProfile.globalScopeID {
+                    HookConfigurationsView(project: nil) { dismiss() }
+                } else if let project = appState.projects.first(where: { $0.id == id }) {
                     HookConfigurationsView(project: project) { dismiss() }
                         .id(id)
                 } else {
@@ -82,7 +87,7 @@ private struct ProjectHooksSheet: View {
     @ViewBuilder private var projectList: some View {
         if appState.projects.isEmpty {
             ContentUnavailableView("No Projects", systemImage: "folder",
-                                   description: Text("Add a project to configure hooks."))
+                                   description: Text("Add a project to configure hooks for that project alone."))
         } else {
             let matches = projects
             if matches.isEmpty {
@@ -91,7 +96,7 @@ private struct ProjectHooksSheet: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(matches) { project in
-                            projectRow(project)
+                            scopeRow(project)
                         }
                     }
                     .padding(10)
@@ -100,15 +105,17 @@ private struct ProjectHooksSheet: View {
         }
     }
 
-    private func projectRow(_ project: Project) -> some View {
-        Button { projectID = project.id } label: {
+    private func scopeRow(_ project: Project?) -> some View {
+        let id = project?.id ?? HookProfile.globalScopeID
+        return Button { scopeID = id } label: {
             HStack(spacing: 12) {
-                Image(systemName: "folder")
+                Image(systemName: project == nil ? "globe" : "folder")
                     .font(.title2)
                     .foregroundStyle(ClaudeTheme.accentText)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(project.name).fontWeight(.medium)
-                    Text((project.path as NSString).abbreviatingWithTildeInPath)
+                    Text(project?.name ?? String(localized: "Global Hooks")).fontWeight(.medium)
+                    Text(project.map { ($0.path as NSString).abbreviatingWithTildeInPath }
+                         ?? String(localized: "All current and future projects in this workspace"))
                         .font(.caption)
                         .foregroundStyle(ClaudeTheme.textSecondary)
                 }
@@ -120,12 +127,12 @@ private struct ProjectHooksSheet: View {
                     .foregroundStyle(ClaudeTheme.textTertiary)
             }
             .padding(10)
-            .background(hoveredID == project.id ? ClaudeTheme.sidebarItemHover : .clear,
+            .background(hoveredID == id ? ClaudeTheme.sidebarItemHover : .clear,
                         in: RoundedRectangle(cornerRadius: ClaudeTheme.cornerRadiusSmall))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hoveredID = $0 ? project.id : nil }
-        .accessibilityIdentifier("hook-project-\(project.id)")
+        .onHover { hoveredID = $0 ? id : nil }
+        .accessibilityIdentifier(project == nil ? "hook-global" : "hook-project-\(id)")
     }
 }

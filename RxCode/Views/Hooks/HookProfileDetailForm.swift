@@ -6,7 +6,7 @@ import SwiftUI
 struct HookProfileDetailForm: View {
     @Environment(AppState.self) private var appState
     @Binding var hook: HookProfile
-    let project: Project
+    let project: Project?
     var commitOnly = false
 
     private var actions: [HookAction] {
@@ -48,6 +48,13 @@ struct HookProfileDetailForm: View {
                 Text("Configuration")
             } footer: {
                 Text(triggerHelp)
+                if project == nil {
+                    if hook.trigger == .beforeCommit || hook.action == .command {
+                        Text("Global hooks run before project hooks for the same trigger.")
+                    } else {
+                        Text("An enabled project hook for this action takes precedence.")
+                    }
+                }
             }
 
             if hook.trigger != .beforeCommit {
@@ -77,7 +84,7 @@ struct HookProfileDetailForm: View {
                     make: $hook.make,
                     package: $hook.package
                 )
-                BashEnvironmentEditor(bash: $hook.bash, projectPath: project.path)
+                BashEnvironmentEditor(bash: $hook.bash, projectPath: project?.path)
             case .codeReview:
                 codeReviewSection
             case .commitPush:

@@ -43,7 +43,7 @@ final class GitCommitHookRun {
                     try await scan(snapshot, using: lint)
                 case .agentChat:
                     guard let config = hook.agentChat else {
-                        throw GitCommitHookError("Configure an Agent Chat prompt in Project Hooks.")
+                        throw GitCommitHookError("Configure an Agent Chat prompt in Manage Hooks.")
                     }
                     detail = "Waiting for the agent’s verdict…"
                     try await app.checkCommitWithAgent(config, project: project, snapshot: snapshot, message: message)
@@ -88,7 +88,7 @@ final class GitCommitHookRun {
     @concurrent private static func prepareCommand(_ hook: HookProfile, root: String) async throws -> BackgroundShellRun {
         let command = RunTaskExecutor.mainCommandLines(for: hook.asRunProfile, projectPath: root)
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !command.isEmpty else { throw GitCommitHookError("Configure a command in Project Hooks.") }
+        guard !command.isEmpty else { throw GitCommitHookError("Configure a command in Manage Hooks.") }
         let directory = RunTaskExecutor.resolveWorkingDirectory(hook.bash.workingDirectory, projectPath: root)
         let preset = hook.bash.environments.first { $0.id == hook.bash.activePresetId } ?? hook.bash.environments.first
         var base = ProcessInfo.processInfo.environment

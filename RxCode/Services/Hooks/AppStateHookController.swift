@@ -94,8 +94,8 @@ final class AppStateHookController: HookController {
 
     func enabledHookProfiles(projectId: UUID, trigger: HookTrigger) async -> [HookProfile] {
         guard let app else { return [] }
-        await app.ensureHookProfilesLoaded(for: projectId)
-        return app.hookProfiles(for: projectId).filter { $0.enabled && $0.trigger == trigger }
+        await app.loadHooksForExecution(projectId: projectId)
+        return app.enabledHookProfiles(projectId: projectId, trigger: trigger)
     }
 
     func clearThreadTemporaryFiles(sessionKey: String, turnID: UUID) async -> (deleted: Int, skipped: Int)? {

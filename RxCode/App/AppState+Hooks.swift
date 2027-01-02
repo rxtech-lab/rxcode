@@ -3,6 +3,11 @@ import os
 import RxCodeChatKit
 import RxCodeCore
 
+extension HookProfile {
+    /// Reserved storage key in each workspace's hooks directory. It never identifies a checkout.
+    static let globalScopeID = UUID(uuidString: "4AF99CAE-44C2-4870-84F2-0CD7D56D9DA3")!
+}
+
 extension AppState {
     /// Register the built-in hooks in dispatch order. User bash hooks run first
     /// (their start-hook stdout is injected into agent context), then the
@@ -40,17 +45,41 @@ extension AppState {
         hookManager.register(ThreadCleanupHook())
     }
 
-    // MARK: - Per-project hook cache (mirrors run profiles)
+    // MARK: - Hook profiles
 
+    /// Editors must only read and write their own scope.
     func hookProfiles(for projectId: UUID) -> [HookProfile] {
         hookProfilesByProject[projectId] ?? []
     }
 
-    /// Load this project's hooks from disk if we haven't already. No-op if loaded.
+    /// A concurrent load or Apply may have populated the cache during the read.
     func ensureHookProfilesLoaded(for projectId: UUID) async {
         if hookProfilesByProject[projectId] != nil { return }
         let loaded = await persistence.loadHookProfiles(projectId: projectId)
+        guard hookProfilesByProject[projectId] == nil else { return }
         hookProfilesByProject[projectId] = loaded
+    }
+
+    func loadHooksForExecution(projectId: UUID) async {
+        await ensureHookProfilesLoaded(for: HookProfile.globalScopeID)
+        await ensureHookProfilesLoaded(for: projectId)
+    }
+
+    func hooksReadyForExecution(projectId: UUID) -> Bool {
+        hookProfilesByProject[HookProfile.globalScopeID] != nil && hookProfilesByProject[projectId] != nil
+    }
+
+    func enabledHookProfiles(projectId: UUID, trigger: HookTrigger) -> [HookProfile] {
+        let local = hookProfiles(for: projectId).filter { $0.enabled && $0.trigger == trigger }
+        // Cancellation can also dispatch stop events for non-project chats.
+        guard projects.contains(where: { $0.id == projectId }) else { return local }
+        let global = hookProfiles(for: HookProfile.globalScopeID).filter { hook in
+            guard hook.enabled, hook.trigger == trigger else { return false }
+            // Each built-in stop action runs once. Prefer its project configuration.
+            return trigger != .afterSessionStop || hook.action == .command
+                || !local.contains { $0.action == hook.action }
+        }
+        return global + local
     }
 
     /// Replace the in-memory list and persist atomically.

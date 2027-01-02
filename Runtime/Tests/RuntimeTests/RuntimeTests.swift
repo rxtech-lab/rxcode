@@ -260,6 +260,13 @@ struct Fixture {
     let f = try Fixture()
     defer { f.cleanup() }
     let script = f.root.appendingPathComponent("opencode")
+    // Only the child holds the writer when permission is requested. EOF then
+    // tells us it exited, even if the runner was slow to send the interrupt.
+    let fifo = script.path + ".live"
+    try #require(mkfifo(fifo, 0o600) == 0)
+    let reader = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+    try #require(reader >= 0)
+    defer { close(reader) }
     try """
     #!/bin/sh
     \(Fixture.rpcReply)
@@ -268,7 +275,9 @@ struct Fixture {
     read -r new
     rpc_reply "$new" '{"sessionId":"interrupt-test"}'
     read -r prompt
-    (sleep 1 && echo escaped > orphan) &
+    exec 3>"$0.live"
+    sleep 60 >&3 &
+    exec 3>&-
     echo '{"method":"session/request_permission","id":42,"params":{"toolCall":{"title":"Wait"},"options":[{"kind":"allow_once","optionId":"once"}]}}'
     read -r reply
     """.write(to: script, atomically: true, encoding: .utf8)
@@ -278,12 +287,18 @@ struct Fixture {
     let start = try await f.runtime.execute(.submit(.init(agent: profile.id, provider: .opencode, prompt: "Wait")))
     let run = try #require(start.runs?.first)
     _ = try await f.wait(run.id, for: .waiting)
+    var byte: UInt8 = 0
+    let before = read(reader, &byte, 1)
+    let childRunning = before == -1 && errno == EAGAIN
+    #expect(childRunning)
     _ = try await f.runtime.execute(.interrupt(run.id))
     let result = try await f.wait(run.id, for: .interrupted)
     #expect(result.pending == nil)
-    try await Task.sleep(for: .milliseconds(1400))
-    let orphan = f.root.appendingPathComponent("agents/\(profile.id.uuidString)/orphan")
-    #expect(!FileManager.default.fileExists(atPath: orphan.path))
+    let deadline = ContinuousClock.now + .seconds(2)
+    while read(reader, &byte, 1) == -1 && errno == EAGAIN && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(read(reader, &byte, 1) == 0)
 }
 
 /// Test-only disposable identities cross the container boundary. Both sides

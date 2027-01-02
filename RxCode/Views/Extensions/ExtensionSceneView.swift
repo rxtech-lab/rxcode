@@ -1,6 +1,7 @@
 import ExtensionFoundation
 import ExtensionKit
 import RxCodeCore
+import RxCodeExtensionBuild
 import RxCodeExtensionSDK
 import SwiftUI
 
@@ -113,12 +114,7 @@ private struct SceneController: NSViewControllerRepresentable {
 
         func hostViewControllerDidActivate(_ viewController: EXHostViewController) {
             guard let connection = try? viewController.makeXPCConnection() else { return }
-            let hash = activated.codeHash.map { String(format: "%02x", $0) }.joined()
-            var requirement = "cdhash H\"\(hash)\""
-            if activated.requiresDeveloperID {
-                requirement += #" and anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6""#
-            }
-            connection.setCodeSigningRequirement(requirement)
+            connection.setCodeSigningRequirement(activated.signingIdentity.sceneRequirement)
             connection.remoteObjectInterface = NSXPCInterface(with: ExtensionSceneEndpoint.self)
             connection.exportedInterface = NSXPCInterface(with: ExtensionSceneHostEndpoint.self)
             if let integration {

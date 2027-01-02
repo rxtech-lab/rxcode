@@ -54,7 +54,8 @@ struct MobileAgentEventsView: View {
             if let profile {
                 Form {
                     if let api = cloud.cloudTransport as? CloudAgentClient {
-                        WhatsAppEvents(api: api, agentID: agentID.uuidString.lowercased())
+                        WhatsAppEvents(api: api, agentID: agentID.uuidString.lowercased(), agentName: profile.displayName,
+                                       canAnswer: profile.agent.provider?.supportsChatOnly ?? true)
                     }
                     Section {
                         ForEach(hooks) { hook in

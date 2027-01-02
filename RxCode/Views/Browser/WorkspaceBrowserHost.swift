@@ -11,10 +11,13 @@ struct WorkspaceBrowserHost: ViewModifier {
     @State private var design: WorkspaceDesignSession
     @State private var browserLink: FlowcySetupLink?
     @State private var showsSheet = false
+    @Binding private var pendingBrowserURLs: [URL]
 
-    init(appState: AppState, windowState: WindowState, browserSheetID: UUID? = nil) {
+    init(appState: AppState, windowState: WindowState, browserSheetID: UUID? = nil,
+         pendingBrowserURLs: Binding<[URL]> = .constant([])) {
         self.appState = appState
         self.windowState = windowState
+        _pendingBrowserURLs = pendingBrowserURLs
         opensLinksInSheet = browserSheetID != nil
         _design = State(initialValue: WorkspaceDesignSession(window: windowState, defaults: appState.workspaceDefaults,
                                                              browserSheetID: browserSheetID))
@@ -65,6 +68,12 @@ struct WorkspaceBrowserHost: ViewModifier {
             }
             .environment(design.browser)
             .environment(design)
+            .onChange(of: pendingBrowserURLs, initial: true) { _, urls in
+                guard !urls.isEmpty else { return }
+                pendingBrowserURLs.removeAll()
+                let browser = revealBrowser()
+                for url in urls { browser.addTab(url: url) }
+            }
             .onAppear {
                 design.revealBrowser = revealBrowser
                 appState.designSessions[ObjectIdentifier(windowState)] = design

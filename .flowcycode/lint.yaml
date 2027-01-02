@@ -1,0 +1,37 @@
+rules:
+  dead-code:
+    enabled: true
+    severity: error
+  lsp-go:
+    enabled: true
+  lsp-python:
+    enabled: true
+  lsp-swift:
+    enabled: true
+  lsp-typescript:
+    enabled: true
+  max-file-lines:
+    enabled: true
+    options:
+      maxLines: 800
+  max-folder-files:
+    enabled: true
+    options:
+      maxFiles: 25
+  naming:
+    enabled: true
+    options:
+      files: PascalCase
+      folders: PascalCase
+  native:
+    enabled: true
+    options:
+      languages:
+        - swift
+        - typescript
+        - python
+        - go
+        - javascript
+  swiftui-missing-environment:
+    enabled: true
+schemaVersion: 1

@@ -162,9 +162,17 @@ public enum AgentPromptBuilder {
         """
     }
 
-    static func identitySection(agent: AgentProfile, role: Role) -> String {
+    /// Who the agent is, for a chat outside the app that other people may read. It leaves out jobs, schedules,
+    /// teammates and tools. Pass `memory` only when the owner is the only reader.
+    public static func chatOnlyContext(agent: AgentProfile, memory: [AgentMemoryNote]) -> String {
+        [identitySection(agent: agent, role: nil), memorySection(memory)].compactMap(\.self).joined(separator: "\n\n")
+    }
+
+    static func identitySection(agent: AgentProfile, role: Role?) -> String {
         var lines: [String] = []
         switch role {
+        case nil:
+            lines.append("# You are \(agent.displayName)")
         case .conversation:
             lines.append("# You are \(agent.displayName)")
             lines.append("You are \(agent.displayName), a personal agent the user created in Flowcy. You talk with the user on their Mac and on their phone, remember what matters, and get work done through helpers and schedules.")

@@ -1,11 +1,146 @@
 import RxCodeCore
 import RxCodeSync
+import SwiftUI
 import WebKit
 import XCTest
 @testable import RxCode
 
 @MainActor
 final class WorkspaceBrowserTests: XCTestCase {
+    func testMediaCanMeasureViewportBeforeTabIsMounted() async throws {
+        let browser = WorkspaceBrowser(engineOverride: .webkit)
+        let first = browser.addTab()
+        XCTAssertFalse(first.webView.bounds.isEmpty)
+        first.webView.frame.size = CGSize(width: 675, height: 425)
+        let tab = browser.addTab()
+        let url = try XCTUnwrap(URL(string: "https://fixture.example/animation"))
+        tab.webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: """
+            <!doctype html><script>
+            document.title = [innerWidth, innerHeight, document.fullscreenEnabled].join(',');
+            </script>
+            """)
+        for _ in 0..<100 where tab.webView.title == nil || tab.webView.title == "" {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(tab.webView.title, "675,425,true")
+    }
+
+    func testWatchingWebKitTabStartsAnimationAndInlineVideo() async throws {
+        let sessions = AgentBrowserSessions()
+        let session = sessions.open(for: "media", engine: .webkit)
+        defer { session.end() }
+        let view = session.tab.webView
+        let request = URLRequest(url: try XCTUnwrap(URL(string: "https://fixture.example/media")))
+        view.loadSimulatedRequest(request, responseHTML: """
+            <!doctype html><title>Motion</title>
+            <style>
+              @keyframes slide { from { transform: translateX(0) } to { transform: translateX(100px) } }
+              canvas { animation: slide 2s infinite alternate }
+            </style>
+            <canvas width="128" height="96"></canvas><video autoplay muted playsinline></video>
+            <script>
+              const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+              const video = document.querySelector('video');
+              video.srcObject = canvas.captureStream(24);
+              let frames = 0;
+              requestAnimationFrame(function draw(t) {
+                ctx.fillStyle = 'hsl(' + t / 10 + ' 80% 50%)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                frames++;
+                requestAnimationFrame(draw);
+              });
+            </script>
+            """)
+        for _ in 0..<100 where view.title != "Motion" { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(view.window)
+        let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 640, height: 360),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: AgentBrowserView(session: session))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let playing = """
+            document.visibilityState === 'visible' && frames > 2 &&
+            canvas.getAnimations()[0].currentTime > 0 && !video.paused &&
+            video.videoWidth === canvas.width && video.currentTime > 0
+            """
+        for _ in 0..<100 {
+            if try await view.evaluateJavaScript(playing) as? Bool == true { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("The visible WebKit tab did not advance CSS, canvas, and video frames.")
+    }
+
+    func testPasskeyActionRequiresAPersonalHTTPSPage() async throws {
+        let browser = WorkspaceBrowser(engineOverride: .webkit)
+        let tab = browser.addTab()
+        XCTAssertNil(tab.passkeyURL)
+        for scheme in ["http", "https"] {
+            let url = try XCTUnwrap(URL(string: "\(scheme)://fixture.example/sign-in"))
+            tab.webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: "<title>\(scheme)</title>")
+            for _ in 0..<100 where tab.webView.title != scheme || tab.isLoading {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(tab.address, url)
+            XCTAssertEqual(tab.passkeyURL, scheme == "https" ? url : nil)
+        }
+        let available = try await tab.webView.evaluateJavaScript("isSecureContext && typeof PublicKeyCredential === 'function'")
+        XCTAssertEqual(available as? Bool, true)
+        let other = browser.addTab()
+        XCTAssertNil(tab.passkeyURL)
+        browser.close(other.id)
+        let sessions = AgentBrowserSessions()
+        XCTAssertNotNil(sessions.share(tab, with: "test"))
+        XCTAssertNil(tab.passkeyURL)
+        let sharedAccess = await tab.requestPasskeyAccess()
+        XCTAssertEqual(sharedAccess, .unavailable)
+        sessions.end("test")
+        XCTAssertNotNil(tab.passkeyURL)
+        browser.close(tab.id)
+        XCTAssertNil(tab.passkeyURL)
+    }
+
+    func testAddressBarWhileLoading() async throws {
+        final class PendingImage: NSObject, WKURLSchemeHandler {
+            func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {}
+            func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+        }
+        let browser = WorkspaceBrowser(engineOverride: .webkit)
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(PendingImage(), forURLScheme: "fixture")
+        let tab = browser.addTab(configuration: config)
+        let design = WorkspaceDesignSession()
+        let state = WindowState()
+        design.window = state
+        let app = AppState(startBackgroundServices: false)
+        let host = NSHostingView(rootView: WorkspaceBrowserView()
+            .environment(browser).environment(design).environment(app).environment(state)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 180),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        let url = try XCTUnwrap(URL(string: "https://example.com/sign-in"))
+        tab.webView.loadSimulatedRequest(URLRequest(url: url),
+            responseHTML: "<title>Sign in</title><img src='fixture://image/banner'>")
+        for _ in 0..<100 where tab.webView.title != "Sign in" { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(tab.isLoading)
+        XCTAssertNil(tab.passkeyURL)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let image = NSImage(size: host.bounds.size)
+        image.addRepresentation(bitmap)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Browser address bar during navigation"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        tab.stopLoading()
+        for _ in 0..<100 where tab.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(tab.isLoading)
+    }
+
     func testPhoneFetchesBrowserScreenshotFromAliasedStore() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = root.appendingPathComponent("storage"), alias = root.appendingPathComponent("alias")

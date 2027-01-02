@@ -1,6 +1,7 @@
 import AgentManagementUI
 import Foundation
 import RxAgentClients
+import RuntimeProtocol
 import RxAgentCore
 import RxCodeCore
 import XCTest
@@ -541,6 +542,25 @@ final class ClientMCPTests: XCTestCase {
         XCTAssertEqual(request.sdkMCPServers(for: .claudeCode).map(\.name), ["rxcode-ide"])
     }
 
+    func testChatOnlyTurnsStartWithoutCommandsOrFiles() async throws {
+        let policy = BackendToolPolicy(role: .mainAgent, chatOnly: true)
+        for hasBridge in [true, false] {
+            let claude = try await launch(.claudeCode, resume: false, hasBridge: hasBridge, policy: policy)
+            let args = try XCTUnwrap(claude["args"]?.arrayValue?.compactMap(\.stringValue))
+            XCTAssertTrue(args.contains("--tools="))
+            XCTAssertTrue(args.contains("--strict-mcp-config"))
+            XCTAssertFalse(args.contains { $0.contains("settings-only") })
+            XCTAssertEqual(claude["noPersonalNotes"]?.stringValue, "1")
+        }
+        let codex = try await launch(.codex, resume: false, policy: policy)
+        let args = try XCTUnwrap(codex["args"]?.arrayValue?.compactMap(\.stringValue))
+        XCTAssertEqual(codex["params"]?["sandbox"]?.stringValue, "read-only")
+        XCTAssertEqual(codex["params"]?["config"]?["mcp_servers"]?["other"]?["enabled"]?.boolValue, false)
+        for override in ChatOnly.codexOverrides { XCTAssertTrue(args.contains(override), override) }
+        let normal = try await launch(.claudeCode, resume: false)
+        XCTAssertFalse(try XCTUnwrap(normal["args"]?.arrayValue).contains("--tools="))
+    }
+
     private func makeClientFixture(in dir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let binary = dir.appendingPathComponent("client")
@@ -550,7 +570,8 @@ final class ClientMCPTests: XCTestCase {
         def send(data):
             print(json.dumps(data), flush=True)
         def record(req):
-            pathlib.Path(__file__).with_name("trace").write_text(json.dumps(dict(req, args=sys.argv[1:], rustLog=os.getenv("RUST_LOG"))))
+            pathlib.Path(__file__).with_name("trace").write_text(json.dumps(dict(req, args=sys.argv[1:], rustLog=os.getenv("RUST_LOG"), noPersonalNotes=os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS"))))
+        bridge = {"rxcode-ide":{"command":"/usr/bin/true"}} if any("rxcode-ide" in arg for arg in sys.argv) else {}
         for line in sys.stdin:
             req = json.loads(line)
             if req.get("type") == "user":
@@ -564,9 +585,9 @@ final class ClientMCPTests: XCTestCase {
             if method == "initialize":
                 result = {"protocolVersion":1, "agentCapabilities":{"loadSession":True}}
             elif method == "config/read":
-                result = {"config":{"mcp_servers":{"other":{"command":"/usr/bin/false","enabled":True}}}}
+                result = {"config":{"mcp_servers":{"other":{"command":"/usr/bin/false","enabled":True}, **bridge}}}
             elif method == "mcpServerStatus/list":
-                result = {"data":[]}
+                result = {"data":[{"name":name, "runtimeStatus":"connected"} for name in bridge]}
             elif method in ("thread/start", "thread/resume", "session/new", "session/load"):
                 record(req)
                 result = {"thread":{"id":"session"}, "sessionId":"session"}
@@ -583,7 +604,8 @@ final class ClientMCPTests: XCTestCase {
         return binary
     }
 
-    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true, ephemeral: Bool = false) async throws -> RxCodeCore.JSONValue {
+    private func launch(_ provider: RxCodeCore.AgentProvider, resume: Bool, hasBridge: Bool = true, ephemeral: Bool = false,
+                        policy: BackendToolPolicy = .unrestricted) async throws -> RxCodeCore.JSONValue {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let binary = try makeClientFixture(in: dir)
@@ -595,7 +617,8 @@ final class ClientMCPTests: XCTestCase {
             streamId: UUID(), prompt: "hello", cwd: dir.path, sessionId: resume ? "session" : nil,
             model: nil, permissionMode: .default, isEphemeral: ephemeral, acpSpec: spec, clientSessionKey: UUID().uuidString,
             mcpServers: [.init(name: "settings-only", transport: .stdio, command: "/usr/bin/false")],
-            ideBridgeCommand: hasBridge ? .init(command: "/usr/bin/true", args: ["bridge"]) : nil
+            ideBridgeCommand: hasBridge ? .init(command: "/usr/bin/true", args: ["bridge"]) : nil,
+            toolPolicy: policy
         )
         var success = false
         for await event in await backend.send(request) {

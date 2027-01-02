@@ -22,13 +22,16 @@ public struct BackendToolPolicy: Sendable, Equatable {
     public let allowsCodexComputerUse: Bool
     /// Group jobs and coordinating agents have a dedicated tool surface.
     public let isolatesClientMCP: Bool
+    /// Other people can write to this turn. It keeps its bridge tools only: no commands, files or client tools.
+    public let chatOnly: Bool
 
     public init(role: AgentToolRole = .direct, disallowedTools: [String] = [], allowsCodexComputerUse: Bool = false,
-                isGroupTurn: Bool = false) {
+                isGroupTurn: Bool = false, chatOnly: Bool = false) {
         self.role = role
         self.disallowedTools = disallowedTools
         self.allowsCodexComputerUse = allowsCodexComputerUse
-        self.isolatesClientMCP = isGroupTurn || role == .mainAgent
+        self.isolatesClientMCP = isGroupTurn || chatOnly || role == .mainAgent
+        self.chatOnly = chatOnly
     }
 
     public static let unrestricted = BackendToolPolicy()
@@ -44,6 +47,16 @@ public struct BackendToolPolicy: Sendable, Equatable {
     ]
     /// Read-only tools of the built-in local agent.
     public static let mainAgentLocalTools = ["read", "glob", "grep", "list", "webfetch", "websearch", "todowrite", "question"]
+}
+
+public extension AgentProvider {
+    /// Whether every built-in tool can be withheld from a turn. ACP clients and runtimes run their own.
+    var supportsChatOnly: Bool {
+        switch self {
+        case .claudeCode, .codex, .flowcy, .localAgent: true
+        case .acp, .remote: false
+        }
+    }
 }
 
 /// Which of RxCode's own tools each role is offered. The same check runs again

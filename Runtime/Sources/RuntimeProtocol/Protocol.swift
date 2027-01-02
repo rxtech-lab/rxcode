@@ -334,6 +334,7 @@ public enum RuntimeCommand: Codable, Sendable {
     /// Notes, documents and the graph that an agent remembers. Requires `agentMemoryDatabase`.
     case agentMemory(UUID, AgentMemoryRequest)
     case removeAgent(UUID)
+    case prepareWhatsApp(agent: UUID)
     case automations(UUID)
     case saveAutomation(AgentAutomation)
     case removeAutomation(UUID)
@@ -384,6 +385,7 @@ public struct RuntimeReply: Codable, Sendable {
     public var error: String?
     /// Set along with `error` when a clone needs a Git sign-in.
     public var gitAccess: RuntimeGitAccess?
+    public var whatsAppHostHash: String?
     public var code: String?
     public var status: RuntimeStatus?
     public var installation: RuntimeInstallation?

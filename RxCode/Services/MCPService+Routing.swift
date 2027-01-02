@@ -7,6 +7,15 @@ extension MCPService {
     struct ToolScope: Sendable, Equatable {
         let agentID: String
         let projectPath: String?
+        /// Narrows the scope to these servers. `nil` keeps every server the agent has.
+        var servers: Set<UUID>? = nil
+    }
+
+    private func records(in scope: ToolScope) -> [MCPServerRecord] {
+        agentRecords(agentID: scope.agentID, projectPath: scope.projectPath).filter { record in
+            guard let servers = scope.servers else { return true }
+            return record.stableID.map(servers.contains) == true
+        }
     }
 
     // The name stays within provider limits and is independent of the server's display name.
@@ -22,20 +31,19 @@ extension MCPService {
     /// Never start external processes, inspect credentials or wait for a refresh
     /// while an agent is initializing its IDE connection.
     func routedTools(in scope: ToolScope) -> [IDETool] {
-        agentRecords(agentID: scope.agentID, projectPath: scope.projectPath).isEmpty ? [] : MCPRouter.tools
+        records(in: scope).isEmpty ? [] : MCPRouter.tools
     }
 
     func lookupTools(_ operation: String, input: [String: JSONValue], scope: ToolScope) async throws -> JSONValue {
         let filter = input["server"]?.stringValue
-        let records = agentRecords(agentID: scope.agentID, projectPath: scope.projectPath)
-            .filter { filter == nil || $0.name == filter }
-        guard filter == nil || !records.isEmpty else { throw unavailableTool }
+        let selected = records(in: scope).filter { filter == nil || $0.name == filter }
+        guard filter == nil || !selected.isEmpty else { throw unavailableTool }
         if operation == MCPRouter.get {
-            guard filter != nil, let name = input["tool"]?.stringValue, let server = records.first,
+            guard filter != nil, let name = input["tool"]?.stringValue, let server = selected.first,
                   let entry = await catalogEntry(server, project: scope.projectPath, request: .targeted),
                   let snapshot = entry.snapshot,
                   let descriptor = snapshot.tools.first(where: { $0["name"]?.stringValue == name }),
-                  agentRecords(agentID: scope.agentID, projectPath: scope.projectPath).contains(server) else {
+                  records(in: scope).contains(server) else {
                 throw unavailableTool
             }
             return ["server": .string(server.name), "tool": .string(name), "descriptor": descriptor,
@@ -47,7 +55,7 @@ extension MCPService {
         var results: [(score: Int, server: String, tool: String, summary: String, stale: Bool)] = []
         var pending: [JSONValue] = []
         var unavailable: [JSONValue] = []
-        for server in records {
+        for server in selected {
             try Task.checkCancellation()
             guard let entry = await catalogEntry(server, project: scope.projectPath,
                                                 request: filter == nil ? .background : .targeted) else {
@@ -69,7 +77,7 @@ extension MCPService {
                 results.append((score, server.name, name, String(summary.prefix(200)), entry.stale))
             }
         }
-        guard records == agentRecords(agentID: scope.agentID, projectPath: scope.projectPath)
+        guard selected == records(in: scope)
             .filter({ filter == nil || $0.name == filter }) else { throw unavailableTool }
         results.sort { a, b in
             if a.score != b.score { return a.score > b.score }
@@ -89,19 +97,19 @@ extension MCPService {
 
     func callRoutedTool(_ name: String, arguments: [String: JSONValue], in scope: ToolScope,
                         validateScope: @escaping @Sendable () async throws -> Void) async throws -> JSONValue {
-        let records = agentRecords(agentID: scope.agentID, projectPath: scope.projectPath)
+        let available = records(in: scope)
         let record: MCPServerRecord
         let tool: String
         let input: [String: JSONValue]
         if name == MCPRouter.use {
-            guard let server = records.first(where: { $0.name == arguments["server"]?.stringValue }),
+            guard let server = available.first(where: { $0.name == arguments["server"]?.stringValue }),
                   let selected = arguments["tool"]?.stringValue, !selected.isEmpty,
                   let payload = arguments["arguments"]?.objectValue else { throw unavailableTool }
             (record, tool, input) = (server, selected, payload)
         } else {
             // Old transcripts may still address a tool by its original hashed route.
             guard name.hasPrefix("mcp_route_"),
-                  let origin = await routedToolOrigin(name, records: records, projectPath: scope.projectPath) else {
+                  let origin = await routedToolOrigin(name, records: available, projectPath: scope.projectPath) else {
                 throw unavailableTool
             }
             (record, tool, input) = (origin.0, origin.1, arguments)

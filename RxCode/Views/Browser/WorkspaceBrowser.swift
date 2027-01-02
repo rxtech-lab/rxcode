@@ -1,5 +1,7 @@
+import AuthenticationServices
 import Combine
 import RxCodeCore
+import Security
 import SwiftUI
 import WebKit
 
@@ -388,6 +390,41 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
         chromeController?.isLoading ?? webView.isLoading
     }
 
+    enum PasskeyAccess { case authorized, denied, unavailable }
+
+    var passkeyURL: URL? {
+        guard !isClosed, browser?.selectedTab === self, agentSession == nil, !isLoading, failure == nil,
+              let url = address, url.scheme?.lowercased() == "https", url.host != nil,
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    // WebKit owns registration, sign-in, origin checks, and the system picker.
+    // Associated domains can already be available without browser-wide permission.
+    func requestPasskeyAccess() async -> PasskeyAccess {
+        guard engine == .webkit, let url = passkeyURL else { return .unavailable }
+        if await hasPlatformAuthenticator() { return .authorized }
+        let entitlement = "com.apple.developer.web-browser.public-key-credential" as CFString
+        guard passkeyURL == url, let task = SecTaskCreateFromSelf(nil),
+              SecTaskCopyValueForEntitlement(task, entitlement, nil) as? Bool == true else { return .unavailable }
+        let manager = ASAuthorizationWebBrowserPublicKeyCredentialManager()
+        var state = manager.authorizationStateForPlatformCredentials
+        if state == .notDetermined {
+            state = await manager.requestAuthorizationForPublicKeyCredentials()
+        }
+        guard state == .authorized else { return .denied }
+        guard passkeyURL == url, await hasPlatformAuthenticator() else { return .unavailable }
+        return .authorized
+    }
+
+    private func hasPlatformAuthenticator() async -> Bool {
+        let available = try? await webView.callAsyncJavaScript(
+            "return await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()",
+            arguments: [:], in: nil, contentWorld: .defaultClient
+        )
+        return available as? Bool == true
+    }
+
     var canGoBack: Bool {
         chromeController?.canGoBack ?? webView.canGoBack
     }
@@ -416,13 +453,19 @@ final class WorkspaceBrowserTab: NSObject, ObservableObject, Identifiable, WKNav
         self.engine = .webkit
         self.browser = browser
         self.chromeController = nil
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        // A tab may navigate before SwiftUI mounts it. Canvas and video players
+        // often measure the viewport just once, during document startup.
+        let previousSize = browser.selectedTab?.webView.bounds.size ?? .zero
+        let size = previousSize.width > 0 && previousSize.height > 0
+            ? previousSize : CGSize(width: 1024, height: 768)
+        configuration.preferences.isElementFullscreenEnabled = true
+        webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         observations = [observe(\.url, .URL), observe(\.title, .title), observe(\.isLoading, .loading),
-                        observe(\.canGoBack), observe(\.canGoForward)]
+                        observe(\.estimatedProgress), observe(\.canGoBack), observe(\.canGoForward)]
     }
 
     init(chromeIn browser: WorkspaceBrowser) {

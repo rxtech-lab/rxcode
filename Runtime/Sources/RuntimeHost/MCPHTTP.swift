@@ -87,9 +87,10 @@ private final class MCPStream {
     private var buffer = Data()
 
     init(_ adapter: URL, _ url: URL, _ headers: [String: String], body: Data? = nil, deadline: Date,
-         reportStatus: Bool = false) throws {
+         reportStatus: Bool = false, method: String? = nil) throws {
         struct Request: Encodable {
             let url: URL
+            let method: String?
             let headers: [String: String]
             let body: Data?
             let timeout: Int
@@ -103,7 +104,7 @@ private final class MCPStream {
         process.standardError = FileHandle.nullDevice
         try process.run()
         do {
-            let request = Request(url: url, headers: headers, body: body,
+            let request = Request(url: url, method: method, headers: headers, body: body,
                                   timeout: Int(deadline.timeIntervalSinceNow * 1000), reportStatus: reportStatus)
             try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(request))
             try input.fileHandleForWriting.close()
@@ -156,10 +157,10 @@ private final class MCPStream {
 }
 
 extension Runtime {
-    @concurrent static func requestJSON(_ url: URL, headers: [String: String], body: Data?,
+    @concurrent static func requestJSON(_ url: URL, method: String, headers: [String: String], body: Data?,
                                        adapter: URL) async throws -> (Int, Data) {
         let deadline = Date().addingTimeInterval(45)
-        let request = try MCPStream(adapter, url, headers, body: body, deadline: deadline, reportStatus: true)
+        let request = try MCPStream(adapter, url, headers, body: body, deadline: deadline, reportStatus: true, method: method)
         defer { request.cancel() }
         let status = request.response.status
         guard status == 200 else { return (status, Data()) }

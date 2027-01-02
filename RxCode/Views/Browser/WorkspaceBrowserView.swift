@@ -20,6 +20,7 @@ struct WorkspaceBrowserView: View {
     }
     private var watching: Bool { selectedAgentID != nil && selectedAgentID == agent?.id }
     @State private var sheet: BrowserSheet?
+    @State private var passkeyNotice: BrowserPasskeyNotice?
     @State private var addingExtensionFile = false
     @State private var draggingTabID: UUID?
 
@@ -37,10 +38,7 @@ struct WorkspaceBrowserView: View {
                                     .id(agent.id)
                             }
                             ForEach(browser.tabs) { tab in
-                                BrowserTabLabel(tab: tab, selected: !watching && browser.selectedID == tab.id, isFocused: isFocused,
-                                                select: { selectedAgentID = nil; browser.selectedID = tab.id }, close: { browser.close(tab.id) },
-                                                duplicate: { browser.duplicate(tab.id) },
-                                                closeOthers: browser.tabs.count > 1 ? { browser.closeOthers(than: tab.id) } : nil)
+                                tabLabel(tab)
                                     .workspaceReorderableTab(id: tab.id, draggingID: $draggingTabID,
                                                              move: browser.move, onExternalURLs: openDropped)
                                     .id(tab.id)
@@ -99,6 +97,9 @@ struct WorkspaceBrowserView: View {
                 .help("Change browser engine")
                 .accessibilityIdentifier("browser-engine")
                 Menu {
+                    if !watching, let tab = browser.selectedTab {
+                        BrowserPasskeyButton(tab: tab) { passkeyNotice = $0 }
+                    }
                     Button("Import Cookies from Chrome…", systemImage: "square.and.arrow.down") { sheet = .importCookies }
                         .disabled(watching || browser.cookieImportStatus == .importing)
                     Divider()
@@ -157,6 +158,7 @@ struct WorkspaceBrowserView: View {
             }
         }
         .extensionFileImporter(isPresented: $addingExtensionFile)
+        .alert(item: $passkeyNotice) { $0.alert }
         .onAppear {
             browser.restoreSessionIfNeeded()
             browser.syncEngineIfNeeded()
@@ -172,8 +174,60 @@ struct WorkspaceBrowserView: View {
         .accessibilityIdentifier("workspace-browser")
     }
 
+    private func tabLabel(_ tab: WorkspaceBrowserTab) -> some View {
+        BrowserTabLabel(tab: tab, selected: !watching && browser.selectedID == tab.id, isFocused: isFocused,
+                        select: { selectedAgentID = nil; browser.selectedID = tab.id }, close: { browser.close(tab.id) },
+                        duplicate: { browser.duplicate(tab.id) },
+                        closeOthers: browser.tabs.count > 1 ? { browser.closeOthers(than: tab.id) } : nil)
+    }
+
     private func openDropped(_ urls: [URL]) {
         for url in urls where WorkspaceBrowser.isWebURL(url) { browser.addTab(url: url) }
+    }
+}
+
+private struct BrowserPasskeyNotice: Identifiable {
+    let id = UUID()
+    let url: URL
+    let result: WorkspaceBrowserTab.PasskeyAccess
+
+    var alert: Alert {
+        switch result {
+        case .authorized:
+            Alert(title: Text("Passkeys available"),
+                  message: Text("Choose the passkey option on the website. Reload the page if the option is missing."))
+        case .denied, .unavailable:
+            Alert(title: Text("Use a passkey in Safari?"),
+                  message: Text("\(reason) You can open \(url.host ?? "") in Safari. Sign-in stays in Safari."),
+                  primaryButton: .default(Text("Open in Safari")) {
+                      guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else { return }
+                      NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration())
+                  },
+                  secondaryButton: .cancel())
+        }
+    }
+
+    private var reason: String {
+        result == .denied
+            ? String(localized: "Passkey access for Flowcy is turned off in macOS.")
+            : String(localized: "Passkeys are unavailable for this page in Flowcy.")
+    }
+}
+
+private struct BrowserPasskeyButton: View {
+    @ObservedObject var tab: WorkspaceBrowserTab
+    let present: (BrowserPasskeyNotice) -> Void
+
+    var body: some View {
+        Button("Passkeys…", systemImage: "person.badge.key") {
+            guard let url = tab.passkeyURL else { return }
+            Task { @MainActor in
+                let result = await tab.requestPasskeyAccess()
+                guard tab.passkeyURL == url else { return }
+                present(BrowserPasskeyNotice(url: url, result: result))
+            }
+        }
+        .disabled(tab.passkeyURL == nil)
     }
 }
 
@@ -274,6 +328,19 @@ private struct BrowserPageView: View {
                 .padding(.vertical, 6)
                 .padding(.horizontal, 10)
                 .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
+                .overlay(alignment: .bottom) {
+                    if tab.isLoading {
+                        ProgressView(value: tab.engine == .webkit ? tab.webView.estimatedProgress : nil)
+                            .progressViewStyle(.linear)
+                            .controlSize(.mini)
+                            .frame(height: 2)
+                            .clipped()
+                            .padding(.horizontal, 7)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("Loading page")
+                            .accessibilityIdentifier("browser-address-progress")
+                    }
+                }
                 BrowserSharingButton(tab: tab)
                 Toggle(isOn: $designing) { Label("Design", systemImage: "scope") }
                     .toggleStyle(.button)
@@ -332,7 +399,6 @@ private struct BrowserPageView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(ClaudeTheme.background)
                 }
-                if tab.isLoading { ProgressView().progressViewStyle(.linear).controlSize(.mini) }
             }
             .clipped()
         }
@@ -374,7 +440,7 @@ private struct BrowserPageView: View {
     }
 }
 
-private struct BrowserWebView: NSViewRepresentable {
+struct BrowserWebView: NSViewRepresentable {
     let webView: WKWebView
     func makeNSView(context: Context) -> WKWebView { webView }
     func updateNSView(_ view: WKWebView, context: Context) {}

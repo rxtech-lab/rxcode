@@ -9,6 +9,19 @@ import (
 	"testing"
 )
 
+func TestHTTPReportsWhatsAppToolsWithPut(t *testing.T) {
+	transport := attachmentTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPut {
+			t.Fatalf("unexpected report method %s", r.Method)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+	input := `{"url":"https://example.org/tools","method":"PUT","body":"e30=","reportStatus":true,"timeout":1000}`
+	if err := mcpHTTP(strings.NewReader(input), io.Discard, transport); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHTTPReportsStatusWithoutErrorBody(t *testing.T) {
 	for _, status := range []int{http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable} {
 		var out bytes.Buffer

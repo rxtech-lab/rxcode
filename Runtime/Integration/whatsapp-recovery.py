@@ -50,6 +50,13 @@ def exercise(interruption):
             refs = [] if claims else [{"id": event, "version": 7}]
             self.respond({"events": refs})
 
+        def do_PUT(self):
+            self.authenticate()
+            assert self.path == "/api/v1/whatsapp/tools"
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert payload == {"tools": []}
+            self.respond({"ok": True})
+
         def do_POST(self):
             self.authenticate()
             path, operation = self.path.rsplit("/", 1)
@@ -65,15 +72,14 @@ def exercise(interruption):
             if operation == "claim":
                 self.respond({
                     "event": {"text": "Fixture", "key": {"remoteJid": "123@s.whatsapp.net"}},
-                    "settings": {"autoReply": True, "hostReply": "Approved test response"},
+                    "settings": {"autoReply": True},
+                    "chat": {"group": True, "prompt": "Answer the fixture", "tools": []},
                 })
             elif operation == "progress":
                 assert payload["state"] == "processing"
                 self.respond({"state": "processing"})
-            elif operation == "reply":
-                assert payload["message"] == {
-                    "text": "Approved test response", "kind": "text", "to": "123@s.whatsapp.net",
-                }
+            elif operation == "answer":
+                assert payload["text"] == "Fixture answer"
                 self.respond({"state": "accepted"})
             elif operation == "ack":
                 self.respond({"state": "completed"})
@@ -99,10 +105,11 @@ def exercise(interruption):
         registration.chmod(0o600)
         provider = root / "claude"
         provider.write_text("""#!/bin/sh
+case " $* " in *" --tools= "*) ;; *) exit 1 ;; esac
 read -r prompt
 echo run >> launches
 echo '{"type":"system","subtype":"init","session_id":"test"}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"REPLY"}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Fixture answer"}]}}'
 echo '{"type":"result","is_error":false,"session_id":"test"}'
 """)
         provider.chmod(0o700)
@@ -130,19 +137,19 @@ echo '{"type":"result","is_error":false,"session_id":"test"}'
         if interruption == "handoff":
             run_until(lambda: calls.count("claim") == 1)
             run_until(lambda: calls.count("claim") == 2 and settled())
-            assert not list((root / "tasks").glob("*.json")) and "reply" not in calls
+            assert not list((root / "tasks").glob("*.json")) and "answer" not in calls
         else:
             if interruption == "progress":
                 run_until(lambda: "progress" in calls)
             run_until(completed)
-            if interruption == "ack":
-                run_until(lambda: "ack" in calls)
-            run_until(lambda: "ack" in calls and settled())
+            if interruption == "answer":
+                run_until(lambda: "answer" in calls)
+            run_until(lambda: "answer" in calls and settled())
             run_until(lambda: calls.count("events") == 2)
             assert completed() and len(claims) == 1
             assert (root / "agents" / agent.upper() / "launches").read_text().splitlines() == ["run"]
-            assert calls.count("reply") == 1, calls
-            assert calls.count("ack") == (2 if interruption == "ack" else 1), calls
+            assert calls.count("answer") == (2 if interruption == "answer" else 1), calls
+            assert "ack" not in calls
         server.shutdown()
         assert not errors
         print("PASS", interruption, calls)
@@ -150,5 +157,5 @@ echo '{"type":"result","is_error":false,"session_id":"test"}'
 
 if __name__ == "__main__":
     assert platform.system() == "Linux" and WORKER.exists()
-    for failure in ("progress", "ack", "handoff"):
+    for failure in ("progress", "answer", "handoff"):
         exercise(failure)

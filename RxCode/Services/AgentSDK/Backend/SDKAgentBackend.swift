@@ -279,13 +279,19 @@ actor SDKAgentBackend: AgentBackend {
         let readOnlyTools = provider == .claudeCode
             ? BackendToolPolicy.mainAgentClaudeTools + (request.ideBridgeCommand == nil ? [] : IDEToolRegistry.toolNamesWithoutApproval.sorted())
             : BackendToolPolicy.mainAgentLocalTools + localTools.map(\.name)
-        let permissions: any PermissionResolving = request.isEphemeral
-            ? PlanningToolPermissions(canAskUser: request.askUser != nil)
-            : SDKPermissionResolver(server: permissionServer, sessionKey: request.clientSessionKey,
-                                    hasIDEBridge: request.ideBridgeCommand != nil,
-                                    provider: provider,
-                                    sdkTurnID: tracksLivePermissions ? request.streamId : nil,
-                                    inProcessToolNames: Set(localTools.map(\.name)))
+        let resolver = SDKPermissionResolver(server: permissionServer, sessionKey: request.clientSessionKey,
+                                             hasIDEBridge: request.ideBridgeCommand != nil,
+                                             provider: provider,
+                                             sdkTurnID: tracksLivePermissions ? request.streamId : nil,
+                                             inProcessToolNames: Set(localTools.map(\.name)))
+        let permissions: any PermissionResolving = if request.isEphemeral {
+            PlanningToolPermissions(canAskUser: request.askUser != nil)
+        } else if request.toolPolicy.chatOnly {
+            ChatOnlyPermissions(provider: provider, owner: resolver)
+        } else {
+            resolver
+        }
+        let chatTools = provider == .localAgent ? localTools.map(\.name) : MCPRouter.lookups.sorted()
         return AgentSendRequest(
             turnID: request.streamId,
             threadID: Self.threadID(forSessionKey: request.clientSessionKey),
@@ -303,7 +309,7 @@ actor SDKAgentBackend: AgentBackend {
             localTools: localTools,
             allowedTools: request.isEphemeral
                 ? ["Read", "Glob", "Grep"] + localTools.map(\.name) + (provider == .localAgent || request.askUser == nil ? [] : DebateTools.names)
-                : (restrictNativeTools ? readOnlyTools : nil),
+                : request.toolPolicy.chatOnly ? chatTools : (restrictNativeTools ? readOnlyTools : nil),
             disallowedTools: request.toolPolicy.disallowedTools
         )
     }

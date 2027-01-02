@@ -2,6 +2,7 @@ import AgentManagementUI
 import Foundation
 import RxAgentClients
 import RxAgentCore
+import RuntimeProtocol
 import RxCodeCore
 
 /// Builds the RxAgentSDK-backed implementations for Claude Code, Codex, and ACP/Antigravity.
@@ -29,18 +30,21 @@ enum SDKBackendFactory {
                     } else {
                         accountDir = nil
                     }
-                    let arguments: [String]
+                    var arguments: [String]
                     if let request, request.isolatesClientMCP {
                         // The SDK supplies strict mode itself when it renders a bridge.
                         arguments = request.ideBridgeCommand == nil ? ["--strict-mcp-config"] : []
                     } else {
                         arguments = request?.ideBridgeCommand?.claudeArguments ?? []
                     }
+                    let chatOnly = request?.toolPolicy.chatOnly == true
+                    if chatOnly { arguments += ChatOnly.claudeArguments }
                     return .init(
                         ClaudeCodeClient(
                             binaryPath: await claudeBinary(),
                             accountDirectory: accountDir,
-                            extraArguments: arguments
+                            extraArguments: arguments,
+                            environment: chatOnly ? ChatOnly.claudeEnvironment : [:]
                         )
                     )
                 }
@@ -61,8 +65,9 @@ enum SDKBackendFactory {
                     let overrides: [String]
                     // The SDK verifier replaces the entire MCP table and rejects other servers.
                     // In normal chats, require just our bridge through Codex's per-server option.
+                    let chatOnly = request?.toolPolicy.chatOnly == true
                     if let request, request.isolatesClientMCP {
-                        overrides = []
+                        overrides = chatOnly ? ChatOnly.codexOverrides : []
                         let requiresBridge = request.ideBridgeCommand != nil
                         policy = CodexMCPVerificationPolicy(
                             requiredBridgeName: requiresBridge ? "rxcode-ide" : nil,
@@ -82,7 +87,7 @@ enum SDKBackendFactory {
                             binaryPath: await codexBinary(),
                             accountDirectory: accountDir,
                             // Design turns generate source in the reply while the project stays read-only.
-                            sandbox: request?.isEphemeral == true ? .readOnly : .workspaceWrite,
+                            sandbox: request?.isEphemeral == true || chatOnly ? .readOnly : .workspaceWrite,
                             configOverrides: overrides,
                             // SDK 1.9.2 replaces JSON-RPC errors with any collected stderr.
                             // Keep optional MCP handshake retries out of that channel.
@@ -99,7 +104,7 @@ enum SDKBackendFactory {
                 permissionServer: permissionServer,
                 resolveClient: { request in
                     // Discovery without a turn must never guess an arbitrary ACP client.
-                    guard let spec = request?.acpSpec else { return nil }
+                    guard let spec = request?.acpSpec, request?.toolPolicy.chatOnly != true else { return nil }
                     guard spec.enabled else { return nil }
 
                     // Prefer the SDK manager's strict lookup so named accounts,

@@ -68,6 +68,18 @@ class ExtensionReleaseSelectionTests(unittest.TestCase):
             distribution.releases_since("", distribution.EXTENSIONS)
 
 
+class ExtensionSigningTests(unittest.TestCase):
+    def test_invalid_signer_stops_before_notarization(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(distribution, "run") as run:
+            workspace = Path(directory) / "provider"
+            run.side_effect = [b"", ValueError("Invalid Developer ID")]
+            with self.assertRaisesRegex(ValueError, "Invalid Developer ID"):
+                distribution.package("cli", "neon", workspace, workspace / "output.zip",
+                                     "Developer ID Application: Publisher (AB12CD34EF)")
+            self.assertEqual(run.call_count, 2)
+            run.assert_called_with("cli", "verify-developer-id", workspace / "Contributor.app")
+
+
 class ExtensionDownloadTests(unittest.TestCase):
     def setUp(self):
         self.fetch = self.patch(distribution, "urlopen")

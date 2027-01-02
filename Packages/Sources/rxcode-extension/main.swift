@@ -7,6 +7,7 @@ private let usage = """
 Usage: rxcode-extension <command> [options]
   build <directory> --output <path> [--sign <identity>]
   package <bundle> --output <zip> [options]
+  verify-developer-id <bundle>
   keygen
   sign --metadata <json> --certificate <file.flowcy.json> --output <release.json>
   sign --metadata <json> --key-env <variable> --key-id <id> --output <signature.json>
@@ -105,6 +106,9 @@ private func run(_ arguments: [String]) throws {
         print(usage)
     case "build", "package":
         try BuildCommands.run(command: command, arguments: arguments)
+    case "verify-developer-id":
+        guard arguments.count == 1, let path = arguments.first else { throw CLIError(usage) }
+        try ExtensionCompiler.verifyContainer(URL(fileURLWithPath: path), requiresDeveloperID: true)
     case "keygen":
         guard arguments.isEmpty else { throw CLIError(usage) }
         let key = Curve25519.Signing.PrivateKey()

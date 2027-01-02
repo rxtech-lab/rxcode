@@ -5,15 +5,15 @@ fixture_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_dir="$(cd "$fixture_dir/../.." && pwd)"
 if [[ ${1:-} == package ]]; then
     if [[ $# != 4 && $# != 6 ]] || [[ ! "$2" =~ ^[0-9]+([.][0-9]+){0,2}$ || ! -x "$4" || -e "$3" ]]; then
-        echo "Usage: $0 package VERSION NEW_OUTPUT_DIRECTORY /path/to/rxcode-extension [RXLab_DEVELOPER_ID NOTARY_KEYCHAIN_PROFILE]" >&2
+        echo "Usage: $0 package VERSION NEW_OUTPUT_DIRECTORY /path/to/rxcode-extension [DEVELOPER_ID NOTARY_KEYCHAIN_PROFILE]" >&2
         exit 2
     fi
     version="$2"
     destination="$3"
     cli="$4"
     signer="${5:--}"
-    if [[ $# == 6 && ( "$signer" != "Developer ID Application: "*" (T7GYB573Y6)" || -z "$6" ) ]]; then
-        echo "Use the rxlab Developer ID Application identity and a notarytool keychain profile." >&2
+    if [[ $# == 6 && ( "$signer" == "-" || -z "$signer" || -z "$6" ) ]]; then
+        echo "Use a Developer ID Application identity and a notarytool keychain profile." >&2
         exit 2
     fi
     mkdir -p "$destination/source/Sources"
@@ -39,9 +39,7 @@ README
     app="$destination/Contributor.app"
     "$cli" build "$destination/source" --output "$app" --sign "$signer"
     if [[ "$signer" != "-" ]]; then
-        requirement='=anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
-        codesign --verify --all-architectures --strict -R "$requirement" "$app/Contents/Extensions/Service.appex"
-        codesign --verify --all-architectures --deep --strict -R "$requirement" "$app"
+        "$cli" verify-developer-id "$app"
         ditto -c -k --keepParent "$app" "$destination/notarization.zip"
         xcrun notarytool submit "$destination/notarization.zip" --keychain-profile "$6" --wait
         xcrun stapler staple "$app"
@@ -97,7 +95,7 @@ if plistlib.loads(sys.stdin.buffer.read()) != expected:
     exit
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 HOST_TEAM_ID EXTERNAL_TEAM_ID | adhoc [version] | package VERSION NEW_OUTPUT_DIRECTORY CLI [RXLab_DEVELOPER_ID NOTARY_KEYCHAIN_PROFILE]" >&2
+    echo "Usage: $0 HOST_TEAM_ID EXTERNAL_TEAM_ID | adhoc [version] | package VERSION NEW_OUTPUT_DIRECTORY CLI [DEVELOPER_ID NOTARY_KEYCHAIN_PROFILE]" >&2
     exit 2
 fi
 case "${FIXTURE_SERVICE_POINT:-workspace-service}" in

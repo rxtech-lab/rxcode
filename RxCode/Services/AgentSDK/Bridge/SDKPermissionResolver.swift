@@ -1,5 +1,6 @@
 import Foundation
 import RxAgentCore
+import RuntimeProtocol
 import RxCodeCore
 
 struct PlanningToolPermissions: RxAgentCore.PermissionResolving {
@@ -14,6 +15,36 @@ struct PlanningToolPermissions: RxAgentCore.PermissionResolving {
             return .allow
         }
         return .deny
+    }
+}
+
+/// Approvals of a turn other people can write to. Looking up the allowed servers needs none,
+/// calling one goes to the owner, and everything else is refused without asking.
+struct ChatOnlyPermissions: RxAgentCore.PermissionResolving {
+    let provider: RxCodeCore.AgentProvider
+    let owner: any RxAgentCore.PermissionResolving
+    /// Nobody may be at the computer. The agent then says that it couldn't do it.
+    var patience: Duration = .seconds(90)
+
+    func resolve(_ request: RxAgentCore.PermissionRequest) async -> RxAgentCore.PermissionDecision {
+        // The SDK reports Codex's MCP approvals as an edit, with the real tool in the input.
+        let name = provider == .codex
+            ? CodexAppServer.ideToolNameForApproval(request.toolInput.mapValues(AppJSON.init)) ?? "" : request.toolName
+        let prefix = IDEToolRegistry.mcpToolPrefix
+        let tool = name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : provider == .claudeCode ? "" : name
+        // Turning commands or files on was the approval. The bridge refuses them in any other chat.
+        if ComputerTool.names.contains(tool) { return .allow }
+        guard ChatOnly.bridgeTools.contains(tool) else { return .deny }
+        if MCPRouter.lookups.contains(tool) { return .allow }
+        return await withTaskGroup(of: RxAgentCore.PermissionDecision.self) { group in
+            group.addTask { await owner.resolve(request) }
+            group.addTask {
+                try? await Task.sleep(for: patience)
+                return .deny
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? .deny
+        }
     }
 }
 

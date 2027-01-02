@@ -73,7 +73,8 @@ struct AgentEventsView: View {
             if let agent = state.agentProfile(id: agentID) {
                 Form {
                     if state.isSignedIn, let account = state.rxUser?.id {
-                        WhatsAppEvents(api: state.makeCloudAPI(accountID: account), agentID: agentID.uuidString.lowercased()) {
+                        WhatsAppEvents(api: state.makeCloudAPI(accountID: account), agentID: agentID.uuidString.lowercased(),
+                                       agentName: agent.displayName, canAnswer: (state.resolvedAgentConfig(agent).provider ?? state.selectedAgentProvider).supportsChatOnly) {
                             try await state.registerWhatsApp(agent: agent, account: account)
                         }
                     }

@@ -48,7 +48,7 @@ extension LintPolicy.Rule {
         case "max-folder-files": "Count files directly inside each folder. Files in subfolders count toward their own limits."
         case "max-file-lines": "Count physical lines in each file, including blank lines."
         case "swiftui-missing-environment": "Check each scene and preview for the observable models its views require."
-        case "naming": "Set file and folder conventions independently. Edit the source to customize language presets and path overrides."
+        case "naming": "Set file and folder names by language. Edit the source for path overrides."
         case "layout": "Require files and limit which paths belong in the project."
         case "native": "Use each project's configured linters. Missing tools appear in coverage."
         case "go-structure": "Check declarations, functions and module boundaries in Go source files."
@@ -96,6 +96,7 @@ struct LintRuleIcon: View {
 struct LintRuleEditor: View {
     let workspace: LintWorkspace
     let editSource: () -> Void
+    @State private var editingPresets = false
     @State private var confirmingRemoval = false
 
     var body: some View {
@@ -141,7 +142,7 @@ struct LintRuleEditor: View {
                             ForEach(rule.keys, id: \.self) { key in
                                 if let definition = rule.schema["properties"]?[key] {
                                     if key != rule.keys.first { Divider() }
-                                    option(key: key, definition: definition, value: setting.options[key])
+                                    option(rule: rule, key: key, definition: definition, value: setting.options[key])
                                 }
                             }
                             if rule.id == "swiftui-missing-environment" {
@@ -232,20 +233,30 @@ struct LintRuleEditor: View {
         .padding(.vertical, 13)
     }
 
-    private func option(key: String, definition: JSONValue, value: JSONValue?) -> some View {
+    private func option(rule: LintPolicy.Rule, key: String, definition: JSONValue, value: JSONValue?) -> some View {
         let fallback = key.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
         let title = definition["title"]?.stringValue ?? fallback.capitalized
         let selected = workspace.override(key, option: true)
         let effective = value ?? definition["default"] ?? .null
         let displayed = workspace.optionSelection(key, defaultValue: definition["default"] ?? .null)
-        let hint = source("options." + key, display(effective))
+        let naming = rule.id == "naming" && key == "presets"
+        let summary = naming ? effective.objectValue?.keys.sorted().map(LintNamingPresets.title).joined(separator: ", ") : nil
+        let hint = source("options." + key, summary?.nilIfBlank ?? display(effective))
         let assign: @MainActor @Sendable (JSONValue) -> Void = { [workspace] in
             workspace.set(key, to: $0, option: true)
         }
         let multiline = ["array", "string"].contains(definition["type"]?.stringValue) && definition["enum"] == nil
         return field(title, hint: hint, multiline: multiline) {
             HStack(alignment: .firstTextBaseline) {
-                if let choices = definition["enum"]?.arrayValue {
+                if naming, let languages = definition["properties"]?.objectValue?.keys.sorted(), !languages.isEmpty,
+                   let styles = rule.schema["$defs"]?["style"]?["enum"]?.arrayValue?.compactMap(\.stringValue), !styles.isEmpty,
+                   let values = displayed.objectValue {
+                    Button("Edit Presets…") { editingPresets = true }
+                        .accessibilityIdentifier("edit-naming-presets")
+                        .sheet(isPresented: $editingPresets) {
+                            LintNamingPresetEditor(languages: languages, styles: styles, values: values, apply: assign)
+                        }
+                } else if let choices = definition["enum"]?.arrayValue {
                     Picker(title, selection: Binding(get: { displayed }, set: assign)) {
                         ForEach(choices, id: \.self) { choice in Text(display(choice)).tag(choice) }
                     }
